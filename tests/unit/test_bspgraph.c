@@ -45,6 +45,8 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+qboolean CM_ReadPortalState(FILE *f); /* src/common/collision.c; no header has it */
+
 /* the hunks that the loaders of models.c began and did not free: a refusal leaves none */
 static int t_hunks;
 
@@ -2192,4 +2194,368 @@ TEST(bspgraph_hunk_size_does_not_wrap)
 	const lump_t longest = {0, INT_MAX - INT_MAX % 28};
 
 	T_CHECK(Mod_CalcLumpHunkSize(&longest, 28, 256, 0) == (INT_MAX / 28) * 256LL);
+}
+
+/*
+ * A refused map counts as no map (FIX574): one case for each refusal of
+ * CM_LoadMap, over a good map that was loaded before it. Not made: "too
+ * small entity lump", whose negative length CMod_CheckLumps refuses first,
+ * and "reflooded" of FloodAreaConnections, which no map reaches at load,
+ * where every portal is closed.
+ */
+#define R_BIG (4 * 1024 * 1024)
+
+static byte *rbuf;
+static int rlen;
+
+/* lump l gets len bytes; the zeros that it then needs are appended */
+static void
+r_grow(int l, int len)
+{
+	dheader_t *h = (dheader_t *)rbuf;
+	int old = h->lumps[l].filelen;
+
+	if (len > old)
+	{
+		memcpy(rbuf + rlen, rbuf + h->lumps[l].fileofs, old);
+		h->lumps[l].fileofs = rlen;
+		rlen += (len + 3) & ~3;
+		T_REQUIRE(rlen <= R_BIG);
+	}
+
+	h->lumps[l].filelen = len;
+}
+
+static void *
+r_lump(int l)
+{
+	return rbuf + ((dheader_t *)rbuf)->lumps[l].fileofs;
+}
+
+/* a good map: two areas joined by two portals, and visibility */
+static void
+r_good(void)
+{
+	c_default();
+	g.areas[1].numareaportals = 1;
+	g.areas[2].firstareaportal = 1;
+	g.areas[2].numareaportals = 1;
+	g.nareas = 3;
+	g.portals[0].otherarea = 2;
+	g.portals[1].portalnum = 1;
+	g.portals[1].otherarea = 1;
+	g.nportals = 2;
+	g.leafs[2].cluster = 1;
+}
+
+static const char *const r_why[] = {
+	"Couldn't load",
+	"is too small",
+	"has wrong version number",
+	"lies outside the file",
+	"CMod_LoadSurfaces: funny lump size",
+	"CMod_LoadSurfaces: Map with no surfaces",
+	"Map has too many surfaces",
+	"CMod_LoadLeafs: funny lump size",
+	"CMod_LoadLeafs: Map with no leafs",
+	"Map has too many planes",		/* leafs */
+	"Map leaf 0 is not CONTENTS_SOLID",
+	"Map does not have an empty leaf",
+	"CMod_LoadLeafBrushes: Map maps/t_refused.bsp funny lump size",
+	"Map with no planes",			/* leafbrushes */
+	"Map has too many leafbrushes",
+	"Mod_LoadPlanes: funny lump size",
+	"Map with no planes",
+	"Map has too many planes",
+	"CMod_LoadBrushes: Map maps/t_refused.bsp funny lump size",
+	"Map has too many brushes",
+	"Mod_LoadBrushSides: funny lump size",
+	"Map has too many planes",		/* brushsides */
+	"brushside 0 has bad plane index",
+	"Bad brushside texinfo",
+	"CMod_LoadSubmodels: Map maps/t_refused.bsp has funny lump size",
+	"with no models",
+	"has too many models",
+	"CMod_LoadNodes: Map maps/t_refused.bsp funny lump size",
+	"with no nodes",
+	"Map has too many nodes",
+	"node 0 has bad plane index",
+	"node 0 has bad child",
+	"leaf 1 has bad leafbrush range",
+	"leafbrush 0 has bad brush index",
+	"brush 0 has bad brushside range",
+	"submodel 1 has bad headnode",
+	"node graph is not a tree",
+	"Mod_LoadAreas: funny lump size",
+	"Map has too many areas",
+	"Mod_LoadAreaPortals: funny lump size",
+	"Map has too many areas",		/* area portals */
+	"leaf 2 has area",
+	"area 1 has bad area portal range",
+	"area portal 0 has portal",
+	"Map has too large visibility lump",
+	"has 2 bytes of visibility",
+	"has visibility of 3 clusters",
+	"cluster 1 has its visibility at",
+	"has cluster -2",
+	"has too large entity lump",
+	"Not enough room for box tree",
+};
+
+/* writes the file that refusal i of r_why needs */
+static void
+r_bad(int i)
+{
+	dheader_t *h;
+
+	r_good();
+
+	switch (i)
+	{
+		case 10: g.leafs[0].contents = 0; break;
+		case 11: g.leafs[2].contents = g.leafs[3].contents = g.leafs[4].contents =
+			g.leafs[5].contents = CONTENTS_SOLID; break;
+		case 30: g.nodes[0].planenum = 2; break;
+		case 31: g.nodes[0].children[0] = 3; break;
+		case 32: g.leafs[1].numleafbrushes = 2; break;
+		case 35: g.models[1].headnode = 3; break;
+		case 36: g_node(1, 1, LEAF(2), 0); break;
+		case 41: g.leafs[2].area = 3; break;
+		case 42: g.areas[1].numareaportals = 3; break;
+		case 43: g.portals[0].portalnum = 2; break;
+		case 46: g.vis[0] = 3; break;
+		case 47: g.vis[3] = 25; break;
+		case 48: g.leafs[2].cluster = -2; break;
+	}
+
+	rlen = g_build();
+	memset(rbuf, 0, R_BIG);
+	memcpy(rbuf, gbuf, rlen);
+	rlen = (rlen + 3) & ~3;
+	h = (dheader_t *)rbuf;
+
+	switch (i)
+	{
+		case 1: rlen = (int)sizeof(dheader_t) - 1; break;
+		case 2: h->version = BSPVERSION + 1; break;
+		case 3: h->lumps[LUMP_LEAFS].filelen = R_BIG; break;
+		case 4: r_grow(LUMP_TEXINFO, (int)sizeof(texinfo_t) - 1); break;
+		case 5: r_grow(LUMP_TEXINFO, 0); break;
+		case 6: r_grow(LUMP_TEXINFO, (MAX_MAP_TEXINFO + 1) * (int)sizeof(texinfo_t)); break;
+		case 7: r_grow(LUMP_LEAFS, (int)sizeof(dleaf_t) - 1); break;
+		case 8: r_grow(LUMP_LEAFS, 0); break;
+		case 9: r_grow(LUMP_LEAFS, (MAX_MAP_PLANES + 1) * (int)sizeof(dleaf_t)); break;
+		case 12: r_grow(LUMP_LEAFBRUSHES, 1); break;
+		case 13: r_grow(LUMP_LEAFBRUSHES, 0); break;
+		case 14: r_grow(LUMP_LEAFBRUSHES, (MAX_MAP_LEAFBRUSHES + 1) * 2); break;
+		case 15: r_grow(LUMP_PLANES, (int)sizeof(dplane_t) - 1); break;
+		case 16: r_grow(LUMP_PLANES, 0); break;
+		case 17: r_grow(LUMP_PLANES, (MAX_MAP_PLANES + 1) * (int)sizeof(dplane_t)); break;
+		case 18: r_grow(LUMP_BRUSHES, (int)sizeof(dbrush_t) - 1); break;
+		case 19: r_grow(LUMP_BRUSHES, (MAX_MAP_BRUSHES + 1) * (int)sizeof(dbrush_t)); break;
+		case 20: r_grow(LUMP_BRUSHSIDES, (int)sizeof(dbrushside_t) - 1); break;
+		case 21: r_grow(LUMP_BRUSHSIDES, (MAX_MAP_BRUSHSIDES + 1) * (int)sizeof(dbrushside_t)); break;
+		case 22: ((dbrushside_t *)r_lump(LUMP_BRUSHSIDES))->planenum = 2; break;
+		case 23: ((dbrushside_t *)r_lump(LUMP_BRUSHSIDES))->texinfo = 1; break;
+		case 24: r_grow(LUMP_MODELS, (int)sizeof(dmodel_t) - 1); break;
+		case 25: r_grow(LUMP_MODELS, 0); break;
+		case 26: r_grow(LUMP_MODELS, (MAX_MAP_MODELS + 1) * (int)sizeof(dmodel_t)); break;
+		case 27: r_grow(LUMP_NODES, (int)sizeof(dnode_t) - 1); break;
+		case 28: r_grow(LUMP_NODES, 0); break;
+		case 29: r_grow(LUMP_NODES, (MAX_MAP_NODES + 1) * (int)sizeof(dnode_t)); break;
+		case 33: *(unsigned short *)r_lump(LUMP_LEAFBRUSHES) = 1; break;
+		case 34: ((dbrush_t *)r_lump(LUMP_BRUSHES))->numsides = 2; break;
+		case 37: r_grow(LUMP_AREAS, (int)sizeof(darea_t) - 1); break;
+		case 38: r_grow(LUMP_AREAS, (MAX_MAP_AREAS + 1) * (int)sizeof(darea_t)); break;
+		case 39: r_grow(LUMP_AREAPORTALS, (int)sizeof(dareaportal_t) - 1); break;
+		case 40: r_grow(LUMP_AREAPORTALS, (MAX_MAP_AREAS + 1) * (int)sizeof(dareaportal_t)); break;
+		case 44: r_grow(LUMP_VISIBILITY, MAX_MAP_VISIBILITY + 1); break;
+		case 45: r_grow(LUMP_VISIBILITY, 2); break;
+		case 49: r_grow(LUMP_ENTITIES, MAX_MAP_ENTSTRING); break;
+		case 50: r_grow(LUMP_BRUSHES, MAX_MAP_BRUSHES * (int)sizeof(dbrush_t)); break;
+	}
+
+	if (i)
+	{
+		t_write_file("data/baseq2/maps/t_refused.bsp", rbuf, rlen);
+	}
+}
+
+/*
+ * What each function that another file calls says when there is no map: an
+ * empty world (FIX576). Who calls it, and when that can be without a map:
+ *   CM_BoxTrace, CM_TransformedBoxTrace, CM_HeadnodeForBox, CM_PointContents,
+ *   CM_TransformedPointContents: the client's prediction, crosshair and marks,
+ *     in any frame of a server, so also one that names no map; the server's
+ *     SV_Trace and SV_PointContents, for the game.
+ *   CM_NumInlineModels, CM_InlineModel: the client's CL_ParseFrame,
+ *     CL_PrepRefresh and configstrings; SV_SpawnServer, PF_setmodel.
+ *   CM_BoxLeafnums, CM_PointLeafnum, CM_Leaf*, CM_Cluster*, CM_NumClusters,
+ *   CM_HeadnodeVisible, CM_WriteAreaBits, CM_AreasConnected: the server alone
+ *     (links, frames, multicast, sounds), which has loaded a map or "" by then,
+ *     but for a game that asks CM_AreasConnected in its Init.
+ *   CM_SetAreaPortalState, CM_*PortalState, CM_EntityString: the server alone.
+ * A start node is asked for that is the world's, a leaf, and one of a map that
+ * is gone.
+ */
+static void
+r_no_map(const char *why)
+{
+	vec3_t a = { 10, 10, 0 }, b = { -10, 10, 0 }, zero = { 0, 0, 0 };
+	vec3_t mins = { -16, -16, -24 }, maxs = { 16, 16, 32 }, turned = { 0, 45, 0 };
+	byte bits[MAX_MAP_AREAS / 8], see = 1, blind = 0xfe;
+	int nodes[] = { 0, -1, 2, -3, CM_HeadnodeForBox(mins, maxs) };
+	int i, leafs[2] = { 7, 7 }, top = 7;
+	FILE *f;
+	trace_t tr;
+
+#define R_EQ(GOT, WANT) \
+	do { \
+		if ((GOT) != (WANT)) \
+		{ \
+			t_fail(__FILE__, __LINE__, "after \"%s\": %s is %d", why, #GOT, (int)(GOT)); \
+		} \
+	} while (0)
+
+	R_EQ(CM_NumInlineModels(), 0);
+	R_EQ(nodes[4], -1);
+	tr = CM_BoxTrace(a, b, zero, zero, 0, MASK_SOLID);
+	R_EQ(tr.fraction == 1.0f, 1);
+	R_EQ(CM_PointContents(a, 0), 0);
+
+	for (i = 0; i < 5; i++)
+	{
+		tr = CM_BoxTrace(a, b, mins, maxs, nodes[i], MASK_ALL);
+		R_EQ(tr.fraction == 1.0f && !tr.startsolid && tr.surface != NULL, 1);
+		R_EQ(tr.endpos[0], -10);
+		R_EQ(tr.endpos[1], 10);
+		tr = CM_BoxTrace(a, a, mins, maxs, nodes[i], MASK_ALL);
+		R_EQ(tr.fraction == 1.0f && !tr.startsolid, 1);
+		tr = CM_TransformedBoxTrace(a, b, mins, maxs, nodes[i], MASK_ALL, b, turned);
+		R_EQ(tr.fraction == 1.0f && !tr.startsolid, 1);
+		R_EQ(tr.endpos[0], -10);
+		R_EQ(CM_PointContents(a, nodes[i]), 0);
+		R_EQ(CM_TransformedPointContents(a, nodes[i], b, turned), 0);
+		R_EQ(CM_HeadnodeVisible(nodes[i], &see), 1);
+		R_EQ(CM_HeadnodeVisible(nodes[i], &blind), 0);
+	}
+
+	R_EQ(CM_BoxLeafnums(mins, maxs, leafs, 2, &top), 1);
+	R_EQ(leafs[0], 0);
+	R_EQ(top, -1);
+	R_EQ(CM_PointLeafnum(a), 0);
+	R_EQ(CM_NumClusters(), 1);
+	R_EQ(numtexinfo, 0);
+	R_EQ(CM_EntityString()[0], 0);
+	R_EQ(CM_LeafContents(0), 0);
+	R_EQ(CM_LeafCluster(0), 0);
+	R_EQ(CM_LeafArea(0), 0);
+	R_EQ(CM_ClusterPVS(0)[0], 0xff);
+	R_EQ(CM_ClusterPHS(0)[0], 0xff);
+	R_EQ(CM_WriteAreaBits(bits, 0), 1);
+	R_EQ(bits[0], 1);
+	R_EQ(CM_AreasConnected(0, 0), 1);
+	f = tmpfile();
+	T_REQUIRE(f != NULL);
+	CM_WritePortalState(f);
+	rewind(f);
+	R_EQ(CM_ReadPortalState(f), 1);
+	fclose(f);
+	T_EXPECT_DROP(CM_LeafContents(1));
+	T_EXPECT_DROP(CM_AreasConnected(0, 1));
+	T_EXPECT_DROP(CM_SetAreaPortalState(0, true));
+	T_EXPECT_DROP(CM_InlineModel("*1"));
+#undef R_EQ
+}
+
+TEST(cmno_map_yet_is_an_empty_world)
+{
+	if (t_alone())
+	{
+		r_no_map("no map yet");
+	}
+}
+
+/* the blocks that the zone holds, a file of FS_LoadFile among them */
+static int
+r_blocks(void)
+{
+	const char *of;
+	int n = -1;
+
+	t_console_reset();
+	Z_Stats_f();
+	of = strstr(t_console(), " in ");
+	T_REQUIRE(of && sscanf(of, " in %d blocks", &n) == 1);
+
+	return n;
+}
+
+/* in a process of its own, for a start node that is not held back can walk
+   the nodes of the refused map without end */
+TEST(cmrefused_map_is_no_map)
+{
+	const char *good, *name = "maps/t_refused.bsp";
+	unsigned checksum, sum;
+	int i, held, n = (int)(sizeof(r_why) / sizeof(r_why[0]));
+
+	t_child_timeout = 60;
+	i = t_alone();
+	t_child_timeout = 10;
+
+	if (!i)
+	{
+		return;
+	}
+
+	rbuf = malloc(R_BIG);
+	T_REQUIRE(rbuf != NULL);
+	r_good();
+	good = g_write(g_build());
+
+	for (i = 0; i < n; i++)
+	{
+		const char *load = i ? name : "maps/t_missing.bsp";
+
+		T_REQUIRE(CM_LoadMap(good, false, &checksum) != NULL);
+		T_EQ_INT(CM_NumInlineModels(), 2);
+		r_bad(i);
+		held = r_blocks();
+
+		T_EXPECT_DROP(CM_LoadMap(load, false, &checksum));
+		if (!strstr(t_console(), r_why[i]))
+		{
+			t_fail(__FILE__, __LINE__, "not \"%s\": %s", r_why[i], t_console());
+		}
+
+		/* its file is freed (FIX576), as a good map's was */
+		if (r_blocks() != held)
+		{
+			t_fail(__FILE__, __LINE__, "after \"%s\": %d blocks, not %d", r_why[i], r_blocks(), held);
+		}
+
+		r_no_map(r_why[i]);
+
+		/* the last good map is read again, and not taken for loaded */
+		T_REQUIRE(CM_LoadMap(good, false, &checksum) != NULL);
+		T_EQ_INT(CM_NumInlineModels(), 2);
+		T_EQ_INT(cm_leafat(10, -10), 3);
+
+		/* the empty name is no map either, with no checksum */
+		sum = 1;
+		CM_LoadMap("", false, &sum);
+		T_EQ_INT(sum, 0);
+
+		/* a good map of the same name loads, and is read */
+		r_good();
+		t_write_file("data/baseq2/maps/t_refused.bsp", gbuf, g_build());
+		T_REQUIRE(CM_LoadMap(name, false, &checksum) != NULL);
+		T_EQ_INT(CM_NumInlineModels(), 2);
+		T_EQ_INT(cm_leafat(10, -10), 3);
+		T_EQ_INT(CM_PointContents((vec3_t){ -10, 10, 0 }, 0), CONTENTS_SOLID);
+		CM_LoadMap("", false, &sum);
+	}
+
+	free(rbuf);
+	rbuf = NULL;
 }

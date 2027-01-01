@@ -1406,676 +1406,6 @@ TEST(vidrules_hdr_items_in_tuning_and_presets)
 	T_EQ_INT(VidRules_HdrInForce(0.5f, 0), 0);
 }
 
-/*
- * TASK204: the settings optimizer's screen (docs/plans/settings-optimizer.md).
- * Fourteen items, always shown; each is live or greyed with its reason.
- */
-static vidopt_in_t
-opt_caps(void)
-{
-	vidopt_in_t in;
-
-	memset(&in, 0, sizeof(in));
-	in.rt_available = 1;
-	in.modemask = VIDMFX_ALL;
-	return in;
-}
-
-static vidrule_t
-opt(int item, const char *ref, const vidopt_in_t *in)
-{
-	return VidRules_Optimize((vidopt_t)item, ref, in);
-}
-
-TEST(vidrules_optimize_priorities_grey_by_capability)
-{
-	vidopt_in_t in = opt_caps();
-
-	/* every capability there: all six live */
-	for (int i = VIDOPT_RESOLUTION; i <= VIDOPT_PRESENTATION; i++)
-	{
-		T_EQ_INT(opt(i, "metal", &in).enabled, 1);
-	}
-
-	/* no scaler at all: resolution, upscale and denoise greyed with the scaler's reason */
-	in.modemask = VIDMFX_OFF;
-	T_EQ_INT(opt(VIDOPT_RESOLUTION, "metal", &in).enabled, 0);
-	T_EQ_STR(opt(VIDOPT_RESOLUTION, "metal", &in).text, "no MetalFX scaler on this device");
-	T_EQ_INT(opt(VIDOPT_UPSCALE, "metal", &in).enabled, 0);
-	T_EQ_STR(opt(VIDOPT_UPSCALE, "metal", &in).text, "no MetalFX upscaler on this device");
-	T_EQ_INT(opt(VIDOPT_DENOISE, "metal", &in).enabled, 0);
-	T_EQ_STR(opt(VIDOPT_DENOISE, "metal", &in).text, "no denoised scaler on this device");
-	T_EQ_INT(opt(VIDOPT_RT, "metal", &in).enabled, 1);
-
-	/* the spatial one alone: resolution and upscale live, denoise not */
-	in.modemask = VIDMFX_OFF | VIDMFX_SPATIAL;
-	T_EQ_INT(opt(VIDOPT_RESOLUTION, "metal", &in).enabled, 1);
-	T_EQ_INT(opt(VIDOPT_UPSCALE, "metal", &in).enabled, 1);
-	T_EQ_INT(opt(VIDOPT_DENOISE, "metal", &in).enabled, 0);
-
-	/* the denoised one alone: resolution and denoise live, upscale not */
-	in.modemask = VIDMFX_OFF | VIDMFX_DENOISED;
-	T_EQ_INT(opt(VIDOPT_RESOLUTION, "metal", &in).enabled, 1);
-	T_EQ_INT(opt(VIDOPT_UPSCALE, "metal", &in).enabled, 0);
-	T_EQ_INT(opt(VIDOPT_DENOISE, "metal", &in).enabled, 1);
-
-	/* no ray tracing: rt greyed, and denoise with it (the denoised scaler needs it) */
-	in = opt_caps();
-	in.rt_available = 0;
-	T_EQ_INT(opt(VIDOPT_RT, "metal", &in).enabled, 0);
-	T_EQ_STR(opt(VIDOPT_RT, "metal", &in).text, "no ray tracing on this device");
-	T_EQ_INT(opt(VIDOPT_DENOISE, "metal", &in).enabled, 0);
-	T_EQ_STR(opt(VIDOPT_DENOISE, "metal", &in).text, "no ray tracing on this device");
-	T_EQ_INT(opt(VIDOPT_UPSCALE, "metal", &in).enabled, 1);
-
-	/* HDR and the presentation say VidRules_Hdr's and PresentationMode's own reasons */
-	in = opt_caps();
-	in.hdr_why = "the display's headroom is unavailable";
-	in.pres_why = "needs the MetalFX temporal scaler";
-	T_EQ_INT(opt(VIDOPT_HDR, "metal", &in).enabled, 0);
-	T_EQ_STR(opt(VIDOPT_HDR, "metal", &in).text, "the display's headroom is unavailable");
-	T_EQ_INT(opt(VIDOPT_PRESENTATION, "metal", &in).enabled, 0);
-	T_EQ_STR(opt(VIDOPT_PRESENTATION, "metal", &in).text, "needs the MetalFX temporal scaler");
-}
-
-TEST(vidrules_optimize_other_renderers_grey_everything)
-{
-	const char *others[] = { "mylib", "", NULL };
-
-	for (int r = 0; others[r]; r++)
-	{
-		vidopt_in_t in = opt_caps();
-
-		in.have_result = 1;
-		for (int i = 0; i < VIDOPT_COUNT; i++)
-		{
-			T_EQ_INT(opt(i, others[r], &in).enabled, 0);
-			T_EQ_STR(opt(i, others[r], &in).text, "the optimizer needs the Metal renderer");
-		}
-	}
-}
-
-TEST(vidrules_optimize_run_cancel_and_result_items)
-{
-	vidopt_in_t in = opt_caps();
-
-	/* no run, no result: run live, cancel greyed, the result's items greyed */
-	T_EQ_INT(opt(VIDOPT_RUN, "metal", &in).enabled, 1);
-	T_EQ_INT(opt(VIDOPT_CANCEL, "metal", &in).enabled, 0);
-	T_EQ_STR(opt(VIDOPT_CANCEL, "metal", &in).text, "no run is on");
-	for (int i = VIDOPT_REVIEW; i <= VIDOPT_SAVE; i++)
-	{
-		T_EQ_INT(opt(i, "metal", &in).enabled, 0);
-		T_EQ_STR(opt(i, "metal", &in).text, "no result yet: run the optimizer first");
-	}
-
-	/* a result: see and save live */
-	in.have_result = 1;
-	for (int i = VIDOPT_REVIEW; i <= VIDOPT_SAVE; i++)
-	{
-		T_EQ_INT(opt(i, "metal", &in).enabled, 1);
-	}
-
-	/* a run: run greyed, cancel live */
-	in.running = 1;
-	T_EQ_INT(opt(VIDOPT_RUN, "metal", &in).enabled, 0);
-	T_EQ_STR(opt(VIDOPT_RUN, "metal", &in).text, "a run is on");
-	T_EQ_INT(opt(VIDOPT_CANCEL, "metal", &in).enabled, 1);
-
-	/* a run is on: the result's items act on a trial candidate, so they are greyed with the run's reason, never hidden */
-	for (int i = VIDOPT_REVIEW; i <= VIDOPT_SAVE; i++)
-	{
-		T_EQ_INT(opt(i, "metal", &in).enabled, 0);
-		T_CHECK(strstr(opt(i, "metal", &in).text, "a run is on") != NULL);
-	}
-	in.have_result = 0;
-	for (int i = VIDOPT_REVIEW; i <= VIDOPT_SAVE; i++)
-	{
-		T_EQ_INT(opt(i, "metal", &in).enabled, 0);
-		T_CHECK(strstr(opt(i, "metal", &in).text, "a run is on") != NULL);
-	}
-
-	/* a target or a name that does not parse greys what uses it, with its own reason */
-	in = opt_caps();
-	in.target_err = "a frame rate (60) or a frame time (12ms)";
-	T_EQ_INT(opt(VIDOPT_RUN, "metal", &in).enabled, 0);
-	T_EQ_STR(opt(VIDOPT_RUN, "metal", &in).text, in.target_err);
-	T_EQ_INT(opt(VIDOPT_TARGET, "metal", &in).enabled, 1);   /* the field stays live: it is how it is fixed */
-	in = opt_caps();
-	in.have_result = 1;
-	in.name_err = "empty";
-	T_EQ_INT(opt(VIDOPT_RUN, "metal", &in).enabled, 0);
-	T_EQ_STR(opt(VIDOPT_RUN, "metal", &in).text, "empty");
-	T_EQ_INT(opt(VIDOPT_SAVE, "metal", &in).enabled, 0);
-	T_EQ_STR(opt(VIDOPT_SAVE, "metal", &in).text, "empty");
-	T_EQ_INT(opt(VIDOPT_REVIEW, "metal", &in).enabled, 1);   /* to see it needs no name */
-	T_EQ_INT(opt(VIDOPT_NAME, "metal", &in).enabled, 1);
-}
-
-TEST(vidrules_optimize_no_item_is_hidden)
-{
-	const char *refs_[] = { "metal", "mylib", "", NULL };
-	const int masks[] = { 0, VIDMFX_OFF, VIDMFX_ALL, VIDMFX_OFF | VIDMFX_SPATIAL };
-	const vidopt_in_t zero = { 0 };
-
-	T_EQ_INT(VidRules_OptimizeNum(), VIDOPT_COUNT);
-	T_EQ_INT(VIDOPT_COUNT, 12);
-
-	for (int r = 0; refs_[r]; r++)
-	{
-		for (int m = 0; m < 4; m++)
-		{
-			for (int bits = 0; bits < 64; bits++)
-			{
-				vidopt_in_t in = opt_caps();
-
-				in.modemask = masks[m];
-				in.rt_available = bits & 1;
-				in.running = (bits >> 1) & 1;
-				in.have_result = (bits >> 2) & 1;
-				in.hdr_why = ((bits >> 3) & 1) ? "no range" : NULL;
-				in.pres_why = ((bits >> 4) & 1) ? "awaiting review" : NULL;
-				in.name_err = ((bits >> 5) & 1) ? "empty" : NULL;
-
-				for (int i = 0; i < VIDOPT_COUNT; i++)
-				{
-					const vidrule_t rule = opt(i, refs_[r], &in);
-
-					/* the item has a label, and a greyed one a reason: never silently absent */
-					T_CHECK(VidRules_OptimizeLabel(i) != NULL);
-					T_CHECK(VidRules_OptimizeLabel(i)[0] != '\0');
-					T_CHECK(rule.enabled || (rule.text && rule.text[0]));
-				}
-			}
-		}
-	}
-
-	/* an item out of range is no item: greyed with a reason, labelled NULL */
-	T_EQ_INT(opt(VIDOPT_COUNT, "metal", &zero).enabled, 0);
-	T_CHECK(VidRules_OptimizeLabel(VIDOPT_COUNT) == NULL);
-	T_CHECK(VidRules_OptimizeLabel(-1) == NULL);
-}
-
-TEST(vidrules_optimize_rank_move)
-{
-	int rank[VIDOPT_NPRI] = { 0, 1, 2, 3, 4, 5 };
-	int n = 6;
-
-	/* last to first */
-	T_EQ_INT(VidRules_OptimizeMove(rank, &n, 5, 0), 1);
-	T_EQ_INT(n, 6);
-	T_EQ_INT(rank[0], 5);
-	T_EQ_INT(rank[1], 0);
-	T_EQ_INT(rank[5], 4);
-
-	/* off: left out, the rest keep their order */
-	T_EQ_INT(VidRules_OptimizeMove(rank, &n, 0, VIDOPT_NPRI), 1);
-	T_EQ_INT(n, 5);
-	T_EQ_INT(rank[0], 5);
-	T_EQ_INT(rank[1], 1);
-	T_EQ_INT(rank[4], 4);
-
-	/* a left-out one back in at a place; a place past the ranked ones is the end */
-	T_EQ_INT(VidRules_OptimizeMove(rank, &n, 0, 2), 1);
-	T_EQ_INT(n, 6);
-	T_EQ_INT(rank[2], 0);
-	T_EQ_INT(VidRules_OptimizeMove(rank, &n, 5, 5), 1);
-	T_EQ_INT(n, 6);
-	T_EQ_INT(rank[5], 5);
-
-	/* a priority out of range, or a place out of 0 to VIDOPT_NPRI, changes nothing */
-	T_EQ_INT(VidRules_OptimizeMove(rank, &n, 6, 0), 0);
-	T_EQ_INT(VidRules_OptimizeMove(rank, &n, 1, VIDOPT_NPRI + 1), 0);
-	T_EQ_INT(VidRules_OptimizeMove(rank, &n, -1, 0), 0);
-	T_EQ_INT(VidRules_OptimizeMove(rank, &n, 1, -1), 0);
-	T_EQ_INT(n, 6);
-}
-
-/*
- * TASK332: the optimizer's result screen. Its lines for each outcome, the
- * rows a result changes with their menu names, and its four items.
- */
-static vidoptres_in_t
-res_in(int outcome)
-{
-	vidoptres_in_t in;
-
-	memset(&in, 0, sizeof(in));
-	in.outcome = outcome;
-	in.target_ms = 1000.0f / 60.0f;
-	in.stat = 95;
-	in.start_ms = 25.0f;
-	in.result_ms = 12.5f;
-	in.nchanges = 2;
-	in.side = 1;
-	in.rounds = 10;
-	return in;
-}
-
-static int
-res_text(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDOPTRES_LINELEN])
-{
-	memset(lines, 0, VIDOPTRES_LINES * VIDOPTRES_LINELEN);
-	return VidRules_OptimizeText(in, lines);
-}
-
-TEST(vidrules_optimize_result_text_met)
-{
-	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
-	vidoptres_in_t in = res_in(VIDOPTRES_MET);
-
-	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[0], "target 60 fps (16.7 ms, p95): met");
-	T_EQ_STR(l[1], "before: 25.0 ms (40 fps)");
-	T_EQ_STR(l[2], "result: 12.5 ms (80 fps)");
-	T_EQ_STR(l[3], "changes 2 settings; in use: the result");
-
-	in.side = 0;
-	in.nchanges = 1;
-	in.stat = 0;
-	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[0], "target 60 fps (16.7 ms, mean): met");
-	T_EQ_STR(l[3], "changes 1 setting; in use: yours");
-
-	/* kept: the player's settings are the result now */
-	in.kept = 1;
-	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[3], "kept; undo: load set before-optimize");
-
-	/* your settings not timed: that line is left out */
-	in = res_in(VIDOPTRES_MET);
-	in.start_ms = 0;
-	T_EQ_INT(res_text(&in, l), 3);
-	T_EQ_STR(l[1], "result: 12.5 ms (80 fps)");
-}
-
-TEST(vidrules_optimize_result_text_not_met)
-{
-	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
-	vidoptres_in_t in = res_in(VIDOPTRES_NOTMET);
-
-	in.result_ms = 20.0f;
-	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[0], "target 60 fps (16.7 ms, p95): not met");
-	T_EQ_STR(l[2], "closest: 20.0 ms (50 fps)");
-}
-
-TEST(vidrules_optimize_result_text_nothing_to_change)
-{
-	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
-	vidoptres_in_t in = res_in(VIDOPTRES_MET);
-
-	in.nchanges = 0;
-	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[3], "nothing to change: it is your settings");
-}
-
-TEST(vidrules_optimize_result_text_failed_and_cancelled)
-{
-	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
-	vidoptres_in_t in = res_in(VIDOPTRES_FAILED);
-
-	in.why = "the demo demos/demo1.dm2 is missing";
-	T_EQ_INT(res_text(&in, l), 3);
-	T_EQ_STR(l[0], "the run failed:");
-	T_EQ_STR(l[1], "the demo demos/demo1.dm2 is missing");
-	T_EQ_STR(l[2], "your settings are as they were");
-
-	/* a long reason is wrapped at a space, nothing lost */
-	in.why = "timedemo is not 1 (the cheat check resets it in a multiplayer game or demo, or the demo's text set it)";
-	T_EQ_INT(res_text(&in, l), 5);
-	T_EQ_STR(l[1], "timedemo is not 1 (the cheat check");
-	T_EQ_STR(l[2], "resets it in a multiplayer game or demo,");
-	T_EQ_STR(l[3], "or the demo's text set it)");
-	T_EQ_STR(l[4], "your settings are as they were");
-
-	/* no reason given */
-	in.why = NULL;
-	T_EQ_INT(res_text(&in, l), 2);
-	T_EQ_STR(l[1], "your settings are as they were");
-
-	in = res_in(VIDOPTRES_CANCELLED);
-	T_EQ_INT(res_text(&in, l), 2);
-	T_EQ_STR(l[0], "the run was cancelled");
-	T_EQ_STR(l[1], "your settings are as they were");
-
-	in = res_in(VIDOPTRES_NONE);
-	T_EQ_INT(res_text(&in, l), 1);
-	T_EQ_STR(l[0], "no run has ended yet");
-}
-
-TEST(vidrules_optimize_result_text_running)
-{
-	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
-	vidoptres_in_t in = res_in(VIDOPTRES_RUNNING);
-
-	T_EQ_INT(res_text(&in, l), 2);
-	T_EQ_STR(l[0], "test run, yours, then up to 10 trials");
-	T_EQ_STR(l[1], "to stop it: Esc, then cancel the run");
-	/* TASK338: your settings, timed after the probe; as many lines as a trial, which pays the same for them */
-	in.yours = 1;
-	T_EQ_INT(res_text(&in, l), 2);
-	T_EQ_STR(l[0], "your settings, then at most 10 trials");
-	T_EQ_STR(l[1], "to stop it: Esc, then cancel the run");
-	in.yours = 0;
-	in.trial = 3;
-	T_EQ_INT(res_text(&in, l), 2);
-	T_EQ_STR(l[0], "optimizer: trial 3 of at most 10");
-}
-
-/*
- * TASK338: "before" is your settings, timed after the probe. When they meet the target (the search's own rule,
- * the statistic at most the target), the screen says so, recommends no change and the cursor goes to "go back";
- * keep stays live.
- */
-TEST(vidrules_optimize_result_your_settings_meet_the_target)
-{
-	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
-	vidoptres_in_t in = res_in(VIDOPTRES_MET);
-
-	in.target_ms = 12.0f;
-	in.result_ms = 10.0f;
-
-	/* equal meets */
-	in.start_ms = 12.0f;
-	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[1], "before: 12.0 ms (83 fps): meets it");
-	T_EQ_STR(l[3], "no change advised; in use: the result");
-	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 1);
-	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
-	in.side = 0;
-	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[3], "no change advised; in use: yours");
-
-	/* a hundredth over misses */
-	in.start_ms = 12.01f;
-	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[1], "before: 12.0 ms (83 fps)");
-	T_EQ_STR(l[3], "changes 2 settings; in use: yours");
-	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_KEEP);
-
-	/* not timed: no claim */
-	in.start_ms = 0;
-	T_EQ_INT(res_text(&in, l), 3);
-	T_EQ_STR(l[2], "changes 2 settings; in use: yours");
-	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_KEEP);
-
-	/* not met by the result: your settings still meet it, and the screen still says so */
-	in = res_in(VIDOPTRES_NOTMET);
-	in.target_ms = 12.0f;
-	in.start_ms = 11.0f;
-	in.result_ms = 13.0f;
-	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[1], "before: 11.0 ms (91 fps): meets it");
-	T_EQ_STR(l[3], "no change advised; in use: the result");
-	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
-
-	/* after a keep: the time was of the settings before it; nothing left to recommend */
-	in.kept = 1;
-	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[1], "before: 11.0 ms (91 fps): meets it");
-	T_EQ_STR(l[3], "kept; undo: load set before-optimize");
-	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
-
-	/* nothing to change */
-	in.kept = 0;
-	in.nchanges = 0;
-	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[3], "nothing to change: it is your settings");
-	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
-}
-
-/* TASK338: the cursor's first item is the first live one elsewhere */
-TEST(vidrules_optimize_result_cursor)
-{
-	vidoptres_in_t in = res_in(VIDOPTRES_MET);
-
-	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_KEEP);
-	in = res_in(VIDOPTRES_RUNNING);
-	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_CANCEL);
-	in.start_ms = 1.0f;   /* a run on: no result, no recommendation */
-	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_CANCEL);
-	in = res_in(VIDOPTRES_FAILED);
-	in.start_ms = 1.0f;
-	T_EQ_INT(VidRules_OptimizeCursor(&in), VIDOPTRES_BACK);
-	T_EQ_INT(VidRules_OptimizeCursor(NULL), VIDOPTRES_BACK);
-}
-
-/* TASK338: the menu says, before the start, that the run adds one more play, as long as one trial */
-TEST(vidrules_optimize_run_states_the_added_play)
-{
-	vidopt_in_t in = opt_caps();
-
-	T_EQ_STR(opt(VIDOPT_RUN, "metal", &in).text, "ends the game; times your settings first");
-	T_EQ_STR(VIDOPT_ARMED, "ENDS the game: select again to start");
-	T_CHECK(strlen(VIDOPT_ARMED) <= VIDRULE_MAXTEXT);
-	T_CHECK(strlen(opt(VIDOPT_RUN, "metal", &in).text) <= 76);
-}
-
-static int
-row_of(const char *cvar)
-{
-	for (int i = 0; i < VidRules_PresetNum(); i++)
-	{
-		if (!strcmp(VidRules_PresetCvar(i, NULL), cvar))
-		{
-			return i;
-		}
-	}
-	return -1;
-}
-
-TEST(vidrules_optimize_result_changes)
-{
-	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
-	char l[4][VIDOPTRES_LINELEN];
-	const int n = VidRules_PresetNum();
-	const int ao = row_of("r_rt_ao"), fx = row_of("r_metalfx"), scale = row_of("r_metalfx_scale");
-	const int aos = row_of("r_rt_ao_scale"), rays = row_of("r_rt_ao_rays");
-
-	T_REQUIRE(n <= RTPRESET_MAXROWS && ao >= 0 && fx >= 0 && scale >= 0 && aos >= 0 && rays >= 0);
-	for (int i = 0; i < n; i++)
-	{
-		b[i] = a[i] = "1";
-	}
-
-	/* nothing differs; the same number written another way is no change */
-	b[scale] = "0.5";
-	a[scale] = "0.50";
-	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 0);
-
-	/* a switch, a choice row and a value, each with its menu name, in row order */
-	a[ao] = "0";
-	b[fx] = "0";
-	a[fx] = "2";
-	a[scale] = "0.75";
-	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 3);
-	T_EQ_STR(l[0], "ambient occlusion: on -> off");
-	T_EQ_STR(l[1], "MetalFX scaler: off -> temporal");
-	T_EQ_STR(l[2], "3D resolution: 1/2 -> 3/4");
-
-	/* the AO scale and rays rows name their steps as their menus do */
-	b[aos] = "1";
-	a[aos] = "0.33";
-	b[rays] = "2";
-	a[rays] = "1";
-	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 5);
-	T_EQ_STR(l[0], "ambient occlusion: on -> off");
-	T_EQ_STR(l[1], "AO size: full -> 1/3");
-	T_EQ_STR(l[2], "AO rays: 2 rays -> 1 ray");
-
-	/* counted past max, written up to it; text that is no number compares as text */
-	l[1][0] = '\0';
-	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 1), 5);
-	T_EQ_STR(l[1], "");
-	a[ao] = "1";
-	b[scale] = "x";
-	a[scale] = "x";
-	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 3);
-	a[scale] = "y";
-	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 4), 4);
-	T_EQ_STR(l[3], "3D resolution: x -> y");
-}
-
-TEST(vidrules_optimize_result_choices)
-{
-	vidoptres_in_t in = res_in(VIDOPTRES_MET);
-
-	T_EQ_STR(VidRules_OptimizeChoiceLabel(VIDOPTRES_KEEP), "keep the result");
-	T_EQ_STR(VidRules_OptimizeChoiceLabel(VIDOPTRES_FLIP), "flip before / after");
-	T_EQ_STR(VidRules_OptimizeChoiceLabel(VIDOPTRES_CANCEL), "cancel the run");
-	T_EQ_STR(VidRules_OptimizeChoiceLabel(VIDOPTRES_BACK), "go back");
-	T_CHECK(VidRules_OptimizeChoiceLabel(VIDOPTRES_NCHOICES) == NULL);
-	T_CHECK(VidRules_OptimizeChoiceLabel(-1) == NULL);
-
-	/* a result to choose on: keep, flip and back live, cancel not */
-	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 1);
-	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_FLIP, &in).enabled, 1);
-	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).enabled, 1);
-	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).text, "puts back the settings before the run");
-	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_CANCEL, &in).enabled, 0);
-	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_CANCEL, &in).text, "no run is on");
-	in.outcome = VIDOPTRES_NOTMET;
-	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 1);
-
-	/* nothing to change: nothing to keep or flip */
-	in.nchanges = 0;
-	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 0);
-	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_FLIP, &in).text, "nothing to change");
-
-	/* kept: done; back only closes */
-	in = res_in(VIDOPTRES_MET);
-	in.kept = 1;
-	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 0);
-	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).text, "kept; undo: load set before-optimize");
-	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_FLIP, &in).enabled, 0);
-	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).enabled, 1);
-	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).text, "closes this screen");
-
-	/* failed, cancelled or none: nothing to keep */
-	for (int o = VIDOPTRES_NONE; o <= VIDOPTRES_CANCELLED; o++)
-	{
-		if (o == VIDOPTRES_FAILED || o == VIDOPTRES_CANCELLED || o == VIDOPTRES_NONE)
-		{
-			in = res_in(o);
-			T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 0);
-			T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).text, "no result to keep");
-			T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_FLIP, &in).enabled, 0);
-			T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).enabled, 1);
-		}
-	}
-
-	/* a run on: cancel live, keep and flip greyed */
-	in = res_in(VIDOPTRES_RUNNING);
-	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_CANCEL, &in).enabled, 1);
-	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_CANCEL, &in).text, "stops the run; nothing changes");
-	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).enabled, 0);
-	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_KEEP, &in).text, "a run is on");
-	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).enabled, 1);
-	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_BACK, &in).text, "back to the run");
-
-	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_NCHOICES, &in).enabled, 0);
-	in = res_in(VIDOPTRES_MET);
-	T_EQ_STR(VidRules_OptimizeChoice(VIDOPTRES_NCHOICES, &in).text, "not an item of this screen");
-	T_EQ_STR(VidRules_OptimizeChoice(-1, &in).text, "not an item of this screen");
-	T_EQ_INT(VidRules_OptimizeChoice(VIDOPTRES_KEEP, NULL).enabled, 0);
-}
-
-/* TASK332: review opens the last run's result screen, also once its result is off B (a run ended, failed or cancelled) */
-TEST(vidrules_optimize_review_opens_the_last_result)
-{
-	vidopt_in_t in = opt_caps();
-
-	in.have_ended = 1;
-	T_EQ_INT(opt(VIDOPT_REVIEW, "metal", &in).enabled, 1);
-	T_EQ_STR(opt(VIDOPT_REVIEW, "metal", &in).text, "what the last run found; keep it there");
-	T_EQ_INT(opt(VIDOPT_SAVE, "metal", &in).enabled, 0);   /* there is no result to save */
-	in.running = 1;
-	T_EQ_INT(opt(VIDOPT_REVIEW, "metal", &in).enabled, 0);
-}
-
-/* TASK332: a choice row's value past its steps is shown as it is */
-TEST(vidrules_optimize_result_change_past_the_steps)
-{
-	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
-	char l[2][VIDOPTRES_LINELEN];
-	const int n = VidRules_PresetNum();
-	const int fx = row_of("r_metalfx");
-
-	T_REQUIRE(n <= RTPRESET_MAXROWS && fx >= 0);
-	for (int i = 0; i < n; i++)
-	{
-		b[i] = a[i] = "1";
-	}
-	b[fx] = "4";
-	a[fx] = "-1";
-	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 1);
-	T_EQ_STR(l[0], "MetalFX scaler: 4 -> -1");
-}
-
-/* TASK332 review: the MetalFX rows read as the Video options menu names them; a scale off its steps as a number */
-TEST(vidrules_optimize_result_video_menu_names)
-{
-	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
-	char l[2][VIDOPTRES_LINELEN];
-	const int n = VidRules_PresetNum();
-	const int fx = row_of("r_metalfx"), scale = row_of("r_metalfx_scale");
-
-	T_REQUIRE(n <= RTPRESET_MAXROWS && fx >= 0 && scale >= 0);
-	for (int i = 0; i < n; i++)
-	{
-		b[i] = a[i] = "1";
-	}
-	b[fx] = "3";
-	b[scale] = "0";
-	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 2);
-	T_EQ_STR(l[0], "MetalFX scaler: denoised -> spatial");
-	T_EQ_STR(l[1], "3D resolution: auto -> full");
-	b[scale] = "0.6";
-	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 2);
-	T_EQ_STR(l[1], "3D resolution: 0.60 -> full");
-	for (int i = 0; i < VidRules_NumScales(); i++)
-	{
-		T_CHECK(VidRules_ScaleName(i) != NULL);
-	}
-	T_CHECK(VidRules_ScaleName(VidRules_NumScales()) == NULL);
-	T_EQ_STR(VidRules_ScalerName(3), "denoised");
-	T_CHECK(VidRules_ScalerName(4) == NULL);
-}
-
-/* TASK332 review: a value too large for an int is shown as it is, not converted (undefined) */
-TEST(vidrules_optimize_result_huge_value)
-{
-	const char *b[RTPRESET_MAXROWS], *a[RTPRESET_MAXROWS];
-	char l[2][VIDOPTRES_LINELEN];
-	const int n = VidRules_PresetNum();
-	const int rays = row_of("r_rt_ao_rays");
-
-	T_REQUIRE(n <= RTPRESET_MAXROWS && rays >= 0);
-	for (int i = 0; i < n; i++)
-	{
-		b[i] = a[i] = "1";
-	}
-	b[rays] = "1e30";
-	a[rays] = "-1e30";
-	T_EQ_INT(VidRules_OptimizeChanges(b, a, n, l, 2), 1);
-	T_EQ_STR(l[0], "AO rays: 1e30 -> -1e30");
-}
-
-/* TASK332 review: a failed run that saved its closest result says so, with the preset's name */
-TEST(vidrules_optimize_result_text_failed_saved)
-{
-	char l[VIDOPTRES_LINES][VIDOPTRES_LINELEN];
-	vidoptres_in_t in = res_in(VIDOPTRES_FAILED);
-
-	in.why = "the time cap ended it";
-	in.saved = "optimized";
-	T_EQ_INT(res_text(&in, l), 4);
-	T_EQ_STR(l[1], "the time cap ended it");
-	T_EQ_STR(l[2], "the closest is saved as set optimized");
-	T_EQ_STR(l[3], "your settings are as they were");
-}
-
 /* TASK354: the graphics presets. The row of cvar, -1 when the table has none */
 static int
 gfx_row(const char *cvar)
@@ -2254,13 +1584,17 @@ TEST(vidrules_gfx_looks_are_in_order)
 		T_CHECK(now >= 0);
 		T_EQ_INT(k->metalfx, atof(k->scale) < 1 ? 2 : 0);
 		T_CHECK(atof(k->scale) >= 0.5 && atof(k->scale) <= 1);
-		T_CHECK(k->fixed >= 0 && k->fixed < k->ms);
-		T_CHECK(k->guess >= k->fixed && k->guess < k->ms && k->hdr > 0);
+		T_CHECK(k->now.fixed >= 0 && k->now.fixed < k->now.ms && k->now.hdr > 0);
+		T_CHECK(k->old.fixed >= 0 && k->old.fixed < k->old.ms && k->old.hdr > 0);
+		T_CHECK(k->guess >= k->old.fixed && k->guess < k->old.ms);
 		if (up)
 		{
 			const int was = rank[atoi(up->presentation)];
 
-			T_CHECK(now < was || (now == was && atof(k->scale) < atof(up->scale) && k->ms < up->ms));
+			T_CHECK(now < was || (now == was && atof(k->scale) < atof(up->scale) && k->old.ms < up->old.ms));
+			/* TASK434: each look takes less time than the one above it, but Enhanced at 3/4, whose scaler costs more than
+			   the smaller view saves */
+			T_EQ_INT(k->now.ms < up->now.ms, strcmp(k->presentation, "1") || strcmp(k->scale, "0.75"));
 		}
 	}
 	T_EQ_STR(VidRules_GfxLook(looks - 1)->presentation, "0");
@@ -2277,18 +1611,42 @@ gfx_look_text(int l)
 	return text;
 }
 
-/* the look of preset p on that GPU, at an output of w x h: by a speed, and by the table's own */
+/* the look of preset p on that GPU, at an output of w x h: by a measured speed, and by the table's own */
 static int
-gfx_fit_at(const char *gpu, float speed, int p, int w, int h)
+gfx_fit_at(const char *gpu, float measured, int p, int w, int h)
 {
-	return VidRules_GfxFit(p, speed, VidRules_GfxTraced(gpu), w, h, 1, VIDMFX_ALL);
+	return VidRules_GfxFit(p, gpu, measured, w, h, 1, VIDMFX_ALL);
 }
 
 static int
 gfx_fit(const char *gpu, int p, int w, int h)
 {
-	return gfx_fit_at(gpu, VidRules_GfxSpeed(gpu), p, w, h);
+	return gfx_fit_at(gpu, 0, p, w, h);
 }
+
+/* how long a look takes on a by the table, over what it takes on b: the least of all looks at the size of the table's times
+   and at a small one; and the most with sign -1 */
+static double
+gfx_slower(const char *a, const char *b, int sign)
+{
+	double least = HUGE_VAL;
+
+	for (int n = 0; n < 2 * gfx_num_looks(); n++)
+	{
+		const int w = (n & 1) ? 1280 : VIDGFX_REF_W, h = (n & 1) ? 720 : VIDGFX_REF_H;
+
+		least = fmin(least, sign * VidRules_GfxTime(n / 2, a, 0, w, h, 0) / VidRules_GfxTime(n / 2, b, 0, w, h, 0));
+	}
+	return sign * least;
+}
+
+static int
+gfx_same_speed(const char *a, const char *b)
+{
+	return gfx_slower(a, b, 1) == 1 && gfx_slower(a, b, -1) == 1;
+}
+
+#define GFX_M6_GPU "11 Apple M6"
 
 /* TASK404: r_gpu on an iPad Pro with M4 and on an iPhone 15 Pro Max: the name has " GPU" at its end there, which a Mac's
    has not */
@@ -2300,7 +1658,7 @@ gfx_fit(const char *gpu, int p, int w, int h)
 TEST(vidrules_gfx_fits_the_measured_gpu)
 {
 	static const struct { const char *gpu; int w, h; const char *look[VIDGFX_COUNT]; } rows[] = {
-		{ "11 Apple M6", 5120, 2880, { "0 1", "1 0.5", "1 1" } },
+		{ "11 Apple M6", 5120, 2880, { "0 1", "1 0.6667", "1 1" } },
 		{ "11 Apple M6", 2560, 1440, { "1 1", "1 1", "3 0.5" } },
 		{ "11 Another", 5120, 2880, { "0 1", "0 1", "0 1" } },
 		{ "11 Another", 2560, 1440, { "0 1", "0 1", "1 0.5" } },
@@ -2327,85 +1685,99 @@ TEST(vidrules_gfx_fits_the_measured_gpu)
 		}
 	}
 	/* the frame is not made yet: the size that was measured */
-	T_EQ_INT(VidRules_GfxFit(VIDGFX_QUALITY, 1, 1, 0, 0, 1, VIDMFX_ALL),
-		VidRules_GfxFit(VIDGFX_QUALITY, 1, 1, VIDGFX_REF_W, VIDGFX_REF_H, 1, VIDMFX_ALL));
+	T_EQ_INT(gfx_fit(GFX_M6_GPU, VIDGFX_QUALITY, 0, 0), gfx_fit(GFX_M6_GPU, VIDGFX_QUALITY, VIDGFX_REF_W, VIDGFX_REF_H));
 	T_EQ_INT(VidRules_GfxTarget(VIDGFX_PERFORMANCE), 120);
 	T_EQ_INT(VidRules_GfxTarget(VIDGFX_BALANCED), 60);
 	T_EQ_INT(VidRules_GfxTarget(VIDGFX_QUALITY), 30);
 
-	/* the name whole, and no GPU faster for being unknown; a guess is below 0 (FIX536) */
-	T_CHECK(VidRules_GfxSpeed("11 Apple M6") == 1.0f);
-	T_CHECK(VidRules_GfxSpeed("11 Apple M6 Pro") == VidRules_GfxSpeed("9 Another"));
-	T_CHECK(VidRules_GfxSpeed("7 Apple M1") == VidRules_GfxSpeed("8 Another") &&
-		VidRules_GfxSpeed("7 Apple M1 Ultra") == VidRules_GfxSpeed("8 Another"));
+	/* the name whole, and no GPU faster for being unknown */
+	T_CHECK(gfx_same_speed("11 Apple M6 Pro", "9 Another"));
+	T_CHECK(gfx_same_speed("7 Apple M1", "8 Another") && gfx_same_speed("7 Apple M1 Ultra", "8 Another"));
 	/* the iPad's M4 and a Mac's do not take each other's row (TASK404) */
-	T_CHECK(VidRules_GfxSpeed(GFX_IPAD_GPU) > 0.0f && !VidRules_GfxGuessed(GFX_IPAD_GPU));
-	T_CHECK(VidRules_GfxSpeed("9 Apple M4") == VidRules_GfxSpeed("9 Another") && VidRules_GfxGuessed("9 Apple M4"));
-	T_CHECK(VidRules_GfxTraced("9 Apple M4") == 1.0f && VidRules_GfxTraced(GFX_IPAD_GPU) < 1.0f);
-	T_CHECK(VidRules_GfxSpeed("9 Another") > -1.0f && VidRules_GfxSpeed("8 Another") > VidRules_GfxSpeed("9 Another"));
-	T_CHECK(VidRules_GfxSpeed("") == VidRules_GfxSpeed("8 Another") && VidRules_GfxSpeed("") < 0.0f);
-	T_CHECK(VidRules_GfxSpeed(NULL) == VidRules_GfxSpeed("") && VidRules_GfxSpeed("11") == VidRules_GfxSpeed("9 x"));
+	T_CHECK(!gfx_same_speed(GFX_IPAD_GPU, "9 Another") && !VidRules_GfxGuessed(GFX_IPAD_GPU));
+	T_CHECK(gfx_same_speed("9 Apple M4", "9 Another") && VidRules_GfxGuessed("9 Apple M4"));
+	/* the least is Stock's: three times 0.66 ms, its old time, over 0.71 */
+	T_CHECK(gfx_slower("9 Another", GFX_M6_GPU, 1) > 2.78 && gfx_slower("8 Another", "9 Another", 1) > 2);
+	T_CHECK(gfx_same_speed("", "8 Another") && gfx_same_speed(NULL, "") && gfx_same_speed("11", "9 x"));
 }
 
 /*
- * FIX536: what was measured on an Apple M6, full screen, demo1.dm2, the
- * median of three runs (docs/runbook/TASK374.md): the frames a second of
- * each look at the two sizes, 0 where nobody has measured, and with HDR at
- * the large one; and the GPU's time for a frame in "optimize speed".
- * The code's own copy is gfx_looks in vidrules.c.
+ * What was measured on an Apple M6, full screen, the median of three runs:
+ * the frames a second of each look in demo1 and in demo2 at the two sizes,
+ * and with HDR at the large one; 0 where nobody has measured. Enhanced and
+ * Stock are of TASK434 (commit 4ca6dd61b, docs/runbook/TASK434.md), Ray
+ * traced is of FIX536 (docs/runbook/TASK374.md). The code's own copy is gfx_looks
+ * in vidrules.c.
  */
 #define GFX_SMALL_W 2560
 #define GFX_SMALL_H 1440
-static const struct { const char *look; double large, small, hdr; } gfx_m6[] = {
-	{ "3 1", 2.5, 0, 0 },
-	{ "3 0.75", 4.4, 17.4, 0 },
-	{ "3 0.6667", 5.5, 0, 0 },
-	{ "3 0.5", 9.6, 36.8, 0 },
-	{ "1 1", 34.0, 131.8, 31.7 },
-	{ "1 0.75", 39.6, 0, 34.4 },
-	{ "1 0.6667", 46, 0, 0 },
-	{ "1 0.5", 65, 0, 0 },
-	{ "0 1", 1525, 0, 0 },
+static const struct { const char *look; double large[2], small[2], hdr[2]; } gfx_m6[] = {
+	{ "3 1", { 2.5, 0 }, { 0, 0 }, { 0, 0 } },
+	{ "3 0.75", { 4.4, 0 }, { 17.4, 0 }, { 0, 0 } },
+	{ "3 0.6667", { 5.5, 0 }, { 0, 0 }, { 0, 0 } },
+	{ "3 0.5", { 9.6, 0 }, { 36.8, 0 }, { 0, 0 } },
+	{ "1 1", { 60.5, 58.7 }, { 233.7, 226.4 }, { 53.1, 51.8 } },
+	{ "1 0.75", { 55.8, 55.3 }, { 0, 215.4 }, { 0, 48.0 } },
+	{ "1 0.6667", { 64.1, 63.4 }, { 0, 0 }, { 0, 0 } },
+	{ "1 0.5", { 84.2, 84.7 }, { 0, 327.1 }, { 0, 0 } },
+	{ "0 1", { 1522.1, 1411.9 }, { 0, 0 }, { 0, 0 } },
 };
+/* Enhanced at 1/2, the look of "measure speed": from the same rates, and the shortest and the longest time that it read itself */
 static const struct { int w, h; double ms; } gfx_m6_speed[] = {
-	{ 5120, 2880, 15.23 }, { 5120, 2880, 15.04 }, { 5120, 2880, 14.96 },
-	{ 5120, 2880, 14.95 }, { 5120, 2880, 15.01 }, { 5120, 2880, 15.53 },	/* the commit before */
-	{ GFX_SMALL_W, GFX_SMALL_H, 3.77 },
+	{ 5120, 2880, 1000 / 84.2 }, { 5120, 2880, 1000 / 84.7 }, { GFX_SMALL_W, GFX_SMALL_H, 1000 / 327.1 },
+	{ 5120, 2880, 11.90 }, { 5120, 2880, 12.01 }, { GFX_SMALL_W, GFX_SMALL_H, 3.00 }, { GFX_SMALL_W, GFX_SMALL_H, 3.04 },
 };
 
-/* FIX536: the speed that "optimize speed" works out on an M6 is about 1 at a small output as at a large one */
+/* the slower demo of those that were measured, 0 for none */
+static double
+gfx_slower_demo(const double fps[2])
+{
+	return (fps[0] > 0 && fps[1] > 0) ? fmin(fps[0], fps[1]) : fmax(fps[0], fps[1]);
+}
+
+/* FIX536: the speed that "measure speed" works out on an M6 is about 1 at a small output as at a large one */
 TEST(vidrules_gfx_speed_of_the_m6_is_one_at_both_sizes)
 {
 	for (int k = 0; k < (int)(sizeof(gfx_m6_speed) / sizeof(gfx_m6_speed[0])); k++)
 	{
 		const double v = VidRules_GfxMeasured(300, 300 * gfx_m6_speed[k].ms, gfx_m6_speed[k].w, gfx_m6_speed[k].h);
 
-		if (!(v > 0.85 && v < 1.2))
+		if (!(v > 0.98 && v < 1.02))
 		{
-			t_fail(__FILE__, __LINE__, "%dx%d, %.2f ms: a speed of %.2f", gfx_m6_speed[k].w, gfx_m6_speed[k].h, gfx_m6_speed[k].ms, v);
+			t_fail(__FILE__, __LINE__, "%dx%d, %.2f ms: a speed of %.3f", gfx_m6_speed[k].w, gfx_m6_speed[k].h, gfx_m6_speed[k].ms, v);
 		}
 	}
 }
 
-/* FIX536: the look of each preset on an M6, at both sizes, without a measured speed and with each that was measured at
-   that size, has a measured rate that meets the target; Quality with HDR on, where that was measured */
+/* FIX536, TASK434: the look of each preset on an M6, at both sizes, without a measured speed and with the text that is kept
+   of each one measured at that size, has a measured rate that meets the target in both demos; Quality with HDR on, where
+   that was measured */
 TEST(vidrules_gfx_presets_hold_their_rate_on_the_m6)
 {
+	static const char *const want[2][VIDGFX_COUNT] = { { "1 1", "1 1", "3 0.5" }, { "0 1", "1 0.6667", "1 1" } };
+
 	for (int k = 0; k < 2 * (int)(sizeof(gfx_m6_speed) / sizeof(gfx_m6_speed[0])); k++)
 	{
 		const int w = gfx_m6_speed[k / 2].w, h = gfx_m6_speed[k / 2].h, large = w == VIDGFX_REF_W;
-		const float speed = (k & 1) ? (float)VidRules_GfxMeasured(300, 300 * gfx_m6_speed[k / 2].ms, w, h) :
-			VidRules_GfxSpeed("11 Apple M6");
+		char text[VIDGFX_SPEED_LEN];
+		float speed = 0;
 
+		if (k & 1)
+		{
+			T_REQUIRE(VidRules_GfxSpeedText(VidRules_GfxMeasured(300, 300 * gfx_m6_speed[k / 2].ms, w, h), GFX_M6_GPU, text,
+				sizeof(text)));
+			speed = (float)VidRules_GfxSpeedKept(text, GFX_M6_GPU);
+			T_REQUIRE(speed > 0);
+		}
 		for (int p = 0; p < VIDGFX_COUNT; p++)
 		{
-			const int look = VidRules_GfxFit(p, speed, 1, w, h, 1, VIDMFX_ALL);
+			const int look = gfx_fit_at(GFX_M6_GPU, speed, p, w, h);
 			double fps;
 
+			T_EQ_STR(gfx_look_text(look), want[large][p]);
 			T_EQ_STR(gfx_look_text(look), gfx_m6[look].look);
-			/* a smaller output is never the slower one, so the large one's rate holds where there is no other */
-			fps = (large && p == VIDGFX_QUALITY) ? gfx_m6[look].hdr :
-				(large || gfx_m6[look].small <= 0) ? gfx_m6[look].large : gfx_m6[look].small;
+			fps = gfx_slower_demo((large && p == VIDGFX_QUALITY) ? gfx_m6[look].hdr : large ? gfx_m6[look].large :
+				gfx_m6[look].small);
 			if (fps < VidRules_GfxTarget(p))
 			{
 				t_fail(__FILE__, __LINE__, "%s at %dx%d, speed %.2f: look %s has %.1f fps for %d", VidRules_GfxName(p), w, h, speed,
@@ -2413,22 +1785,26 @@ TEST(vidrules_gfx_presets_hold_their_rate_on_the_m6)
 			}
 		}
 	}
+	/* and it is the best that does: at 5120x2880 both better sizes of Enhanced miss 60 in demo2, and the best Ray traced 30 */
+	T_CHECK(gfx_m6[4].large[1] < 60 && gfx_m6[5].large[1] < 60 && gfx_m6[7].large[0] < 120 && gfx_m6[3].large[0] < 30);
 }
 
-/* FIX536: the times that the fit goes by are the measured ones, at both sizes and with HDR, within 1 percent (0.7 for
-   Stock, whose time has two digits) */
+/* FIX536, TASK434: the times that the fit goes by on an M6 are the measured ones of the slower demo, at both sizes and with
+   HDR, within 1 percent (0.7 for Stock, whose time has two digits) */
 TEST(vidrules_gfx_times_are_the_measured_ones)
 {
 	T_EQ_INT(gfx_num_looks(), sizeof(gfx_m6) / sizeof(gfx_m6[0]));
 	for (int l = 0; l < gfx_num_looks(); l++)
 	{
-		const struct { double fps; int w, h, hdr; } at[] = { { gfx_m6[l].large, VIDGFX_REF_W, VIDGFX_REF_H, 0 },
-			{ gfx_m6[l].small, GFX_SMALL_W, GFX_SMALL_H, 0 }, { gfx_m6[l].hdr, VIDGFX_REF_W, VIDGFX_REF_H, 1 } };
+		const struct { double fps; int w, h, hdr; } at[] = { { gfx_slower_demo(gfx_m6[l].large), VIDGFX_REF_W, VIDGFX_REF_H, 0 },
+			{ gfx_slower_demo(gfx_m6[l].small), GFX_SMALL_W, GFX_SMALL_H, 0 },
+			{ gfx_slower_demo(gfx_m6[l].hdr), VIDGFX_REF_W, VIDGFX_REF_H, 1 } };
 
 		for (int k = 0; k < 3; k++)
 		{
-			const double ms = VidRules_GfxTime(l, 1, at[k].w, at[k].h, at[k].hdr);
+			const double ms = VidRules_GfxTime(l, GFX_M6_GPU, 0, at[k].w, at[k].h, at[k].hdr);
 
+			T_CHECK(ms == VidRules_GfxTime(l, GFX_M6_GPU, 1, at[k].w, at[k].h, at[k].hdr));
 			if (at[k].fps > 0 && fabs(ms * at[k].fps / 1000 - 1) > 0.01)
 			{
 				t_fail(__FILE__, __LINE__, "look %s at %dx%d, hdr %d: %.2f ms expected, %.2f measured", gfx_m6[l].look, at[k].w,
@@ -2446,7 +1822,8 @@ TEST(vidrules_gfx_times_are_the_measured_ones)
  * 15 Pro Max, one run each (docs/runbook/TASK404.md). Stock ran at the
  * display's own rate on those two, which says nothing of the GPU, so it is
  * left out. cool is Enhanced at 1/2 in the first minutes, which is what
- * "measure speed" times: the iPhone had 35.1 of 58.9 left after twenty.
+ * "measure speed" times: the iPhone had 35.1 of 58.9 left after twenty. All
+ * of them are of the engine before TASK417; nobody has timed one on them since.
  */
 typedef struct
 {
@@ -2462,7 +1839,7 @@ static const gfx_timed_t gfx_ipad = { GFX_IPAD_GPU, 2384, 1610, 4,
 static const gfx_timed_t gfx_iphone = { GFX_IPHONE_GPU, 2442, 1230, 4,
 	{ { "1 1", 18.2 }, { "1 0.75", 18.5 }, { "1 0.6667", 24.8 }, { "1 0.5", 35.1 } }, 0.5, 5.5, 58.9 };
 
-/* the speed that the presets go by after "measure speed" on that device, still cool */
+/* the speed that is kept after "measure speed" on that device, still cool, had it got no faster since it was timed */
 static float
 gfx_kept(const gfx_timed_t *t)
 {
@@ -2476,14 +1853,13 @@ gfx_kept(const gfx_timed_t *t)
 static void
 gfx_no_look_is_taken_for_faster(const gfx_timed_t *t)
 {
-	const float speed = VidRules_GfxSpeed(t->gpu);
 	int timed = 0;
 
-	T_REQUIRE(speed > 0);	/* measured, no guess */
+	T_REQUIRE(!VidRules_GfxGuessed(t->gpu));
 	for (int n = 0; n < gfx_num_looks() * t->timed; n++)
 	{
 		const int l = n / t->timed, k = n % t->timed;
-		const double ms = VidRules_GfxTime(l, speed, t->w, t->h, 0);
+		const double ms = VidRules_GfxTime(l, t->gpu, 0, t->w, t->h, 0);
 
 		if (strcmp(gfx_look_text(l), t->looks[k].look))
 		{
@@ -2499,7 +1875,7 @@ gfx_no_look_is_taken_for_faster(const gfx_timed_t *t)
 	T_EQ_INT(timed, t->timed);
 }
 
-/* at the size where t was timed each preset has, by that speed, a look that was timed and holds the target, Quality with the
+/* at the size where t was timed each preset has, by that measured speed or by the table with 0, a look that was timed and holds the target, Quality with the
    table's own allowance for HDR, which was not measured there; or Stock, the last answer. Returns how many are not Stock */
 static int
 gfx_presets_hold_their_rate(const gfx_timed_t *t, float speed)
@@ -2510,7 +1886,7 @@ gfx_presets_hold_their_rate(const gfx_timed_t *t, float speed)
 	{
 		const int l = gfx_fit_at(t->gpu, speed, p, t->w, t->h);
 		const double hdr = (p != VIDGFX_QUALITY) ? 0 :
-			VidRules_GfxTime(l, speed, t->w, t->h, 1) - VidRules_GfxTime(l, speed, t->w, t->h, 0);
+			VidRules_GfxTime(l, t->gpu, speed, t->w, t->h, 1) - VidRules_GfxTime(l, t->gpu, speed, t->w, t->h, 0);
 		double fps = 0;
 
 		if (l == gfx_num_looks() - 1)
@@ -2538,7 +1914,7 @@ static void
 gfx_ray_traced_holds_its_rate(const gfx_timed_t *t, double slower)
 {
 	const double pixel = slower * 1000 / t->traced / (t->scale * t->scale * t->w * t->h);
-	const float speeds[] = { VidRules_GfxSpeed(t->gpu), gfx_kept(t) };
+	const float speeds[] = { 0, gfx_kept(t) };
 	int traced = 0, slow = 0;
 
 	for (int n = 0; n < 2 * VIDGFX_COUNT * (7680 * 4320 / 1024); n++)
@@ -2547,7 +1923,8 @@ gfx_ray_traced_holds_its_rate(const gfx_timed_t *t, double slower)
 		const int p = n / 2 % VIDGFX_COUNT, w = 1024, h = n / 2 / VIDGFX_COUNT + 1;
 		const int l = gfx_fit_at(t->gpu, speed, p, w, h);
 		const vidgfx_look_t *k = VidRules_GfxLook(l);
-		const double hdr = (p != VIDGFX_QUALITY) ? 0 : VidRules_GfxTime(l, speed, w, h, 1) - VidRules_GfxTime(l, speed, w, h, 0);
+		const double hdr = (p != VIDGFX_QUALITY) ? 0 :
+			VidRules_GfxTime(l, t->gpu, speed, w, h, 1) - VidRules_GfxTime(l, t->gpu, speed, w, h, 0);
 
 		if (atoi(k->presentation) != VIDPRES_RTPRIMARY)
 		{
@@ -2568,7 +1945,7 @@ gfx_ray_traced_holds_its_rate(const gfx_timed_t *t, double slower)
 TEST(vidrules_gfx_presets_hold_their_rate_on_the_m1_max)
 {
 	gfx_no_look_is_taken_for_faster(&gfx_m1);
-	T_EQ_INT(gfx_presets_hold_their_rate(&gfx_m1, VidRules_GfxSpeed(gfx_m1.gpu)), 2);
+	T_EQ_INT(gfx_presets_hold_their_rate(&gfx_m1, 0), 2);
 	T_EQ_STR(gfx_look_text(gfx_fit(gfx_m1.gpu, VIDGFX_PERFORMANCE, gfx_m1.w, gfx_m1.h)), gfx_m1.looks[4].look);
 	T_CHECK(gfx_m1.looks[4].fps >= VidRules_GfxTarget(VIDGFX_PERFORMANCE));
 }
@@ -2582,28 +1959,53 @@ TEST(vidrules_gfx_ray_traced_holds_its_rate_on_the_m1_max)
 TEST(vidrules_gfx_presets_hold_their_rate_on_the_ipad)
 {
 	gfx_no_look_is_taken_for_faster(&gfx_ipad);
-	T_EQ_INT(gfx_presets_hold_their_rate(&gfx_ipad, VidRules_GfxSpeed(gfx_ipad.gpu)), 2);
+	T_EQ_INT(gfx_presets_hold_their_rate(&gfx_ipad, 0), 2);
 	gfx_ray_traced_holds_its_rate(&gfx_ipad, 1);
 	/* it kept its speed, so one that "measure speed" took counts whole */
-	T_CHECK(gfx_kept(&gfx_ipad) > VidRules_GfxSpeed(gfx_ipad.gpu));
+	T_CHECK(fabs(VidRules_GfxTime(VIDGFX_SPEED_LOOK, gfx_ipad.gpu, gfx_kept(&gfx_ipad), gfx_ipad.w, gfx_ipad.h, 0) -
+		1000 / gfx_ipad.cool) < 0.001);
 }
 
 /* TASK404: the iPhone, warm: no preset has a look that was measured below its target, by the table and by a speed that was
-   measured while the phone was cool, which alone would give Quality one of 24.8 frames a second. A lower speed counts as it
-   is. The Ray traced look was not timed warm: it is taken to lose what Enhanced at 1/2 lost */
+   measured while the phone was cool, which alone, as on a GPU that keeps its speed, would give Quality one of 18.2 frames a
+   second. The Ray traced look was not timed warm: it is taken to lose what Enhanced at 1/2 lost */
 TEST(vidrules_gfx_presets_hold_their_rate_on_the_warm_iphone)
 {
 	const gfx_timed_t *t = &gfx_iphone;
-	const float speed = VidRules_GfxSpeed(t->gpu), kept = gfx_kept(t);
-	const float cool = (float)VidRules_GfxMeasured(300, 300 * 1000 / t->cool, t->w, t->h);
+	const float kept = gfx_kept(t);
 
 	gfx_no_look_is_taken_for_faster(t);
-	T_EQ_STR(gfx_look_text(gfx_fit_at(t->gpu, cool, VIDGFX_QUALITY, t->w, t->h)), "1 0.6667");
-	T_CHECK(kept == speed);
-	T_EQ_INT(gfx_presets_hold_their_rate(t, speed), 0);
+	T_EQ_STR(gfx_look_text(gfx_fit_at("9 Another", kept, VIDGFX_QUALITY, t->w, t->h)), "1 1");
+	T_EQ_INT(gfx_presets_hold_their_rate(t, 0), 0);
 	T_EQ_INT(gfx_presets_hold_their_rate(t, kept), 0);
-	T_CHECK(VidRules_GfxSpeedKept("0.090000 v2 " GFX_IPHONE_GPU, GFX_IPHONE_GPU) == 0.09);
 	gfx_ray_traced_holds_its_rate(t, t->cool / t->looks[3].fps);
+}
+
+/* TASK434: on the iPhone a measured speed, a share of the M6's times now, makes no look faster than the table has it, by a
+   share of the times then: 31.7 ms for Enhanced at 1/2 at its size. Measured at 20 ms, or at 30, which is a speed of 0.083,
+   it has the table's time; at 40 ms, a speed of 0.063, its own. Nor has a preset a better look than the table's at any size */
+TEST(vidrules_gfx_a_measurement_makes_the_warm_iphone_no_faster)
+{
+	static const struct { double ms, want; } at[] = { { 17.0, 31.69 }, { 20, 31.69 }, { 30, 31.69 }, { 31.6, 31.69 },
+		{ 31.8, 31.8 }, { 40, 40 }, { 100, 100 } };
+	const int w = gfx_iphone.w, h = gfx_iphone.h;
+
+	for (int k = 0; k < (int)(sizeof(at) / sizeof(at[0])); k++)
+	{
+		const float v = (float)VidRules_GfxMeasured(300, 300 * at[k].ms, w, h);
+		const double ms = VidRules_GfxTime(VIDGFX_SPEED_LOOK, GFX_IPHONE_GPU, v, w, h, 0);
+
+		if (fabs(ms - at[k].want) > 0.02)
+		{
+			t_fail(__FILE__, __LINE__, "measured at %.1f ms, a speed of %.3f: %.2f ms for %.2f", at[k].ms, v, ms, at[k].want);
+		}
+		for (int n = 0; n < VIDGFX_COUNT * (7680 * 4320 / 16384); n++)
+		{
+			const int p = n % VIDGFX_COUNT, rows = n / VIDGFX_COUNT + 1;
+
+			T_CHECK(gfx_fit_at(GFX_IPHONE_GPU, v, p, 16384, rows) >= gfx_fit(GFX_IPHONE_GPU, p, 16384, rows));
+		}
+	}
 }
 
 /* the sizes that the fit is held at */
@@ -2644,15 +2046,15 @@ TEST(vidrules_gfx_a_guess_gives_no_heavier_look_than_before)
 }
 
 /* TASK401, TASK404: a GPU that has no row of its own keeps the looks that it had before the M1 Max, the iPad's M4 and the
-   A17 Pro got theirs: a smaller chip of the same family, a Mac's M4 and other chips of a phone or an iPad too. So do the M6
-   and the M1 Max. The index of the look at each size of gfx_sizes, three presets to a size; the last two rows are the two
+   A17 Pro got theirs: a smaller chip of the same family, a Mac's M4 and other chips of a phone or an iPad too. So does the
+   M1 Max. The M6 has the looks of TASK434. The index of the look at each size of gfx_sizes, three presets to a size; the last two rows are the two
    devices' own, to be read beside GFX_FROM_9, which they had */
 #define GFX_FROM_9 "880 880 884 885 886 887 888 888 888 888 888"
 #define GFX_BELOW_9 "888 888 888 888 888 888 888 888 888 888 888"
 TEST(vidrules_gfx_other_gpus_keep_their_looks)
 {
 	static const struct { const char *gpu, *looks; } rows[] = {
-		{ "11 Apple M6", "000 000 310 431 443 443 854 874 887 888 888" },
+		{ "11 Apple M6", "000 000 310 431 443 443 744 864 874 887 888" },
 		{ "10 Another", GFX_FROM_9 }, { "9 Another", GFX_FROM_9 }, { "8 Another", GFX_BELOW_9 }, { "7 Another", GFX_BELOW_9 },
 		{ "8 Apple M2 Max", GFX_BELOW_9 }, { "7 Apple M1 Ultra", GFX_BELOW_9 }, { "7 Apple M1 Pro", GFX_BELOW_9 },
 		{ "7 Apple M1", GFX_BELOW_9 }, { "7 Apple M1 Max", "000 100 443 544 644 744 885 888 888 888 888" },
@@ -2678,11 +2080,49 @@ TEST(vidrules_gfx_other_gpus_keep_their_looks)
 	}
 }
 
+/* TASK434: the M6's new times change no look of another GPU that goes by the table, at any size: its speed is a share of the
+   times of before, and nobody has timed it since. "<look>@<n>": from n x 1024 pixels on that look, up to 7680x4320, as the
+   code before TASK434 gave it (commit e0c761ceb) */
+TEST(vidrules_gfx_new_times_are_the_m6s_alone)
+{
+	static const struct { const char *gpu, *looks[VIDGFX_COUNT]; } rows[] = {
+		{ "7 Apple M1 Max", { "0@1 1@23 3@78 4@88 5@1955 6@2276 7@2658 8@3975",
+			"0@1 1@100 2@214 3@220 4@386 5@4058 6@4724 7@5518 8@7949",
+			"0@1 1@252 2@476 3@548 4@947 5@7708 6@8350 7@9543 8@12750" } },
+		{ GFX_IPAD_GPU, { "0@1 1@38 3@105 4@148 5@1337 6@1556 7@1817 8@2806",
+			"0@1 1@131 2@268 3@288 4@505 5@2821 6@3284 7@3836 8@5611",
+			"0@1 1@313 2@582 3@681 4@1177 5@5401 6@5851 7@6686 8@9001" } },
+		{ GFX_IPHONE_GPU, { "4@1 5@260 6@303 7@354 8@772",
+			"1@1 4@17 5@669 6@778 7@909 8@1543",
+			"0@1 1@30 3@89 4@110 5@1385 6@1500 7@1715 8@2475" } },
+		{ "9 Another", { "8@1", "8@1", "0@1 1@165 2@290 3@363 4@641 5@1635 6@2463 7@2953 8@4529" } },
+		{ "8 Another", { "8@1", "8@1", "8@1" } },
+	};
+
+	for (int k = 0; k < (int)(sizeof(rows) / sizeof(rows[0])) * VIDGFX_COUNT; k++)
+	{
+		char got[256] = "";
+		int was = -1;
+
+		for (int n = 1; n <= 7680 * 4320 / 1024; n++)
+		{
+			const int l = gfx_fit(rows[k / VIDGFX_COUNT].gpu, k % VIDGFX_COUNT, 1024, n);
+
+			if (l != was)
+			{
+				snprintf(got + strlen(got), sizeof(got) - strlen(got), "%s%d@%d", (was < 0) ? "" : " ", l, n);
+				was = l;
+			}
+		}
+		T_EQ_STR(got, rows[k / VIDGFX_COUNT].looks[k % VIDGFX_COUNT]);
+	}
+}
+
 /* TASK374: over every device, speed, size and preset: a look that the device runs, within the target or the last one,
    with no better one that is; more pixels, a slower GPU or a higher target never give a better look */
 TEST(vidrules_gfx_fit_is_monotone)
 {
-	static const float speeds[] = { 0.0f, 0.001f, 4.0f / 27.0f, 0.25f, 1.0f / 3.0f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 4.0f, 8.0f, 16.0f,
+	static const float speeds[] = { 0.0001f, 0.001f, 4.0f / 27.0f, 0.25f, 1.0f / 3.0f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 4.0f, 8.0f, 16.0f,
 		64.0f };
 	const int (*const sizes)[2] = gfx_sizes;
 	enum { SPEEDS = sizeof(speeds) / sizeof(speeds[0]), SIZES = sizeof(gfx_sizes) / sizeof(gfx_sizes[0]) };
@@ -2698,19 +2138,19 @@ TEST(vidrules_gfx_fit_is_monotone)
 		{
 			const int p = n % VIDGFX_COUNT, z = n / VIDGFX_COUNT % SIZES, v = n / VIDGFX_COUNT / SIZES;
 			const double most = 1000.0 / VidRules_GfxTarget(p);
-			const int l = fit[v][z][p] = VidRules_GfxFit(p, speeds[v], 1, sizes[z][0], sizes[z][1], avail, mask);
+			const int l = fit[v][z][p] = VidRules_GfxFit(p, GFX_M6_GPU, speeds[v], sizes[z][0], sizes[z][1], avail, mask);
 
 			T_REQUIRE(l >= 0 && l < looks);
 			seen |= 1u << l;
 			/* Quality with HDR's time counted (FIX536) */
-			T_CHECK(l == looks - 1 || VidRules_GfxTime(l, speeds[v], sizes[z][0], sizes[z][1], p == VIDGFX_QUALITY) <= most);
+			T_CHECK(l == looks - 1 || VidRules_GfxTime(l, GFX_M6_GPU, speeds[v], sizes[z][0], sizes[z][1], p == VIDGFX_QUALITY) <= most);
 			for (int k = 0; k <= l; k++)
 			{
 				const int runs = VidRules_PresentationMode(atoi(VidRules_GfxLook(k)->presentation), "metal", avail, mask).enabled &&
 					(atof(VidRules_GfxLook(k)->scale) == 1 || atoi(VidRules_GfxValue(k, fx, mask, 0)));
 
 				T_CHECK((k == l) ? runs : !runs ||
-					VidRules_GfxTime(k, speeds[v], sizes[z][0], sizes[z][1], p == VIDGFX_QUALITY) > most);
+					VidRules_GfxTime(k, GFX_M6_GPU, speeds[v], sizes[z][0], sizes[z][1], p == VIDGFX_QUALITY) > most);
 			}
 			/* the presets go from the highest target down */
 			T_CHECK(p == 0 || VidRules_GfxTarget(p) < VidRules_GfxTarget(p - 1));
@@ -2720,7 +2160,9 @@ TEST(vidrules_gfx_fit_is_monotone)
 			T_CHECK(v == 0 || l <= fit[v - 1][z][p]);
 		}
 	}
-	T_EQ_INT(seen, (1 << looks) - 1);	/* no look is there for nothing */
+	/* no look is there for nothing; Enhanced at 3/4 is for the GPUs that go by the old times (TASK434) */
+	T_EQ_INT(seen, ((1 << looks) - 1) & ~(1 << 5));
+	T_EQ_STR(gfx_look_text(5), "1 0.75");
 }
 
 /* the item's note names the target, and what the device lacks for a better look; nothing is greyed but off Metal */
@@ -3020,12 +2462,13 @@ TEST(vidrules_gfx_saved_values_round_trip)
 TEST(vidrules_gfx_speed_of_a_measurement)
 {
 	const vidgfx_look_t *l = VidRules_GfxLook(VIDGFX_SPEED_LOOK);
-	const double ms = VidRules_GfxTime(VIDGFX_SPEED_LOOK, 1, VIDGFX_REF_W, VIDGFX_REF_H, 0);
+	const double ms = VidRules_GfxTime(VIDGFX_SPEED_LOOK, GFX_M6_GPU, 1, VIDGFX_REF_W, VIDGFX_REF_H, 0);
 
 	T_CHECK(l && !strcmp(l->presentation, "1") && !strcmp(l->scale, "0.5") && l->metalfx == 2);
 	/* the table's own time is the table's own speed, at any size */
 	T_CHECK(fabs(VidRules_GfxMeasured(300, 300 * ms, VIDGFX_REF_W, VIDGFX_REF_H) - 1.0) < 1e-9);
-	T_CHECK(fabs(VidRules_GfxMeasured(20, 20 * VidRules_GfxTime(VIDGFX_SPEED_LOOK, 0.25f, 1206, 2622, 0), 1206, 2622) - 0.25) < 1e-9);
+	T_CHECK(fabs(VidRules_GfxMeasured(20, 20 * VidRules_GfxTime(VIDGFX_SPEED_LOOK, GFX_M6_GPU, 0.25f, 1206, 2622, 0), 1206, 2622) -
+		0.25) < 1e-9);
 	/* the fewest frames, and the slowest and the fastest that count */
 	T_CHECK(VidRules_GfxMeasured(VIDGFX_SPEED_FRAMES - 1, 19 * ms, VIDGFX_REF_W, VIDGFX_REF_H) == 0.0);
 	T_CHECK(VidRules_GfxMeasured(0, 1, VIDGFX_REF_W, VIDGFX_REF_H) == 0.0);
@@ -3042,22 +2485,22 @@ TEST(vidrules_gfx_speed_of_a_measurement)
 /* TASK374: the measured speed as it is kept: this GPU's alone, and a number that a GPU can have */
 TEST(vidrules_gfx_speed_is_kept_for_its_gpu)
 {
-	static const char *const none[] = { "", " ", "0.5", "0.5 ", "0.5 v2", "0.5 v2 ", " 0.5 v2 9 Apple A19",
-		"0.5  v2 9 Apple A19", "0.5 v2  9 Apple A19", "0.5 v2 9 Apple A19 ", "0.5 v2 9 Apple A19 Pro", "0.5 v2 9 Apple A1",
-		"0.5 v2 8 Apple A19", "-0.5 v2 9 Apple A19", "+0.5 v2 9 Apple A19", "nan v2 9 Apple A19", "inf v2 9 Apple A19",
-		"0x1 v2 9 Apple A19", "1e0 v2 9 Apple A19", "0 v2 9 Apple A19", "0.0156 v2 9 Apple A19", "64.1 v2 9 Apple A19",
-		"1.2.3 v2 9 Apple A19", ". v2 9 Apple A19", "99999999999999999999999999 v2 9 Apple A19",
-		"0.50000000000000000 v2 9 Apple A19", "v2 9 Apple A19",
+	static const char *const none[] = { "", " ", "0.5", "0.5 ", "0.5 v3", "0.5 v3 ", " 0.5 v3 9 Apple A19",
+		"0.5  v3 9 Apple A19", "0.5 v3  9 Apple A19", "0.5 v3 9 Apple A19 ", "0.5 v3 9 Apple A19 Pro", "0.5 v3 9 Apple A1",
+		"0.5 v3 8 Apple A19", "-0.5 v3 9 Apple A19", "+0.5 v3 9 Apple A19", "nan v3 9 Apple A19", "inf v3 9 Apple A19",
+		"0x1 v3 9 Apple A19", "1e0 v3 9 Apple A19", "0 v3 9 Apple A19", "0.0156 v3 9 Apple A19", "64.1 v3 9 Apple A19",
+		"1.2.3 v3 9 Apple A19", ". v3 9 Apple A19", "99999999999999999999999999 v3 9 Apple A19",
+		"0.50000000000000000 v3 9 Apple A19", "v3 9 Apple A19",
 		/* FIX536: an older build's, and another mark */
-		"0.432100 9 Apple A19", "0.5 v1 9 Apple A19", "0.5 v3 9 Apple A19", "0.5 v29 Apple A19", "0.5 V2 9 Apple A19" };
+		"0.432100 9 Apple A19", "0.5 v1 9 Apple A19", "0.5 v2 9 Apple A19", "0.5 v4 9 Apple A19", "0.5 v39 Apple A19", "0.5 V3 9 Apple A19" };
 	const char *gpu = "9 Apple A19";
 	char text[VIDGFX_SPEED_LEN], small[8], big[300];
 
 	T_CHECK(VidRules_GfxSpeedText(0.4321, gpu, text, sizeof(text)));
-	T_EQ_STR(text, "0.432100 v2 9 Apple A19");
+	T_EQ_STR(text, "0.432100 v3 9 Apple A19");
 	T_CHECK(fabs(VidRules_GfxSpeedKept(text, gpu) - 0.4321) < 1e-9);
-	T_CHECK(VidRules_GfxSpeedKept("64 v2 9 Apple A19", gpu) == 64.0 &&
-		VidRules_GfxSpeedKept("0.015625 v2 9 Apple A19", gpu) > 0.0);
+	T_CHECK(VidRules_GfxSpeedKept("64 v3 9 Apple A19", gpu) == 64.0 &&
+		VidRules_GfxSpeedKept("0.015625 v3 9 Apple A19", gpu) > 0.0);
 	for (int i = 0; i < (int)(sizeof(none) / sizeof(none[0])); i++)
 	{
 		T_CHECK(VidRules_GfxSpeedKept(none[i], gpu) == 0.0);
@@ -3069,7 +2512,7 @@ TEST(vidrules_gfx_speed_is_kept_for_its_gpu)
 		T_CHECK(VidRules_GfxSpeedText(64.0 - i * 1e-7, gpu, text, sizeof(text)) && VidRules_GfxSpeedKept(text, gpu) > 0.0);
 	}
 	T_CHECK(VidRules_GfxSpeedKept(NULL, gpu) == 0.0 && VidRules_GfxSpeedKept(text, NULL) == 0.0);
-	T_CHECK(VidRules_GfxSpeedKept("0.5 v2 ", "") == 0.0);
+	T_CHECK(VidRules_GfxSpeedKept("0.5 v3 ", "") == 0.0);
 	T_CHECK(!VidRules_GfxSpeedText(0.5, "", text, sizeof(text)) && !VidRules_GfxSpeedText(0.5, NULL, text, sizeof(text)));
 	T_CHECK(!VidRules_GfxSpeedText(0.5, "9 a\"b", text, sizeof(text)) && !VidRules_GfxSpeedText(0.5, "9 a\nb", text, sizeof(text)));
 	T_CHECK(!VidRules_GfxSpeedText(NAN, gpu, text, sizeof(text)) && !VidRules_GfxSpeedText(0, gpu, text, sizeof(text)));
@@ -3083,20 +2526,21 @@ TEST(vidrules_gfx_speed_is_kept_for_its_gpu)
 	T_EQ_INT(VidRules_GfxGuessed(""), 1);
 }
 
-/* FIX536: a speed that was kept by the table of before, 2.49 for an M6 at 2560x1440, is put aside: the presets go by what
-   is known of the GPU without it, and by the next measurement */
+/* FIX536, TASK434: a speed that was kept by a table of before, 2.49 for an M6 at 2560x1440 by the first and 1.02 by the
+   second, is put aside: the presets go by what is known of the GPU without it, and by the next measurement */
 TEST(vidrules_gfx_a_speed_of_the_old_table_is_put_aside)
 {
-	const char *old = "2.490000 11 Apple M6", *gpu = "11 Apple M6";
+	static const char *const old[] = { "2.490000 11 Apple M6", "1.020000 v2 11 Apple M6" };
+	const char *gpu = GFX_M6_GPU;
 	const vidgfx_look_t *l = VidRules_GfxLook(VIDGFX_SPEED_LOOK);
 	char text[VIDGFX_SPEED_LEN];
 
-	T_CHECK(VidRules_GfxSpeedKept(old, gpu) == 0.0);
-	T_CHECK(VidRules_GfxSpeedText(VidRules_GfxMeasured(300, 300 * 3.77, GFX_SMALL_W, GFX_SMALL_H), gpu, text, sizeof(text)));
-	T_CHECK(fabs(VidRules_GfxSpeedKept(text, gpu) - 1.02) < 0.01);
+	T_CHECK(VidRules_GfxSpeedKept(old[0], gpu) == 0.0 && VidRules_GfxSpeedKept(old[1], gpu) == 0.0);
+	T_CHECK(VidRules_GfxSpeedText(VidRules_GfxMeasured(300, 300 * 3.057, GFX_SMALL_W, GFX_SMALL_H), gpu, text, sizeof(text)));
+	T_CHECK(fabs(VidRules_GfxSpeedKept(text, gpu) - 1.00) < 0.01);
 	/* the mark stands for these two numbers: when one changes, so does the mark, here and in the documents */
-	T_EQ_STR(VIDGFX_SPEED_MARK, "v2");
-	T_CHECK(l->ms == 15.4 && l->fixed == 0.0);
+	T_EQ_STR(VIDGFX_SPEED_MARK, "v3");
+	T_CHECK(l->now.ms == 11.9 && l->now.fixed == 0.1);
 }
 
 /* TASK374: which preset has the look of another */
@@ -3118,10 +2562,10 @@ TEST(vidrules_gfx_presets_that_share_a_look)
 	T_EQ_INT(VidRules_GfxTwin(VIDGFX_CUSTOM, rows[4].looks), -1);
 }
 
-/* TASK374: how far a measurement on an M6 may be off before a preset there is another look (docs/runbook/TASK374.md) */
+/* TASK374: how far a measurement on an M6 may be off before a preset there is another look (docs/runbook/TASK434.md) */
 TEST(vidrules_gfx_speed_error_the_presets_bear)
 {
-	static const struct { int w, h; float low, high; } rows[] = { { 5120, 2880, 0.95f, 1.30f }, { 2560, 1440, 0.91f, 1.42f } };
+	static const struct { int w, h; float low, high; } rows[] = { { 5120, 2880, 0.95f, 1.01f }, { 2560, 1440, 0.85f, 1.42f } };
 
 	for (int k = 0; k < 2; k++)
 	{
@@ -3130,12 +2574,12 @@ TEST(vidrules_gfx_speed_error_the_presets_bear)
 
 		for (int p = 0; p < VIDGFX_COUNT; p++)
 		{
-			const int look = VidRules_GfxFit(p, 1, 1, w, h, 1, VIDMFX_ALL);
+			const int look = gfx_fit(GFX_M6_GPU, p, w, h);
 
-			T_EQ_INT(VidRules_GfxFit(p, rows[k].low, 1, w, h, 1, VIDMFX_ALL), look);
-			T_EQ_INT(VidRules_GfxFit(p, rows[k].high, 1, w, h, 1, VIDMFX_ALL), look);
-			moved_low |= VidRules_GfxFit(p, rows[k].low - 0.02f, 1, w, h, 1, VIDMFX_ALL) != look;
-			moved_high |= VidRules_GfxFit(p, rows[k].high + 0.02f, 1, w, h, 1, VIDMFX_ALL) != look;
+			T_EQ_INT(gfx_fit_at(GFX_M6_GPU, rows[k].low, p, w, h), look);
+			T_EQ_INT(gfx_fit_at(GFX_M6_GPU, rows[k].high, p, w, h), look);
+			moved_low |= gfx_fit_at(GFX_M6_GPU, rows[k].low - 0.02f, p, w, h) != look;
+			moved_high |= gfx_fit_at(GFX_M6_GPU, rows[k].high + 0.02f, p, w, h) != look;
 		}
 		T_CHECK(moved_low && moved_high);
 	}

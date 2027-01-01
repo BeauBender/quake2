@@ -32,7 +32,7 @@
 #include "header/upscale.h"
 #include "header/md5import.h"
 #include "input/header/input.h"
-#include "menu/header/optsearch.h"
+#include "menu/header/optimize.h"
 
 void CL_ForwardToServer_f(void);
 void CL_Changing_f(void);
@@ -1126,14 +1126,14 @@ CL_PinsReplay(void)
 }
 
 /*
- * The job seam (AR-08): the work that runs over many frames, the settings
- * optimizer (menu/optimize.c) and an upscale_textures run
+ * The job seam (AR-08): the work that runs over many frames, "optimize
+ * speed" (menu/optimize.c) and an upscale_textures run
  * (cl_upscale_cmd.c). The frame, a renderer restart (VID_CheckChanges) and
- * CL_Shutdown reach them through these two calls, the optimizer first. The
+ * CL_Shutdown reach them through these two calls, optimize.c first. The
  * seam keeps no state, so an error that jumps out of one job's tick leaves
  * the other's next tick as it was.
  *
- * The two points of a frame differ: the optimizer checks its time cap,
+ * The two points of a frame differ: optimize.c checks its time,
  * timedemo and the renderer in every connection state, drawn frame or not,
  * after the cheat check that may reset timedemo (TASK203); a run's files
  * are scaled before the draw, in a drawn frame only (TASK331).
@@ -1339,6 +1339,8 @@ CL_Init(void)
 
 	SCR_Init();
 
+	CL_MD5AutoBegin(); /* before the renderer registers r_md5 */
+
 	VID_Init();
 
 	/* pins_replay: the trace is checked against the loaded renderer */
@@ -1357,6 +1359,8 @@ CL_Init(void)
 	cls.disable_screen = true; /* don't draw yet */
 
 	CL_InitLocal();
+
+	CL_MD5AutoCopy(1000); /* there is a window, and no level yet */
 
 	Cbuf_Execute();
 

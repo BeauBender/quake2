@@ -241,6 +241,21 @@ extern rm_inset_t rm_place;
 void R_DrawWorld(const rm_view_t *view);
 /* gl1's R_DrawAlphaSurfaces: the translucent surfaces of the walk, blended, last to first */
 void R_DrawAlphaSurfaces(const rm_view_t *view);
+
+/* TASK425: whether the world drawn last has a light surface in view, those surfaces drawn again, and brush entities' while on is set */
+int R_GlowWorldAny(void);
+void R_GlowWorld(const rm_view_t *view);
+void R_GlowBrushes(int on);
+/* the translucent surfaces that R_DrawAlphaSurfaces drew last, again, as covers of the light behind them */
+void R_GlowAlphaSurfaces(const rm_view_t *view);
+
+/* rm_effects.c, TASK425: the sources of the bloom. R_GlowKeep between the view's opaque draws and its translucent ones, R_DrawGlow after the last */
+void R_GlowKeep(void);
+void R_DrawGlow(const rm_view_t *view);
+/* rm_main.c's, for them */
+float R_BloomStrength(const refdef_t *fd);
+void R_DrawEntity(const entity_t *currententity, int *depth_write);
+void R_PolyBlend(void);
 /* the surfaces of the last view R_DrawWorld skipped, by class, into s (metal_stats) */
 void RM_WorldSkips(rmb_stats_t *s);
 void RM_WorldSkipsClear(void);
@@ -256,6 +271,7 @@ int RM_SkyBox(int *texnums, float *rotate, float *axis);   /* TASK158: the water
 int RM_SkyMeans(float (*means)[3], int *have);   /* TASK56: each sky face's mean colour (image_t.mean), gl1's face order; 1 when every face has one */
 int RM_AddSkySurface(const rm_world_t *w, const msurface_t *fa);
 int RM_DrawSkyBox(const rm_view_t *view);
+int RM_GlowSkyBox(const rm_view_t *view);   /* TASK425: the sky again, darker, as a source of the bloom; the number of its faces drawn */
 int RM_SubdivideSurface(model_t *loadmodel, rm_world_t *w, msurface_t *fa);
 int RM_EmitWaterPolys(const rm_world_t *w, const msurface_t *fa);
 void RM_DynBegin(const rm_view_t *view, unsigned long *skips);
@@ -314,6 +330,7 @@ int R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel,
 #define RM_ALIAS_ALL 0
 #define RM_ALIAS_MODEL 1
 #define RM_ALIAS_SHADOW 2
+#define RM_ALIAS_GLOW 3         /* the model as the forward pass draws it, without its shadow: a source of the bloom (TASK425) */
 void R_AliasPassMode(int mode);
 /* TASK424: 1 when the entity is an alias model whose MD5 has a glow picture and the glow is drawn now (the look, r_md5_glow, its flags) */
 int R_AliasGlows(const entity_t *e);
@@ -342,6 +359,8 @@ int R_DrawNullModel(const entity_t *currententity, const rm_view_t *view, int de
 void R_InitParticles(void);
 void R_ParticleSquare(void);
 int R_DrawParticles(const rm_view_t *view);
+int R_GlowParticles(const rm_view_t *view);   /* TASK425: drawn again, those that give no light black */
+int R_GlowParticlesAny(void);
 void RM_ParticleSkips(rmb_stats_t *s);
 
 /* rm_misc.c */
@@ -370,6 +389,16 @@ float RM_Effect(const cvar_t *cv);
 int RM_FX_Denoiser(void);
 /* the presentation mode this device runs (RM_PRES_*, rm_rtgate.h), as RI_Init read it: the image uploads and the 3D view's size follow it (TASK185) */
 int RM_PresentationMode(void);
+
+/*
+ * rm_marksscene.c (TASK427): the shot marks. _Init registers r_marks and the command r_mark. _NewMap forgets
+ * the marks and, with r_marks on, makes the picture when it is not there yet. _Draw draws them as the last draw
+ * of a G-buffer view's raster before the resolve (none with r_marks 0, in Retro, or in a view of another path).
+ */
+void RM_Marks_Init(void);
+void RM_Marks_Shutdown(void);
+void RM_Marks_NewMap(void);
+void RM_Marks_Draw(const rm_view_t *view, const refdef_t *fd);
 /*
  * FIX245: fx (r_metalfx) as the first world view of the map just loaded will read it, in v, and that view's
  * rectangle, in out; 0 where the view cannot be told at the end of the registration. It leaves no state behind.
@@ -377,17 +406,5 @@ int RM_PresentationMode(void);
 int RM_PresFirstView(const cvar_t *fx, rm_viewport_t *out, float *v);
 const char *RM_EffectString(const cvar_t *cv);
 int RM_EffectOverlaid(const cvar_t *cv);
-
-/*
- * TASK203: one completed frame's GPU time of a traced effect, from the
- * pass's stats harvest, for the settings optimizer's cost hints
- * (metal_rt_cost, written by RI_EndFrame while optimize_state is 2, the
- * probe). Kept only then; ms below 0 (not measured) is not counted.
- */
-#define RM_COST_SHADOWS 0
-#define RM_COST_SUN 1
-#define RM_COST_AO 2
-#define RM_COST_WATER 3
-void RM_OptCost_Add(int effect, double ms);
 
 #endif /* RM_LOCAL_H */

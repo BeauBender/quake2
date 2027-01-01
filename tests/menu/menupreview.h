@@ -14,8 +14,7 @@
 
 static const char *const preview_pages[][4] = {
 	{ NULL }, { "HDR..." }, { "MetalFX..." }, { "fine textures..." }, { "advanced..." }, { "ray tracing..." },
-	{ "ray tracing...", "amounts..." }, { "advanced...", "optimizer..." },
-	{ "advanced...", "optimizer...", "see the result" }	/* the longest list of changes */
+	{ "ray tracing...", "amounts..." }
 };
 
 /* the Mac's have no pad. panel: where it is at the automatic menu size and the usual pad: at the left, down to the pad's
@@ -218,8 +217,6 @@ test_preview_places(void)
 	cls.state = ca_active;
 	cl.refresh_prepped = true;
 	video_real = true;
-	opt_views = true;
-	opt_view = (vidoptres_in_t){ .outcome = VIDOPTRES_MET, .target_ms = 16.7f, .start_ms = 30, .result_ms = 16, .nchanges = OPT_NCV };
 
 	for (size_t w = 0; w < ARRLEN(preview_glass); w++)
 	{
@@ -352,7 +349,7 @@ PreviewWaits(vidplat_t plat, const glass_t *g)
 	up_running = 0;
 	M_ForceMenuOff();
 	VID_MenuRestarted();
-	VideoSet("vid_gpu_speed", "1 v2 11 Apple M6");
+	VideoSet("vid_gpu_speed", "1 v3 11 Apple M6");
 	VideoSet("vid_preset_saved", "");
 	OpenVideoPage((const char *const[]){ NULL });
 	StepTo("Performance");
@@ -525,7 +522,6 @@ test_preview(void)
 	test_preview_words();
 	test_preview_without_a_game();
 	test_preview_left_alone();
-	opt_views = false;
 	VidRules_SetPlatform(VIDPLAT_MAC);
 	M_ForceMenuOff();
 	cls.state = state;

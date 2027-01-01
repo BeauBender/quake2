@@ -782,9 +782,9 @@ test_row_go_back(void)
 		OnGlass(&glasses[0]);
 		num_video_set = 0;
 		OpenVideoPage((const char *const[]){ NULL });
-		VideoSet("vid_gpu_speed", "1 v2 11 Apple M6");
+		VideoSet("vid_gpu_speed", "1 v3 11 Apple M6");
 		VideoSet("r_presentation", "0");
-		VideoSet("vid_preset_saved", "preset=1:effects:0.5 r_anisotropic=4 r_rt_sun=0");
+		VideoSet("vid_preset_saved", "preset=1:effects:0.6667 r_anisotropic=4 r_rt_sun=0");
 		VID_MenuRestarted();
 		M_ForceMenuOff();
 		OpenVideoPage((const char *const[]){ NULL });
@@ -955,7 +955,7 @@ test_textures_page(void)
 		VidRules_SetPlatform(plat);
 		video_real = true;
 		VideoSet("vid_gamma", "1");
-		VideoSet("vid_gpu_speed", "1 v2 11 Apple M6");
+		VideoSet("vid_gpu_speed", "1 v3 11 Apple M6");
 		OpenVideoPage((const char *const[]){ NULL });
 		VID_MenuRestarted();
 		page = M_GetActiveMenu();
@@ -1035,7 +1035,7 @@ test_row_stale_preset(void)
 		M_ForceMenuOff();
 		VID_MenuRestarted();
 		Video_Open();
-		VideoSet("vid_gpu_speed", "1 v2 11 Apple M6");
+		VideoSet("vid_gpu_speed", "1 v3 11 Apple M6");
 		VID_MenuRestarted();
 		m = M_GetActiveMenu();
 		i = ItemNamed("graphics preset");
@@ -1104,9 +1104,9 @@ EndsOpen(const char **way, int before)
 	if (before == ENDS_BY_HAND || before == ENDS_OWN)
 	{
 		/* "go back to" a preset, or to the player's own settings, with a value that the renderer reads as it starts */
-		VideoSet("vid_gpu_speed", "1 v2 11 Apple M6");
+		VideoSet("vid_gpu_speed", "1 v3 11 Apple M6");
 		VideoSet("r_presentation", "0");
-		VideoSet("vid_preset_saved", "preset=1:effects:0.5 r_md5=0");
+		VideoSet("vid_preset_saved", "preset=1:effects:0.6667 r_md5=0");
 
 		if (before == ENDS_BY_HAND)
 		{
@@ -1264,13 +1264,10 @@ test_every_row_that_ends_a_run(void)
 	CHECK(EndsSays("the renderer restarts when you leave"));
 	way[0] = NULL;
 
-	/* and with brightness moved on Video, the row of the page "MetalFX" that leaves every page */
+	/* and with brightness moved on Video, the row that leaves every page */
 	VidRules_SetPlatform(VIDPLAT_MAC);
-	way[0] = "MetalFX...";
 	EndsOpen((const char *[]){ NULL }, ENDS_BRIGHTNESS);
-	M_GetActiveMenu()->cursor = ItemNamed(way[0]);
-	M_Keydown(K_ENTER);
-	M_GetActiveMenu()->cursor = ItemNamed("fit 3D resolution");
+	M_GetActiveMenu()->cursor = ItemNamed("measure speed");
 	CHECK(EndsSays("this restarts and ends the run"));
 	M_Keydown(K_ENTER);
 	CHECK(EndsSays("the run: select again") && !restarts);

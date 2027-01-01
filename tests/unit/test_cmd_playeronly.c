@@ -28,7 +28,7 @@
 #include "../../src/client/header/upscale.h"
 #include "../../src/client/header/md5import.h"
 #include "../../src/client/menu/header/vidrules.h"
-#include "../../src/client/menu/header/optsearch.h"
+#include "../../src/client/menu/header/optimize.h"
 /* both headers name a client_state_t, of which this file uses client.h's */
 #define client_state_t sv_client_state_t
 #include "../../src/server/header/server.h"
@@ -309,6 +309,7 @@ static const struct
 	{ "cvar", "vid_gl3_taken", NULL, "vid_gl3_taken may not be set by the server.\n" },
 	{ "cvar", "r_hdr_headroom", NULL, "r_hdr_headroom may not be set by the server.\n" },
 	{ "cvar", "vid_gpu_speed", NULL, "vid_gpu_speed may not be set by the server.\n" },
+	{ "cvar", "cl_md5_given", NULL, "cl_md5_given may not be set by the server.\n" },
 	{ "cvar", "allow_download", NULL, "allow_download may not be set by the server.\n" },
 	{ "cvar", "allow_download_maps", NULL, "allow_download_maps may not be set by the server.\n" },
 	{ "cvar", "allow_download_models", NULL, "allow_download_models may not be set by the server.\n" },
@@ -564,6 +565,7 @@ static const struct
 	{ "r_gpu", "0", "1", 0 },
 	{ "r_hdr_headroom", "0", "1", 0 },
 	{ "vid_gpu_speed", "", "1", CVAR_ARCHIVE },
+	{ "cl_md5_given", "0", "1", CVAR_ARCHIVE },
 	{ "allow_download", "1", "0", CVAR_ARCHIVE },
 	{ "allow_download_maps", "1", "0", CVAR_ARCHIVE },
 	{ "allow_download_models", "1", "0", CVAR_ARCHIVE },
@@ -746,7 +748,7 @@ PO_CHILD(cmd_playeronly_kept_cvar_command_line)
 		"+set", "rcon_password", "7", "+set", "rcon_address", "7",
 		"+set", "r_metalfx_modes", "7", "+set", "r_rt_available", "7",
 		"+set", "r_gpu", "7", "+set", "r_hdr_headroom", "7",
-		"+set", "vid_gpu_speed", "7",
+		"+set", "vid_gpu_speed", "7", "+set", "cl_md5_given", "7",
 		"+set", "allow_download", "7", "+set", "allow_download_maps", "7",
 		"+set", "allow_download_models", "7",
 		"+set", "allow_download_players", "7",

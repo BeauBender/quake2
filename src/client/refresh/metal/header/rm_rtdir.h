@@ -147,6 +147,29 @@ typedef struct
  */
 long rm_rtdir_pack(const rm_rtl_lights_t *l, rm_rtdir_light_t *out, long cap, rm_rtdir_pack_t *why);
 
+/* ---- the lights by world cell (TASK414) ------------------------------------------------- */
+
+#define RM_RTDIR_GRID_CELL 64.0       /* a cell's edge in units, doubled until the grid is within the bounds below */
+#define RM_RTDIR_GRID_AXIS 256u       /* cells along one axis, at most */
+#define RM_RTDIR_GRID_CELLS 1048576UL /* cells in all, at most */
+#define RM_RTDIR_GRID_REFS 4194304UL  /* lights listed over all cells, at most */
+#define RM_RTDIR_GRID_BOUND 8192.0    /* the grid lies within this far of the origin on each axis; a point outside it reads every light */
+
+/*
+ * The n lights of l by world cell, in mtl_rtdir_math.h's layout: a cell
+ * lists, ascending, every light the kernel's test (mtl_rtdir_reach) can
+ * pass at a point that mtl_rtdir_grid_cell puts in it, and the cell after
+ * the last lists all n, so the kernel that walks a point's cell meets the
+ * lights that reach the point in the order of the whole buffer. A light's
+ * reach is its intensity (an emissive face's the square root of it) with a
+ * margin for the kernel's float arithmetic. Returns the words, malloc'ed,
+ * their count in *words; NULL without memory. n 0 is one empty cell.
+ */
+unsigned *rm_rtdir_grid_build(const rm_rtdir_light_t *l, long n, unsigned long *words);
+
+/* the cells the last rm_rtdir_grid_build tried against a light, over its passes: the bound of its work, for the host test */
+extern unsigned long rm_rtdir_grid_tested;
+
 /* ---- the emissive faces as area lights (TASK188 slice 2) ------------------------------- */
 
 /*
@@ -395,7 +418,7 @@ typedef struct
 	unsigned long long inrange; /* lights in range and facing, summed over those pixels (64-bit on the GPU too) */
 	unsigned long long rays;    /* shadow rays traced: one each candidate a pixel tries (0 under r_rt_direct_show 3) */
 	unsigned long long lit;     /* rays that reached their light */
-	unsigned long capped;       /* pixels past the bound (mtl_rtdir_capped): fewer lights seen than the cap, more in range */
+	unsigned long capped;       /* pixels past the bound (mtl_rtdir_capped): the walk went to its end, fewer lights seen than the cap, more in range */
 	unsigned long fit_lm;       /* the fit's sums and samples (rm_rtdir_fit) */
 	unsigned long fit_raw;
 	unsigned long fit_n;
@@ -471,10 +494,13 @@ int rm_rtdir_fit_enters(const float *lm);
 
 /*
  * The traced light at p (unit normal n), every style at 1, in the
- * lightmap's units, into out[3]: the kernel's rule (rm_rtdir_direct) on
- * the host, the MTL_RTDIR_MAX_RAYS strongest candidates traced strongest
- * first, the first MTL_RTDIR_MAX_TRACED that clear reaches summed, with
- * clear as the shadow ray. No dynamic light (none at map load) and no
+ * lightmap's units, into out[3], on the host: the MTL_RTDIR_MAX_RAYS
+ * strongest candidates traced strongest first, the first
+ * MTL_RTDIR_MAX_TRACED that clear reaches summed, with clear as the shadow
+ * ray. Two things are not the kernel's (rm_rtdir_direct, TASK419): the
+ * last lights do not fade out here (mtl_rtdir_weight), so the exposure is
+ * fitted to at most the kernel's limit more light than a pixel is written
+ * with, and a light is kept by its contribution before its colour. No dynamic light (none at map load) and no
  * own light (a fixture's faces take no sample). Its rays added to *rays.
  */
 void rm_rtdir_fit_light(const rm_rtdir_light_t *l, long n, const float *p, const float *nrm, rm_rtdir_clear_fn clear,
@@ -649,7 +675,7 @@ typedef struct
 	const rm_rtdir_dlight_t *dlights;           /* MTL_RTDIR_MAX_DLIGHTS, all of them bound */
 	__unsafe_unretained id<MTLTexture> vis;     /* the trace's visibility (RGBA8Unorm) */
 	__unsafe_unretained id<MTLTexture> atlas;   /* the bounce's lightmap array, or the empty array */
-	__unsafe_unretained id<MTLBuffer> lights, selftab, tile, brec;   /* selftab and brec nil when none was made */
+	__unsafe_unretained id<MTLBuffer> lights, grid, selftab, tile, brec;   /* selftab and brec nil when none was made */
 	/*
 	 * TASK191 slice 4: this view's accumulation, every texture nil when the
 	 * view accumulated nothing: the history and key it read (in) and wrote

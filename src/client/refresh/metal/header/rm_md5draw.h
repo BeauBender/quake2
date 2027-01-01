@@ -18,7 +18,8 @@
  * when the model loads.
  *
  * - RM_MD5_Load sets mod->md5, or leaves it NULL with one console line
- *   saying why; RM_MD5_Free frees it (Mod_Free); RM_MD5_Register finds
+ *   saying why, from the model and the filelen bytes of its file as they
+ *   were read, which say whether it is the original game's (FIX575); RM_MD5_Free frees it (Mod_Free); RM_MD5_Register finds
  *   its skins again for this registration (RI_RegisterModel).
  * - A view (RI_RenderFrame) starts with RM_MD5_View: the skinned frames of
  *   the views before it may go (rm_md5cache.h), and no entity is refused.
@@ -73,7 +74,7 @@ typedef struct
 extern cvar_t *r_md5;
 extern cvar_t *r_md5_glow;
 
-void RM_MD5_Load(model_t *mod);
+void RM_MD5_Load(model_t *mod, const void *file, int filelen);
 void RM_MD5_Free(struct rm_md5_s *md5);
 void RM_MD5_Register(struct rm_md5_s *md5);
 void RM_MD5_Map(void);

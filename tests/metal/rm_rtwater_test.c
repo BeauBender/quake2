@@ -257,6 +257,56 @@ test_turb(void)
 	CHECK(mtl_rtw_warp_index(1, INFINITY) == 0);
 
 	/*
+	 * FIX571: the guard is mtl_rtt_finite, an integer test of the bit
+	 * pattern, which no math mode of the shader compiler folds (x - x == 0
+	 * it took for true in relaxed). A NaN of either sign and of any
+	 * payload and both infinities are not finite; both zeros, the smallest
+	 * and the largest float of either sign are.
+	 */
+	{
+		static const unsigned notfin[] = { 0x7f800000u, 0xff800000u, 0x7fc00000u, 0xffc00000u, 0x7f800001u,
+			0xff800001u, 0x7fffffffu, 0xffffffffu };
+		static const unsigned fin[] = { 0u, 0x80000000u, 1u, 0x80000001u, 0x007fffffu, 0x00800000u, 0x3f800000u,
+			0xbf800000u, 0x42f6e979u, 0x7f7fffffu, 0xff7fffffu };
+		int bad = 0;
+
+		for (i = 0; i < (int)(sizeof(notfin) / sizeof(notfin[0])); i++)
+		{
+			float f;
+
+			memcpy(&f, &notfin[i], sizeof(f));
+			bad += mtl_rtt_finite(f) != 0;
+			bad += isfinite(f) != 0;
+			bad += mtl_rtw_warp_index(f, 1) != 0;
+			bad += mtl_rtw_warp_index(1, f) != 0;
+			bad += mtl_rtw_warp_index(f, f) != 0;
+		}
+
+		for (i = 0; i < (int)(sizeof(fin) / sizeof(fin[0])); i++)
+		{
+			float f;
+
+			memcpy(&f, &fin[i], sizeof(f));
+			bad += mtl_rtt_finite(f) != 1;
+			bad += isfinite(f) == 0;
+		}
+
+		CHECK(bad == 0);
+		CHECK(mtl_rtt_finite(0.0f) && mtl_rtt_finite(-0.0f) && mtl_rtt_finite(123.456f) && mtl_rtt_finite(-1e30f));
+		CHECK(!mtl_rtt_finite(NAN) && !mtl_rtt_finite(-NAN) && !mtl_rtt_finite(INFINITY) && !mtl_rtt_finite(-INFINITY));
+		CHECK(mtl_rtw_warp_index(INFINITY, 1) == 0);
+		CHECK(mtl_rtw_warp_index(-INFINITY, 1) == 0);
+		CHECK(mtl_rtw_warp_index(1, -INFINITY) == 0);
+		CHECK(mtl_rtw_warp_index(INFINITY, -INFINITY) == 0);
+		CHECK(mtl_rtw_warp_index(1, NAN) == 0);
+		/* and the ordinary values are as before: zero, and one step of the table (2 pi / 256 of time) */
+		CHECK(mtl_rtw_warp_index(0, 0) == 0);
+		CHECK(mtl_rtw_warp_index(-0.0f, -0.0f) == 0);
+		CHECK(mtl_rtw_warp_index(0, 1.5f / MTL_RTW_TURBSCALE) == 1);
+		CHECK(mtl_rtw_warp_index(8.0f, 0) == 40);
+	}
+
+	/*
 	 * The range guard (the value taken modulo 256 before the cast): at
 	 * |x| of 2^31 and beyond, where a float's cast to int is undefined in C
 	 * (a saturating 255 or 0 on arm64, flagged by UBSan), every float is a

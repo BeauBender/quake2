@@ -57,6 +57,7 @@ typedef struct msurface_s
 
 	struct msurface_s *texturechain;
 	struct msurface_s *lightmapchain;
+	struct msurface_s *glowchain;   /* the surfaces in view that give light (TASK425) */
 	int lmchain_frame;
 
 	mtexinfo_t *texinfo;

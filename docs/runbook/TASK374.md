@@ -6,7 +6,10 @@ highest with 60, Performance at the highest with 120. Before it a preset was
 one fixed column of values ([TASK354](TASK354.md)). Part 2 is the short
 measurement on the device that takes the place of the guessed speed
 ([below](#the-measurement)). FIX536 (#1662) put in the times measured at a
-second output size, and HDR's.
+second output size, and HDR's. TASK434 (#1822) timed *Enhanced* again after it got
+faster: **for an M6, and for a speed that was measured on a device, the times and
+the looks are those of [TASK434](TASK434.md)**. The ones below are what the other
+GPUs of the table and the guesses still go by, and Ray traced on an M6.
 
 ## What was built
 
@@ -15,7 +18,7 @@ All of it is in `src/client/menu/vidrules.c`, pure, but for the menu's calls.
 - `gfx_looks`: the looks, the best first, each with the time expected of a
   frame: every number that was measured is in this one table. `gfx_rows`: the cvars a preset sets, with the values that every look
   shares. `gfx_speeds`: the speed of a GPU as a share of the M6's.
-- `VidRules_GfxFit`: preset, speed, output size and capabilities in, look
+- `VidRules_GfxFit`: preset, GPU, measured speed, output size and capabilities in, look
   out: the first of the list that the device can run and whose time is within
   1000 / target ms. The last look is the answer when none is. Times only grow
   with the pixels and shrink with the speed, so more pixels, a slower GPU or a
@@ -92,8 +95,7 @@ default size already makes (`rm_fx_default_rows`: 1080 lines from family 9 on,
 a family is the features a GPU has (`supportsFamily:`), not how fast it is.
 
 With a guess, a small output keeps the larger part that does not shrink, 7.4 and
-6.6 ms (`guess` in `gfx_looks`; `VidRules_GfxSpeed` gives a guess a sign, a
-speed below 0). With the M6's parts a guess of a third would have given Balanced
+6.6 ms (`guess` in `gfx_looks`). With the M6's parts a guess of a third would have given Balanced
 Enhanced in place of Stock from 2560x1440 down, on GPUs that nobody has timed.
 Enhanced at full size keeps 8.5, since its time fell from 39.4, which was on a
 line, to the 29.4 measured: with 7.4 Quality would have taken it at 1920x1080,
@@ -107,7 +109,7 @@ HDR's time does not fit, Quality has a lighter one: Enhanced at 1/2 in place of
 
 | GPU, output | Performance | Balanced | Quality |
 | --- | --- | --- | --- |
-| M6, 5120x2880 | Stock, full | Enhanced, 1/2 | Enhanced, full |
+| M6, 5120x2880 | Stock, full | Enhanced, 1/2 until TASK434, 2/3 now | Enhanced, full |
 | M6, 2560x1440 | Enhanced, full | Enhanced, full | Ray traced, 1/2 |
 | not measured, family 9 on, 5120x2880 | Stock, full | Stock, full | Stock, full |
 | not measured, family 9 on, 2560x1440 | Stock, full | Stock, full | Enhanced, 1/2 |
@@ -117,7 +119,7 @@ HDR's time does not fit, Quality has a lighter one: Enhanced at 1/2 in place of
 `vidrules_gfx_fits_the_measured_gpu` holds these. On the M6 they are the same
 with the speed that `optimize speed` measures at that size, and
 `vidrules_gfx_presets_hold_their_rate_on_the_m6` holds each of the six against
-the measured rate: 1525, 65 and 31.7 (with HDR) at 5120x2880, 131.8, 131.8 and
+the measured rate, which before TASK434 was: 1525, 65 and 31.7 (with HDR) at 5120x2880, 131.8, 131.8 and
 36.8 at 2560x1440. The last is without HDR; with it 28.1 ms are expected, 35 frames a
 second, not measured.
 
@@ -137,7 +139,8 @@ second, not measured.
 - **The sizes are the menu's own** (1/2, 2/3, 3/4, full), so a preset's size
   has a name on the MetalFX scale item.
 - **No headroom.** A look is taken when its average is within the target.
-  Balanced on the M6 at 5120x2880 has 65 for 60. Of the two sizes that were
+  Balanced on the M6 at 5120x2880 had 65 for 60 (63.4 since TASK434, where the
+  rates of this paragraph have changed). Of the two sizes that were
   measured the tightest is Quality on the M6 at 5120x2880 with HDR, Enhanced at
   full size: 31.7 for 30, 31.5 of the 33.3 ms, and an average, where the owner's
   word is "at least 30". Before FIX536 it was Enhanced at 3/4, 34.4 with HDR.
@@ -157,10 +160,10 @@ second, not measured.
 ## The measurement
 
 `optimize speed`, behind "measure this device" of "preset actions...". Its
-result is `vid_gpu_speed`, `<speed> v2 <r_gpu>`, which `GfxLookFor` takes before
+result is `vid_gpu_speed`, `<speed> v3 <r_gpu>` (`v2` until TASK434), which `GfxLookFor` takes before
 the guess when the name is this GPU's.
 
-**A speed of before FIX536** has no `v2`. It was worked out by the old part that
+**A speed of before FIX536** has no mark. It was worked out by the old part that
 does not shrink, and is up to 2.5 times too high at a small output. The text
 does not say at which size it was taken, so it cannot be worked out anew: it is
 put aside, as another GPU's is. The presets go by the M6's times or by the guess
@@ -277,7 +280,8 @@ The first 60 frames (3 seconds at most) are left out, then up to 300 count;
 under 20, or a speed outside 1/64 to 64, is no result. Every speed that is
 reported is read back: six digits hold 1/64 whole.
 
-**How wrong one number is.** The M6's own rates through it:
+**How wrong one number is.** The M6's own rates through it, before TASK434, which
+has the limits of now:
 
 - Measured on the M6: 15.23, 15.04 and 14.96 ms at 5120x2880, so 1.01, 1.02 and
   1.03; 3.77 ms at 2560x1440, once, so 1.02. On the commit before (6360f9bfd)
@@ -397,7 +401,7 @@ in `tests/unit/test_cvar_source.c`; the item in
 
 `mir_cap` in `tests/check-ref-metal.sh` (the menu's copies of renderer rules)
 went from 27 to 29: `VidRules_GfxTime` and `VidRules_GfxFit` take a float, the
-speed of the GPU from the menu's own table. They read no cvar of the
+speed that was measured on the GPU. They read no cvar of the
 renderer's and copy no rule of it, so both are exempt with that reason.
 
 ## Not measured

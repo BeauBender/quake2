@@ -25,7 +25,7 @@ client's and ends the connection in a test that sets `stub_error_ends_connection
 saves the `config.cfg` of the one that is left, as in the client, FIX529), plus the client
 files `cl_conback.c`, `cl_download.c`, `cl_parse.c`, `cl_network.c`, `cl_entities.c`, `cl_prediction.c` (FIX232, tested in `tests/unit/test_cl_prediction.c`), `cl_input.c` (FIX236, tested in `tests/unit/test_cl_input.c`),
 `cl_screen.c`, the image loader `cl_image.c` (FIX562, for the `.tga` and `.pcx` skies of `tests/unit/test_upscale_cmd.c`), the texture upscaler's checks, decisions and file write `cl_upscale.c`, its run across frames `cl_upscale_run.c` (TASK331, tested in `tests/unit/test_upscale_run.c`), the re-release MD5 import `cl_md5import.c` (TASK269, tested in `tests/unit/test_md5import.c`), the cinematic still's size checks `cl_cinsize.c` (tested in `tests/unit/test_cl_cinsize.c`, which also includes `cl_cin.c` whole for the frame a cinematic draws, FIX432), the sound frontend `sound/sound.c`, the WAV header checks `sound/wave.c` and the window
-code's SDL-free part `vid/glimp_hidpi.c`, the video menu's rules `menu/vidrules.c` (`tests/unit/test_vidrules.c` includes the Metal renderer's pure `rm_metalfx.c` whole, FIX439), the performance display's rule `perfdisplay.c` (TASK343, tested in `tests/unit/test_perfdisplay.c`), the optimizer's in-run text `menu/optdisplay.c`, the settings optimizer `menu/optimize.c`, its search `menu/optsearch.c` and the ray-tracing presets with their A/B side `menu/rtpreset.c` (tested in `tests/unit/test_optimize.c`, `tests/unit/test_optsearch.c` and `tests/unit/test_rtpreset.c`), the input gate `input/ingate.c` (FIX48, tested in `tests/unit/test_ingate.c`), the touch controls `input/touch.c` (tested in `tests/unit/test_touch.c`), the controller's default mapping `input/padmap.c` (TASK333, tested in `tests/unit/test_padmap.c`), the keyboard presets `input/keypreset.c` (TASK337, tested in `tests/unit/test_keypreset.c`, which also reads the three key tables of `doc/020_installation.md` and compares them with both files, TASK345), the pointer's rules `input/pointer.c` (FIX374, tested in `tests/unit/test_hidpi.c`), the key bindings and who wrote them `keybind.c` (FIX156, tested in `tests/unit/test_keybind.c`), the effects `cl_effects.c`, `cl_lights.c`, `cl_particles.c` and `cl_tempentities.c` (FIX104, included whole in `tests/unit/test_cl_time.c`), `cl_console.c` and `cl_main.c` for `condump` and `record` (TASK301, included whole in `tests/unit/stub_client_cmds.c`, tested in `tests/unit/test_mkdir_nonfatal.c`) and the console's background (FIX432, tested in `tests/unit/test_cl_screen.c`) (see "Client stubs" below),
+code's SDL-free part `vid/glimp_hidpi.c`, the video menu's rules `menu/vidrules.c` (`tests/unit/test_vidrules.c` includes the Metal renderer's pure `rm_metalfx.c` whole, FIX439), the performance display's rule `perfdisplay.c` (TASK343, tested in `tests/unit/test_perfdisplay.c`), "measure speed" `menu/optimize.c` and the ray-tracing presets with their A/B side `menu/rtpreset.c` (tested in `tests/unit/test_optimize.c` and `tests/unit/test_rtpreset.c`), the input gate `input/ingate.c` (FIX48, tested in `tests/unit/test_ingate.c`), the touch controls `input/touch.c` (tested in `tests/unit/test_touch.c`), the controller's default mapping `input/padmap.c` (TASK333, tested in `tests/unit/test_padmap.c`), the keyboard presets `input/keypreset.c` (TASK337, tested in `tests/unit/test_keypreset.c`, which also reads the three key tables of `doc/020_installation.md` and compares them with both files, TASK345), the pointer's rules `input/pointer.c` (FIX374, tested in `tests/unit/test_hidpi.c`), the key bindings and who wrote them `keybind.c` (FIX156, tested in `tests/unit/test_keybind.c`), the effects `cl_effects.c`, `cl_lights.c`, `cl_particles.c` and `cl_tempentities.c` (FIX104, included whole in `tests/unit/test_cl_time.c`), `cl_console.c` and `cl_main.c` for `condump` and `record` (TASK301, included whole in `tests/unit/stub_client_cmds.c`, tested in `tests/unit/test_mkdir_nonfatal.c`) and the console's background (FIX432, tested in `tests/unit/test_cl_screen.c`) (see "Client stubs" below),
 the shared renderer files `src/client/refresh/files/surf.c` and
 `src/client/refresh/files/imgscale.c` (`scale2x`, `R_FloodFillSkin` and
 `R_Convert8to32`, shared by the client and the renderer and tested in
@@ -39,7 +39,13 @@ renderer's pure part of the MD5 models `src/client/refresh/metal/rm_md5pure.c`
 `tests/unit/test_rm_md5.c`; its load, `rm_md5.c`, is included whole by
 `tests/unit/test_rm_md5load.c`) and its cache of skinned frames
 `src/client/refresh/metal/rm_md5cache.c` (the C library alone, tested in
-`tests/unit/test_rm_md5cache.c`); and
+`tests/unit/test_rm_md5cache.c`), the pure part of its shot marks
+`src/client/refresh/metal/rm_marks.c` (TASK427, the C library alone, tested in
+`tests/unit/test_rm_marks.c`) and the client's side of them `src/client/cl_marks.c`
+(tested in `tests/unit/test_cl_marks.c` on a line through a map that the test
+answers itself, and from each temp entity through the real `CL_ParseTEnt` in a small
+map with a door); the marks in the scene, `rm_marksscene.c`, are included whole by
+`tests/unit/test_rm_marksscene.c`, with a fake `ri` and back end; and
 `tests/unit/test_imgsize.c` includes `src/client/refresh/files/pcx.c` and
 `wal.c` whole, with a fake `ri`, and tests the pure checks in `imgsize.h`; only
 `main()` is replaced by the
@@ -117,6 +123,15 @@ suite. So does a text that lands behind a commit whose push run did not pass,
 unless that run was cancelled or still going on its first attempt and a pull
 request tested the change. The nightly run always runs everything.
 
+### When the graphics of the Mac have stopped
+
+Before its first check the gate asks the graphics chip for one small result,
+and again when a check that draws has failed or runs for long. With no answer
+in 45 s it starts nothing more, ends with the status 3, and its last line says
+what to do: push all work first, then restart the Mac in the normal way, before
+its screen is woken. `gate_draws` in `scripts/test.sh` names the checks that draw
+(TASK413, [runbook](../docs/runbook/TASK413.md)).
+
 ### Before a review and the gate
 
 A lane runs `scripts/lane-checks.sh` first: the quick checks and the slow steps
@@ -183,7 +198,8 @@ The fields, in this order:
   not compile`, `skipped: tests/check-ref-metal.sh recorded nothing` or, for
   the short check, `not part of the short check`
   (docs/runbook/FIX438.md says when the others). The gate prints that line at its end,
-  too; the record holds it even when standard output is closed.
+  too; the record holds it even when standard output is closed. Where the
+  graphics of the Mac have stopped, the line that says so follows it.
 - `gate_jobs`, `bench_lock`: `GATE_JOBS` and `BENCH_LOCK` as the gate saw
   them, or `null` when unset.
 - `load_start`, `load_end`: the 1, 5 and 15-minute load averages
@@ -263,7 +279,9 @@ by a signal (its output is printed; a sanitizer report is in it on a bare
 `make ASAN=1 UBSAN=1 test`, and in a log file under
 `tests/check-unit-sanitizers.sh`, which prints it). A child ends where it
 fails: a `T_REQUIRE` or a `Com_Error(ERR_DROP)` that nothing in it catches
-never goes back into the runner (FIX468). `t_pin(name, text)` compares against a pin.
+never goes back into the runner (FIX468). `t_alone()` runs the calling test in
+a new process of the runner, for a state that no test before it may have
+touched, as "no map loaded yet" (FIX576). `t_pin(name, text)` compares against a pin.
 A new `test_*.c` file is picked up by the Makefile automatically.
 `tests/unit/level_server.c` is a server for one client of `tests/unit/test_download_dirs.c`: the real functions of `sv_user.c` and `sv_send.c` and a real netchan over the loopback, with a level and two files of its own (FIX267).
 `tests/unit/test_savegame.c` (FIX1, FIX450, FIX472, FIX488, FIX554) loads the game module that ships, as the
@@ -287,7 +305,7 @@ same product file and the link then fails on names defined twice, `TEST_PRIVATE`
 `Makefile` makes the names of one test's object its own.
 `tests/unit/test_menu_hold.c` (FIX533) is one: it includes `cl_screen.c`, `cl_view.c` and the Metal
 renderer's `rm_hold.c`, and counts the 3D scenes that are drawn behind an open menu.
-`tests/unit/test_con_notify.c` (FIX558) prints through the real `Com_VPrintf` into the real console (`stub_console_prints`) and reads the rows that `Con_DrawNotify` draws over the game (`stub_drawn`). It also changes the console's width under a line that has no end yet (FIX559).
+`tests/unit/test_con_notify.c` (FIX558) prints through the real `Com_VPrintf` into the real console (`stub_console_prints`) and reads the rows that `Con_DrawNotify` draws over the game (`stub_drawn`). It also changes the console's width under a line that has no end yet (FIX559), and presses the real keys of `cl_keyboard.c` in the chat line to read where its cursor is drawn (FIX567).
 `tests/unit/test_vid_start.c` (TASK382) takes `VID_CheckChanges` and `VID_NoRenderer` out of `vid.c` and ends the engine where Metal does not start; it runs the real `CL_Shutdown` of `cl_main.c` for what such an end leaves of the console's history.
 `tests/unit/test_engine_writes.c` (TASK379) takes the functions that limit a setting out of files that need SDL (`sdl.c`, `glimp_sdl3.c`) or that the suite has no client part of (`frame.c`), with `OGG_RecoverState` of `ogg.c`, and runs each in no line, in the player's and in a server's: whose the value is, the player's own one under it, and what `config.cfg` holds.
 `tests/unit/test_ogg.c` (TASK379) is another that includes a file whole, `ogg.c` with its decoder: it restarts the sound where the music's file does not open again, and plays short files of silence that it writes itself to their end, where another track follows and where none does. It also plays damaged files, which are passed over, and compares what music and films put into the queue of samples with the arithmetic of before (FIX540); that queue is the one of `sdl.c`, by way of `test_snd_driver.c`.

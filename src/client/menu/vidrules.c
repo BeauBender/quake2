@@ -22,7 +22,6 @@
 
 #include "../../common/header/common.h"
 #include "header/vidrules.h"
-#include "header/optsearch.h"
 #include "../refresh/metal/common/rm_ab_value.h"
 #include "../refresh/metal/common/rm_ao_reader.h"
 #include "../refresh/metal/common/rm_dn_reader.h"
@@ -545,145 +544,6 @@ VidRules_RTControl(int i)
 		return NULL;
 	}
 	return &rt_controls[i];
-}
-
-/* TASK204: the settings optimizer's screen */
-static const char *const opt_labels[VIDOPT_COUNT] = {
-	"3D resolution", "ray tracing", "HDR", "scaler", "denoised scaler", "all light",
-	"target", "set name", "run", "cancel", "see the result", "save the result"
-};
-
-int
-VidRules_OptimizeNum(void)
-{
-	return VIDOPT_COUNT;
-}
-
-const char *
-VidRules_OptimizeLabel(int item)
-{
-	return (item >= 0 && item < VIDOPT_COUNT) ? opt_labels[item] : NULL;
-}
-
-vidrule_t
-VidRules_Optimize(vidopt_t item, const char *renderer, const vidopt_in_t *in)
-{
-	const vidrule_t none = { 0, "no result yet: run the optimizer first" };
-	const vidrule_t busy = { 0, "a run is on: wait for it, or cancel it" };
-
-	if (item < 0 || item >= VIDOPT_COUNT || !in)
-	{
-		return (vidrule_t){ 0, "not an optimizer item" };
-	}
-	if (VidRules_Renderer(renderer) != VIDREF_METAL)
-	{
-		return (vidrule_t){ 0, "the optimizer needs the Metal renderer" };
-	}
-
-	switch (item)
-	{
-		case VIDOPT_RESOLUTION:
-			return (in->modemask & (VIDMFX_SPATIAL | VIDMFX_TEMPORAL | VIDMFX_DENOISED)) ?
-				(vidrule_t){ 1, "the 3D view's size under a scaler" } :
-				(vidrule_t){ 0, "no MetalFX scaler on this device" };
-		case VIDOPT_RT:
-			return in->rt_available ? (vidrule_t){ 1, "the ray-traced effects and their costs" } :
-				(vidrule_t){ 0, "no ray tracing on this device" };
-		case VIDOPT_HDR:
-			return in->hdr_why ? (vidrule_t){ 0, in->hdr_why } : (vidrule_t){ 1, "HDR on or off (r_hdr)" };
-		case VIDOPT_UPSCALE:
-			return (in->modemask & (VIDMFX_SPATIAL | VIDMFX_TEMPORAL)) ?
-				(vidrule_t){ 1, "MetalFX upscalers (r_metalfx 1 and 2)" } :
-				(vidrule_t){ 0, "no MetalFX upscaler on this device" };
-		case VIDOPT_DENOISE:
-			if (!in->rt_available)
-			{
-				return (vidrule_t){ 0, "no ray tracing on this device" };
-			}
-			return (in->modemask & VIDMFX_DENOISED) ?
-				(vidrule_t){ 1, "MetalFX denoised scaler (r_metalfx 3)" } :
-				(vidrule_t){ 0, "no denoised scaler on this device" };
-		case VIDOPT_PRESENTATION:
-			return in->pres_why ? (vidrule_t){ 0, in->pres_why } :
-				(vidrule_t){ 1, "reported only: a run never changes it" };
-		case VIDOPT_TARGET:
-			return (vidrule_t){ 1, "a frame rate (60) or a frame time (12ms)" };
-		case VIDOPT_NAME:
-			return (vidrule_t){ 1, "letters, digits, '_' and '-'" };
-		case VIDOPT_RUN:
-			if (in->running)
-			{
-				return (vidrule_t){ 0, "a run is on" };
-			}
-			if (in->target_err)
-			{
-				return (vidrule_t){ 0, in->target_err };
-			}
-			if (in->name_err)
-			{
-				return (vidrule_t){ 0, in->name_err };
-			}
-			return (vidrule_t){ 1, "ends the game; times your settings first" };
-		case VIDOPT_CANCEL:
-			return in->running ? (vidrule_t){ 1, "stops the run and changes nothing" } :
-				(vidrule_t){ 0, "no run is on" };
-		case VIDOPT_REVIEW:
-			if (in->running)
-			{
-				return busy;
-			}
-			return (in->have_result || in->have_ended) ? (vidrule_t){ 1, "what the last run found; keep it there" } : none;
-		case VIDOPT_SAVE:
-			if (in->running)
-			{
-				return busy;
-			}
-			if (!in->have_result)
-			{
-				return none;
-			}
-			return in->name_err ? (vidrule_t){ 0, in->name_err } :
-				(vidrule_t){ 1, "saves the result; your settings stay" };
-		default:
-			break;
-	}
-	return (vidrule_t){ 0, "not an optimizer item" };
-}
-
-int
-VidRules_OptimizeMove(int rank[VIDOPT_NPRI], int *n, int pri, int to)
-{
-	int k = 0;
-
-	if (pri < 0 || pri >= VIDOPT_NPRI || to < 0 || to > VIDOPT_NPRI || *n < 0 || *n > VIDOPT_NPRI)
-	{
-		return 0;
-	}
-
-	/* out of the ranked ones, the others in order */
-	for (int i = 0; i < *n; i++)
-	{
-		if (rank[i] != pri)
-		{
-			rank[k++] = rank[i];
-		}
-	}
-	*n = k;
-	if (to == VIDOPT_NPRI)
-	{
-		return 1;
-	}
-	if (to > k)
-	{
-		to = k;
-	}
-	for (int i = k; i > to; i--)
-	{
-		rank[i] = rank[i - 1];
-	}
-	rank[to] = pri;
-	*n = k + 1;
-	return 1;
 }
 
 /* the switches' labels, for "turn on <effect> first" */
@@ -1430,7 +1290,7 @@ static const vidrt_control_t rt_tune[] = {
 	{ "r_hdr", "HDR", "0", CVAR_ARCHIVE, -1, 0.0f, 1.0f, 1.0f, NULL, hdr_names, 0, VIDAT_ELSEWHERE, NULL },
 	{ "r_hdr_peak", "HDR peak", "4", CVAR_ARCHIVE, -1, VIDHDR_PEAK_MIN, VIDHDR_PEAK_MAX, VIDHDR_PEAK_STEP, "%.1f", NULL, 0,
 		VIDAT_ELSEWHERE, NULL },
-	/* TASK203: the 3D view's size under a scaler (the settings optimizer turns it) */
+	/* TASK203: the 3D view's size under a scaler */
 	{ "r_metalfx_scale", "3D resolution", "0", CVAR_ARCHIVE, -1, 0.0f, 1.0f, 0.05f, "%.2f", NULL, 0, VIDAT_ELSEWHERE, NULL },
 };
 
@@ -1667,323 +1527,6 @@ VidRules_Hdr(int item, const char *renderer, vidplat_t plat, float headroom, flo
 	return (vidrule_t){ 1, "brighter than white, where it can" };
 }
 
-/* TASK332: the optimizer's result screen */
-static const char *const optres_labels[VIDOPTRES_NCHOICES] = {
-	"keep the result", "flip before / after", "cancel the run", "go back"
-};
-
-/* TASK338: the player's settings, timed before the first trial, meet the target by the search's rule (optsearch.c's
-   Pass, stat <= target); none timed claims nothing */
-static int
-OptResYoursMeet(const vidoptres_in_t *in)
-{
-	return in->start_ms > 0 && OptSearch_Meets(in->start_ms, in->target_ms);
-}
-
-/* text from line *n on, wrapped at the last space that fits; *n is the next line after */
-static void
-OptResLine(char lines[VIDOPTRES_LINES][VIDOPTRES_LINELEN], int *n, const char *text)
-{
-	while (*n < VIDOPTRES_LINES && text && *text)
-	{
-		size_t len = strlen(text);
-
-		if (len >= VIDOPTRES_LINELEN)
-		{
-			len = VIDOPTRES_LINELEN - 1;
-			while (len > 0 && text[len] != ' ')
-			{
-				len--;
-			}
-			if (!len)
-			{
-				len = VIDOPTRES_LINELEN - 1;
-			}
-		}
-		memcpy(lines[*n], text, len);
-		lines[*n][len] = '\0';
-		(*n)++;
-		text += len;
-		while (*text == ' ')
-		{
-			text++;
-		}
-	}
-}
-
-int
-VidRules_OptimizeText(const vidoptres_in_t *in, char lines[VIDOPTRES_LINES][VIDOPTRES_LINELEN])
-{
-	char buf[160], stat[8];
-	int n = 0;
-
-	switch (in ? in->outcome : VIDOPTRES_NONE)
-	{
-		case VIDOPTRES_RUNNING:
-			/* as many lines in the play of the player's settings as in a trial, which pays the same for them */
-			if (in->trial > 0)
-			{
-				snprintf(buf, sizeof(buf), "optimizer: trial %d of at most %d", in->trial, in->rounds);
-			}
-			else if (in->yours)
-			{
-				snprintf(buf, sizeof(buf), "your settings, then at most %d trials", in->rounds);
-			}
-			else
-			{
-				snprintf(buf, sizeof(buf), "test run, yours, then up to %d trials",
-					in->rounds);
-			}
-			OptResLine(lines, &n, buf);
-			OptResLine(lines, &n, "to stop it: Esc, then cancel the run");
-			return n;
-		case VIDOPTRES_MET:
-		case VIDOPTRES_NOTMET:
-			if (in->stat > 0)
-			{
-				snprintf(stat, sizeof(stat), "p%d", in->stat);
-			}
-			else
-			{
-				snprintf(stat, sizeof(stat), "mean");
-			}
-			snprintf(buf, sizeof(buf), "target %.0f fps (%.1f ms, %s): %s", 1000.0f / in->target_ms, in->target_ms,
-				stat, (in->outcome == VIDOPTRES_MET) ? "met" : "not met");
-			OptResLine(lines, &n, buf);
-			if (in->start_ms > 0)
-			{
-				snprintf(buf, sizeof(buf), "before: %.1f ms (%.0f fps)%s", in->start_ms,
-					1000.0f / in->start_ms, OptResYoursMeet(in) ? ": meets it" : "");
-				OptResLine(lines, &n, buf);
-			}
-			snprintf(buf, sizeof(buf), "%s: %.1f ms (%.0f fps)", (in->outcome == VIDOPTRES_MET) ? "result" : "closest", in->result_ms,
-				(in->result_ms > 0) ? 1000.0f / in->result_ms : 0.0f);
-			OptResLine(lines, &n, buf);
-			if (in->kept)
-			{
-				OptResLine(lines, &n, "kept; undo: load set before-optimize");
-			}
-			else if (!in->nchanges)
-			{
-				OptResLine(lines, &n, "nothing to change: it is your settings");
-			}
-			else if (OptResYoursMeet(in))
-			{
-				snprintf(buf, sizeof(buf), "no change advised; in use: %s",
-					in->side ? "the result" : "yours");
-				OptResLine(lines, &n, buf);
-			}
-			else
-			{
-				snprintf(buf, sizeof(buf), "changes %d setting%s; in use: %s", in->nchanges,
-					(in->nchanges == 1) ? "" : "s", in->side ? "the result" : "yours");
-				OptResLine(lines, &n, buf);
-			}
-			return n;
-		case VIDOPTRES_FAILED:
-			OptResLine(lines, &n, "the run failed:");
-			OptResLine(lines, &n, in->why);
-			if (in->saved)
-			{
-				snprintf(buf, sizeof(buf), "the closest is saved as set %s", in->saved);
-				OptResLine(lines, &n, buf);
-			}
-			OptResLine(lines, &n, "your settings are as they were");
-			return n;
-		case VIDOPTRES_CANCELLED:
-			OptResLine(lines, &n, "the run was cancelled");
-			OptResLine(lines, &n, "your settings are as they were");
-			return n;
-		default:
-			OptResLine(lines, &n, "no run has ended yet");
-			return n;
-	}
-}
-
-/* a value read as a number, 0 when it is not one */
-static int
-OptResNumber(const char *v, float *f)
-{
-	char *end;
-
-	if (!v || !v[0])
-	{
-		return 0;
-	}
-	*f = strtof(v, &end);
-	return *end == '\0' && isfinite(*f);
-}
-
-/* a row's menu label; the scaler with MetalFX in its name, which its own page has in the title */
-static const char *
-OptResLabel(const vidrt_control_t *c)
-{
-	/* "reflection source: map surfaces -> picture only" is longer than the 40 letters of a small screen's line */
-	if (c && !strcmp(c->cvar, "r_rt_water_hits"))
-	{
-		return "reflection";
-	}
-	return !strcmp(c->cvar, "r_metalfx") ? "MetalFX scaler" : c->label;
-}
-
-/* a row's value as its menu shows it: on/off for a switch, the step's name for a choice, else its format; the
-   MetalFX in the names of the scaler and the scale, as in a row's label */
-static void
-OptResValue(const vidrt_control_t *c, const char *v, char *buf, size_t len)
-{
-	float f;
-	int count = 0;
-
-	if (!OptResNumber(v, &f))
-	{
-		snprintf(buf, len, "%s", v ? v : "");
-		return;
-	}
-	if (!strcmp(c->cvar, "r_metalfx_scale") && VidRules_ScaleIndex(f) < VidRules_NumScales())
-	{
-		snprintf(buf, len, "%s", VidRules_ScaleName(VidRules_ScaleIndex(f)));
-		return;
-	}
-	if (c->choices)
-	{
-		int i = -1;
-
-		while (c->choices[count])
-		{
-			count++;
-		}
-		/* the AO scale's steps are sizes (VidRules_AOScaleIndex); every other choice counts from its minimum */
-		if (!strcmp(c->cvar, "r_rt_ao_scale"))
-		{
-			i = VidRules_AOScaleIndex(f);
-		}
-		else if (f > c->min - 1.0f && f < c->min + (float)count)
-		{
-			/* range-checked first: a float out of int's range (a server may set 1e30) is undefined to convert */
-			i = (int)floorf(f - c->min + 0.5f);
-		}
-		if (i >= 0 && i < count)
-		{
-			const char *name = !strcmp(c->cvar, "r_metalfx") ? VidRules_ScalerName(i) : NULL;
-
-			snprintf(buf, len, "%s", name ? name : c->choices[i]);
-			return;
-		}
-	}
-	else if (c->effect < 0 && c->max == 0)
-	{
-		snprintf(buf, len, "%s", (f != 0) ? "on" : "off");
-		return;
-	}
-	else if (c->format)
-	{
-		snprintf(buf, len, c->format, f);
-		return;
-	}
-	snprintf(buf, len, "%s", v);
-}
-
-int
-VidRules_OptimizeChanges(const char *const *before, const char *const *after, int n,
-	char lines[][VIDOPTRES_LINELEN], int max)
-{
-	int count = 0;
-
-	for (int i = 0; i < n; i++)
-	{
-		const vidrt_control_t *c = PresetRow(i);
-		char b[RTPRESET_MAXVALUE], a[RTPRESET_MAXVALUE];
-		float fb, fa;
-
-		if (!c || !before[i] || !after[i])
-		{
-			continue;
-		}
-		if ((OptResNumber(before[i], &fb) && OptResNumber(after[i], &fa)) ? (fabsf(fb - fa) < 1e-4f) :
-			!strcmp(before[i], after[i]))
-		{
-			continue;
-		}
-		if (count < max)
-		{
-			OptResValue(c, before[i], b, sizeof(b));
-			OptResValue(c, after[i], a, sizeof(a));
-			snprintf(lines[count], VIDOPTRES_LINELEN, "%s: %s -> %s", OptResLabel(c), b, a);
-		}
-		count++;
-	}
-	return count;
-}
-
-const char *
-VidRules_OptimizeChoiceLabel(int choice)
-{
-	return (choice >= 0 && choice < VIDOPTRES_NCHOICES) ? optres_labels[choice] : NULL;
-}
-
-vidrule_t
-VidRules_OptimizeChoice(int choice, const vidoptres_in_t *in)
-{
-	const int result = in && (in->outcome == VIDOPTRES_MET || in->outcome == VIDOPTRES_NOTMET);
-
-	if (!in || choice < 0 || choice >= VIDOPTRES_NCHOICES)
-	{
-		return (vidrule_t){ 0, "not an item of this screen" };
-	}
-	switch (choice)
-	{
-		case VIDOPTRES_CANCEL:
-			return (in->outcome == VIDOPTRES_RUNNING) ? (vidrule_t){ 1, "stops the run; nothing changes" } :
-				(vidrule_t){ 0, "no run is on" };
-		case VIDOPTRES_BACK:
-			if (in->outcome == VIDOPTRES_RUNNING)
-			{
-				return (vidrule_t){ 1, "back to the run" };
-			}
-			return (result && !in->kept) ? (vidrule_t){ 1, "puts back the settings before the run" } :
-				(vidrule_t){ 1, "closes this screen" };
-		default:
-			break;
-	}
-	/* keep and flip */
-	if (in->outcome == VIDOPTRES_RUNNING)
-	{
-		return (vidrule_t){ 0, "a run is on" };
-	}
-	if (!result)
-	{
-		return (vidrule_t){ 0, "no result to keep" };
-	}
-	if (in->kept)
-	{
-		return (vidrule_t){ 0, "kept; undo: load set before-optimize" };
-	}
-	if (!in->nchanges)
-	{
-		return (vidrule_t){ 0, "nothing to change" };
-	}
-	return (choice == VIDOPTRES_KEEP) ? (vidrule_t){ 1, "makes the result your settings" } :
-		(vidrule_t){ 1, "only shows your settings or the result" };
-}
-
-int
-VidRules_OptimizeCursor(const vidoptres_in_t *in)
-{
-	/* TASK338: no change recommended, so not on keep */
-	if (in && (in->outcome == VIDOPTRES_MET || in->outcome == VIDOPTRES_NOTMET) && OptResYoursMeet(in))
-	{
-		return VIDOPTRES_BACK;
-	}
-	for (int i = 0; i < VIDOPTRES_NCHOICES; i++)
-	{
-		if (VidRules_OptimizeChoice(i, in).enabled)
-		{
-			return i;
-		}
-	}
-	return VIDOPTRES_BACK;
-}
-
 /*
  * The graphics presets (TASK354, TASK374, vidrules.h): the cvars a preset
  * sets. A value here is every preset's: upscaled textures (r_retexturing
@@ -2015,15 +1558,27 @@ static const vidgfx_row_t gfx_rows[VIDGFX_ROWS] = {
  * The looks, the best first, and the time of a frame of each, all measured
  * on one Apple M6, the GPU of speed 1: ms is the time at VIDGFX_REF_W x
  * VIDGFX_REF_H, fixed the part of it that does not shrink with the output,
- * and hdr what r_hdr 1 adds to ms. Every number that was measured for the
- * presets is here; docs/runbook/TASK374.md has the rates and their source.
+ * and hdr what r_hdr 1 adds to ms.
+ *
+ * There are two sets of times. "now" is what the presets go by on an M6, and
+ * with a speed that "measure speed" took on any GPU. Its rows of Enhanced
+ * and Stock are of commit 4ca6dd61b, the slower of demo1 and demo2
+ * (docs/runbook/TASK434.md).
+ * "old" is what the M6 had when the other GPUs of gfx_speeds were timed, by
+ * an engine in which Enhanced took longer: their speeds are shares of these
+ * times and say nothing about the new ones, so an old time stays until the
+ * GPUs that go by it are timed again. They are of demo1 alone and of commit
+ * 1ef35a729, but for Enhanced at 2/3 and 1/2, which are of eb4b281e5
+ * (1d13097ba in this history; docs/runbook/TASK374.md). Ray traced has one
+ * time in both, of eb4b281e5 at 5120x2880. It is faster by now, and waits for
+ * #1795 to be timed.
  *
  * fixed is worked out from the times at two outputs, small at a quarter of
- * the pixels of large: (4 * small - large) / 3 (FIX536). A row marked "no
- * small" has no time at the smaller output, and takes the largest fixed of
- * its presentation: a longer time, so the cautious side.
+ * the pixels of large: (4 * small - large) / 3 (FIX536), both of one demo. A
+ * row marked "no small" has no time at the smaller output, and takes the
+ * largest fixed of its presentation: a longer time, so the cautious side.
  *
- * guess stands for fixed on a GPU whose speed is a guess (below). No such
+ * guess stands for old.fixed on a GPU whose speed is a guess (below). No such
  * GPU was timed at any size, so it keeps the larger part that the line
  * through two render scales at one output once gave, and at full size as
  * much more as keeps a guess from a heavier look than it gave before ms
@@ -2031,6 +1586,10 @@ static const vidgfx_row_t gfx_rows[VIDGFX_ROWS] = {
  *
  * hdr is measured for Enhanced at full size and at 3/4; the others have the
  * cost of the one that is like them, with a scaler or without.
+ *
+ * Enhanced at 3/4 takes longer than at full size now: the scaler costs more
+ * than the smaller view saves. So the fit never gives it by the new times,
+ * and it is here for the GPUs that go by the old ones.
  *
  * The order, and that no look is drawn below 1/2 of the output's width, is
  * a judgement, for which no frames were compared; the owner's to change.
@@ -2041,16 +1600,16 @@ static const vidgfx_row_t gfx_rows[VIDGFX_ROWS] = {
  * (common/rm_pres_table.h), so the times hold.
  */
 static const vidgfx_look_t gfx_looks[] = {
-	/* presentation, scaler, scale, ms, fixed, guess, hdr */
-	{ "3", 0, "1",      400.0, 1.5, 6.6, 2.1 },	/* no small; ms with the temporal scaler on, which the look leaves off */
-	{ "3", 2, "0.75",   227.3, 0.9, 6.6, 3.8 },
-	{ "3", 2, "0.6667", 181.8, 1.5, 6.6, 3.8 },	/* no small */
-	{ "3", 2, "0.5",    104.2, 1.5, 6.6, 3.8 },
-	{ "1", 0, "1",       29.4, 0.3, 8.5, 2.1 },
-	{ "1", 2, "0.75",    25.3, 0.3, 7.4, 3.8 },	/* no small */
-	{ "1", 2, "0.6667",  21.7, 0.3, 7.4, 3.8 },	/* no small */
-	{ "1", 2, "0.5",     15.4, 0.0, 7.4, 3.8 },	/* fixed by the GPU's time in "optimize speed" */
-	{ "0", 0, "1",       0.66, 0.0, 0.0, 2.1 },	/* no small; it is the last answer whatever its time */
+	/* presentation, scaler, scale, now { ms, fixed, hdr }, old { ms, fixed, hdr }, guess */
+	{ "3", 0, "1",      { 400.0, 1.5, 2.1 }, { 400.0, 1.5, 2.1 }, 6.6 },	/* no small; ms with the temporal scaler on, which the look leaves off */
+	{ "3", 2, "0.75",   { 227.3, 0.9, 3.8 }, { 227.3, 0.9, 3.8 }, 6.6 },
+	{ "3", 2, "0.6667", { 181.8, 1.5, 3.8 }, { 181.8, 1.5, 3.8 }, 6.6 },	/* no small */
+	{ "3", 2, "0.5",    { 104.2, 1.5, 3.8 }, { 104.2, 1.5, 3.8 }, 6.6 },
+	{ "1", 0, "1",      {  17.0, 0.2, 2.3 }, {  29.4, 0.3, 2.1 }, 8.5 },
+	{ "1", 2, "0.75",   {  18.1, 0.2, 2.8 }, {  25.3, 0.3, 3.8 }, 7.4 },	/* old: no small */
+	{ "1", 2, "0.6667", {  15.8, 0.2, 2.8 }, {  21.7, 0.3, 3.8 }, 7.4 },	/* no small */
+	{ "1", 2, "0.5",    {  11.9, 0.1, 2.8 }, {  15.4, 0.0, 3.8 }, 7.4 },	/* old: fixed by the GPU's time in "optimize speed" */
+	{ "0", 0, "1",      {  0.71, 0.0, 2.1 }, {  0.66, 0.0, 2.1 }, 0.0 },	/* no small; it is the last answer whatever its time */
 };
 
 /*
@@ -2069,6 +1628,10 @@ static const vidgfx_look_t gfx_looks[] = {
  * speed, the iPhone's 0.0998 at 3/4, and at 1/2 0.185 in the first minutes
  * and 0.110 after twenty.
  *
+ * old is 1 for a speed that is a share of the M6's old times (gfx_looks),
+ * which all but the M6's own are, the guesses too. A GPU that is timed again
+ * gets a new speed and a 0 here together.
+ *
  * traced is what a Ray traced look keeps of that speed, or of the one that
  * was measured on the device. The M1 Max has no ray tracing in hardware: the
  * one such look that was timed on it, at 0.34 of the width, had 0.34 of the
@@ -2079,20 +1642,23 @@ static const vidgfx_look_t gfx_looks[] = {
  * warm: 0.6 of that, what Enhanced at 1/2 kept, is 0.074, and the number is a
  * little under the share of it in 0.099.
  *
- * warms is 1 for a GPU that slows down as the device warms up: a speed that
- * "measure speed" took there in seconds counts for no more than the row's.
+ * warms is 1 for a GPU that slows down as the device warms up. "measure
+ * speed" takes seconds there, so what it finds is the cool device's. It is a
+ * share of the new times and the row's speed one of the old, so the two
+ * numbers are not compared, but the times that they give: a look takes the
+ * longer one (VidRules_GfxTime).
  *
  * The last two are guesses, meant to be cautious: a third of the M6's from
  * family 9 on, and below that as much less as the renderer's own default
  * height has fewer pixels there (rm_fx_default_rows: 720 lines, not 1080).
  */
-static const struct { const char *name; int family; float speed, traced; int warms; } gfx_speeds[] = {
-	{ "Apple M6", 0, 1.0f, 1.0f, 0 },
-	{ "Apple M1 Max", 0, 0.51f, 0.5f, 0 },
-	{ "Apple M4 GPU", 0, 0.36f, 0.85f, 0 },
-	{ "Apple A17 Pro GPU", 0, 0.099f, 0.7f, 1 },
-	{ NULL, 9, 1.0f / 3.0f, 1.0f, 0 },	/* not measured */
-	{ NULL, 0, 4.0f / 27.0f, 1.0f, 0 },	/* not measured */
+static const struct { const char *name; int family; float speed; int old; float traced; int warms; } gfx_speeds[] = {
+	{ "Apple M6", 0, 1.0f, 0, 1.0f, 0 },
+	{ "Apple M1 Max", 0, 0.51f, 1, 0.5f, 0 },
+	{ "Apple M4 GPU", 0, 0.36f, 1, 0.85f, 0 },
+	{ "Apple A17 Pro GPU", 0, 0.099f, 1, 0.7f, 1 },
+	{ NULL, 9, 1.0f / 3.0f, 1, 1.0f, 0 },	/* not measured */
+	{ NULL, 0, 4.0f / 27.0f, 1, 1.0f, 0 },	/* not measured */
 };
 
 static const int gfx_targets[VIDGFX_COUNT] = { 120, 60, 30 };
@@ -2146,39 +1712,45 @@ GfxSpeedRow(const char *gpu)
 	return ARRSIZE(gfx_speeds) - 1;
 }
 
-float
-VidRules_GfxSpeed(const char *gpu)
-{
-	const float speed = gfx_speeds[GfxSpeedRow(gpu)].speed;
-
-	return VidRules_GfxGuessed(gpu) ? -speed : speed;
-}
-
-float
-VidRules_GfxTraced(const char *gpu)
-{
-	return gfx_speeds[GfxSpeedRow(gpu)].traced;
-}
-
 int
 VidRules_GfxGuessed(const char *gpu)
 {
 	return gfx_speeds[GfxSpeedRow(gpu)].name == NULL;
 }
 
+/* a frame of those times at w x h, on a GPU of that speed */
+static double
+GfxFrame(const vidgfx_time_t *t, double fixed, float speed, int w, int h, int hdr)
+{
+	const double share = (w > 0 && h > 0) ? (double)w * h / ((double)VIDGFX_REF_W * VIDGFX_REF_H) : 1.0;
+
+	return (fixed + (t->ms - fixed + (hdr ? t->hdr : 0.0)) * share) / speed;
+}
+
 double
-VidRules_GfxTime(int look, float speed, int w, int h, int hdr)
+VidRules_GfxTime(int look, const char *gpu, float measured, int w, int h, int hdr)
 {
 	const vidgfx_look_t *l = VidRules_GfxLook(look);
-	const double share = (w > 0 && h > 0) ? (double)w * h / ((double)VIDGFX_REF_W * VIDGFX_REF_H) : 1.0;
-	double fixed;
+	const int row = GfxSpeedRow(gpu);
+	double own = 0.0, table = 0.0;
+	float traced;
 
-	if (!l || !(fabsf(speed) > 0.0f))	/* a NaN too */
+	if (!l)
 	{
 		return HUGE_VAL;
 	}
-	fixed = (speed < 0.0f) ? l->guess : l->fixed;
-	return (fixed + (l->ms - fixed + (hdr ? l->hdr : 0.0)) * share) / fabsf(speed);
+	traced = (atoi(l->presentation) == VIDPRES_RTPRIMARY) ? gfx_speeds[row].traced : 1.0f;
+	if (measured > 0.0f)
+	{
+		own = GfxFrame(&l->now, l->now.fixed, measured * traced, w, h, hdr);
+	}
+	if (!(measured > 0.0f) || gfx_speeds[row].warms)
+	{
+		const vidgfx_time_t *t = gfx_speeds[row].old ? &l->old : &l->now;
+
+		table = GfxFrame(t, VidRules_GfxGuessed(gpu) ? l->guess : t->fixed, gfx_speeds[row].speed * traced, w, h, hdr);
+	}
+	return fmax(own, table);
 }
 
 /* capability, never speed (decision 0014): the presentation's own item offers it, and a smaller view has a scaler; a
@@ -2191,14 +1763,13 @@ GfxRuns(const vidgfx_look_t *l, int available, int modemask)
 }
 
 int
-VidRules_GfxFit(int p, float speed, float traced, int w, int h, int available, int modemask)
+VidRules_GfxFit(int p, const char *gpu, float measured, int w, int h, int available, int modemask)
 {
 	const double most = 1000.0 / ((p < 0 || p >= VIDGFX_COUNT) ? gfx_targets[0] : gfx_targets[p]);
 	int look = 0;
 
 	while (look < ARRSIZE(gfx_looks) - 1 && (!GfxRuns(&gfx_looks[look], available, modemask) ||
-		VidRules_GfxTime(look, (atoi(gfx_looks[look].presentation) == VIDPRES_RTPRIMARY) ? speed * traced : speed, w, h,
-			p == VIDGFX_QUALITY) > most))
+		VidRules_GfxTime(look, gpu, measured, w, h, p == VIDGFX_QUALITY) > most))
 	{
 		look++;
 	}
@@ -2552,13 +2123,14 @@ GfxSpeedSane(double speed)
 double
 VidRules_GfxMeasured(unsigned long frames, double busy_ms, int w, int h)
 {
+	const vidgfx_time_t *t = &gfx_looks[VIDGFX_SPEED_LOOK].now;
 	double speed;
 
 	if (frames < VIDGFX_SPEED_FRAMES || !(busy_ms > 0.0) || w <= 0 || h <= 0)
 	{
 		return 0.0;
 	}
-	speed = VidRules_GfxTime(VIDGFX_SPEED_LOOK, 1.0f, w, h, 0) * (double)frames / busy_ms;
+	speed = GfxFrame(t, t->fixed, 1.0f, w, h, 0) * (double)frames / busy_ms;
 	return GfxSpeedSane(speed) ? speed : 0.0;
 }
 
@@ -2589,7 +2161,6 @@ VidRules_GfxSpeedKept(const char *text, const char *gpu)
 {
 	static const char mark[] = " " VIDGFX_SPEED_MARK " ";
 	const size_t n = text ? strspn(text, "0123456789.") : 0;
-	const int row = GfxSpeedRow(gpu);
 	char num[VIDGFX_VALUELEN];
 	double v;
 
@@ -2600,11 +2171,7 @@ VidRules_GfxSpeedKept(const char *text, const char *gpu)
 	}
 	memcpy(num, text, n);
 	num[n] = '\0';
-	if (!GfxNumber(num, &v) || !GfxSpeedSane(v))
-	{
-		return 0.0;
-	}
-	return (gfx_speeds[row].warms && v > gfx_speeds[row].speed) ? gfx_speeds[row].speed : v;
+	return (GfxNumber(num, &v) && GfxSpeedSane(v)) ? v : 0.0;
 }
 
 int

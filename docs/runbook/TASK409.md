@@ -17,12 +17,17 @@ pictures in the `AppIcon.icns` of the built app are, pixel for pixel, those that
 
 Until now the icon had ten pictures, from 16 to 1024 pixels. Asked for the app's icon at 16, 18, 20, 24 and 32 pixels (`NSWorkspace`,
 `iconForFile:`), macOS 27.3.1 gave the old icon, and the new one with ten pictures, made smaller and in a grey frame. At 36, 48
-and 64 pixels there was no frame. A ground on whole pixels, a larger ground and one that fills the whole picture did not help.
-Without the three pictures of 16 and 32 pixels the frame is gone, and the numeral is larger: the system scales another picture
-down. `tests/check-macos-app.sh` fails when the icon of the app has not exactly seven pictures.
+and 64 pixels there was no frame. That is so where a point is one pixel. Drawn into a bitmap with two pixels for a point, as on a
+Retina screen, the icon with ten pictures had no frame at 16, 18, 20, 24, 32, 36, 48 and 64 points. A ground on whole pixels, a
+larger ground and one that fills the whole picture did not help. Without the three pictures of 16 and 32 pixels the frame is gone,
+and the numeral is larger: the system scales another picture down.
 
 `iconutil` takes every picture in the directory, so a build beside an older one would put the three back. `make macos-app` removes
 the old pictures first. Once seen, an icon stays in the system's memory for the same path: look at a copy of the app under another
 name.
 
-Not looked at: the icon on an older macOS, and in the Dock while the game runs.
+`tests/check-macos-app.sh` reads the pictures of the built app's icon and fails when they are not the seven of 64, 128, 256, 256,
+512, 512 and 1024 pixels, so seven of which one has 32 pixels are refused too. It puts an old picture of 32 pixels beside them and
+builds again: without the line of the `Makefile` that removes it the check is red (FIX569, #1784).
+
+Not looked at: the icon on an older macOS, on a Retina screen itself, and in the Dock while the game runs.

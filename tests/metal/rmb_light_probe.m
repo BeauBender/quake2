@@ -39,8 +39,14 @@
  * makes the pass of the shadows, the AO, the sun and the water refuse, and
  * the compute dispatch must draw that same view, every byte of it.
  *
- * Usage: rmb_light_probe <ref_metal.metallib>. Run by
- * tests/check-ref-metal.sh, with mutants of the back ends it must fail. It
+ * Then the tiles (tiles, TASK420): the sun accumulated and filtered over
+ * views of 24 x 24 pixels, nine tiles, with traced and untraced parts that
+ * change and a shadow edge on and off the tiles' borders, from the library
+ * and from a second one, the same shaders with the tiles' skips taken out
+ * of common/mtl_rtd_math.h: every byte of every view's light is the same.
+ *
+ * Usage: rmb_light_probe <ref_metal.metallib> <the one without skips>.
+ * Run by tests/check-ref-metal.sh, with mutants of the back ends it must fail. It
  * skips, saying so, without a Metal device or ray tracing.
  *
  * =======================================================================
@@ -614,6 +620,25 @@ sequence(const char *name, int dir, int ao, int sun, int stage, unsigned div, in
 			CHECK(fabsf(lit - (hdr ? want : ((want < 1.0f) ? want : 1.0f))) < 0.02f);
 		}
 
+		/*
+		 * TASK420: the sun's denoiser writes only where the samples about a
+		 * pixel differ or lie between 0 and 1. The lit view holds 1
+		 * everywhere and the shadowed one after it is below 1 in any case, so
+		 * a third view, lit again, reads the denoiser's limit: the history
+		 * holds a part of the shadow still, and the light is above 1 only
+		 * under r_hdr 1. The next step changes the format, which restarts it.
+		 */
+		if (sun && !ao && !dir && (acc == 1) && (div == 1) && !stage)
+		{
+			@autoreleasepool
+			{
+				view_draw(1, stage, div, acc, px);
+			}
+
+			CHECK(px[0] < want - 0.1f);
+			CHECK(hdr ? (px[0] > 1.3f) : (px[0] <= 1.0f));
+		}
+
 		printf("rmb_light_probe: %s, r_hdr %d: pixel %.4f, light format %lu\n", what, hdr, lit,
 				(unsigned long)light_fmt);
 	}
@@ -894,6 +919,216 @@ switch_values(void)
 	step = 0;
 }
 
+/*
+ * TASK420: what the tiles leave out changes nothing. The steps are run
+ * twice, from the library and from the one without skips (off), which also
+ * casts the rays the first is told to leave out (dir[3], where no ray of
+ * the view meets the sky). The ceiling's edge throws the shadow: with the
+ * sun at slant s it falls on column 12.75 - 6 s. The parts by tile: a
+ * tile is traced whole, not at all (too bright, or facing away) or pixel
+ * by pixel, by a fixed sequence of numbers, or the whole view is one.
+ * Two steps draw 48 x 48 at half the size, whose histories are the same
+ * 24 x 24 textures and which writes no tile words.
+ */
+#define TILES_SIDE 24
+#define TILES_LONG (2 * TILES_SIDE)
+#define TILES_STEPS (sizeof(tiles_steps) / sizeof(tiles_steps[0]))
+#define TILES_NONE 9.0f                 /* the slant of a sun no ray reaches */
+
+static const struct
+{
+	char part;                      /* 'm' mixed by tile, 'a' all traced, 'n' none */
+	unsigned div;
+	float slant;
+} tiles_steps[] = {
+	/* the edge between two tiles (16, 8), then within one */
+	{ 'a', 1, -0.55f }, { 'a', 1, -0.55f }, { 'a', 1, 0.8f }, { 'm', 1, 0.8f }, { 'm', 1, -0.55f }, { 'm', 1, -0.55f },
+	{ 'm', 1, 0.1f }, { 'm', 1, 0.8f }, { 'm', 1, TILES_NONE }, { 'm', 1, TILES_NONE }, { 'a', 1, TILES_NONE },
+	{ 'm', 1, -0.55f }, { 'm', 1, 0.3f }, { 'n', 1, 0.3f }, { 'm', 1, 0.3f }, { 'a', 1, 0.3f },
+	/* the words say "no sample" of both histories, the half size writes samples into both, and the words are asked again */
+	{ 'n', 1, 0.1f }, { 'n', 1, 0.1f }, { 'n', 1, 0.1f }, { 'n', 1, 0.1f }, { 'a', 2, 0.1f }, { 'a', 2, 0.1f },
+	{ 'n', 1, 0.1f }, { 'a', 1, TILES_NONE }, { 'a', 1, TILES_NONE }, { 'm', 1, 0.1f }, { 'm', 1, -0.55f }
+};
+
+static unsigned char tiles_light[2][TILES_STEPS][TILES_LONG * TILES_LONG * 8];
+
+static id<MTLTexture>
+tiles_texture(MTLPixelFormat f, unsigned side, const void *px, NSUInteger bpp)
+{
+	MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:f width:side height:side mipmapped:NO];
+	id<MTLTexture> t;
+
+	td.storageMode = MTLStorageModeShared;
+	td.usage = MTLTextureUsageShaderRead;
+	t = [rmb_device newTextureWithDescriptor:td];
+	[t replaceRegion:MTLRegionMake2D(0, 0, side, side) mipmapLevel:0 withBytes:px bytesPerRow:side * bpp];
+	return t;
+}
+
+/* one step's view: its light in out; every view of both runs has the same parts */
+static void
+tiles_view(unsigned k, int off, unsigned *rnd, unsigned char *out)
+{
+	static const float inv[16] = { 8, 0, 0, 0, 0, 8, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 };
+	static unsigned char n[TILES_LONG * TILES_LONG][4], m[TILES_LONG * TILES_LONG], l[TILES_LONG * TILES_LONG][4];
+	const unsigned div = tiles_steps[k].div, side = TILES_SIDE * div;
+	const float s = tiles_steps[k].slant, len = sqrtf(1 + s * s);
+	unsigned tile[(TILES_LONG / 8) * (TILES_LONG / 8)], x, y;
+	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
+	rm_rt_frame_stats_t fs;
+	rm_rtt_view_t tv;
+	rm_rtsun_view_t v;
+	id<MTLBuffer> buf = [rmb_device newBufferWithLength:TILES_LONG * 512 options:MTLResourceStorageModeShared];
+	id<MTLTexture> tn, tm, tl, light;
+	id<MTLBlitCommandEncoder> be;
+
+	for (x = 0; x < sizeof(tile) / sizeof(tile[0]); x++)
+	{
+		*rnd = *rnd * 1103515245u + 12345u;
+		tile[x] = (*rnd >> 16) % 4;
+	}
+
+	for (y = 0; y < side; y++)
+	{
+		for (x = 0; x < side; x++)
+		{
+			const unsigned i = y * side + x;
+			unsigned kind = tile[(y / 8) * (side / 8) + x / 8];   /* 0, 1 traced; 2 not; 3 by pixel */
+
+			*rnd = *rnd * 1103515245u + 12345u;
+			kind = (kind == 3) ? ((*rnd >> 16) & 2) : kind;
+			kind = (tiles_steps[k].part == 'a') ? 0 : (tiles_steps[k].part == 'n') ? 2 : kind;
+			n[i][0] = n[i][1] = 128;
+			n[i][2] = ((kind == 2) && (x & 1)) ? 0 : 255;   /* facing away */
+			n[i][3] = 255;
+			m[i] = MTL_GB_MAT_WORLD;
+			l[i][0] = l[i][1] = l[i][2] = (kind == 2) ? 200 : 64;   /* at the floor and above: too bright */
+			l[i][3] = 255;
+		}
+	}
+
+	memset(&fs, 0, sizeof(fs));
+	memset(&tv, 0, sizeof(tv));
+	tv.seq = k + 1;
+	tv.alpha = 0.25f;
+	frame_no++;
+	ring_at = 0;
+	cmdbuf = [rmb_queue commandBuffer];
+	CHECK(rmb_gbuf_textures(RM_GB_PATH_GBUFFER, (int)side, (int)side, 0, 0, 0));
+	CHECK(rmb_rt_frame(&world, 1, NULL, 0, 1, &fs) == 1);
+
+	memset(&v, 0, sizeof(v));
+	memcpy(v.inv, inv, sizeof(inv));
+	v.vp[2] = v.vp[3] = (float)side;
+	v.dir[0] = (s == TILES_NONE) ? 0.99f : s / len;
+	v.dir[2] = (s == TILES_NONE) ? 0.141f : 1 / len;
+	v.dir[3] = ((s == TILES_NONE) && !off) ? 1 : 0;
+	v.sun[0] = v.sun[1] = v.sun[2] = 0.5f;
+	v.floor_ = 0.5f;
+	v.div = div;
+	CHECK(rmb_rtsun_prepare(side, side, div));
+	rmb_rtsun_set_view(&v);
+	CHECK(rmb_rtsun_temporal(&tv, TILES_SIDE, TILES_SIDE) == 1);
+	(void)rmb_rtsun_set_stage(0);
+	gbuffer(0.5, 0.5);
+
+	tn = tiles_texture(MTLPixelFormatRGBA8Unorm, side, n, 4);
+	tm = tiles_texture(MTLPixelFormatR8Uint, side, m, 1);
+	tl = tiles_texture(MTLPixelFormatRGBA8Unorm, side, l, 4);
+	light = rmb_rtsun_trace(t_depth, tn, tm, tl, tl);
+	CHECK(light != nil);
+
+	if (!light)
+	{
+		return;
+	}
+
+	be = [cmdbuf blitCommandEncoder];
+	[be copyFromTexture:light sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
+			sourceSize:MTLSizeMake(side, side, 1) toBuffer:buf destinationOffset:0 destinationBytesPerRow:512
+			destinationBytesPerImage:side * 512];
+	[be endEncoding];
+	CHECK(rmb_commit_wait(cmdbuf));
+
+	for (y = 0; y < side; y++)
+	{
+		memcpy(out + y * side * 8, (const char *)buf.contents + y * 512, side * 8);
+	}
+}
+
+static void
+tiles(const char *off_path)
+{
+	id<MTLLibrary> with = lib, without = off_path ? RMB_PROBE_LIBRARY(off_path) : nil;
+	unsigned k, i, lit = 0, part = 0;
+	char err[256] = "";
+	int run, differ = 0;
+
+	what = "the tiles";
+	hdr = 0;
+	CHECK(without != nil);
+
+	if (!without)
+	{
+		return;
+	}
+
+	rmb_rtt_set_denoise(1);
+
+	for (run = 0; run < 2; run++)
+	{
+		unsigned rnd = 420;
+
+		lib = run ? without : with;
+		CHECK(reopen(NULL, 2, err, sizeof(err)));
+
+		for (k = 0; k < TILES_STEPS; k++)
+		{
+			step = (int)k;
+
+			@autoreleasepool
+			{
+				tiles_view(k, run, &rnd, tiles_light[run][k]);
+			}
+		}
+	}
+
+	lib = with;
+
+	for (k = 0; k < TILES_STEPS; k++)
+	{
+		const unsigned px = TILES_SIDE * TILES_SIDE * tiles_steps[k].div * tiles_steps[k].div;
+		unsigned bad = 0;
+
+		step = (int)k;
+
+		for (i = 0; i < px; i++)
+		{
+			const unsigned short *a = (const unsigned short *)tiles_light[1][k] + 4 * i;
+
+			bad += memcmp(tiles_light[0][k] + 8 * i, a, 8) != 0;
+			/* of the steps' traced pixels, 64 of 255 without the sun */
+			lit += (a[0] > 30000) && (a[0] < 51000);
+			part += (a[0] > 17000) && (a[0] < 30000);
+		}
+
+		CHECK(bad == 0);
+		differ += bad != 0;
+
+		if (bad)
+		{
+			printf("rmb_light_probe: the tiles: %u of %u pixels of view %u are not those without the skips\n", bad, px, k);
+		}
+	}
+
+	/* the views hold what they are for: the sun's light, and light between it and the shadow */
+	CHECK(lit > 500);
+	CHECK(part > 200);
+	step = 0;
+	printf("rmb_light_probe: the tiles: %u views, %d differ from those without the skips; %u pixels lit, %u in part\n",
+			(unsigned)TILES_STEPS, differ, lit, part);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -947,6 +1182,9 @@ main(int argc, char **argv)
 			sequence("RT-primary under a dynamic light", 2, 0, 0, 0, 1, 0, 2.756f);
 			sequence("RT-primary accumulated", 1, 0, 0, 0, 1, 2, 3.0f);
 			sequence("RT-primary accumulated and filtered", 1, 0, 0, 0, 1, 1, 3.0f);
+
+			tiles((argc > 2) ? argv[2] : NULL);
+			CHECK(reopen(NULL, 1, err, sizeof(err)));
 
 			dlights("the shadows", 0, 0, 0, 1.0f);
 			dlights("the shadows and the AO", 1, 0, 0, 1.44f);

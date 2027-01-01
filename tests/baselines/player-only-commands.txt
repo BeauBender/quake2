@@ -83,6 +83,7 @@ cvar r_gpu
 cvar vid_gl3_taken
 cvar r_hdr_headroom
 cvar vid_gpu_speed
+cvar cl_md5_given
 cvar allow_download
 cvar allow_download_maps
 cvar allow_download_models
@@ -135,7 +136,6 @@ write src/client/menu/optimize.c Opt_SpeedEnd 1 the player's: the speed measured
 write src/client/menu/optimize.c Opt_SpeedLook 2 fixed values, or for r_presentation the one it has, borrowed (Cvar_Borrow): the old value and its owner come back
 write src/client/menu/rtpreset.c RTP_Publish 1 the player's or a default: RTPreset_RowValue leaves a server's out
 write src/client/menu/rtpreset.c RTPreset_Load 1 the preset file's, which holds no server's value
-write src/client/menu/rtpreset.c RTPreset_LoadSet 1 the player's, "keep": the optimizer's own, or a row of the B side
 write src/client/menu/videomenu.c RTWrite 1 the player's: the value of the row of the ray tracing pages, or of "ray tracing...", that they moved, the default that they chose with "reset ray tracing", or their own number that a server wrote over (LightOwn, LightLeave)
 write src/client/menu/videomenu.c RowPairWrite 1 the player's: the number that they moved, "sun height" or "sun direction", beside their own other one of r_rt_sun_angles, never a server's
 write src/client/menu/videomenu.c ApplyChanges 1 the player's choice in a list: a fixed name or a number
@@ -145,15 +145,13 @@ write src/client/menu/videomenu.c GfxRefused 2 carried: the settings from before
 write src/client/menu/videomenu.c GfxSave 1 the player's: a server's values are left out
 write src/client/menu/videomenu.c GfxWrite 1 the player's choice: a number
 write src/client/menu/videomenu.c MineLeave 1 the player's choice on a row, noted by MineNote: a number, or a fixed word
-write src/client/menu/videomenu.c OptRun 2 a number, with or without "ms": the player's if they edited it, else carried (FIX443)
-write src/client/menu/videomenu.c OptWriteRank 1 the player's: fixed words
 write src/client/menu/videomenu.c PutBack 1 carried: the number that an item's value took the place of (FIX443)
 write src/client/menu/videomenu.c ScreenBack 1 carried: the renderer, the mode and fullscreen from before the try
 write src/client/menu/videomenu.c VID_MenuHoldScreen 1 carried: the same three, around the write of config.cfg
 write src/client/menu/videomenu.c VID_MenuRestarted 1 the renderer that ran before; one that a server named only over a server's
 write src/client/refresh/metal/rm_fxscene.c RM_FX_Init 2 a number, and the GPU's family and name
 write src/client/refresh/metal/rm_fxscene.c RM_FX_Read 2 a number, and the GPU's family and name
-write src/client/refresh/metal/rm_main.c RI_EndFrame 3 numbers
+write src/client/refresh/metal/rm_main.c RI_EndFrame 2 numbers
 write src/client/refresh/metal/rm_main.c R_HdrHeadroomReport 1 a number
 write src/client/refresh/metal/rm_main.c R_ViewSize 1 four numbers, the sizes of the view, each frame that they differ
 write src/client/vid/vid.c VID_CheckChanges 3 a fixed name, twice; carried: the mode, fullscreen and vid_rate that a renderer changed and then did not start with
@@ -255,7 +253,7 @@ open echo prints the rest of the line
 open exec queues the lines of a file of the search path; a server's own words run only a name that ends in .cfg (Cmd_ExecRefused), and none of the file's lines goes to a server (Cmd_SendRefused)
 open inc raises the number in a cvar
 open reset sets a cvar to its default
-open resetall sets every cvar that can be set, but game, to its default
+open resetall sets every cvar that can be set, but game and two marks of what was done once, to its default
 open set sets a cvar, and its archive, userinfo or serverinfo flag
 open toggle sets a cvar to the other, or the next, of its values
 open vstr queues the value of a cvar
@@ -325,6 +323,7 @@ open viewpos prints the position and angles of the view
 open gun_model draws another model as the weapon, to test it
 open gun_next draws the next frame of the weapon, to test it, and prints its number
 open gun_prev draws the frame of the weapon before, to test it, and prints its number
+open r_mark leaves a shot's mark on the level's faces at a place, when r_marks is 1; a server can send the hit itself (a temp entity), and the arguments are held to what such a hit gives; in the Metal renderer
 open rt_ab flips the renderer between the player's settings and the B side, or makes the defaults the B side (stock); sets none of them
 open vid_restart starts the renderer again, the one vid_renderer names or else Metal, and ends the program if that does not start; ends an upscale_textures run and stops the sounds
 

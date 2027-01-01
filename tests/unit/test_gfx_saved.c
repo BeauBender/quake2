@@ -34,6 +34,7 @@
 #include "test.h"
 #include "stub_client.h"
 #include "../../src/client/header/upscale.h"
+#include "../../src/client/menu/header/optimize.h"
 #include "../../src/client/menu/header/vidrules.h"
 #include "../../src/client/refresh/metal/common/rm_fx_fallback.h"
 #include "../../src/client/refresh/metal/common/rm_pres_table.h"
@@ -348,8 +349,8 @@ gs_row(const char *cvar)
 	return i;
 }
 
-/* the frame, the GPU and its measured speed, of these tests: there the three presets are three looks, Stock and two sizes
-   of Enhanced below the full one (at a speed of 1 Quality is Enhanced at full size, FIX536) */
+/* the frame, the GPU and its measured speed, of these tests: there the three presets are three looks, Stock, Enhanced
+   at 1/2 and Enhanced at full size (at a speed of 1 Balanced is Enhanced at 2/3, TASK434) */
 #define GS_W VIDGFX_REF_W
 #define GS_H VIDGFX_REF_H
 #define GS_GPU "11 Apple M6"
@@ -363,7 +364,7 @@ gs_row(const char *cvar)
 static const char *
 gs_value(int p, int i)
 {
-	return VidRules_GfxValue(VidRules_GfxFit(p, GS_SPEED, 1, GS_W, GS_H, 1, VIDMFX_ALL), i, VIDMFX_ALL, 0);
+	return VidRules_GfxValue(VidRules_GfxFit(p, GS_GPU, GS_SPEED, GS_W, GS_H, 1, VIDMFX_ALL), i, VIDMFX_ALL, 0);
 }
 
 /* the first word of the save for it */
@@ -372,7 +373,7 @@ gs_word(int p)
 {
 	static char word[VIDGFX_WORDLEN];
 
-	T_REQUIRE(VidRules_GfxWord(p, VidRules_GfxFit(p, GS_SPEED, 1, GS_W, GS_H, 1, VIDMFX_ALL), 0, word, sizeof(word)));
+	T_REQUIRE(VidRules_GfxWord(p, VidRules_GfxFit(p, GS_GPU, GS_SPEED, GS_W, GS_H, 1, VIDMFX_ALL), 0, word, sizeof(word)));
 	return word;
 }
 
@@ -1425,7 +1426,7 @@ TEST(vidapply_preset_shown_after_all_light)
 		Cvar_Set("r_metalfx_modes", va("%d", mask));
 		for (int i = 0; i < VidRules_GfxNum(); i++)
 		{
-			const char *v = VidRules_GfxValue(VidRules_GfxFit(VIDGFX_BALANCED, GS_SPEED, 1, GS_W, GS_H, 1, mask), i, mask, 0);
+			const char *v = VidRules_GfxValue(VidRules_GfxFit(VIDGFX_BALANCED, GS_GPU, GS_SPEED, GS_W, GS_H, 1, mask), i, mask, 0);
 
 			Cvar_Get(VidRules_GfxRow(i)->cvar, "0", CVAR_ARCHIVE);
 			Cvar_Set(VidRules_GfxRow(i)->cvar, v ? v : "0");
@@ -1872,7 +1873,7 @@ TEST(vidapply_an_item_over_a_servers_value_and_back)
 	gs_choose(VIDGFX_QUALITY);
 	gs_named = "metal";
 	gs_fails_with = "r_metalfx_scale";
-	gs_fails_at = 0.75;
+	gs_fails_at = 1;
 	gs_restarts = 0;
 	gs_leave();
 	T_EQ_INT(gs_restarts, 2);
@@ -1883,8 +1884,7 @@ TEST(vidapply_an_item_over_a_servers_value_and_back)
 	gs_teardown();
 }
 
-/* the optimizer's run, from its page and from "fit 3D resolution": the pages close with a change that restarts the
-   renderer in the frame the run begins in. As in CL_Frame, the loading plaque's frame is the old renderer's. */
+/* a play of the demo. As in CL_Frame, the loading plaque's frame is the old renderer's. */
 static int gs_plays;
 
 static void
@@ -1898,55 +1898,6 @@ static int
 gs_there(const char *demo)
 {
 	return 1;
-}
-
-TEST(vidapply_an_optimizer_run_outlives_the_restart)
-{
-	for (int fit = 0; fit < 2; fit++)
-	{
-		for (int change = 0; change < 2; change++)
-		{
-			const char *last = fit ? "fit 3D resolution" : "run";
-
-			gs_open("metal");
-			gs_leave();
-			Optimize_Init();
-			Optimize_SetHooks(gs_play, gs_there);
-			RTPreset_SetDir(t_tmpdir());
-			for (int i = 0; fit && i < VidRules_GfxNum(); i++)
-			{
-				const char *v = gs_value(VIDGFX_BALANCED, i);	/* below full size: there are sizes to time */
-
-				Cvar_Set(VidRules_GfxRow(i)->cvar, v ? v : "0");
-			}
-			M_Menu_Video_f();
-			if (change)
-			{
-				gs_step("brightness", 1);
-			}
-			if (!fit)
-			{
-				gs_item(GS_ADV, true);
-			}
-			gs_item(fit ? GS_MFX : "optimizer...", true);
-			gs_item(last, true);
-			gs_item(fit ? last : "run: ends the game", true);
-			gs_close(&s_video_menu);
-			gs_plays = 0;
-			gs_frame();
-			T_EQ_INT(gs_restarts, change);
-			T_EQ_INT(gs_plays, !change);	/* not in the frame of the restart, which would load the old level again */
-			gs_frame();
-			T_EQ_INT(gs_plays, 1);
-			Cvar_Set("metal_presented", change ? "1" : "4001");	/* the frame after */
-			gs_frame();
-			T_EQ_INT(Optimize_Running(), 1);
-			Cmd_ExecuteString("optimize cancel");
-		}
-	}
-	Optimize_SetHooks(NULL, NULL);
-	RTPreset_SetDir(NULL);
-	gs_teardown();
 }
 
 /* TASK374: "measure speed" right after an item that restarts the renderer: that restart first, with the player's
@@ -1980,6 +1931,8 @@ TEST(vidapply_a_measurement_waits_for_the_restart)
 		T_EQ_STR(Cvar_VariableString(rows[i].cvar), want);
 		gs_frame();
 		T_EQ_INT(gs_plays, 1);
+		Cvar_Set("metal_presented", rows[i].item ? "1" : "4001");	/* the frame after */
+		gs_frame();
 		T_EQ_INT(Optimize_Running(), 1);
 		T_EQ_INT(s_said_due, 0);
 		T_EQ_STR(gs_said, "");
@@ -2937,7 +2890,8 @@ TEST(a_static_build_leaves_the_saved_renderer)
 /* TASK382: every setting that only the OpenGL renderers, the layer that ran one on Metal and the software renderer
    registered, each with a value that is not its default. The names are those of the tag last-four-renderers: what
      git grep -hE 'Cvar_Get ?\( ?"' last-four-renderers -- src/client/refresh/gl1 src/client/refresh/gl3 src/client/refresh/soft
-   finds outside a comment and no file in src registers now, which the test looks up. */
+   finds outside a comment and no file in src registers now, which the test looks up. TASK410: and those that only the
+   search for settings read, which it registered itself but for the last, the renderer's. */
 static const char *const gs_gone[][2] = {
 	{ "gl_drawbuffer", "GL_FRONT" }, { "gl_finish", "1" }, { "gl_nobind", "1" }, { "gl_showbbox", "1" },
 	{ "gl_showtris", "1" }, { "gl1_multitexture", "0" }, { "gl1_picmip", "2" }, { "gl1_round_down", "0" },
@@ -2951,7 +2905,9 @@ static const char *const gs_gone[][2] = {
 	{ "sw_colorlight", "1" }, { "sw_custom_particles", "1" }, { "sw_drawflat", "1" }, { "sw_draworder", "1" },
 	{ "sw_gunzposition", "9" }, { "sw_mipcap", "1" }, { "sw_mipscale", "0" }, { "sw_overbrightbits", "0" },
 	{ "sw_partialrefresh", "1" }, { "sw_polymodelstats", "1" }, { "sw_stipplealpha", "1" },
-	{ "sw_surfcacheoverride", "1" }, { "sw_texture_filtering", "1" }, { "sw_waterwarp", "0" }
+	{ "sw_surfcacheoverride", "1" }, { "sw_texture_filtering", "1" }, { "sw_waterwarp", "0" },
+	{ "optimize_rank", "hdr rt" }, { "optimize_target", "90" }, { "optimize_stat", "mean" }, { "optimize_rounds", "5" },
+	{ "optimize_seconds", "120" }, { "optimize_warmup", "1" }, { "metal_rt_cost", "shadows=1.000" }
 };
 
 /* the same with none of them: two starts, whose text and config.cfg are what the starts with them are compared with */
@@ -4289,8 +4245,8 @@ TEST(gfxleave_vid_preset_not_where_the_row_is_grey)
 	gs_custom_end();
 }
 
-/* a page opened from the video page builds on the preset: what is changed there stands, "fit 3D resolution" is live, and
-   "go back to" brings the values from before the first preset */
+/* a page opened from the video page builds on the preset: what is changed there stands, and "go back to"
+   brings the values from before the first preset */
 TEST(gfxleave_a_page_builds_on_it)
 {
 	gs_custom(0);
@@ -4309,7 +4265,6 @@ TEST(gfxleave_a_page_builds_on_it)
 	M_Menu_Video_f();
 	gs_choose(VIDGFX_QUALITY);
 	gs_item(GS_MFX, true);
-	T_CHECK(!(gs_item("fit 3D resolution", false)->flags & QMF_GRAYED));
 	gs_leave();
 	gs_item("go back to", true);
 	gs_frame();
@@ -5131,7 +5086,7 @@ TEST(gfxleave_an_item_moved_after_it_stands)
 			gs_steps(item, "Qi");
 			gs_named = "metal";
 			gs_fails_with = "r_metalfx_scale";
-			gs_fails_at = 0.75;
+			gs_fails_at = 1;
 			gs_out(0);
 			T_CHECK(strstr(gs_said, "did not start") && strstr(gs_said, "\ngraphics preset"));
 			T_EQ_INT(strstr(gs_said, "\nray tracing...") != NULL, !o);
@@ -5184,7 +5139,7 @@ TEST(gfxleave_an_item_moved_after_it_stands)
 	T_CHECK(Menu_SlideItem(gs_menu, 1) && (gs_menu->draw(gs_menu), Menu_SlideItem(gs_menu, -1)));
 	gs_named = "metal";
 	gs_fails_with = "r_metalfx_scale";
-	gs_fails_at = 0.75;
+	gs_fails_at = 1;
 	gs_pop();
 	gs_frame();
 	T_CHECK(strstr(gs_said, "\ngraphics preset") != NULL);
@@ -5352,7 +5307,6 @@ TEST(gfxleave_a_preset_that_another_library_runs_after_is_put_back_and_said)
 			T_CHECK(strstr(gs_said, "did not start") && strstr(gs_said, "\ngraphics preset"));
 			if (way == 7)
 			{
-				T_CHECK(gs_item("fit 3D resolution", false)->flags & QMF_GRAYED);
 				gs_leave();
 				T_CHECK(gs_item("go back to", false)->flags & QMF_GRAYED);
 			}
@@ -5408,7 +5362,7 @@ TEST(gfxleave_a_preset_that_another_library_runs_after_is_put_back_and_said)
 	gs_step("ray tracing...", 1);
 	gs_named = "metal";
 	gs_fails_with = "r_metalfx_scale";
-	gs_fails_at = 0.75;
+	gs_fails_at = 1;
 	gs_leave();
 	T_EQ_INT(gs_restarts, 2);
 	T_EQ_STR(vid_loaded_renderer, "metal");
@@ -6393,48 +6347,6 @@ TEST(gfx_apply_takes_no_preset_a_server_wrote)
 	gs_teardown();
 }
 
-/* the page of the preset's actions, its item name selected; what that queued */
-static const char *
-gs_action(const char *name)
-{
-	static char text[256];
-	int n;
-
-	M_Menu_Video_f();
-	if (!strcmp(name, "fit 3D resolution"))
-	{
-		gs_item(GS_MFX, true);
-	}
-	SZ_Clear(&cmd_text);
-	gs_item(name, true);
-	gs_item(name, true);   /* "fit" starts at its second select */
-	n = Q_min(cmd_text.cursize, (int)sizeof(text) - 1);
-	memcpy(text, cmd_text.data, n);
-	text[n] = '\0';
-	SZ_Clear(&cmd_text);
-	return text;
-}
-
-/* "fit 3D resolution" does not touch the player's rank, nor a server's: the game may end before the run has begun (TASK379) */
-TEST(gfx_fit_leaves_the_rank_alone)
-{
-	gs_running(VIDGFX_BALANCED);
-	Cvar_Get("optimize_rank", "rt", CVAR_ARCHIVE);
-	gs_line(false, "set optimize_rank x\n");
-	gs_set(false, "optimize_rank", "hdr");
-	T_EQ_STR(gs_action("fit 3D resolution"), "optimize run fitted\n");
-	T_EQ_STR(Cvar_VariableString("optimize_rank"), "hdr");
-	T_EQ_STR(gs_saved("optimize_rank"), "hdr");
-
-	gs_set(true, "optimize_rank", "upscale");
-	T_EQ_STR(gs_action("fit 3D resolution"), "optimize run fitted\n");
-	T_EQ_STR(Cvar_VariableString("optimize_rank"), "upscale");
-	T_CHECK(Cvar_ServerWrote("optimize_rank"));
-	T_EQ_STR(Cvar_ServerReplaced("optimize_rank"), "hdr");
-	gs_line(false, "set optimize_rank rt\n");
-	gs_teardown();
-}
-
 /* the import takes no path with a control character in it, wherever it is; a path without one it does */
 TEST(gfx_import_refuses_a_control_character)
 {
@@ -6622,13 +6534,14 @@ TEST(vidapply_ray_traced_over_a_servers_value)
 /* FIX439: each preset on a GPU with the spatial scaler alone and on one with none, with ray tracing and without, left and
    opened again after the renderer's fallback: it reads its name, though two of them are the same look then, the line
    under it says what the GPU lacks and fits, a server's spelling of it is the player's again with
-   "apply", the restart is only for what changes, and "fit 3D resolution" is live where there is a size to time */
+   "apply", and the restart is only for what changes */
 TEST(gfxleave_a_preset_without_the_temporal_scaler)
 {
 	for (int n = 0; n < VIDGFX_COUNT * 4; n++)
 	{
 		const int p = n / 4, rt = n & 1, mask = (n & 2) ? VIDMFX_OFF : (VIDMFX_OFF | VIDMFX_SPATIAL);
-		const qboolean enhanced = p != VIDGFX_PERFORMANCE && rt && !(n & 2);	/* below full size; else Stock */
+		const qboolean scaled = p == VIDGFX_BALANCED && rt && !(n & 2);	/* else Stock */
+		const qboolean enhanced = scaled || (p == VIDGFX_QUALITY && rt);	/* at full size, which needs no scaler */
 		const char *text;
 
 		gs_custom(0);
@@ -6647,20 +6560,52 @@ TEST(gfxleave_a_preset_without_the_temporal_scaler)
 		T_EQ_INT(gs_restarts, 0);	/* the effects are switches */
 		T_EQ_STR(gs_saved("r_presentation"), "0");
 		T_EQ_STR(gs_saved("r_rt_sun"), enhanced ? "1" : "0");
-		T_EQ_STR(gs_saved("r_metalfx"), enhanced ? "1" : "0");
-		T_EQ_INT(rm_fx_fallback(rm_fx_read(Cvar_VariableValue("r_metalfx")), mask), enhanced);
+		T_EQ_STR(gs_saved("r_metalfx"), scaled ? "1" : "0");
+		T_EQ_INT(rm_fx_fallback(rm_fx_read(Cvar_VariableValue("r_metalfx")), mask), scaled);
 		M_Menu_Video_f();
 		T_EQ_INT(s_gfx_list.curvalue, p);
-		gs_set(true, "r_metalfx", enhanced ? "1.0" : "0.0");
+		gs_set(true, "r_metalfx", scaled ? "1.0" : "0.0");
 		gs_item("apply", true);
-		T_EQ_STR(gs_saved("r_metalfx"), enhanced ? "1" : "0");
-		M_Menu_Video_f();
-		T_EQ_STR(s_gfx_fit.generic.statusbar, (n & 2) ? "this GPU has no MetalFX" :
-			enhanced ? "ENDS the game; times the sizes" : "this preset draws at full size");
-		T_EQ_INT((s_gfx_fit.generic.flags & QMF_GRAYED) != 0, !enhanced);
+		T_EQ_STR(gs_saved("r_metalfx"), scaled ? "1" : "0");
 	}
 	Cvar_Set("r_rt_available", "1");
 	Cvar_Set("r_metalfx_modes", "15");
+	gs_custom_end();
+}
+
+/* TASK434: Balanced on an M6 at 5120x2880 as the version before left it, Enhanced at 1/2, with a speed that it measured: the
+   speed is put aside, the preset stays in force as it is, and only a pick gives it the look of the new times, 2/3 */
+TEST(gfxleave_an_update_leaves_a_preset_as_it_was)
+{
+	static const char saved[] = "preset=1:effects:0.5 r_metalfx=0";
+
+	gs_custom(0);
+	Cvar_Set(VIDGFX_SPEED_CVAR, "1.100000 v2 " GS_GPU);	/* which would give Balanced full size, if it counted */
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		const char *cv = VidRules_GfxRow(i)->cvar, *v = VidRules_GfxValue(7, i, VIDMFX_ALL, 0);
+
+		if (v)
+		{
+			gs_line(false, va("set %s 9\nset %s %s\n", cv, cv, v));	/* the player's, as in gs_custom */
+		}
+	}
+	Cvar_Set(VIDGFX_SAVED_CVAR, saved);
+	M_Menu_Video_f();
+	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
+	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 60 fps; Enter fits it again");
+	gs_leave();
+	T_EQ_STR(gs_saved("r_metalfx_scale"), "0.5");
+	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), saved);
+
+	M_Menu_Video_f();
+	gs_choose(VIDGFX_QUALITY);
+	gs_choose(VIDGFX_BALANCED);
+	gs_leave();
+	T_EQ_STR(gs_saved("r_metalfx_scale"), "0.6667");
+	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "preset=1:effects:0.6667 r_metalfx=0");
+	M_Menu_Video_f();
+	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 60 fps; GPU speed measured");
 	gs_custom_end();
 }
 
@@ -6765,7 +6710,7 @@ TEST(gfxleave_a_server_does_not_say_what_the_gpu_has)
 		}
 		else
 		{
-			gs_choose(VIDGFX_QUALITY);
+			gs_choose(VIDGFX_BALANCED);
 			gs_line(true, text);
 		}
 		gs_pop();
@@ -6778,19 +6723,19 @@ TEST(gfxleave_a_server_does_not_say_what_the_gpu_has)
 		}
 		for (int i = 0; i < VidRules_GfxNum(); i++)
 		{
-			const char *v = VidRules_GfxValue(GfxLookFor(VIDGFX_QUALITY), i, MetalModeMask(), 0);
+			const char *v = VidRules_GfxValue(GfxLookFor(VIDGFX_BALANCED), i, MetalModeMask(), 0);
 
 			if (v)
 			{
 				T_EQ_STR(gs_saved(VidRules_GfxRow(i)->cvar), v);
 			}
 		}
-		/* Quality is Enhanced: with the spatial scaler where there is no other, Stock without ray tracing */
+		/* Balanced is Enhanced at 1/2: with the spatial scaler where there is no other, Stock without ray tracing */
 		T_EQ_STR(gs_saved("r_presentation"), "0");
 		T_EQ_STR(gs_saved("r_rt_sun"), strcmp(own, "0") ? "1" : "0");
 		T_EQ_STR(gs_saved("r_metalfx"), !strcmp(own, "0") ? "0" : !strcmp(own, "3") ? "1" : "2");
 		M_Menu_Video_f();
-		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_QUALITY);
+		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
 	}
 	Cvar_Set("r_rt_available", "1");
 	Cvar_Set("r_metalfx_modes", "15");
@@ -6827,7 +6772,7 @@ TEST(gfxleave_a_server_does_not_choose_the_size)
 		gs_leave();
 		gs_in_force(VIDGFX_PERFORMANCE);
 		T_CHECK(strstr(Cvar_VariableString(VIDGFX_SAVED_CVAR), gs_word(VIDGFX_PERFORMANCE)) != NULL);
-		T_CHECK(VidRules_GfxTime(VidRules_GfxFit(VIDGFX_PERFORMANCE, GS_SPEED, 1, 320, 240, 1, VIDMFX_ALL), GS_SPEED, GS_W, GS_H, 0) >
+		T_CHECK(VidRules_GfxTime(VidRules_GfxFit(VIDGFX_PERFORMANCE, GS_GPU, GS_SPEED, 320, 240, 1, VIDMFX_ALL), GS_GPU, GS_SPEED, GS_W, GS_H, 0) >
 			1000.0 / 30);	/* what the server's size would have given */
 
 		if (!(n & 1))	/* else the preset's restart was at the player's size */
@@ -8762,16 +8707,14 @@ static const struct { const char *item, *why; vidplat_t only; } gs_no_rows[] = {
 	{ "graphics preset", "waits until the page is left or Enter: vidpage_a_preset_shown_beside_the_page_and_a_servers_line, the gfxleave_ and gfx_ tests" },
 	{ "go back to", "grey without a preset: vidpage_go_back_to_and_a_servers_line" },
 	{ "resolution", "waits for \"apply\"" }, { "fullscreen", "waits for \"apply\"" },
-	{ "apply", "writes as every page closes" }, { "measure speed", "a run" }, { "fit 3D resolution", "a run" },
+	{ "apply", "writes as every page closes" }, { "measure speed", "a run" },
 	{ "copy size", "for the next run, in no setting" }, { "write again", "for the next run, in no setting" },
 	{ "scale2x", "a run" }, { "MetalFX spatial", "a run" }, { "VideoToolbox ML", "a run" },
 	{ "re-release pak0", "the text for \"import models\"" }, { "import models", "a run" },
 	{ "showing A", "a command, for the side that is drawn" }, { "B is the default", "a command, for side B" },
 	{ "set name", "the text for the commands beside it" }, { "save set", "writes a file" },
-	{ "load set", "a command, whose settings are a file's: vidpage_a_set_and_a_result_and_a_servers_line" },
+	{ "load set", "a command, whose settings are a file's: vidpage_a_set_and_a_servers_line" },
 	{ "set as B", "a command, for side B" },
-	{ "target", "a text that \"run\" writes as every page closes" },
-	{ "run", "a run" }, { "cancel", "a command" }, { "see the result", "a page" }, { "save the result", "writes a file" },
 };
 static int gs_no_seen[ARRLEN(gs_no_rows)];
 
@@ -8803,7 +8746,7 @@ gs_walk_open(vidplat_t platform)
 	const char *const hdr = gs_walk_hdr ? "1" : "0";
 	static const char *const own[][2] = {
 		{ "fov", "90" }, { "cl_showfps", "0" }, { "metal_hud", "0" }, { "r_hdr_peak", "4" }, { "gl_texturemode", "GL_LINEAR" },
-		{ "optimize_rank", "rt resolution hdr upscale denoise presentation" }, { "optimize_state", "0" },
+		{ "optimize_state", "0" },
 		{ "r_presentation", "0" }, { "r_rt_denoiser", "1" }, { "r_rt_ab", "" }
 	};
 
@@ -8986,7 +8929,7 @@ TEST(vidpage_every_row_keeps_the_players_choice)
 		const vidplat_t plat = gs_plats[t / 2];
 		const int num = gs_walk_pages(plat, pages);
 
-		T_EQ_INT(num, (plat == VIDPLAT_MAC || plat == VIDPLAT_IOS) ? 8 : 7);	/* no page "HDR" */
+		T_EQ_INT(num, (plat == VIDPLAT_MAC || plat == VIDPLAT_IOS) ? 7 : 6);	/* no page "HDR" */
 		for (int p = 0; p < num; p++)
 		{
 			for (int i = 0, items = 1; i < items; i++)
@@ -9312,28 +9255,23 @@ TEST(vidpage_go_back_to_and_a_servers_line)
 	gs_video_end();
 }
 
-/* TASK391: "load set" of "Video: advanced", and "keep the result" of the optimizer's, both with the video page under theirs: a
-   server's line that comes after takes none of the values, also one that was a server's number already. A set that a
-   server's line loads is no choice */
-TEST(vidpage_a_set_and_a_result_and_a_servers_line)
+/* TASK391: "load set" of "Video: advanced", with the video page under it: a server's line that comes after takes none of the
+   values, also one that was a server's number already. A set that a server's line loads is no choice */
+TEST(vidpage_a_set_and_a_servers_line)
 {
+	static const char set[] = "set r_rt_ao \"1\"\nset r_rt_sunscale \"0.7\"\nset r_metalfx_scale \"0.5\"\n";
 	static const char *const rows[][2] = { { "r_rt_ao", "1" }, { "r_rt_sunscale", "0.7" }, { "r_metalfx_scale", "0.5" } };
-	const char *names[ARRLEN(rows)], *vals[ARRLEN(rows)];
 	char path[MAX_OSPATH];
 
-	for (size_t i = 0; i < ARRLEN(rows); i++)
-	{
-		names[i] = rows[i][0];
-		vals[i] = rows[i][1];
-	}
 	if (!Cmd_Exists("rt_preset"))
 	{
 		RTPreset_Init();
 	}
-	for (int way = 0; way < 3; way++)
+	RTPreset_SetDir(t_tmpdir());
+	for (int way = 0; way < 2; way++)
 	{
 		gs_walk_open(VIDPLAT_MAC);
-		T_CHECK(RTPreset_SaveSet("gswritten", names, vals, ARRLEN(rows)));
+		t_write_file("presets/rt-gswritten.cfg", set, sizeof(set) - 1);
 		gs_line(true, "set r_rt_sunscale 0.7\n");	/* the number of the set, and no choice of the player's yet */
 		gs_item(GS_ADV, true);
 		gs_menu->draw(gs_menu);
@@ -9343,10 +9281,6 @@ TEST(vidpage_a_set_and_a_result_and_a_servers_line)
 			gs_menu->draw(gs_menu);
 			gs_item("load set", true);
 			gs_frame();
-		}
-		else if (way == 1)
-		{
-			T_CHECK(RTPreset_LoadSet("gswritten", names, vals, ARRLEN(rows)));	/* Optimize_Choose, OPTCHOICE_KEEP */
 		}
 		else
 		{
@@ -9364,10 +9298,10 @@ TEST(vidpage_a_set_and_a_result_and_a_servers_line)
 		}
 		for (size_t i = 0; i < ARRLEN(rows); i++)
 		{
-			const char *const want = (way < 2) ? rows[i][1] : "0.25";
+			const char *const want = !way ? rows[i][1] : "0.25";
 
-			if (strcmp(Cvar_VariableString(rows[i][0]), want) || !Cvar_ServerWrote(rows[i][0]) != (way < 2) ||
-				strcmp(gs_saved(rows[i][0]), (way < 2) ? want : GS_UNSAVED))
+			if (strcmp(Cvar_VariableString(rows[i][0]), want) || !Cvar_ServerWrote(rows[i][0]) != !way ||
+				strcmp(gs_saved(rows[i][0]), !way ? want : GS_UNSAVED))
 			{
 				t_fail(__FILE__, __LINE__, "way %d, %s: want %s, in force %s, writer %d, saved %s", way, rows[i][0], want,
 					Cvar_VariableString(rows[i][0]), Cvar_ServerWrote(rows[i][0]), gs_saved(rows[i][0]));
@@ -9376,6 +9310,7 @@ TEST(vidpage_a_set_and_a_result_and_a_servers_line)
 	}
 	snprintf(path, sizeof(path), "%s/presets/rt-gswritten.cfg", t_tmpdir());
 	remove(path);
+	RTPreset_SetDir(NULL);
 	gs_video_end();
 }
 
@@ -9516,14 +9451,6 @@ TEST(vidpage_the_manual_names_its_rows)
 			}
 		}
 		T_CHECK(strstr(text, va("\"%s\"", s_adv_menu.title)) && strstr(text, "\"HDR\"") && strstr(text, "\"MetalFX\""));
-		for (int i = 0; i < VIDOPT_COUNT; i++)
-		{
-			if (!strstr(text, va("\"%s\"", VidRules_OptimizeLabel(i))))
-			{
-				t_fail(__FILE__, __LINE__, "doc/040_cvarlist.md does not name the optimizer's row \"%s\"", VidRules_OptimizeLabel(i));
-			}
-		}
-		T_CHECK(strstr(text, "\"Optimizer\"") && strstr(text, "\"Optimizer result\""));
 	}
 	T_CHECK(rows > 50);
 	free(text);
@@ -9531,24 +9458,25 @@ TEST(vidpage_the_manual_names_its_rows)
 }
 
 /* FIX541: "save set" and "load set" of "Video: advanced", with a server's value over every setting that a set holds. The
-   player's own values come back over a result that changes them all, and are saved */
+   player's own values come back over another set that changes them all, and are saved */
 TEST(vidpage_save_set_holds_the_own_values_under_a_servers)
 {
-	const char *names[RTPRESET_MAXROWS], *vals[RTPRESET_MAXROWS];
-	char own[RTPRESET_MAXROWS][64], path[MAX_OSPATH];
+	const char *names[RTPRESET_MAXROWS];
+	char own[RTPRESET_MAXROWS][64], path[MAX_OSPATH], other[2048] = "";
 	const int n = VidRules_PresetNum();
 
 	if (!Cmd_Exists("rt_preset"))
 	{
 		RTPreset_Init();
 	}
+	RTPreset_SetDir(t_tmpdir());
 	gs_walk_open(VIDPLAT_MAC);
 	for (int i = 0; i < n; i++)
 	{
 		const char *def;
 
 		names[i] = VidRules_PresetCvar(i, &def);
-		vals[i] = "0.333";
+		Q_strlcat(other, va("set %s \"0.333\"\n", names[i]), sizeof(other));
 		Cvar_Get(names[i], def, CVAR_ARCHIVE);
 		gs_set(false, names[i], (i % 2) ? "0.25" : "0.125");
 		Q_strlcpy(own[i], Cvar_VariableString(names[i]), sizeof(own[i]));
@@ -9560,7 +9488,8 @@ TEST(vidpage_save_set_holds_the_own_values_under_a_servers)
 	gs_menu->draw(gs_menu);
 	gs_item("save set", true);
 	gs_frame();
-	T_CHECK(RTPreset_LoadSet("result", names, vals, n));
+	t_write_file("presets/rt-gsother.cfg", other, strlen(other));
+	T_CHECK(RTPreset_Load("gsother"));
 	gs_menu->draw(gs_menu);
 	gs_item("load set", true);
 	gs_frame();
@@ -9578,7 +9507,219 @@ TEST(vidpage_save_set_holds_the_own_values_under_a_servers)
 	}
 	snprintf(path, sizeof(path), "%s/presets/rt-gsown.cfg", t_tmpdir());
 	remove(path);
+	snprintf(path, sizeof(path), "%s/presets/rt-gsother.cfg", t_tmpdir());
+	remove(path);
+	RTPreset_SetDir(NULL);
 	gs_video_end();
+}
+
+/*
+ * TASK410: the settings optimizer's search is gone. What a player has of it when they update: its settings and the result
+ * they kept in config.cfg, and the sets that it saved. The texts are as the last build that had the search wrote them:
+ * "fitted" is what a search for the size of the view alone found under Balanced, "before-optimize" what was in force before that run.
+ */
+#define GS_SEARCHED(scale) "// rt preset: Portmanbeau Quake II 1.0.0, 2026-12-30 15:37\n" \
+	"set r_rt_shadows \"1\"\nset r_rt_sun \"1\"\nset r_rt_ao \"1\"\nset r_rt_water \"1\"\nset r_rt_gunshadow \"0\"\n" \
+	"set r_rt_sunfloor \"0.5\"\nset r_rt_sunscale \"0.4\"\nset r_rt_ao_range \"128\"\nset r_rt_ao_min \"0.4\"\n" \
+	"set r_rt_ao_scale \"0.5\"\nset r_rt_water_reflect \"0.5\"\nset r_rt_water_normal \"0.08\"\n" \
+	"set r_rt_sun_angles \"55 45\"\nset r_rt_ao_rays \"2\"\nset r_rt_water_hits \"1\"\nset r_rt_temporal \"0.9\"\n" \
+	"set r_rt_flatlight \"0\"\nset r_metalfx \"2\"\nset r_hdr \"0\"\nset r_hdr_peak \"4\"\nset r_metalfx_scale \"" scale "\"\n"
+
+static void
+gs_searched_sets(void)
+{
+	static const char fitted[] = GS_SEARCHED("0.34"), was[] = GS_SEARCHED("0.6667");
+
+	t_write_file("presets/rt-fitted.cfg", fitted, sizeof(fitted) - 1);
+	t_write_file("presets/rt-before-optimize.cfg", was, sizeof(was) - 1);
+	RTPreset_SetDir(t_tmpdir());
+	if (!Cmd_Exists("rt_preset"))
+	{
+		RTPreset_Init();
+	}
+	for (int i = 0; i < VidRules_PresetNum(); i++)
+	{
+		const char *def, *cv = VidRules_PresetCvar(i, &def);
+
+		Cvar_Get(cv, def, CVAR_ARCHIVE);
+	}
+}
+
+static void
+gs_searched_end(void)
+{
+	remove(va("%s/presets/rt-fitted.cfg", t_tmpdir()));
+	remove(va("%s/presets/rt-before-optimize.cfg", t_tmpdir()));
+	RTPreset_SetDir(NULL);
+}
+
+/* the row of "Video: advanced" selected with name as the "set name" */
+static void
+gs_set_named(const char *name, const char *row)
+{
+	Q_strlcpy(s_tune_name.buffer, name, sizeof(s_tune_name.buffer));
+	gs_menu->draw(gs_menu);
+	gs_item(row, true);
+	gs_frame();
+}
+
+/* each value of such a set, scale the one that the two differ in, is in force and saved as the player's */
+static void
+gs_searched_is(const char *scale)
+{
+	static const char text[] = GS_SEARCHED("%s");
+	char set[sizeof(text) + 16], cv[64], value[64];
+	int n = 0;
+
+	snprintf(set, sizeof(set), GS_SEARCHED("%s"), scale);
+	for (const char *at = set; (at = strstr(at, "\nset ")) != NULL && sscanf(at, "\nset %63s \"%63[^\"]", cv, value) == 2; at++)
+	{
+		n++;
+		if (strcmp(Cvar_VariableString(cv), value) || strcmp(gs_saved(cv), value))
+		{
+			t_fail(__FILE__, __LINE__, "%s: want %s, in force %s, saved %s", cv, value, Cvar_VariableString(cv), gs_saved(cv));
+		}
+	}
+	T_EQ_INT(n, VidRules_PresetNum());
+}
+
+/* the config.cfg that the search and a kept result left: what is the search's own is in no other line's way */
+static const char *const gs_searched_config[][2] = {
+	{ "vid_gamma", "1.3" }, { "r_metalfx", "2" }, { "r_metalfx_scale", "0.34" }, { "r_rt_shadows", "1" }, { "r_rt_sun", "1" },
+	{ "r_rt_ao", "0" }, { "r_rt_water", "1" }, { "r_presentation", "1" }, { "optimize_demo", "mine.dm2" },
+	{ VIDGFX_SPEED_CVAR, GS_SPEED_TEXT }, { VIDGFX_SAVED_CVAR, "preset=1:7:0 r_metalfx=0 r_metalfx_scale=1" },
+	{ "crosshair_scale", "2" }
+};
+
+static void
+GsSearchedStart(void *unused)
+{
+	gs_open("metal");
+	Cvar_Get(VIDGFX_SAVED_CVAR, "", CVAR_ARCHIVE);
+	gs_engine_files();
+	Optimize_Init();	/* as the client does, after the configuration */
+	VID_Restart_f();
+	gs_frame();
+	for (size_t i = 0; i < ARRLEN(gs_searched_config); i++)
+	{
+		T_EQ_STR(Cvar_VariableString(gs_searched_config[i][0]), gs_searched_config[i][1]);
+		T_EQ_STR(gs_saved(gs_searched_config[i][0]), gs_searched_config[i][1]);
+	}
+	T_CHECK(cmds_CL_WriteConfiguration());
+}
+
+/* the start says the same as without the search's settings, and saves the same but for them; so does the next one, which
+   reads what the first one saved */
+TEST(update_a_config_of_the_search_loses_nothing_else)
+{
+	static char said[2][2][16384], saved[2][2][65536];
+	char config[4096];
+
+	gs_run_file("autoexec.cfg", "");
+	for (int had = 0; had < 2; had++)
+	{
+		Q_strlcpy(config, had ? "set optimize_rank \"hdr resolution\"\nset optimize_target \"90\"\n" : "", sizeof(config));
+		for (size_t i = 0; i < ARRLEN(gs_searched_config); i++)
+		{
+			Q_strlcat(config, va("set %s \"%s\"\n", gs_searched_config[i][0], gs_searched_config[i][1]), sizeof(config));
+			if (had && i == 4)
+			{
+				Q_strlcat(config, "set optimize_rounds \"20\"\nset optimize_seconds \"600\"\nset optimize_stat \"mean\"\n",
+					sizeof(config));
+			}
+		}
+		Q_strlcat(config, had ? "set optimize_warmup \"1\"\n" : "", sizeof(config));
+		gs_run_file("config.cfg", config);
+		remove(va("%s/gs_run/" T_HOME_FOLDER "/baseq2/config.cfg", t_tmpdir()));
+		for (int start = 0; start < 2; start++)
+		{
+			T_EQ_INT(t_expect_exit(GsSearchedStart, NULL, gs_run_said, sizeof(gs_run_said)), 0);
+			Q_strlcpy(said[had][start], gs_run_said, sizeof(said[had][start]));
+			Q_strlcpy(saved[had][start], gs_run_saved(), sizeof(saved[had][start]));
+		}
+	}
+	for (int k = 0; k < 4; k++)
+	{
+		const int start = k / 2, had = k % 2;
+		int lines = 0;
+
+		T_EQ_STR(said[1][start], said[0][start]);
+		for (const char *at = saved[had][start], *end; (end = strchr(at, '\n')) != NULL; at = end + 1)
+		{
+			char line[1024];
+
+			Com_sprintf(line, sizeof(line), "%.*s\n", (int)(end - at), at);
+			lines++;
+			if (!strstr(saved[!had][start], line) &&
+				(strncmp(line, "set optimize_", 13) || !strncmp(line, "set optimize_demo ", 18)))
+			{
+				t_fail(__FILE__, __LINE__, "start %d: only in the file %s the search's settings: %s", start,
+					had ? "with" : "without", line);
+			}
+		}
+		T_CHECK(lines > (int)ARRLEN(gs_searched_config));	/* the file is no empty one: these are in it, and more */
+	}
+	remove(va("%s/gs_run/" T_HOME_FOLDER "/baseq2/config.cfg", t_tmpdir()));
+}
+
+/* a set that the search saved loads, and is compared with what is in force, from the rows of "Video: advanced" */
+TEST(update_a_set_of_the_search_loads_and_compares)
+{
+	gs_walk_open(VIDPLAT_MAC);
+	gs_searched_sets();
+	gs_item(GS_ADV, true);
+	gs_set_named("fitted", "load set");
+	gs_searched_is("0.34");
+
+	gs_set_named("before-optimize", "set as B");
+	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");
+	gs_line(false, "rt_ab\n");
+	T_CHECK(strstr(Cvar_VariableString("r_rt_ab"), "B: preset before-optimize|r_rt_shadows=1;") == Cvar_VariableString("r_rt_ab"));
+	T_CHECK(strstr(Cvar_VariableString("r_rt_ab"), "r_metalfx_scale=0.6667;") != NULL);
+	gs_searched_is("0.34");	/* B is only shown */
+	gs_line(false, "rt_ab\n");
+	T_EQ_STR(Cvar_VariableString("r_rt_ab"), "");
+
+	gs_set_named("before-optimize", "load set");	/* what undid a kept result */
+	gs_searched_is("0.6667");
+	gs_line(false, "rt_ab stock\n");
+	while (gs_menu)
+	{
+		gs_leave();
+	}
+	gs_searched_end();
+	gs_video_end();
+}
+
+/* a kept result over a preset is in force still after a start, and "go back to" has the preset, then the player's own */
+TEST(update_a_result_in_force_stays_and_goes_back)
+{
+	gs_custom(0);
+	gs_leave();
+	gs_searched_sets();
+	gs_pick(VIDGFX_BALANCED);
+	gs_in_force(VIDGFX_BALANCED);
+	T_CHECK(RTPreset_Load("fitted"));	/* the values that "keep the result" wrote, and as the player's */
+	gs_restart();
+	gs_searched_is("0.34");
+	M_Menu_Video_f();
+	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_CUSTOM);
+	T_EQ_STR(s_gfx_list.generic.statusbar, "Balanced but for: MetalFX");
+	gs_leave();
+	gs_searched_is("0.34");	/* the page changes nothing */
+
+	T_CHECK(!(gs_back()->flags & QMF_GRAYED));
+	T_EQ_INT(s_gfx_back, VIDGFX_BALANCED);
+	gs_item("go back to", true);
+	gs_in_force(VIDGFX_BALANCED);
+	T_CHECK(!(gs_back()->flags & QMF_GRAYED));
+	T_EQ_INT(s_gfx_back, VIDGFX_CUSTOM);
+	gs_item("go back to", true);
+	T_EQ_STR(gs_saved("r_metalfx_scale"), "0.9");
+	T_EQ_STR(gs_saved("r_rt_sun"), "0");
+	gs_force_off();
+	gs_searched_end();
+	gs_custom_end();
 }
 
 /* TASK389, held by FIX541: a server's line that closes the page takes nothing back: it would choose the moment. The value

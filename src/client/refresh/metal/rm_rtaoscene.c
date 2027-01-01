@@ -248,12 +248,6 @@ RM_RTAO_Frame(const refdef_t *fd, int scene_ready)
 
 	n = rmb_rtao_stats(st, RMB_FRAMES_IN_FLIGHT);
 
-	/* the settings optimizer's cost hints (TASK203): kept only during its probe */
-	for (i = 0; i < n; i++)
-	{
-		RM_OptCost_Add(RM_COST_AO, st[i].ms);
-	}
-
 	/* TASK126 slice 6: the upsample's size-change line (r_rt_stats 1) and the map summary's totals */
 	for (i = 0; i < n; i++)
 	{
@@ -319,7 +313,9 @@ RM_RTAO_View(const rm_view_t *view)
 	}
 
 	rmb_rtao_set_view(&v);
-	acc = rmb_rtao_temporal(RM_RTT_ViewFor(view), (unsigned long)w, (unsigned long)h);
+	/* TASK417: below scale 1 RT7 runs at the traced size, as the sun's (TASK126) */
+	acc = rmb_rtao_temporal(RM_RTT_ViewFor(view), (unsigned long)mtl_rtao_lo_size((unsigned)w, (unsigned)div),
+			(unsigned long)mtl_rtao_lo_size((unsigned)h, (unsigned)div));
 
 	/*
 	 * TASK61 slice 2: the queries in the resolve, or the compute dispatch

@@ -37,6 +37,8 @@ scenario through it. The cases each of them is held to are in
 | `rt-ao` | `world` with `r_rt_ao 1`: the world's lightmap term darkened by `ref_metal`'s ray-traced ambient occlusion, two hemisphere rays a pixel; other renderers ignore the cvars; temporal accumulation is off (`r_rt_temporal 0`, the design's pins run without it, TASK59) and the noise is fixed (`r_rt_ao_seed 1`), so the frames are stateless; judged against `ref_metal` itself (TASK57) |
 | `rt-ao-stage1` | `rt-ao` with `r_rt_stage 1`: the ambient-occlusion rays cast in a fragment pass at half the view's size; compared with `rt-ao` at `--threshold 0.005`; its log must hold the render-stage line, so `record` fails where the compute dispatch ran (FIX362) |
 | `rt-ao-entities` | `rt-ao` with `cl_entities 1`: the brush entities and the alias models, which the rays meet and the pass never darkens; recorded with `PINS_SEED`, as `models` (TASK57) |
+| `bloom` | `rt-ao-entities` with `r_bloom 1`: `ref_metal`'s bloom, a halo round what gives light in the view (the map's light surfaces, the sky, explosions, shots), before the 2D layer; its frames without the pass are `rt-ao-entities`' own at the same seed, and no pixel of a frame is darker than there (`scripts/pins/bloom-limit.sh` records both and holds that); its log must hold the pass's line; recorded with `PINS_SEED`, as `models`; other renderers ignore the cvar (TASK425) |
+| `bloom-dark` | `bloom` for a view with no light source in it, which the bloom leaves as it is: needs `PINS_DEMO=dark.dm2` from `make-demo dark`, a camera that does not move; `scripts/pins/bloom-limit.sh` compares it with `rt-ao-entities` of the same demo (no pixel by more than 1/255, the mean not at all); a lamp behind a wall keeps the bloom's passes running, which its log line holds; recorded with `PINS_SEED` (TASK425) |
 | `rt-sun` | `world` with `r_rt_sun 1`: dim world surfaces lit by `ref_metal`'s ray-traced sun where a ray toward it reaches the sky (`r_rt_sunscale 0.35`, below `r_rt_sunfloor 0.5`, the direction from `scripts/rt/sun-angles.txt` or `r_rt_sun_angles`); a map under 2 % sky draws `world`'s frames; other renderers ignore the cvars; temporal accumulation is off (`r_rt_temporal 0`, the design's pins run without it, TASK59) and the pass draws no noise, so the frames are stateless; no footprint band yet, so its companion is `models`; judged against `ref_metal` itself (TASK56) |
 | `rt-sun-stage1` | `rt-sun` with `r_rt_stage 1`: the sun rays cast in a fragment pass; its frames are `rt-sun`'s byte for byte; its log must hold the render-stage line, so `record` fails where the compute dispatch ran (FIX362) |
 | `rt-sun-half` | `rt-sun` with `r_rt_sun_scale 0.5`: the sun traced at one pixel of each 2 x 2 block and upsampled to every drawn pixel by the joint bilateral rule, each pixel's light composed with its own angle to the sun (TASK126, option E); stateless as `rt-sun`, its frames differ from `rt-sun`'s; its companion is `models` |
@@ -258,6 +260,8 @@ companion when a card judges them. For `hud2d*` and `cinematic`, which draw no
 | `rt-ao` | world | `rt-ao-entities` |
 | `rt-ao-stage1` | world | `models` |
 | `rt-ao-entities` | world,entities,alias-models | `-` |
+| `bloom` | world,entities,alias-models | `-` |
+| `bloom-dark` | world,entities,alias-models | `-` |
 | `rt-water` | world | `rt-water-entities` |
 | `rt-water-stage1` | world | `models` |
 | `rt-water-entities` | world,entities,alias-models | `-` |
@@ -378,6 +382,11 @@ armor, spawned in front of the player, who does not move. The client cannot
 draw one entity alone (`cl_entities` is all or none), so the demos hold one
 in view. `monster-md5` and `item-md5` are recorded from them, and
 `weapon-md5` from `lowsky.dm2`, which shows the blaster and turns.
+
+Added by TASK425: `scripts/pins.sh make-demo dark` runs
+`scripts/pins/demos/dark.cfg` and leaves `dark.dm2`: the player stands at
+the start of `waste1`, where no light source is seen (the start of
+`base1` has lamps) and one behind a wall keeps the bloom's passes running. `bloom-dark` is recorded from it.
 
 Added by TASK91 (`ref_metal` N8): `dlights`. Unseeded, two `gl1-metal`
 records differ wherever a muzzle-flash or explosion light reaches (worst

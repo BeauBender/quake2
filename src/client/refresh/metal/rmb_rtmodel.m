@@ -416,6 +416,7 @@ rmb_rtmodel_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> ma
 		[ce setBytes:&mv length:sizeof(mv) atIndex:0];
 		[ce setBytes:f.styles length:3 * RM_RTL_STYLES * sizeof(float) atIndex:1];
 		[ce setBuffer:counts offset:(NSUInteger)slot * RMB_RTM_COUNTS * sizeof(uint32_t) atIndex:6];
+		[ce setBuffer:f.grid offset:0 atIndex:7];
 		[ce setBuffer:f.lights offset:0 atIndex:9];
 		[ce setBytes:f.dlights length:MTL_RTDIR_MAX_DLIGHTS * sizeof(rm_rtdir_dlight_t) atIndex:10];
 		[ce setBuffer:counts offset:0 atIndex:11];

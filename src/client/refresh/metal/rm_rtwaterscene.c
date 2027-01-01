@@ -35,6 +35,7 @@
 #include "header/rm_rtwaterscene.h"
 #include "header/rm_rtscene.h"
 #include "header/rm_rtaoscene.h"
+#include "header/rm_rtsunscene.h"   /* TASK420: RM_RTSun_ViewNoWater */
 #include "header/rm_rtgate.h"
 #include "header/rm_gbufscene.h"
 #include "common/mtl_rtup_math.h"
@@ -290,12 +291,6 @@ RM_RTW_Frame(const refdef_t *fd, int scene_ready)
 
 	n = rmb_rtw_stats(st, RMB_FRAMES_IN_FLIGHT);
 
-	/* the settings optimizer's cost hints (TASK203): kept only during its probe */
-	for (i = 0; i < n; i++)
-	{
-		RM_OptCost_Add(RM_COST_WATER, st[i].ms);
-	}
-
 	/* TASK126 slice 6: the upsample's size-change line (r_rt_stats 1) and the map summary's totals */
 	for (i = 0; i < n; i++)
 	{
@@ -397,6 +392,8 @@ RM_RTW_View(const rm_view_t *view)
 		RM_RTW_Shading(view, &v);
 	}
 
+	/* TASK420: the search of the picture for water is left out in a view that can show none */
+	rmb_rtw_set_nowater(RM_RTSun_ViewNoWater());
 	rmb_rtw_set_view(&v);
 	rtw_viewed = 1;
 

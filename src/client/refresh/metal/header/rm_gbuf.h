@@ -312,6 +312,21 @@ typedef struct
  */
 int rmb_gbuf_view_begin(int path, int rw, int rh, int stencil, const float *clear_rgba);
 
+/*
+ * TASK427: the shot marks, a draw of the open G-buffer raster after the
+ * world and the models: nv vertices (rm_mark_vert_t of header/rm_marks.h,
+ * 52 bytes each, as triangles) with the picture tex through sampler smp,
+ * with mvp in viewport vp. Depth-tested as gl1 tests (less or equal),
+ * a little towards the eye, and not written; only the albedo's colour is
+ * written, blended by the fragment's alpha. 0 when nothing was drawn:
+ * no raster is open, no vertex, a count that is no triangles, a texture
+ * missing, a pipeline that cannot be made (said once) or no room in the
+ * frame ring. rmb_marks.m.
+ */
+int rmb_gbuf_marks(const void *verts, unsigned long nv, int tex, int smp, const float *mvp, const rm_viewport_t *vp);
+/* frees the marks' pipelines (the renderer's shutdown, before the device goes) */
+void rmb_marks_close(void);
+
 /* GBUFFER: ends the raster, resolves into the view's colour target (r: the world's lightmap environment), opens the forward pass */
 int rmb_gbuf_resolve(const rm_gb_resolve_t *r);
 
@@ -392,6 +407,15 @@ int rmb_gbuf_size(int *w, int *h);
  * until the frame's command buffer ends.
  */
 #ifdef __OBJC__
+/*
+ * TASK425, for rmb_glow_begin and _end (rmb_encode.m): with the view's
+ * forward pass closed, opens a pass of the same kind into target, cleared,
+ * over the depth z, a copy of the view's; 0 when it cannot. The view's own
+ * attachments are not touched but for the stencil, which is cleared. _close
+ * goes back to them.
+ */
+int rmb_gbuf_glow_open(id<MTLTexture> target, id<MTLTexture> z);
+void rmb_gbuf_glow_close(void);
 id<MTLTexture> rmb_gbuf_depth(void);
 id<MTLTexture> rmb_gbuf_motion(void);
 #endif

@@ -119,13 +119,15 @@ METAL_SHADERS:=yes
 # METAL_FAST_MATH
 # macOS only, ref_metal.metallib. The Metal compiler's math mode for the
 # ref_metal shaders (xcrun metal -fmetal-math-mode), for every platform:
-# "no", the default here, is safe, IEEE compares and no unsafe
-# optimizations, so a guard written so that a NaN fails means it; "relaxed"
-# keeps the fast optimizations that preserve NaNs and infinities; "yes" is
-# the compiler's own default, fast, which assumes no NaN and no infinity.
-# Changing it rebuilds the metallib. TASK261 (docs/runbook/TASK261.md)
-# measured the three; tests/check-ref-metal.sh holds the default.
-METAL_FAST_MATH:=no
+# "relaxed", the default here, keeps the fast optimizations that preserve
+# NaNs and infinities, so a compare of a value that a NaN fails means it (a
+# guard made with arithmetic, x - x == 0, does not: it is folded); "no"
+# is safe, no unsafe optimizations at all, and up to a sixth slower with
+# every effect at the full size of a 5K display; "yes" is the compiler's own
+# default, fast, which assumes no NaN and no infinity. Changing it rebuilds
+# the metallib. docs/runbook/TASK261.md has the three measured (FIX571);
+# tests/check-ref-metal.sh holds the default.
+METAL_FAST_MATH:=relaxed
 
 # OSX_APP
 # This will set the build options to create an MacOS .app-bundle.
@@ -936,6 +938,7 @@ REFMETAL_AIRS_ := \
 	src/client/refresh/metal/rm_shaders.air \
 	src/client/refresh/metal/rm_rt.air \
 	src/client/refresh/metal/rm_gbuf.air \
+	src/client/refresh/metal/rm_marks.air \
 	src/client/refresh/metal/rm_rtshadow.air \
 	src/client/refresh/metal/rm_rtshadow_temporal.air \
 	src/client/refresh/metal/rm_rtshadow_lo.air \
@@ -1149,6 +1152,7 @@ CLIENT_OBJS_ := \
 	src/client/cl_particles.o \
 	src/client/cl_prediction.o \
 	src/client/cl_screen.o \
+	src/client/cl_marks.o \
 	src/client/cl_tempentities.o \
 	src/client/cl_upscale.o \
 	src/client/cl_upscale_cmd.o \
@@ -1161,9 +1165,7 @@ CLIENT_OBJS_ := \
 	src/client/input/pointer.o \
 	src/client/input/touch.o \
 	src/client/menu/menu.o \
-	src/client/menu/optdisplay.o \
 	src/client/menu/optimize.o \
-	src/client/menu/optsearch.o \
 	src/client/menu/qmenu.o \
 	src/client/menu/rtpreset.o \
 	src/client/menu/vidrules.o \
@@ -1249,6 +1251,8 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_light.o \
 	src/client/refresh/metal/rm_lightmap.o \
 	src/client/refresh/metal/rm_main.o \
+	src/client/refresh/metal/rm_marks.o \
+	src/client/refresh/metal/rm_marksscene.o \
 	src/client/refresh/metal/rm_metalfx.o \
 	src/client/refresh/metal/rm_fxscene.o \
 	src/client/refresh/metal/rm_md5.o \
@@ -1284,6 +1288,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rmb_device.o \
 	src/client/refresh/metal/rmb_encode.o \
 	src/client/refresh/metal/rmb_gbuf.o \
+	src/client/refresh/metal/rmb_marks.o \
 	src/client/refresh/metal/rmb_metalfx.o \
 	src/client/refresh/metal/rmb_resource.o \
 	src/client/refresh/metal/rmb_rt.o \
@@ -1707,6 +1712,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/cl_entities.o \
 	$(TESTDIR)/src/client/cl_image.o \
 	$(TESTDIR)/src/client/cl_input.o \
+	$(TESTDIR)/src/client/cl_marks.o \
 	$(TESTDIR)/src/client/cl_md5import.o \
 	$(TESTDIR)/src/client/cl_network.o \
 	$(TESTDIR)/src/client/cl_parse.o \
@@ -1721,9 +1727,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/input/touch.o \
 	$(TESTDIR)/src/client/keybind.o \
 	$(TESTDIR)/src/client/perfdisplay.o \
-	$(TESTDIR)/src/client/menu/optdisplay.o \
 	$(TESTDIR)/src/client/menu/optimize.o \
-	$(TESTDIR)/src/client/menu/optsearch.o \
 	$(TESTDIR)/src/client/menu/rtpreset.o \
 	$(TESTDIR)/src/client/menu/vidrules.o \
 	$(TESTDIR)/src/client/sound/sound.o \
@@ -1733,6 +1737,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/refresh/files/imgscale.o \
 	$(TESTDIR)/src/client/refresh/files/md5.o \
 	$(TESTDIR)/src/client/refresh/metal/common/mtl_matrix.o \
+	$(TESTDIR)/src/client/refresh/metal/rm_marks.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5cache.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5pure.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_pure.o \
@@ -1762,6 +1767,7 @@ $(patsubst %.c,$(TESTDIR)/%.o,$(TEST_SRCS)) : tests/unit/test.h
 $(TESTDIR)/tests/unit/test_bspgraph.o : src/client/refresh/files/models.c
 $(TESTDIR)/tests/unit/test_rm_model.o : src/client/refresh/metal/rm_model.c src/client/refresh/metal/rm_warp.c src/client/refresh/metal/rm_light.c
 $(TESTDIR)/tests/unit/test_rm_image.o : src/client/refresh/metal/rm_image.c
+$(TESTDIR)/tests/unit/test_rm_marksscene.o : src/client/refresh/metal/rm_marksscene.c
 
 # test_imgsize.c includes these whole, and the .d files of these objects do not list them (-MMD tracks the
 # included headers, not the .c files that are included whole)

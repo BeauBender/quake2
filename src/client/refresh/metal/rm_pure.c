@@ -1463,6 +1463,16 @@ rm_decompress_vis(const unsigned char *in, size_t in_len, size_t row, unsigned c
 		return 0;
 	}
 
+	/*
+	 * A byte of a row takes two bytes of input at the most (a zero and its
+	 * count of one). A count of zero writes nothing, so without this end a
+	 * lump of zeros would be walked whole for each row that is asked for.
+	 */
+	if (in_len / 2 > row)
+	{
+		in_len = row * 2;
+	}
+
 	while (o < row)
 	{
 		unsigned c;

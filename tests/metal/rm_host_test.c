@@ -2281,6 +2281,20 @@ test_vis(void)
 		memset(out, 0xee, sizeof(out));
 		CHECK(!rm_decompress_vis(lit, sizeof(lit), 5, out, sizeof(out)) && out[0] == 0xff);
 	}
+	{
+		/*
+		 * runs of no zeros write nothing, so a lump of them would be read to its end for one row (TASK420): a row of 5
+		 * is answered from its first 10 bytes. The longest honest row, a count behind every zero, still fits.
+		 */
+		unsigned char idle[15];
+		const unsigned char most[10] = { 0, 1, 0, 1, 0, 1, 0, 1, 0, 1 };
+
+		memset(idle, 0, 10);
+		memset(idle + 10, 1, 5);
+		memset(out, 0xee, sizeof(out));
+		CHECK(!rm_decompress_vis(idle, sizeof(idle), 5, out, sizeof(out)) && out[0] == 0xff && out[4] == 0xff && out[5] == 0xee);
+		CHECK(rm_decompress_vis(most, sizeof(most), 5, out, sizeof(out)) && out[0] == 0 && out[4] == 0);
+	}
 	/* a row longer than the output writes nothing */
 	memset(out, 0xee, sizeof(out));
 	CHECK(!rm_decompress_vis(row, sizeof(row), 9, out, sizeof(out)) && out[0] == 0xee && out[7] == 0xee);

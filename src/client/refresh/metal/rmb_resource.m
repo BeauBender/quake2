@@ -108,6 +108,9 @@ static id<MTLRenderPipelineState> present_hdr_pipe, hdr_read_pipe, tonemap_pipe;
 static int present_hdr_tried, hdr_read_tried, tonemap_tried;
 static id<MTLRenderPipelineState> ripple_pipe;   /* r_water_ripple (TASK382) */
 static int ripple_tried;
+static id<MTLRenderPipelineState> bloom_pipes[RMB_BLOOM_PIPES];   /* r_bloom (TASK425), built at their first use */
+static int bloom_tried[RMB_BLOOM_PIPES];
+int rmb_bloom_fetch_refuse;
 /* a test seam (FIX133): tests/metal/rmb_cs_probe.m, which includes this file, sets it to refuse every variant build */
 static int fmt_refuse;
 
@@ -708,6 +711,11 @@ rmb_resources_close(void)
 		tonemap_pipe = nil;
 		RMB_SET_STATE(ripple_pipe, nil);
 		ripple_tried = 0;
+		for (i = 0; i < RMB_BLOOM_PIPES; i++)
+		{
+			RMB_SET_STATE(bloom_pipes[i], nil);
+			bloom_tried[i] = 0;
+		}
 		present_hdr_tried = hdr_read_tried = tonemap_tried = 0;
 		rmb_hdr_retry();   /* with the caches above, never apart from them (FIX133) */
 
@@ -1209,6 +1217,82 @@ rmb_ripple_pipe(void)
 	}
 
 	return ripple_pipe;
+}
+
+/*
+ * TASK425: the bloom's pipelines over rm_vertex_alpha's triangle, for
+ * rmb_bloom_pass (rmb_encode.m). The first three write a picture of the
+ * pyramid (RG11B10Float; UP adds into it), the last two the frame. Built
+ * at the first frame that runs the pass, so a look without it builds
+ * nothing more; each tried once until the pipelines are released, nil
+ * when it does not build, with one line then (FETCH's only when MIX,
+ * which its caller takes in its place and which draws the same, did not
+ * build either). FETCH is not tried on a device that reads no
+ * framebuffer (rmb_retro_pipe).
+ */
+id<MTLRenderPipelineState>
+rmb_bloom_pipe(int which)
+{
+	static NSString *const fs[RMB_BLOOM_PIPES] = {
+		@"rm_fragment_bloom_first", @"rm_fragment_bloom_down", @"rm_fragment_bloom_up",
+		@"rm_fragment_bloom_mix_fetch", @"rm_fragment_bloom_mix"
+	};
+
+	if ((which < 0) || (which >= RMB_BLOOM_PIPES) || ((which == RMB_BLOOM_FETCH) && rmb_bloom_fetch_refuse))
+	{
+		return nil;
+	}
+
+	if (!bloom_pipes[which] && !bloom_tried[which] && library && rmb_device)
+	{
+		MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+		const int frame = (which == RMB_BLOOM_FETCH) || (which == RMB_BLOOM_MIX);
+		NSError *e = nil;
+		int fetch = 1;
+
+		bloom_tried[which] = 1;
+
+#if TARGET_OS_SIMULATOR
+		fetch = 0;
+#endif
+
+		if ((which == RMB_BLOOM_FETCH) && (!fetch || ![rmb_device supportsFamily:MTLGPUFamilyApple1]))
+		{
+			return nil;
+		}
+
+		d.vertexFunction = [library newFunctionWithName:@"rm_vertex_alpha"];
+		d.fragmentFunction = [library newFunctionWithName:fs[which]];
+		d.colorAttachments[0].pixelFormat = frame ? MTLPixelFormatBGRA8Unorm : MTLPixelFormatRG11B10Float;
+
+		if (which == RMB_BLOOM_UP)
+		{
+			d.colorAttachments[0].blendingEnabled = YES;
+			d.colorAttachments[0].sourceRGBBlendFactor = d.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorOne;
+			d.colorAttachments[0].destinationRGBBlendFactor = d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOne;
+		}
+
+		if (d.vertexFunction && d.fragmentFunction)
+		{
+			RMB_SET_STATE(bloom_pipes[which], rmb_new_render_pipe(d, &e));
+		}
+
+		if (bloom_pipes[which])
+		{
+			rmb_counts.pipelines++;
+		}
+		else
+		{
+			/* FETCH's caller takes MIX, and says which way the frame went in its own line */
+			if ((which != RMB_BLOOM_FETCH) || !rmb_bloom_pipe(RMB_BLOOM_MIX))
+			{
+				fprintf(stderr, "ref_metal: r_bloom is off: its pipeline %s was not built%s%s\n", fs[which].UTF8String,
+						e ? ": " : "", e ? e.localizedDescription.UTF8String : "");
+			}
+		}
+	}
+
+	return bloom_pipes[which];
 }
 
 id<MTLSamplerState>

@@ -49,11 +49,19 @@ typedef enum
 	RM_MD5_VERTS,      /* more vertices than one alias draw holds */
 	RM_MD5_TRIS,       /* more triangle indices than one alias draw holds */
 	RM_MD5_SKIN,       /* no image for the MD2's first skin in the md5 directory */
-	RM_MD5_NOMEM       /* an allocation failed */
+	RM_MD5_NOMEM,      /* an allocation failed */
+	RM_MD5_OWN,        /* not a model of the original game, and the MD5 is the re-release's (FIX575) */
+	RM_MD5_PAINT       /* a skin that is not the original game's, and the MD5 is the re-release's (FIX577) */
 } rm_md5_why_t;
 
 /* A short text for each reason, never NULL. */
 const char *rm_md5_why_text(rm_md5_why_t why);
+
+/*
+ * The name under which the filesystem finds name (FS_FOpenFile), as the
+ * lists below have it: without "./", empty directories and a leading '/'.
+ */
+void rm_md5_clean(const char *name, char *out, size_t size);
 
 /*
  * The MD5 files of the MD2 model md2 ("<dir>/<base>.md2"): into mesh,
@@ -68,6 +76,32 @@ int rm_md5_paths(const char *md2, char *mesh, char *anim, char *scale, size_t si
  * import made before import_md5 took them lacks it.
  */
 int rm_md5_has_scale(const char *md2);
+
+/*
+ * A model's file by its bytes: the MD2's name (any case), the size and
+ * rm_md5_sum of them. rm_md5_stock is every MD2 file of the original game,
+ * its demo, its patch and the three packs that the re-release has an MD5
+ * for; rm_md5_rerelease is that MD5, the mesh file with the animation file
+ * behind it; rm_md5_images, by the image's own name, is every file the same
+ * sources have for a skin of those MD2s, and the images beside the MD5s
+ * (FIX577). Each ends with a NULL model (header/rm_md5files.h, which
+ * scripts/md5-models.py makes; docs/runbook/FIX575.md).
+ */
+typedef struct
+{
+	const char *model;
+	long size;
+	unsigned long long sum;
+} rm_md5_file_t;
+
+extern const rm_md5_file_t rm_md5_stock[], rm_md5_rerelease[], rm_md5_images[];
+
+/* 64-bit FNV-1a of len bytes: RM_MD5_SUM for sum, or what the bytes before them gave. */
+#define RM_MD5_SUM 0xcbf29ce484222325ull
+unsigned long long rm_md5_sum(unsigned long long sum, const void *data, long len);
+
+/* Whether list has a file of this name, size and sum. */
+int rm_md5_listed(const rm_md5_file_t *list, const char *model, long size, unsigned long long sum);
 
 /*
  * Whether a file the filesystem gives len bytes for (negative: no such
