@@ -163,6 +163,50 @@ test_tone(void)
 	CHECK(mtl_rtexp_tone(0.65f / MTL_RTEXP_HEAD, 1.25f) > MTL_RTEXP_HEAD);
 }
 
+/* the brightness that a view of walls of light l asks for with the air's light a before all of it */
+static float
+asked(float l, float a)
+{
+	const unsigned q = mtl_rtexp_q(l, l, l, 1, a);
+
+	return mtl_rtexp_goal(mtl_rtexp_mean(q, 1), 0.6f, 0.65f, 0.5f, 4.0f);
+}
+
+/* the light in the air and the brightness that follows, both on (TASK426): what each does to the other */
+static void
+test_air(void)
+{
+	int i, j;
+
+	/* the air is drawn as the setting says in a dark view, and goes down with a bright one */
+	CHECK((mtl_rtexp_air(4) == 1) && (mtl_rtexp_air(1) == 1) && (mtl_rtexp_air(0.5f) == 0.5f));
+	CHECK((mtl_rtexp_air(0) == 1) && (mtl_rtexp_air(NAN) == 1));
+
+	/* the brightness a wall was drawn at is taken out of its light and not of the air's, which was kept before it */
+	CHECK(mtl_rtexp_q(0.2f, 0.2f, 0.2f, 4, 0.1f) == mtl_rtexp_q(0.05f, 0.05f, 0.05f, 1, 0.1f));
+	CHECK(mtl_rtexp_q(0, 0, 0, 1, NAN) == 0);
+
+	for (i = 1; i <= 40; i++)
+	{
+		const float l = 0.02f * (float)i;
+
+		for (j = 1; j <= 20; j++)
+		{
+			const float a = 0.045f * (float)j, none = asked(l, 0), with = asked(l, a);
+			/* a wall that returns a third of its light, behind the air */
+			const float before = l * none / 3, after = l * with / 3 + a * mtl_rtexp_air(with);
+
+			/* turning the air on makes the view brighter by less than the air itself, and its walls no brighter */
+			CHECK((with <= none) && (after - before <= a + 1e-5f));
+			/* and a brighter room stays the brighter one */
+			CHECK((l + 0.02f) * asked(l + 0.02f, a) > l * with);
+		}
+	}
+
+	/* the dark room of a picture: air of a third over walls of 0.03 asks for less than half of the brightness */
+	CHECK((asked(0.03f, 0) > 3.9f) && (asked(0.03f, 0.33f) < 0.5f * asked(0.03f, 0)));
+}
+
 int
 main(void)
 {
@@ -216,13 +260,14 @@ main(void)
 	CHECK(mtl_rtexp_goal(0.1f, NAN, 1.0f, 0.5f, 2.5f) == 0.0f && mtl_rtexp_goal(0.1f, 0.2f, NAN, 0.5f, 2.5f) == 0.0f);
 
 	/* the measure: a light's log, the brightness it was drawn at taken out, and the mean of several */
-	CHECK(mtl_rtexp_q(1, 1, 1, 1) == (unsigned)(MTL_RTEXP_FLOOR * MTL_RTEXP_Q));
-	CHECK(mtl_rtexp_q(0.5f, 0.5f, 0.5f, 2.0f) == mtl_rtexp_q(0.25f, 0.25f, 0.25f, 1.0f));
-	CHECK(mtl_rtexp_q(0, 0, 0, 1) == 0 && mtl_rtexp_q(NAN, 0, 0, 1) == 0 && mtl_rtexp_q(1, 1, 1, 0) == 0);
-	CHECK(mtl_rtexp_q(1e9f, 1e9f, 1e9f, 1) == (unsigned)((MTL_RTEXP_FLOOR + MTL_RTEXP_TOP) * MTL_RTEXP_Q));
-	sum = mtl_rtexp_q(1, 1, 1, 1) + mtl_rtexp_q(0.0625f, 0.0625f, 0.0625f, 1);
+	CHECK(mtl_rtexp_q(1, 1, 1, 1, 0) == (unsigned)(MTL_RTEXP_FLOOR * MTL_RTEXP_Q));
+	CHECK(mtl_rtexp_q(0.5f, 0.5f, 0.5f, 2.0f, 0) == mtl_rtexp_q(0.25f, 0.25f, 0.25f, 1.0f, 0));
+	CHECK(mtl_rtexp_q(0, 0, 0, 1, 0) == 0 && mtl_rtexp_q(NAN, 0, 0, 1, 0) == 0 && mtl_rtexp_q(1, 1, 1, 0, 0) == 0);
+	CHECK(mtl_rtexp_q(1e9f, 1e9f, 1e9f, 1, 0) == (unsigned)((MTL_RTEXP_FLOOR + MTL_RTEXP_TOP) * MTL_RTEXP_Q));
+	sum = mtl_rtexp_q(1, 1, 1, 1, 0) + mtl_rtexp_q(0.0625f, 0.0625f, 0.0625f, 1, 0);
 	CHECK(fabsf(mtl_rtexp_mean(sum, 2) - 0.25f) < 0.005f);
 	CHECK(mtl_rtexp_mean(5, 0) == 0.0f);
+	test_air();
 
 	test_follow();
 	test_tone();

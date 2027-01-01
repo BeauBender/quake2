@@ -19,7 +19,8 @@
  *
  * rm_rtexp_meter (TASK433), run only while r_rt_adapt is on: the mean log
  * light of a frame of the Ray traced look, from every MTL_RTEXP_STEP-th
- * world pixel of the traced light (common/mtl_rtexp_math.h), into two
+ * world pixel of the traced light (common/mtl_rtexp_math.h) and the light
+ * that the air before it had a frame ago (r_rt_air), into two
  * words that the host reads once the frame completed; it changes no
  * picture. And rm_rtexp_tone, run while r_rt_adapt or r_rt_live is on,
  * after the accumulation: the world's light brought back from its head
@@ -36,12 +37,15 @@ using namespace metal;
 #include "common/mtl_shader_math.h"
 #include "common/mtl_gbuf_math.h"
 #include "common/mtl_rtexp_math.h"
+#include "common/mtl_rtair_math.h"
 
 kernel void
 rm_rtexp_meter(texture2d<float, access::read> light [[texture(0)]],
 		texture2d<uint, access::read> mat [[texture(1)]],
+		texture2d<float, access::read> air [[texture(2)]],
 		constant float &k [[buffer(0)]],
 		device atomic_uint *sums [[buffer(1)]],
+		constant float &strength [[buffer(2)]],
 		uint2 at [[thread_position_in_grid]])
 {
 	const uint2 px = at * MTL_RTEXP_STEP + MTL_RTEXP_STEP / 2u;
@@ -51,7 +55,17 @@ rm_rtexp_meter(texture2d<float, access::read> light [[texture(0)]],
 	{
 		const float4 c = light.read(px);
 
-		q = mtl_rtexp_q(c.r, c.g, c.b, k);
+		float a = 0.0f;
+
+		/* strength 0: no air was traced, and another picture is bound in its place */
+		if (strength > 0.0f)
+		{
+			const float3 l = strength * air.read(min(px / MTL_RTA_DIV, uint2(air.get_width() - 1u, air.get_height() - 1u))).rgb;
+
+			a = mtl_rta_tone(max(l.r, max(l.g, l.b)));
+		}
+
+		q = mtl_rtexp_q(c.r, c.g, c.b, k, a);
 		n = 1u;
 	}
 

@@ -1217,7 +1217,10 @@ seg 7.1 "; the sun's map ${sunsc:-host test}, $sunsc_mut mutants refused"
 math_plain rm_rtexp_test
 math_mutants rm_rtexp_test mtl_rtexp_math.h <<'EOT'
 s/return ((v >= lo) && (v <= hi)) ? 1 : 0;/return ((v < lo) || (v > hi)) ? 0 : 1;/
-s/0.0722f \* b) \/ k) : 0.0f;/0.0722f * b)) : 0.0f;/
+s/0.0722f \* b) \/ k + /0.0722f * b) + /
+s/ + MTL_RTEXP_AIR \* air) : 0.0f;/ + 0.0f * air) : 0.0f;/
+s/return mtl_rtexp_in(k, MTL_RTEXP_MIN, 1.0f) ? k : 1.0f;/return mtl_rtexp_in(k, MTL_RTEXP_MIN, MTL_RTEXP_MAX) ? k : 1.0f;/
+s/return mtl_rtexp_in(k, MTL_RTEXP_MIN, 1.0f) ? k : 1.0f;/return (k > 0.0f) ? 1.0f : 1.0f;/
 s/if (!(l > 0.0f))/if (l < 0.0f)/
 s/return n ? MTL_RTEXP_EXP2/return (n + 1u) ? MTL_RTEXP_EXP2/
 s/MTL_RTEXP_EXP2(amount \* MTL_RTEXP_LOG2(want \/ mean))/MTL_RTEXP_EXP2(MTL_RTEXP_LOG2(want \/ mean))/
@@ -6442,12 +6445,17 @@ common/mtl_gbuf_math.h~mtl_gb_resolve~env, scale, lim)~env, scale, lim / lim)
 common/mtl_rtsun_math.h~mtl_rtsun_light~(base.r + sr * k, lim)~(base.r + sr * k, 1.0f)
 common/mtl_rtsun_math.h~mtl_rtsun_light~(base.g + sg * k, lim)~(base.g + sg * k, 1.0f)
 common/mtl_rtsun_math.h~mtl_rtsun_light~(base.b + sb * k, lim)~(base.b + sb * k, 1.0f)
-common/mtl_rtdir_math.h~mtl_rtdir_light~(r * exposure, lim)~(r * exposure, 1.0f)
-common/mtl_rtdir_math.h~mtl_rtdir_light~(g * exposure, lim)~(g * exposure, 1.0f)
-common/mtl_rtdir_math.h~mtl_rtdir_light~(b * exposure, lim)~(b * exposure, lim + 1.0f)
-common/mtl_rtsky_math.h~mtl_rtsky_light~+ r, lim)~+ r, 1.0f)
-common/mtl_rtsky_math.h~mtl_rtsky_light~+ g, lim)~+ g, 1.0f)
-common/mtl_rtsky_math.h~mtl_rtsky_light~+ b, lim)~+ b, lim + 1.0f)
+common/mtl_shader_math.h~mtl_light_hold~(c.r < m) ? c.r * k : lim~lim
+common/mtl_shader_math.h~mtl_light_hold~(c.g < m) ? c.g * k : lim~(c.g < lim) ? c.g : lim
+common/mtl_shader_math.h~mtl_light_hold~(c.b < m) ? c.b * k : lim~c.b
+common/mtl_gbuf_math.h~mtl_gb_held~material == MTL_GB_MAT_WORLD~material != MTL_GB_MAT_NONE
+common/mtl_gbuf_math.h~mtl_gb_held~ && (lim > top)~ || (lim > top)
+common/mtl_gbuf_math.h~mtl_gb_held~(lim > top)~(lim > 9.0f * top)
+common/mtl_rtdir_math.h~mtl_rtdir_self_pack~if ((m > MTL_RTDIR_SELF_MAX)~if ((m > 1.0e29f)
+common/mtl_rtdir_math.h~mtl_rtdir_light~mtl_light_hold(c, lim)~mtl_light_hold(c, lim / lim)
+common/mtl_rtdir_math.h~mtl_rtdir_light~mtl_light_hold(c, lim)~mtl_light_hold(c, lim + 1.0f)
+common/mtl_rtsky_math.h~mtl_rtsky_light~mtl_light_hold(c, lim)~mtl_light_hold(c, lim / lim)
+common/mtl_rtsky_math.h~mtl_rtsky_light~mtl_light_hold(c, lim)~mtl_light_hold(c, lim + 1.0f)
 common/mtl_rtp_math.h~mtl_rtp_light_ok~(v, lim)~(v, lim / lim)
 common/mtl_rtp_math.h~mtl_rtp_clamp~MTL_RTT_BITS(lim)~MTL_RTT_BITS_1
 common/mtl_rtp_math.h~mtl_rtp_clamp~? lim : v~? 1.0f : v
@@ -6505,6 +6513,7 @@ rm_rtsun.metal~rm_rtsun_px_light~c = mtl_rtsun_light(c, s.m, s.cls, s.vis, s.nl,
 rm_rtsun.metal~rm_rtsun_temporal~v.sun.z, v.sun.w);~v.sun.w~1.0f
 rm_rtsun.metal~rm_rtsun_up~c = mtl_rtsun_light(c, m, cls, vis, nl, v.sun.x, v.sun.y, v.sun.z, v.sun.w);~v.sun.w~1.0f
 rm_rtdenoise.metal~rm_rtsun_denoise~dv.sun[2], dv.sun[3]);~dv.sun[3]~1.0f
+rm_gbuf.metal~rm_fragment_resolve~return rm_gb_f4(mtl_gb_held(mtl_gb_resolve(rm_gb_rgba(albedo.read(px)), rm_gb_rgba(light.read(px)), m, r.env, r.scale, r.lim), m, r.lim, r.top));~m, r.lim, r.top~m, r.top, r.top
 rm_rtdir.metal~rm_rtdir_out~const mtl_rgba_t c = mtl_rtdir_light(raw.r, raw.g, raw.b, exposure, lim);~exposure, lim~exposure, 1.0f
 rm_rtdir.metal~rm_rtdir_out_open~l = mtl_rtsky_light(l, open.r, open.g, open.b, mtl_rtsky_alone(show), lim);~(show), lim~(show), 1.0f
 rm_rtdir.metal~rm_rtdir_trace~light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w), px);~v.exposure, v.sun.w~v.exposure, 1.0f
@@ -6517,7 +6526,7 @@ rm_rtptemporal.metal~rm_rtp_temporal~rej = mtl_rtp_reject(t.reset, r.ok, dist, h
 rm_rtptemporal.metal~rm_rtp_temporal~const mtl_rtp_px_t p = mtl_rtp_pixel(world, rej, cur, hv, t.alpha, lim);~t.alpha, lim~t.alpha, 1.0f
 rm_rtpdenoise.metal~rm_rtp_denoise~constant float &lim [[buffer(4)]],~buffer(4)~buffer(5)
 rm_rtpdenoise.metal~rm_rtp_denoise~const mtl_rtp_rgba_t r = mtl_rtpd_result(acc, mtl_rtpd_rgba(hc), light_in.read(px).a, lim);~.a, lim~.a, 1.0f
-rm_gbuf.metal~rm_fragment_resolve~return rm_gb_f4(mtl_gb_resolve(rm_gb_rgba(albedo.read(px)), rm_gb_rgba(light.read(px)), m, r.env, r.scale, r.lim));~r.lim~1.0f
+rm_gbuf.metal~rm_fragment_resolve~return rm_gb_f4(mtl_gb_held(mtl_gb_resolve(rm_gb_rgba(albedo.read(px)), rm_gb_rgba(light.read(px)), m, r.env, r.scale, r.lim), m, r.lim, r.top));~r.scale, r.lim~r.scale, 1.0f
 rm_rtshadow.metal~rm_fragment_resolve_rts~const mtl_rgba_t c = mtl_rts_resolve(rm_rts_rgba(albedo.read(px)), rm_rts_rgba(light.read(px)), t.r, t.g, t.b,~mtl_rts_resolve~mtl_rts_resolve2
 rm_rtshadow.metal~rm_fragment_resolve_rts~m, r.env, r.scale, r.lim, r.top);~r.lim~r.top
 rm_rtshadow_rs.metal~rm_fragment_resolve_rts_rs~const mtl_rgba_t c = mtl_rts_resolve(rm_rts_rgba(albedo.read(px)), rm_rts_rgba(light.read(px)), t.r, t.g, t.b,~mtl_rts_resolve~mtl_rts_resolve2
@@ -6663,6 +6672,9 @@ rmb_rtdir.m~rmb_rtdir_fx_trace~io->light_max = toned ? MTL_RTEXP_WHITE : 0.0f;~i
 rmb_rtair.m~rmb_rtair_fx_trace~< 128.0f~< 1.0e9f
 rmb_rtair.m~rmb_rtair_fx_trace~? RMB_RTA_KEEP : 0.0f~? 0.0f : 0.0f
 rmb_rtair.m~rmb_rtair_fx_post~!did || dview.show~!did
+rmb_rtair.m~rmb_rtair_fx_trace~dview = f.plain;~dview = f.view;
+rmb_rtair.m~rmb_rtair_fx_trace~*= mtl_rtexp_air(f.bright)~*= 1.0f
+rmb_rtair.m~rmb_rtair_fx_trace~rmb_rtdir_set_air(t_kept[kept], view.strength);~;
 EOF
 # TASK420: the kernels' part of the tiles: a sample's history left and the others not, the words read upside down,
 # the denoiser asking the pixel's own tile alone or three of the four, a lane's bits alone in a tile's word, and the
@@ -6680,6 +6692,7 @@ rm_rtsun~rm_rtsun_px_trace~if (!(v.dir.w > 0.0f))~if (v.dir.w > 0.0f)
 rm_rtdir~rm_rtdir_direct~(v.bounce.y > 0.0f) ? v.bounce.y : v.exposure~v.exposure
 rm_rtexp~rm_rtexp_tone~if (mat.read(px).r == MTL_GB_MAT_WORLD)~if (mat.read(px).r == MTL_GB_MAT_WATER)
 rm_rtexp~rm_rtexp_meter~sums[1], n,~sums[1], 2u * n,
+rm_rtexp~rm_rtexp_meter~if (strength > 0.0f)~if (strength > 1.0e9f)
 rm_rtlive~rm_rtlive_light~if (pick[j].w > 0.0f)~if (pick[j].w < 0.0f)
 rm_rtlive~rm_rtlive_light~float3(c.r, c.g, c.b) * float3(styles[0])~float3(c.r, c.g, c.b)
 rm_rtlive~rm_rtlive_ray~l += k.lightmap~l += 1.0f

@@ -712,6 +712,15 @@ int rmb_rtdir_set_live(const mtl_rtlive_t *k, unsigned long w, unsigned long h);
 int rmb_rtdir_set_tone(float contrast, unsigned long w, unsigned long h);
 
 /*
+ * TASK433: what the light in the air (TASK426) takes in the view's place,
+ * so that it is the same in Ray traced as in Enhanced: the exposure and
+ * the sun (three channels) that r_rt_adapt and r_rt_live did not change,
+ * and bright, the view's brightness. After the last rmb_rtdir_set_view,
+ * without which the air takes the view's own.
+ */
+void rmb_rtdir_set_plain(float exposure, const float *sun, float bright);
+
+/*
  * TASK433: the mean log light of the views traced (rm_rtexp.metal), for
  * r_rt_adapt. After rmb_rtdir_set_view: k above 0 measures this view, whose
  * light is drawn at brightness k; else nothing is made or run. Returns 1
@@ -744,6 +753,8 @@ void rmb_rtdir_fx_show(rmb_rtfx_io_t *io);
 typedef struct
 {
 	rm_rtdir_view_t view;
+	rm_rtdir_view_t plain;                      /* TASK433: the view as the air takes it (rmb_rtdir_set_plain) */
+	float bright;                               /* and how bright the view is drawn, 1 where nothing follows */
 	const float *styles;                        /* 3 x RM_RTL_STYLES */
 	const rm_rtdir_dlight_t *dlights;           /* MTL_RTDIR_MAX_DLIGHTS, all of them bound */
 	__unsafe_unretained id<MTLTexture> vis;     /* the trace's visibility (RGBA8Unorm) */
@@ -758,6 +769,13 @@ typedef struct
 	__unsafe_unretained id<MTLTexture> hist_in, key_in, hist_out, key_out, acc;
 	rm_rtt_view_t tview;
 } rmb_rtdir_frame_t;
+
+/*
+ * TASK433: the air's light as the frame kept it and the strength it is
+ * drawn with, for the next frame's measure; nil for none. Kept for one
+ * trace, and only while the view is measured.
+ */
+void rmb_rtdir_set_air(id<MTLTexture> air, float strength);
 
 /* 1 with f filled when this frame's trace was encoded (rmb_rtdir_fx_trace), until the show, or its view was lent; else 0 */
 int rmb_rtdir_frame(rmb_rtdir_frame_t *f);

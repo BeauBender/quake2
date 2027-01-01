@@ -74,6 +74,13 @@
 #define MTL_RTEXP_TAU 0.35f
 #define MTL_RTEXP_RATE 3.0f
 
+/*
+ * How much more the light in the air (TASK426) counts than the light on a
+ * wall: it goes to the eye as it is, and of a wall's light the eye gets
+ * the part that its picture returns, about a third.
+ */
+#define MTL_RTEXP_AIR 3.0f
+
 /* 1 for a number between lo and hi; written so that a value that is not a number fails */
 static inline int
 mtl_rtexp_in(float v, float lo, float hi)
@@ -82,15 +89,16 @@ mtl_rtexp_in(float v, float lo, float hi)
 }
 
 /*
- * A pixel's light (r, g, b), drawn at brightness k, as a whole number of
+ * A pixel's light (r, g, b), drawn at brightness k, and the light air of
+ * the air before it, at brightness 1, as a whole number of
  * steps of its log2 above the floor: 0 to 512, so the sum over an 8K view
  * stays inside 32 bits. Black, and a value that is not a number, are the
  * floor.
  */
 static inline unsigned
-mtl_rtexp_q(float r, float g, float b, float k)
+mtl_rtexp_q(float r, float g, float b, float k, float air)
 {
-	const float l = (k > 0.0f) ? ((0.2126f * r + 0.7152f * g + 0.0722f * b) / k) : 0.0f;
+	const float l = (k > 0.0f) ? ((0.2126f * r + 0.7152f * g + 0.0722f * b) / k + MTL_RTEXP_AIR * air) : 0.0f;
 	float s;
 
 	if (!(l > 0.0f))
@@ -129,6 +137,18 @@ mtl_rtexp_goal(float mean, float want, float amount, float lo, float hi)
 	hi = mtl_rtexp_in(hi, 1.0f, MTL_RTEXP_MAX) ? hi : MTL_RTEXP_MAX;
 	g = MTL_RTEXP_EXP2(amount * MTL_RTEXP_LOG2(want / mean));
 	return (g < lo) ? lo : (g > hi) ? hi : g;
+}
+
+/*
+ * What the light of the air is drawn at while the view is drawn at
+ * brightness k: a bright view takes it down with the rest, and a dark one
+ * does not lift it, so that the haze of a dark room is that of the
+ * setting, in every look.
+ */
+static inline float
+mtl_rtexp_air(float k)
+{
+	return mtl_rtexp_in(k, MTL_RTEXP_MIN, 1.0f) ? k : 1.0f;
 }
 
 /*

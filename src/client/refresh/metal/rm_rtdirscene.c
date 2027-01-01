@@ -725,7 +725,7 @@ RM_RTDir_Measure(float k, float traced)
 void
 RM_RTDir_View(const rm_view_t *view)
 {
-	float st[MAX_LIGHTSTYLES][3], exposure, adapt;
+	float st[MAX_LIGHTSTYLES][3], exposure, adapt, plain_sun[3];
 	/* TASK433, for the Ray traced look alone: a view that is lent to the air (TASK426, Enhanced) is none of it */
 	const int live = !dir_lent && RM_Effect(r_rt_live);
 	const float contrast = RM_Effect(r_rt_adapt) ? RM_Effect(r_rt_adapt_contrast) : 1.0f;
@@ -799,19 +799,22 @@ RM_RTDir_View(const rm_view_t *view)
 	 */
 	{
 		float means[6][3], sky[3], sun_dir[3], sun[3];
+		const unsigned frame = rm_rtao_frame(r_rt_direct_seed->value, dir_count);
 		int have[6], has_sky;
 
 		RM_SkyMeans(means, have);
 		has_sky = rm_rtl_sky_mean((const float (*)[3])means, have, 5, sky);
 		RM_RTSun_Primary(sun_dir, sun);
 
+		rm_rtdir_view_open(&v, has_sky ? sky : NULL, RM_Effect(r_rt_direct_sky), sun_dir, sun, frame);
+		memcpy(plain_sun, v.sun, sizeof(plain_sun));
+
 		if (live)
 		{
 			rm_rtdir_live_sun(sun, RM_Effect(r_rt_live_sun));
+			rm_rtdir_view_open(&v, has_sky ? sky : NULL, RM_Effect(r_rt_direct_sky), sun_dir, sun, frame);
 		}
 
-		rm_rtdir_view_open(&v, has_sky ? sky : NULL, RM_Effect(r_rt_direct_sky), sun_dir, sun,
-				rm_rtao_frame(r_rt_direct_seed->value, dir_count));
 		dir_count++;
 	}
 
@@ -841,6 +844,8 @@ RM_RTDir_View(const rm_view_t *view)
 		rmb_rtdir_set_view(&v, dir_styles);
 		rmb_rtdir_set_live(NULL, 0, 0);
 	}
+
+	rmb_rtdir_set_plain(exposure, plain_sun, (adapt > 0) ? adapt : 1.0f);
 
 	if (dir_lent)
 	{

@@ -145,7 +145,7 @@ test_at(void)
 	}
 }
 
-/* the light the resolve reads: raw x exposure, at most 1 a channel, 0 for NaN, alpha 1 */
+/* the light the resolve reads: raw x exposure, its strongest channel at most 1 and the others with it, 0 for NaN, alpha 1 */
 static void
 test_light(void)
 {
@@ -153,7 +153,7 @@ test_light(void)
 
 	CHECK(near(c.r, 0.5, 1e-6) && near(c.g, 1.0, 1e-6) && near(c.b, 0.25, 1e-6) && (c.a == 1.0f));
 	c = mtl_rtdir_light(0.75f, 3, -1, 2, 1.0f);
-	CHECK((c.r == 1.0f) && (c.g == 1.0f) && (c.b == 0.0f));
+	CHECK(near(c.r, 0.25, 1e-6) && (c.g == 1.0f) && (c.b == 0.0f));
 	c = mtl_rtdir_light(NAN, 0.5f, 0.5f, 1, 1.0f);
 	CHECK((c.r == 0.0f) && near(c.g, 0.5, 1e-6));
 	c = mtl_rtdir_light(0.5f, 0.5f, 0.5f, NAN, 1.0f);
@@ -1038,7 +1038,8 @@ static const char *const live_bindings[] = {
 static const char *const tone_bindings[] = {
 	"[ce setTexture:in atIndex:0];", "[ce setTexture:material atIndex:1];", "[ce setTexture:t_tone atIndex:2];",
 };
-static const char *const meter_bindings[] = { "[ce setTexture:light atIndex:0];", "[ce setTexture:material atIndex:1];" };
+static const char *const meter_bindings[] = { "[ce setTexture:light atIndex:0];", "[ce setTexture:material atIndex:1];",
+	"[ce setTexture:air_light ? air_light : light atIndex:2];" };
 
 /* 1 when the function headed head binds the n textures of pins, each once and no other; its body is then set aside in text */
 static int
@@ -1119,7 +1120,7 @@ binding_broken(const char *src)
 	if (!bindings_aside(text, "static void\nrmb_rtdir_meter_encode(", meter_bindings,
 		sizeof(meter_bindings) / sizeof(meter_bindings[0])))
 	{
-		return "the meter binds a texture beyond its known two";
+		return "the meter binds a texture beyond its known three";
 	}
 
 	if (!bindings_aside(text, "static id<MTLTexture>\nrmb_rtdir_tone(", tone_bindings,
@@ -3260,7 +3261,7 @@ test_sky_sun(void)
 
 	/* the light the resolve reads with the terms: after the exposure, clamped, the terms alone under views 5 and 6 */
 	c = mtl_rtsky_light(half, 0.25f, 0.0f, 0.75f, 0, 1.0f);
-	CHECK(c.r == 0.75f && c.g == 0.5f && c.b == 1.0f && c.a == 1.0f);
+	CHECK(near(c.r, 0.6, 1e-6) && near(c.g, 0.4, 1e-6) && c.b == 1.0f && c.a == 1.0f);
 	c = mtl_rtsky_light(half, 0.25f, 0.0f, 0.75f, 1, 1.0f);
 	CHECK(c.r == 0.25f && c.g == 0.0f && c.b == 0.75f && c.a == 1.0f);
 	c = mtl_rtsky_light(half, NAN, -2.0f, INFINITY, 0, 1.0f);

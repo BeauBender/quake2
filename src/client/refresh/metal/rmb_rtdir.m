@@ -160,6 +160,11 @@ static id<MTLComputePipelineState> tone_pipe;
 static id<MTLTexture> t_tone;
 static int tone_refused;
 static float tone_contrast;
+/* TASK433: rmb_rtdir_set_plain's, and the air's light of the last frame for the meter (rmb_rtdir_set_air) */
+static int plain_set;
+static float plain_exposure, plain_sun[3], plain_bright;
+static id<MTLTexture> air_light;
+static float air_strength;
 static int toned;                       /* this view's light is in t_tone */
 
 /*
@@ -345,6 +350,8 @@ rmb_rtdir_close(void)
 	live_refused = live_set = live_view = 0;
 	tone_refused = toned = 0;
 	tone_contrast = 0;
+	rmb_rtdir_set_air(nil, 0);
+	plain_set = 0;
 	meter_refused = 0;
 	meter_k = 0;
 	memset(slot_metered, 0, sizeof(slot_metered));
@@ -680,7 +687,7 @@ rmb_rtdir_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 void
 rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *st)
 {
-	view_set = lent = 0;
+	view_set = lent = plain_set = 0;
 	live_set = live_view = toned = 0;
 	tone_contrast = 0;
 	meter_k = 0;
@@ -705,6 +712,25 @@ rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *st)
 
 	memcpy(styles, st, sizeof(styles));
 	view_set = 1;
+}
+
+void
+rmb_rtdir_set_plain(float exposure, const float *sun, float bright)
+{
+	plain_set = view_set;
+	plain_exposure = exposure;
+	memcpy(plain_sun, sun, sizeof(plain_sun));
+	plain_bright = bright;
+}
+
+void
+rmb_rtdir_set_air(id<MTLTexture> air, float strength)
+{
+	@autoreleasepool
+	{
+		air_light = (dir_open && traced && meter_pipe && (strength > 0.0f)) ? air : nil;
+		air_strength = air_light ? strength : 0.0f;
+	}
 }
 
 void
@@ -934,7 +960,9 @@ rmb_rtdir_meter_encode(id<MTLTexture> light, id<MTLTexture> material)
 	[ce setComputePipelineState:meter_pipe];
 	[ce setTexture:light atIndex:0];
 	[ce setTexture:material atIndex:1];
+	[ce setTexture:air_light ? air_light : light atIndex:2];
 	[ce setBytes:&meter_k length:sizeof(meter_k) atIndex:0];
+	[ce setBytes:&air_strength length:sizeof(air_strength) atIndex:2];
 	[ce setBuffer:meter_sums offset:(NSUInteger)slot * 2 * sizeof(uint32_t) atIndex:1];
 	[ce dispatchThreads:MTLSizeMake((light.width + MTL_RTEXP_STEP - 1) / MTL_RTEXP_STEP,
 			(light.height + MTL_RTEXP_STEP - 1) / MTL_RTEXP_STEP, 1)
@@ -1425,6 +1453,7 @@ rmb_rtdir_fx_trace(rmb_rtfx_io_t *io)
 			/* TASK433: the live returned light, and the light measured */
 			dl = rmb_rtdir_live(io->depth, io->normal, io->material, dl);
 			rmb_rtdir_meter_encode(dl, io->material);
+			rmb_rtdir_set_air(nil, 0);
 		}
 
 		/* TASK190 slice 1: accumulated over the views where r_rt_temporal is above 0, else the trace's as it is */
@@ -1469,6 +1498,17 @@ rmb_rtdir_frame(rmb_rtdir_frame_t *f)
 	if (toned)
 	{
 		rm_rtdir_view_adapt(&f->view, MTL_RTEXP_HEAD);
+	}
+
+	/* and the air takes the view without what the brightness and the live light changed */
+	f->plain = f->view;
+	f->bright = 1.0f;
+
+	if (plain_set)
+	{
+		f->plain.exposure = plain_exposure;
+		memcpy(f->plain.sun, plain_sun, sizeof(plain_sun));
+		f->bright = plain_bright;
 	}
 
 	f->styles = styles;

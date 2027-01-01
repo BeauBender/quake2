@@ -52,9 +52,10 @@ air stands in the same table, and would ask itself without end.
   which is what keeps a monster in a dark room visible.
 - The lights of shots and explosions are left out: the picture is kept over the
   frames, so a flash would leave a trail.
-- While the brightness follows the room (`r_rt_adapt`, TASK433) the view's light is
-  kept at a sixteenth. The air takes that out again, so its light has the brightness
-  the rest of the picture has.
+- It takes the same exposure and the same sun in both looks (`rmb_rtdir_set_plain`), whatever
+  `r_rt_adapt` and `r_rt_live` (TASK433) do to the walls, so one number looks the same in
+  both. A dark room that is lifted keeps its haze as it is; a bright view that is taken
+  down takes the haze down too. What both on do to each other is in `TASK433.md`.
 - A lamp that fills the eye's own place would give a light without end: what one
   ray brings is held to `MTL_RTA_STORE`, and a value that is no number is stored as 0.
 - The history starts anew after a view that was left out, a new size, and a jump
@@ -90,4 +91,4 @@ name. It stays off by default.
 
 @@OPEN426@@
 - The cost at 5120x2880 in demo1 and demo2 and the frame rate it leaves are not
-  measured here; they are with the plan's last ticket.
+  measured here; that is #1805.

@@ -1942,7 +1942,8 @@ is.
   the views have been brighter for half a second on end, so a flash does
   not darken its own picture. A new map begins at its own brightness. The
   light is measured before the brightness, on the world's pixels alone,
-  two or three frames back. `2` holds the brightness where it is, to
+  two or three frames back. The light in the air (`r_rt_air`) counts too,
+  and a dark place that is made brighter keeps its haze as it is. `2` holds the brightness where it is, to
   compare two pictures. `0` (the default) keeps the one exposure of the
   map (`r_rt_direct_exposure`). While it or `r_rt_live` is on, light
   brighter than a lightmap's brightest ends in a soft shoulder instead of

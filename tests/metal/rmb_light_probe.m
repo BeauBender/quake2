@@ -1616,6 +1616,7 @@ counts_lights(id<MTLLibrary> with, id<MTLLibrary> without, id<MTLLibrary> counti
  * smoothed, so it lies where its rays met the ceiling.
  */
 static int room_smooth;
+static float room_air;   /* the strength of the air before the view, 0 for none, lit by a sun of 1 */
 
 static void
 room_view(float lamp, int live, float lightmap, unsigned show, float k, float mean[2], float *measured)
@@ -1625,7 +1626,9 @@ room_view(float lamp, int live, float lightmap, unsigned show, float k, float me
 	float styles[3 * STYLES] = { 0 };
 	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
 	rm_rtdir_view_t v = { .vp = { 0, 0, SIDE, SIDE }, .eye = { 0, 0, 100, 0 }, .exposure = 1, .nlights = 1, .show = show,
-		.bounce = { 1, 0, 0, 0 } };
+		.bounce = { 1, 0, 0, 0 }, .sun_dir = { 0, 0, 1, 0 } };
+	static const float mvp[16] = { 0.01f, 0, 0, 0, 0, 0.01f, 0, 0, 0, 0, 0.125f, 0, 0, 0, 0, 1 }, sky[3] = { 1, 1, 1 };
+	const mtl_rta_view_t a = { .sigma = mtl_rta_sigma(1), .strength = room_air, .reach = 1024 };
 	static unsigned char out[SIDE * SIDE * 8];
 	rm_rt_frame_stats_t fs = { 0 };
 	rmb_rtfx_io_t io = { 0 };
@@ -1650,6 +1653,8 @@ room_view(float lamp, int live, float lightmap, unsigned show, float k, float me
 	CHECK(rm_rtdir_live(show, 1, traced, 4, lightmap, 8, room_smooth, &p));
 	CHECK(rmb_rtdir_set_live(live ? &p : NULL, SIDE, SIDE) == live);
 	(void)rmb_rtdir_temporal(NULL, SIDE, SIDE);
+	rmb_rtdir_set_plain(1, sky, (k > 0) ? k : 1);
+	rmb_rtair_set_view((room_air > 0) ? &a : NULL, mvp, v.vp, v.eye);
 	gbuffer(0.5, 0.5);
 	io.depth = t_depth;
 	io.normal = t_normal;
@@ -1660,6 +1665,17 @@ room_view(float lamp, int live, float lightmap, unsigned show, float k, float me
 	/* the models take the view as it is shown, with their own bounce; the resolve lets the light past 1 */
 	CHECK(rmb_rtdir_frame(&f) && (f.view.exposure == ((k > 0) ? k : 1)) && (f.view.bounce[0] == ((k > 0) ? k : 1)));
 	CHECK(io.light_max == MTL_RTEXP_WHITE);
+
+	if (room_air > 0)
+	{
+		io.target = target;
+		io.open = air_open;
+		rmb_rtair_fx_trace(&io);
+		rmb_rtair_fx_post(&io);
+		CHECK(io.enc != nil);
+		[io.enc endEncoding];
+	}
+
 	light_read(io.light, SIDE, out);
 	mean[0] = mean[1] = 0;
 
@@ -1673,6 +1689,26 @@ room_view(float lamp, int live, float lightmap, unsigned show, float k, float me
 	}
 }
 
+/* the air's light in the picture of a view drawn at brightness k */
+static float
+room_air_read(float k)
+{
+	static unsigned char out[SIDE * SIDE * 8];
+	float scrap[2], m, sum = 0;
+	int i;
+
+	room_view(1, 1, 0, 0, k, scrap, &m);
+	cmdbuf = [rmb_queue commandBuffer];
+	light_read(target, SIDE, out);
+
+	for (i = 0; i < SIDE * SIDE; i++)
+	{
+		sum += (float)((const __fp16 *)out)[4 * i] / (SIDE * SIDE);
+	}
+
+	return sum;
+}
+
 static void
 rooms(void)
 {
@@ -1683,7 +1719,7 @@ rooms(void)
 	const unsigned rec[2] = { mtl_rtsky_brec_pack(0, 0, 0, MTL_RTSKY_NOLM), mtl_rtsky_brec_pack(255, 255, 255, 0) };
 	const unsigned own[2] = { 0, mtl_rtdir_self_pack(60, 60, 60) };
 	MTLTextureDescriptor *td = [MTLTextureDescriptor new];
-	float on[2], even[2], off[2], stock[2], share[2], glow[2], dark[2], scrap[2], m[3];
+	float on[2], even[2], off[2], stock[2], share[2], glow[2], dark[2], scrap[2], m[3], air_at[3];
 	rm_rtdir_stats_t s;
 	float most = 0, tone = 0;
 	char err[256] = "";
@@ -1758,6 +1794,36 @@ rooms(void)
 	printf("rmb_light_probe: the head room: %d pixels within %.5f, the brightest past the knee %.3f; the returned light %.4f beside %.4f, smoothed %.4f beside %.4f, "
 			"lamp off %.4f, the stock bounce %.4f, a glowing ceiling %.4f, the lightmap's share %.4f; measured %.4f and %.4f\n", n,
 			most, tone, on[1], on[0], even[1], even[0], off[1], stock[1], glow[1], share[1], m[1], m[2]);
+
+	/*
+	 * the light in the air before the view: counted in the measure a frame later, which the frame after reads; the
+	 * same in the picture at brightness 1 and 4, and less at a half
+	 */
+	what = "the air measured";
+	td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:SIDE height:SIDE mipmapped:NO];
+	td.storageMode = MTLStorageModePrivate;
+	td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+	target = [rmb_device newTextureWithDescriptor:td];
+	hdr = 1;
+	CHECK(rmb_rtair_open(err, sizeof(err)));
+	room_air = 4;
+
+	for (i = 0; i < 4; i++)
+	{
+		room_view(1, 1, 0, 0, 1, scrap, &m[2]);
+	}
+
+	air_at[0] = room_air_read(1);
+	air_at[1] = room_air_read(4);
+	air_at[2] = room_air_read(0.5f);
+	CHECK((m[2] > 1.2f * m[1]) && (air_at[0] > 0.01f) && (fabsf(air_at[1] - air_at[0]) < 0.1f * air_at[0]) &&
+			(air_at[2] < 0.8f * air_at[0]) && (air_at[2] > 0.4f * air_at[0]));
+	printf("rmb_light_probe: the air measured: %.4f with it and %.4f without; its light in the picture %.4f, %.4f at brightness 4, %.4f at a half\n",
+			m[2], m[1], air_at[0], air_at[1], air_at[2]);
+	room_air = 0;
+	rmb_rtair_close();
+	target = nil;
+	hdr = 0;
 	rmb_rtdir_close();
 	room_atlas = nil;
 	CHECK(rmb_rtdir_open(err, sizeof(err)));

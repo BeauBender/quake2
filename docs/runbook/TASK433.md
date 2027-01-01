@@ -54,18 +54,47 @@ that *Enhanced* lends its lights for (TASK426's air) never has either. The owner
   picture, and it took the sixteenth for the picture's light, so it left out sixteen times as much as it may.
   `rm_rtdir_view_head` now gives it the brightness that is shown beside the one that is stored, and `rm_rtdir.metal`
   weighs by that (`shown`). With both switches off the value is 0 and the kernel weighs as it did.
-- Of the passes that are here, the air (TASK426) takes the factor out. A later one (the mirror on metal of TASK432)
+- Of the passes that are here, the air (TASK426) is given the view without it (next part). A later one (the mirror on metal of TASK432)
   has to be given it.
+
+## With light in the air
+
+`r_rt_air` (TASK426) and `r_rt_adapt` together turned a dark room of base1 flat and bright orange: the brightness was
+measured on the walls alone, so it went to its limit of 4, and it lifted the haze as well.
+
+- The measure counts the haze. The next frame's `rm_rtexp_meter` reads the air's light of this one and adds it to the
+  wall's, `MTL_RTEXP_AIR` times as strong: haze goes to the eye as it is, and of a wall's light the eye gets what its
+  picture returns, about a third. So air before a dark wall lifts that wall less.
+- The haze itself is not lifted (`mtl_rtexp_air`). It is drawn as the settings say while the brightness is above 1, and
+  goes down with the rest below it.
+- It is made from the exposure and the sun without these two switches (`rmb_rtdir_set_plain`), so it is the haze of
+  *Enhanced*.
+
+## A bright lamp keeps its colour
+
+This part is no switch: it changes *Ray traced* wherever a light is too bright for the picture.
+
+- Each channel of the light was cut at the picture's most by itself. A lamp of base1 is far above it in red and in
+  green, both stopped at 1, and orange turned yellow. Stock scales the three together when it makes its lightmaps.
+- `mtl_light_hold` does the same: the strongest channel stops and the others go down with it. It stands in the world's
+  light (`mtl_rtdir_light`, `mtl_rtsky_light`), in a glowing face's own light (`mtl_rtdir_self_pack`) and, past the soft
+  end of the two switches, in the finished pixel (`mtl_gb_held`).
+- Light that reaches the most in no channel is what it was, to the bit. White lamps are too. A coloured one is darker
+  in its weaker channels, and so is the floor right before it.
 
 ## What holds it
 
 - `tests/metal/rm_rtexp_test.c`, on the host: the card's test of the brightness (the same views at 30 and 120 frames a
   second, settled within two seconds, inside its two limits, a value that is no number leaves it where it was), the
-  soft end, and the arithmetic of the returned light. 21 mutants are refused.
+  soft end, and the arithmetic of the returned light. 24 mutants are refused. `test_air` is the rule of the part above over 800 pairs of a wall's light
+  and a haze: with the air on a wall is never lifted more, the view gains no more than the haze itself, and the
+  brighter of two rooms stays the brighter one.
 - `tests/metal/rm_rtdir_test.c`: what the host asks the kernel for with each switch.
+- `tests/metal/rm_hdrlight_test.c`: a lamp's colour in each of the four places.
 - `room_view()` and `rooms()` in `tests/metal/rmb_light_probe.m`, on the GPU: with the head room on and the brightness
   at 1 the picture is the plain one below the soft end; the returned light of a ceiling that a lamp lights, gone with
-  the lamp; a glowing face; the lightmap's share; the meter.
+  the lamp; a glowing face; the lightmap's share; the meter, which reads
+  more with the air on; the haze in the picture, the same at a brightness of 1 and 4 and less at a half.
 
 ## Pictures
 
@@ -79,4 +108,4 @@ that *Enhanced* lends its lights for (TASK426's air) never has either. The owner
 
 @@OPEN433@@
 - The cost at 5120x2880 and whether the look still holds 30 frames a second at half of the width are not measured
-  here; they are with the plan's last ticket.
+  here; that is #1805.
