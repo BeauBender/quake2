@@ -21,19 +21,20 @@ The upsample itself is as it was. What `r_rt_stats` counts changed with the orde
 counted on the accumulated AO (`doc/040_cvarlist.md`). `rmb_rtao_denoises`, which the line about the render stage asks, answers
 for the denoiser of the size that the view traces at.
 
-| look, frames a second, median of three runs | before | after |
+| look, frames a second, median of three quiet runs | before (`1100c4945`) | after (`fe75f20a0`) |
 | --- | --- | --- |
-| Enhanced (`r_presentation 1`, no scaler) | 33.7 | 44.8 |
-| Balanced | 67.4 | 77.8 |
-| Quality | 39.2 | 47.0 |
+| Enhanced (`r_presentation 1`, no scaler) | 33.7 | 44.3 |
+| Balanced | 65.9 | 75.2 |
+| Quality | 39.3 | 46.6 |
 
-Measured on the M6 in a quiet window, full screen, with `bench.sh baseline put`. Both tables are of local builds that never land:
-`d0c55461e` before, `267fcd444` after, each with the timing of the steps and relaxed shader math merged in, and the second
-without the history of the next section, which came later. The table of the steps is one run each. They show what the change
-gives. They are no measurement of this card's own head, which has safe shader math and that history.
+Measured on the M6 on 2026-12-31, full screen, with `bench.sh baseline put` and compared with `bench.sh compare`. `before` is the
+head of FIX571, on which this card stands, and `after` is that head with this card merged: both have the relaxed shader math, and
+`after` has the history of the next section. 44.3 frames a second are 22.6 ms a frame. `bench.sh drift` at `1100c4945` after the
+runs of both said `inside` for Balanced (67.8, limits 62.5 to 70.8) and Quality (39.1, limits 37.2 to 41.3), so the machine had
+not changed between them; the values after the card are above those limits.
 
-`bench.sh drift` compares a commit with its own stored runs, so it says whether the machine still gives what a baseline says;
-two commits are compared with `bench.sh compare`. No drift run was made for the tables above.
+The table of the steps is from earlier local builds, one run each: `d0c55461e` before and `267fcd444` after, the second without
+that history.
 
 ## The history at the traced size
 
@@ -85,12 +86,26 @@ score and 0.005 for the share of pixels over 8 levels ("bad"):
 
 `rt-ao`, `rt-all-e` and `iq-a` are within the limits (worst bad 0.000013): the new path runs only with accumulation and below
 scale 1, and with relaxed shader math on both sides, at `abb775e57`, the three showed no difference in any frame. Of the
-committed pins only `iq-e` and `iq-h` take the new path. The commits after `ab644d609` change no arithmetic of a picture: the
+committed pins only `iq-e` and `iq-h` take the new path. The card's own commits after `ab644d609` change no arithmetic of a picture: the
 guard of `mtl_rtup_hist` is written as a test of the bits and gives the same answer for every value.
 
-The frame-to-frame change over the 688 pairs of `demo1` at 640x480 was 0.03746 in the mean at `ab644d609` for 0.03752 before, and
-0.00225 for 0.00230 in the stillest tenth. That is a mean over the whole demo; the frames after a turn have no measure of their
-own.
+Eight more pins have the AO on and were not compared: `iq-a-half`, `iq-b`, `iq-c`, `iq-ref`, `rt-all-h`, `rt-all-metalfx2`,
+`rt-ao-entities` and `rt-ao-stage1`. Each sets scale 1 or `r_rt_temporal 0`, so none takes the new path.
+
+Of the 689 frames of `demo1` in Enhanced at 640x480, five have more than 0.005 of their pixels over 8 levels from the build before:
+614 to 616, 623 and 624, the worst 0.0257 in frame 615. The worst score is 0.0022. By eye no difference was seen in frame 615.
+
+The frame-to-frame change (the mean difference of a frame and the next) over `demo1` at 640x480, at `a45546acf` against the build
+before the card:
+
+| pairs of frames | pairs | before | after |
+| --- | --- | --- | --- |
+| the whole demo | 688 | 0.03752 | 0.03746 |
+| the stillest tenth | 69 | 0.00239 | 0.00235 |
+| the frames after a fast turn | 294 | 0.03461 | 0.03455 |
+
+A fast turn is a run of pairs in the fifth of the demo that changes most; the frames after it are the up to eight pairs that
+follow, for 71 turns. Both are taken from the build before, so the two columns are of the same places.
 
 ## What holds it
 
