@@ -144,6 +144,14 @@ void t_rearm_abortframe(void);
 extern unsigned t_child_timeout;
 int t_expect_exit(void (*fn)(void *), void *arg, char *out, size_t outlen);
 
+/*
+ * For a test of a state that only a new program has (no map loaded yet), while
+ * the tests before it have run in this one. Runs the calling test in a new
+ * process of the runner, alone, fails it here if it fails there, and returns
+ * false; in that process it returns true.
+ */
+qboolean t_alone(void);
+
 /* The current test's failure count, and a way to put it back: the runner
    self-test provokes a failure on purpose and must not keep it. */
 int t_failures(void);
