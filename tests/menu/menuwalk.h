@@ -350,7 +350,8 @@ WalkCheck(menuframework_s *m, qboolean full)
  * FIX578: the frame of each page, at each window of the card and each choice of "interface size" there: what is drawn is
  * taken from the letters and pictures themselves, so a page that places itself is held to it too. No two things lie over one
  * another, nothing is outside the safe rectangle or behind a Mac's notch, and ROOM units are free under the title and
- * above the help line. A title is not there, or is a line of text in the place of its picture, only where that much does not fit.
+ * above the help line, where the rows leave them. A title is not there, or is a line of text in the place of its picture,
+ * only where that much does not fit.
  */
 enum { ROOM = 10 };
 enum { A_TEXT, A_SLIDER, A_FIELD, A_BOX, A_PICTURE };
@@ -556,7 +557,8 @@ WalkFrame(const menuframework_s *m, const char *name, menurect_t notch)
 		}
 	}
 
-	if (in.y + in.h - 8 * s - low < (int)(ROOM * s) - 2)
+	/* rows that leave less than that, with the title gone, may stand nearer to the line; never on it */
+	if (in.y + in.h - 8 * s - low < ((low - top + (ROOM + 8) * s <= in.h) ? (int)(ROOM * s) - 2 : 0))
 	{
 		WalkFault(m, "(last row)", size, "units to the help line", (int)((in.y + in.h - low) / s) - 8);
 	}

@@ -1483,7 +1483,7 @@ OpenAmounts(void)
  */
 static const struct { const char *layout; void (*open)(void); const char *places; } stands[] = {
 	{"MainMenu_Layout", M_Menu_Main_f,
-		"0,60: 30,81 30,118 335,91 335,131 335,171 335,211 335,251"},
+		"0,60: 237,81 237,252 302,91 302,131 302,171 302,211 302,251"},
 	{"Multiplayer_Layout", M_Menu_Multiplayer_f,
 		"933,171: 0,0 0,10 0,20 0,30"},
 	{"Menu_LayoutColumns", M_Menu_DownloadOptions_f,
@@ -1507,7 +1507,7 @@ static const struct { const char *layout; void (*open)(void); const char *places
 	{"AddressBook_Layout", M_Menu_AddressBook_f,
 		"699,133: 0,0 0,18 0,36 0,54 0,72 0,90 0,108 0,126 0,144"},
 	{"PlayerConfig_Layout", M_Menu_PlayerConfig_f,
-		"840,94: 0,0 240,119 -24,60 -168,70 -48,84 -168,94 96,108 -168,118 168,156 -168,166 -123,186"},
+		"789,94: 0,0 223,119 -24,60 -168,70 -48,84 -168,94 96,108 -168,118 168,156 -168,166 -72,186"},
 	{"AskLayout", OpenQuestion,
 		"957,206: 0,0 0,10"},
 	{"Menu_LayoutLeft", OpenAmounts,

@@ -7296,9 +7296,9 @@ PlayerConfig_Layout(menuframework_s *m)
 {
 	const float scale = SCR_GetMenuScale();
 
-	m->x = viddef.width / 2 - 95 * scale;
+	m->x = viddef.width / 2 - 112 * scale;	/* the 19 letters of the last row end in the middle, where the model's box begins */
 	m->y = viddef.height / (2 * scale) - 97;
-	s_player_icon_bitmap.generic.x = ((viddef.width / scale - 95) / 2) - 87;
+	s_player_icon_bitmap.generic.x = ((viddef.width / scale - 95) / 2) - 104;
 	s_player_icon_bitmap.generic.y = ((viddef.height / (2 * scale))) - 72;
 	s_player_model_title.generic.x = -8 * scale;
 	s_player_model_box.generic.x = -56 * scale;
@@ -7308,7 +7308,7 @@ PlayerConfig_Layout(menuframework_s *m)
 	s_player_handedness_box.generic.x = -56 * scale;
 	s_player_rate_title.generic.x = 56 * scale;
 	s_player_rate_box.generic.x = -56 * scale;
-	s_player_download_action.generic.x = -41 * scale;	/* its 19 letters end in the middle, where the model's box begins */
+	s_player_download_action.generic.x = -24 * scale;
 }
 
 static qboolean
