@@ -246,6 +246,16 @@ void R_DrawAlphaSurfaces(const rm_view_t *view);
 int R_GlowWorldAny(void);
 void R_GlowWorld(const rm_view_t *view);
 void R_GlowBrushes(int on);
+/* the translucent surfaces that R_DrawAlphaSurfaces drew last, again, as covers of the light behind them */
+void R_GlowAlphaSurfaces(const rm_view_t *view);
+
+/* rm_effects.c, TASK425: the sources of the bloom. R_GlowKeep between the view's opaque draws and its translucent ones, R_DrawGlow after the last */
+void R_GlowKeep(void);
+void R_DrawGlow(const rm_view_t *view);
+/* rm_main.c's, for them */
+float R_BloomStrength(const refdef_t *fd);
+void R_DrawEntity(const entity_t *currententity, int *depth_write);
+void R_PolyBlend(void);
 /* the surfaces of the last view R_DrawWorld skipped, by class, into s (metal_stats) */
 void RM_WorldSkips(rmb_stats_t *s);
 void RM_WorldSkipsClear(void);
@@ -347,7 +357,7 @@ int R_DrawNullModel(const entity_t *currententity, const rm_view_t *view, int de
 void R_InitParticles(void);
 void R_ParticleSquare(void);
 int R_DrawParticles(const rm_view_t *view);
-int R_GlowParticles(const rm_view_t *view);   /* TASK425: those that give light, drawn again */
+int R_GlowParticles(const rm_view_t *view);   /* TASK425: drawn again, those that give no light black */
 int R_GlowParticlesAny(void);
 void RM_ParticleSkips(rmb_stats_t *s);
 

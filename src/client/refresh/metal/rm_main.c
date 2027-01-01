@@ -1122,7 +1122,7 @@ RM_EntitySkips(rmb_stats_t *s)
  * *depth_write: a beam gl1 draws ends with glDepthMask(GL_TRUE), so the
  * translucent entities after it write depth (gl1's state, kept)
  */
-static void
+void
 R_DrawEntity(const entity_t *currententity, int *depth_write)
 {
 	const model_t *currentmodel = currententity->model;
@@ -1198,14 +1198,8 @@ R_DrawEntity(const entity_t *currententity, int *depth_write)
 static void
 R_DrawEntitiesOnList(void)
 {
-	int i, n, depth_write;
-
-	if (!r_drawentities->value)
-	{
-		return;
-	}
-
-	n = rm_entity_count(r_newrefdef.num_entities);
+	const int n = r_drawentities->value ? rm_entity_count(r_newrefdef.num_entities) : 0;
+	int i, depth_write;
 
 	/* draw non-transparent first */
 	for (i = 0; i < n; i++)
@@ -1216,6 +1210,8 @@ R_DrawEntitiesOnList(void)
 			R_DrawEntity(&r_newrefdef.entities[i], &depth_write);
 		}
 	}
+
+	R_GlowKeep();
 
 	/* draw transparent entities; we could sort these if it ever becomes a problem... */
 	depth_write = 0;
@@ -1333,7 +1329,7 @@ RM_PresFirstView(const cvar_t *fx, rm_viewport_t *out, float *v)
 }
 
 /* from gl1_main.c: the screen blend, the 3D pass's last draw (design section 11) */
-static void
+void
 R_PolyBlend(void)
 {
 	static const float vtx[] = {
@@ -1404,7 +1400,7 @@ _Static_assert((MTL_GLOW_RF_WEAPON == RF_WEAPONMODEL) && (MTL_GLOW_RF_FULLBRIGHT
 	(MTL_GLOW_RF_DEPTHHACK == RF_DEPTHHACK) && (MTL_GLOW_RF_BEAM == RF_BEAM), "the bloom's entity flags");
 
 /* the bloom's strength for the view fd, 0 without it (TASK425; R_Bloom has the rule's words) */
-static float
+float
 R_BloomStrength(const refdef_t *fd)
 {
 	const float value = RM_Effect(r_bloom);
@@ -1413,85 +1409,6 @@ R_BloomStrength(const refdef_t *fd)
 
 	return mtl_bloom_runs(value, look, (fd->rdflags & RDF_NOWORLDMODEL) != 0,
 			rm_rtfx_show_asked() || RM_GB_Show()) ? mtl_bloom_strength(value) : 0.0f;
-}
-
-/* whether the bloom draws the entity again; a brush entity only for its own light surfaces (R_GlowBrushes) */
-static int
-R_GlowEntity(const entity_t *e)
-{
-	const model_t *m = e->model;
-	int i;
-
-	if (m && (m->type == mod_brush) && !(e->flags & RF_BEAM))
-	{
-		/* the range is inside the world's surfaces (Mod_CheckNodes), as R_DrawInlineBModel has it */
-		for (i = 0; !(e->flags & RF_TRANSLUCENT) && (i < m->nummodelsurfaces); i++)
-		{
-			if (mtl_glow_surface(r_worldmodel->surfaces[m->firstmodelsurface + i].texinfo->flags))
-			{
-				return 1;
-			}
-		}
-
-		return 0;
-	}
-
-	return (m || (e->flags & RF_BEAM)) && mtl_glow_entity(e->flags, m && (m->type == mod_sprite), m ? m->name : NULL);
-}
-
-/*
- * TASK425: with every draw of the view made and its pass still open, what
- * gives light in it is drawn once more into a picture of its own, on black
- * and against the view's depth: the light surfaces of the world and of the
- * brush entities, the sky, the entities that burn and the particles. It is
- * all that the bloom reads (R_Bloom). A view with none of them opens no
- * pass, and so has no halo and no cost.
- */
-static void
-R_DrawGlow(void)
-{
-	const int n = r_drawentities->value ? rm_entity_count(r_newrefdef.num_entities) : 0;
-	int i, pass, any, depth_write = 0;
-
-	if (!(R_BloomStrength(&r_newrefdef) > 0.0f))
-	{
-		return;
-	}
-
-	any = R_GlowWorldAny() || R_GlowParticlesAny();
-
-	for (i = 0; !any && (i < n); i++)
-	{
-		any = R_GlowEntity(&r_newrefdef.entities[i]);
-	}
-
-	if (!any || !rmb_glow_begin(&r_view.vp, RM_GB_JitterOut()))
-	{
-		return;
-	}
-
-	R_GlowWorld(&r_view);
-	R_GlowBrushes(1);
-	R_AliasPassMode(RM_ALIAS_GLOW);
-
-	/* the opaque ones first, then the translucent ones over them, as the view has them */
-	for (pass = 0; pass < 2; pass++)
-	{
-		for (i = 0; i < n; i++)
-		{
-			const entity_t *e = &r_newrefdef.entities[i];
-
-			if ((((e->flags & RF_TRANSLUCENT) != 0) == pass) && R_GlowEntity(e))
-			{
-				R_DrawEntity(e, &depth_write);
-			}
-		}
-	}
-
-	R_AliasPassMode(RM_ALIAS_ALL);
-	R_GlowBrushes(0);
-	R_GlowParticles(&r_view);
-	rmb_glow_end();
 }
 
 /* from gl1_main.c, R_RenderView's draws */
@@ -1518,7 +1435,7 @@ R_RenderViewDraw(void)
 	}
 
 	R_PolyBlend();
-	R_DrawGlow();
+	R_DrawGlow(&r_view);
 }
 
 static void
@@ -1566,14 +1483,8 @@ R_EntitySplit(const entity_t *e)
 static void
 R_DrawEntitiesSplit(int raster)
 {
-	int i, n, depth_write;
-
-	if (!r_drawentities->value)
-	{
-		return;
-	}
-
-	n = rm_entity_count(r_newrefdef.num_entities);
+	const int n = r_drawentities->value ? rm_entity_count(r_newrefdef.num_entities) : 0;
+	int i, depth_write;
 
 	for (i = 0; i < n; i++)
 	{
@@ -1609,6 +1520,7 @@ R_DrawEntitiesSplit(int raster)
 		return;
 	}
 
+	R_GlowKeep();
 	depth_write = 0;
 
 	for (i = 0; i < n; i++)
@@ -1677,7 +1589,7 @@ R_RenderViewGB(refdef_t *fd, int stencil)
 		R_DrawAlphaSurfaces(&r_view);
 		rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);
 		R_PolyBlend();
-		R_DrawGlow();
+		R_DrawGlow(&r_view);
 	}
 
 	RM_GB_End();

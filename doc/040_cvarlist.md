@@ -1272,10 +1272,12 @@ every other line of the console is.
   source in it does not change. The menu, the status bar, the console and
   text are drawn after it and stay as sharp as they are. With `r_hdr 1` the
   halo is added before the tone map; with `r_metalfx` it is added to the
-  scaled picture. What gives light is drawn a second time into a picture of
-  the size that the view is drawn at (59 MB of memory at 5120x2880, twice
-  that with `r_hdr 1`, a quarter of it with a MetalFX scaler at 1/2), and
-  the halo is made of small pictures (8.6 MB there). Saved with the
+  scaled picture. A light behind glass, water or smoke has a halo as weak
+  as what is seen of it. What gives light is drawn a second time into a
+  picture of the size that the view is drawn at, with a depth of its own
+  (118 MB of memory at 5120x2880, 177 MB with `r_hdr 1`, a quarter of it
+  with a MetalFX scaler at 1/2), and the halo is made of small pictures
+  (8.6 MB there). Saved with the
   configuration; applies from the next frame.
 
 * The Metal renderer takes over what a player had set for the renderer

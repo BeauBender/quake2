@@ -441,15 +441,18 @@ R_DrawParticlesOf(const rm_view_t *view, int glow)
 			continue;
 		}
 
-		if (glow && !mtl_glow_particle(p.color))
-		{
-			continue;
-		}
-
 		memset(&p_in[k], 0, sizeof(p_in[k]));
 		memcpy(p_in[k].pos, p.origin, sizeof(p.origin));
 		p_in[k].pos[3] = 1;
 		rm_particle_color(d_8to24table, gammatable, p.color, p.alpha, p_in[k].color);
+
+		/* TASK425: among the sources, one that gives no light takes of what is behind it */
+		if (glow && !mtl_glow_particle(p.color))
+		{
+			p_in[k].color[0] = p_in[k].color[1] = p_in[k].color[2] = 0.0f;
+			p_in[k].color[3] = mtl_bloom_cover(p_in[k].color[3]);
+		}
+
 		k++;
 	}
 
@@ -494,4 +497,130 @@ R_GlowParticlesAny(void)
 	}
 
 	return 0;
+}
+
+/* ---- what gives light, for the bloom (TASK425) ------------------------------------------ */
+
+static int glow_ready;   /* the depth of this view is kept and a source is in it */
+
+/*
+ * What an entity is to the bloom: a source, a cover (translucent and no
+ * source: smoke, glass, a shell), which takes of the light behind it what it
+ * hides, or nothing (opaque, its depth hides what is behind it). A brush
+ * entity is a source for its own light surfaces alone (R_GlowBrushes).
+ */
+static int
+R_GlowEntity(const entity_t *e)
+{
+	const model_t *m = e->model;
+	const int cover = (e->flags & RF_TRANSLUCENT) ? MTL_GLOW_COVER : MTL_GLOW_NONE;
+	int i;
+
+	if (m && (m->type == mod_brush) && !(e->flags & RF_BEAM))
+	{
+		/* the range is inside the world's surfaces (Mod_CheckNodes), as R_DrawInlineBModel has it */
+		for (i = 0; !cover && (i < m->nummodelsurfaces); i++)
+		{
+			if (mtl_glow_surface(r_worldmodel->surfaces[m->firstmodelsurface + i].texinfo->flags))
+			{
+				return MTL_GLOW_SOURCE;
+			}
+		}
+
+		return cover;
+	}
+
+	return ((m || (e->flags & RF_BEAM)) && mtl_glow_entity(e->flags, m && (m->type == mod_sprite), m ? m->name : NULL)) ?
+			MTL_GLOW_SOURCE : cover;
+}
+
+static int
+R_GlowEntities(void)
+{
+	return r_drawentities->value ? rm_entity_count(r_newrefdef.num_entities) : 0;
+}
+
+/*
+ * With what is opaque in the view drawn and its pass open: where the bloom
+ * is on and a source is in the view, its depth is kept as it is now, since
+ * glass and water write theirs over it and hide nothing whole. A view with
+ * no source has no more passes than without the bloom, and no halo.
+ */
+void
+R_GlowKeep(void)
+{
+	const int n = R_GlowEntities();
+	int i, any;
+
+	glow_ready = 0;
+
+	if (!(R_BloomStrength(&r_newrefdef) > 0.0f))
+	{
+		return;
+	}
+
+	any = R_GlowWorldAny() || R_GlowParticlesAny();
+
+	for (i = 0; !any && (i < n); i++)
+	{
+		any = R_GlowEntity(&r_newrefdef.entities[i]) == MTL_GLOW_SOURCE;
+	}
+
+	glow_ready = any && rmb_glow_keep();
+}
+
+/*
+ * With every draw of the view made and its pass still open, what gives
+ * light in it is drawn once more into a picture of its own, on black and
+ * against the depth R_GlowKeep kept: the light surfaces of the world and of
+ * the brush entities, the sky, the entities that burn and the particles.
+ * What is translucent and gives none is drawn there too, in its place in the
+ * view's order and black, so each source is left in the measure that it is
+ * still seen. The blobs of gl1_flashblend add light and hide nothing: they
+ * are left out. It is all that the bloom reads (R_Bloom).
+ */
+void
+R_DrawGlow(const rm_view_t *view)
+{
+	const int n = R_GlowEntities(), ready = glow_ready;
+	int i, pass, depth_write;
+
+	glow_ready = 0;
+
+	if (!ready || !rmb_glow_begin(&view->vp, RM_GB_JitterOut()))
+	{
+		return;
+	}
+
+	R_GlowWorld(view);
+	R_GlowBrushes(1);
+	R_AliasPassMode(RM_ALIAS_GLOW);
+
+	/* the opaque ones first, then the translucent ones, with the depth writes that the view had (R_DrawEntitiesOnList) */
+	for (pass = 0; pass < 2; pass++)
+	{
+		depth_write = 0;
+
+		for (i = 0; i < n; i++)
+		{
+			const entity_t *e = &r_newrefdef.entities[i];
+			const int kind = R_GlowEntity(e);
+
+			if ((((e->flags & RF_TRANSLUCENT) != 0) == pass) && (kind != MTL_GLOW_NONE))
+			{
+				depth_write = pass ? depth_write : 1;
+				rmb_glow_cover(kind == MTL_GLOW_COVER);
+				R_DrawEntity(e, &depth_write);
+			}
+		}
+	}
+
+	rmb_glow_cover(0);
+	R_AliasPassMode(RM_ALIAS_ALL);
+	R_GlowBrushes(0);
+	R_GlowParticles(view);
+	rmb_glow_cover(1);
+	R_GlowAlphaSurfaces(view);
+	R_PolyBlend();
+	rmb_glow_end();
 }

@@ -37,8 +37,8 @@ meaning of these words of the ticket:
   it is drawn once more by itself and only that picture feeds the halo;
 - **"a room without a bright thing"**, whose picture is not to change, is now **a view without a source**: not one byte
   changes, at every strength. A brightly lit wall adds nothing, which the old rule could not promise. The pin scenario
-  cannot tell such a view from another, so the limit is held by the unit test and the GPU probe, and the scenario holds
-  that nothing is darker or lifted past the halo's limit;
+  `bloom` cannot tell such a view from another and holds that nothing is darker or lifted past the halo's limit; a second
+  one, `bloom-dark`, is a fixed view with no source, held to "no pixel by more than 1/255 and the mean not at all";
 - the halo has two parts, a tight bright one and a wide soft one, is limited where it is strongest, and takes only the
   room a pixel has below white;
 - new cost: the sources' draws a second time and one more picture of the size the view is drawn at (*Memory and
@@ -74,11 +74,16 @@ All of the arithmetic is in `src/client/refresh/metal/common/mtl_bloom_math.h`, 
 (`rm_fragment_bloom_*` in `rm_shaders.metal`), the backend (`rmb_glow_begin`, `rmb_glow_end` and `rmb_bloom_pass` in
 `rmb_encode.m`) and the host test include.
 
-1. **The sources' picture** (`R_DrawGlow` in `rm_main.c`). With every draw of the view made, its pass is closed, its
-   depth kept, and a second pass opens on a black picture of the same size and format, with that depth and without
-   writing it. The sources are drawn there by the same code that drew them in the view. So a source behind a wall, a
-   crate or the player's gun is not there, and one that is half hidden is there by half. A view with no source opens no
-   pass at all, and then nothing below runs either.
+1. **The sources' picture** (`R_GlowKeep` and `R_DrawGlow` in `rm_effects.c`). When all that is opaque in the view is
+   drawn and nothing translucent is, the view's pass is closed, its depth copied and the pass opened again with all it
+   had (`rmb_glow_keep`). With every draw of the view made, a second pass opens on a black picture of the same size and
+   format, over that copy. The sources are drawn there by the same code that drew them in the view. So a source behind
+   a wall, a crate or the player's gun is not there, and one that is half hidden is there by half. A view with no source
+   closes nothing and opens no pass, and then nothing below runs either.
+   **Covers**: what is translucent and no source (smoke, glass, water, a shell, the screen's blend, grey and red
+   particles) is drawn there as well, black and with its own alpha (`rmb_glow_cover`), in the order the view has it, with
+   the depth writes the view had. So a lamp behind a pane is there as dim as it is seen through it, and a flash behind
+   smoke as weak as what shows through. See *What is seen through something*, below.
 2. **The share.** A pixel is decoded to linear light. The share of it that spreads is nothing for a pixel whose largest
    component is 0.10 or less (the byte 89 of 255), all of it from 0.50 on (the byte 188), smooth between
    (`mtl_bloom_keep`): the frame of a lamp and the smoke of an explosion spread nothing. A component counts as 16 at
@@ -111,17 +116,43 @@ it with a view of half the size and with a shifted one.
 A source at the edge of the picture loses its halo by the pixel as it leaves, as fast as it leaves itself. What is
 outside the picture gives nothing, as it is not drawn.
 
+### What is seen through something
+
+The first two versions drew the sources against the depth of the finished view and drew nothing else. Glass and water
+write depth, so a lamp behind a pane had no halo at all, and it came and went whole as the pane's edge crossed it. Smoke
+writes none, so what it hid had its full halo: in `demo2` a bright blob stood on the smoke of a machine gun for one
+frame. Both reviews found one half of it. The order is the same in the three looks that have the bloom, because what is
+translucent is never in the G-buffer: the world and the opaque entities, then the translucent entities in the list's
+order, the particles, the translucent surfaces, the screen's blend. *Enhanced* and *Ray traced* draw all from the
+translucent entities on in the forward pass after the resolve (`R_DrawEntitiesSplit(0)` in `R_RenderViewGB`), *Stock* in
+`R_RenderViewDraw`; `R_GlowKeep` stands in both right before the translucent entities.
+
+- **Depth writes**: a translucent entity writes none until a beam was drawn, then the later ones do (gl1's state, kept).
+  The sources' pass has a depth of its own, so it repeats that, and what the view rejects is rejected there.
+- **Additive blends** hide nothing: the blobs of `gl1_flashblend` are left out.
+- **The reflection on translucent water** (`r_rt_water`) has a pipeline of its own in the view. A cover never takes it:
+  the reflection would be light in the sources' picture.
+- A translucent light surface is a cover, no source, as it was none before.
+- **How much is left** (`mtl_bloom_cover`): the view blends encoded values, so behind a pane of alpha 0.66 (`SURF_TRANS66`)
+  a white lamp is the byte 87, just under the foot of the share, and would have no halo though it is seen. So a cover with
+  less than 0.735 left to see takes a little less than its alpha: what spreads of a white lamp is then about the light that
+  is seen of it, 0.43 of it behind 0.33 (0.41 is seen), 0.06 behind 0.66 (0.09 is seen) and nothing behind an opaque one.
+  Of a darker source less is left.
+
 ### Memory and cost
 
 At 5120x2880: 8,601,440 bytes for the eight small pictures (`mtl_bloom_bytes`, held by the host test), and the sources'
 picture, 4 bytes a pixel of the size the view is drawn at and 8 with `r_hdr 1`: 59 MB with no scaler, 15 MB with one at
-1/2. All of it is made at the first frame that runs the pass and given back in the frame after `r_bloom` is set to 0. The
+1/2; and the copy of the view's depth, 4 bytes a pixel of the same size (in *Stock*'s way to draw, 5 or 8, with its stencil). All of it is made at the first frame that runs the pass and given back in the frame after `r_bloom` is set to 0. The
 log says the pass's line once for each way to the frame (in place, through a copy), not once for each size or switch: a
 server can change both every frame.
 
-What it draws again: each visible light surface and sky face, each source entity, each particle that is no blood, once
-more, with no texture that the view did not have; then 1 + 1 + 6 + 6 passes over small pictures and one over the view.
-A view full of particles (4096 at most, `MAX_PARTICLES`) draws them twice; they are one draw call in both passes.
+What it draws again: each visible light surface and sky face, each source entity, each particle, once
+more, with no texture that the view did not have, and each cover; the view's pass is closed and opened once more for the copy of its depth;
+then 1 + 1 + 6 + 6 passes over small pictures and one over the view.
+A view full of particles (4096 at most, `MAX_PARTICLES`) draws them twice; they are one draw call in both passes. Their
+second copy takes 0.8 MB of the frame's ring of 8 MB. The sources' pass leaves the last 1 MB (`RMB_RING_2D`) alone: where
+the view has used the rest, its particles are left out, and the status bar, the menu and the console drawn after it have room.
 **Not timed**: this lane was to take no time measurement. The cost at 5120x2880, and in a view with many particles, is
 #1805.
 
@@ -184,7 +215,7 @@ code alone.
 
 What holds the order: rows of `tests/check-call-sites.sh`. `R_Bloom` stands in `RI_RenderFrame` right after the ripple and
 right before Retro's pass, the tone map and the kept picture of a menu; `R_DrawGlow` is the last draw of the view on both
-ways to draw it, before the scaler's pass is closed; and a draw into the sources' picture writes no depth. The 2D layer
+ways to draw it, before the scaler's pass is closed; and `R_GlowKeep` stands between the opaque and the translucent entities on both. The 2D layer
 is drawn by calls of the client that come after `RI_RenderFrame` has returned, so a bloom in that function is before it.
 
 ## What was run, and what was not

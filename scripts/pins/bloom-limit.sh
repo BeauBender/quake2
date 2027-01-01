@@ -2,40 +2,61 @@
 # scripts/pins/bloom-limit.sh -- the bloom takes nothing from a frame and stays under its limit (TASK425).
 # bash 3.2; needs python3 (standard library only).
 #
-#   bloom-limit.sh               record the pin scenarios rt-ao-entities and bloom, then compare their frames
-#   bloom-limit.sh <off> <on>    compare two folders of such frames, <off> without the bloom and <on> with it
+#   bloom-limit.sh                      record the scenarios and compare their frames, both rules
+#   bloom-limit.sh <off> <on>           the limit: two folders of such frames, <off> without the bloom and <on> with it
+#   bloom-limit.sh --dark <off> <on>    the same for a view with no light source in it: the bloom changes nothing
 #
-# The two scenarios differ in r_bloom alone and are recorded with one seed, so a frame of the one is the frame of
-# the other without and with the bloom. For each pixel of each pair of frames:
+# The limit, rt-ao-entities against bloom. The two differ in r_bloom alone and are recorded with one seed, so a frame
+# of the one is the frame of the other without and with the bloom. For each pixel of each pair of frames:
 #   - no channel is darker with the bloom;
 #   - no channel gains more, in linear light, than 0.6 of what the pixel's brightest channel has below white
 #     (MTL_BLOOM_TOP in common/mtl_bloom_math.h), rounded up to a byte: white stays white, and nothing is washed out.
-# One line a frame that breaks one of them, then a line of counts, with the frames that are the same byte for byte
-# (no light source is in view). Exit status: 0 both hold; 1 a frame breaks one, or no frame has a halo, since both
-# were then held to nothing; 2 the usage, a record that failed, or folders that do not fit each other.
-# That a view without a source does not change at all is held where the sources are known: tests/metal/
-# rmb_look_probe.m and rm_bloom_test.c. A frame here does not say whether it has one.
+# It is for frames of r_hdr 0 only: with r_hdr 1 the tone map runs after the bloom, and the limit is of the light before it.
+# The view without a source, rt-ao-entities against bloom-dark, both on PINS_DEMO=monster.dm2 (made with pins.sh
+# make-demo monster where it is missing): no pixel changes by more than 1 of 255 and the mean of no frame changes at
+# all. The log of that record may not hold the pass's line, since the view then has a source.
 #
-# The records are scripts/pins.sh's, with its settings (PINS_BASEDIR, PINS_STORE, PINS_BIN, BENCH_LOCK), a window of
-# 640 x 480, and here by default PINS_SEED 1 and every 3rd frame of the demo (PINS_EVERY).
+# One line a frame that breaks a rule, then a line of counts, with the frames that are the same byte for byte. Exit
+# status: 0 all hold; 1 a frame breaks one, or no frame of the limit has a halo, since it was then held to nothing;
+# 2 the usage, a record that failed, or folders that do not fit each other.
+#
+# The records are scripts/pins.sh's, with its settings (PINS_BASEDIR, PINS_STORE, PINS_BIN, PINS_EVERY, BENCH_LOCK), a
+# window of 640 x 480, and here by default PINS_SEED 1.
 set -u
 LC_ALL=C; export LC_ALL
 here=$(cd "$(dirname "$0")" && pwd -P)
 command -v python3 > /dev/null 2>&1 || { echo "bloom-limit: python3 is not on PATH" >&2; exit 2; }
 
+# record <scenario>: records it and sets dir to its folder
+record() {
+	local said
+	said=$("$here/../pins.sh" record metal "$1" --replace) || { printf '%s\n' "$said"; echo "bloom-limit: $1 was not recorded" >&2; exit 2; }
+	dir=$(printf '%s\n' "$said" | sed -n 's/^recorded [0-9]* frames: //p')
+	[ -d "$dir" ] || { printf '%s\n' "$said"; echo "bloom-limit: the record of $1 named no folder" >&2; exit 2; }
+	echo "$1: $dir"
+}
+
+dark=0
+if [ "${1:-}" = --dark ]; then dark=1; shift; [ $# = 2 ] || set -- usage; fi
+
 case $# in
 2) off=$1 on=$2 ;;
 0)
-	export PINS_SEED="${PINS_SEED:-1}" PINS_EVERY="${PINS_EVERY:-3}"
-	for s in rt-ao-entities bloom; do
-		said=$("$here/../pins.sh" record metal "$s" --replace) || { printf '%s\n' "$said"; echo "bloom-limit: $s was not recorded" >&2; exit 2; }
-		dir=$(printf '%s\n' "$said" | sed -n 's/^recorded [0-9]* frames: //p')
-		[ -d "$dir" ] || { printf '%s\n' "$said"; echo "bloom-limit: the record of $s named no folder" >&2; exit 2; }
-		echo "$s: $dir"
-		if [ "$s" = bloom ]; then on=$dir; else off=$dir; fi
-	done
+	export PINS_SEED="${PINS_SEED:-1}"
+	record rt-ao-entities; off=$dir
+	record bloom
+	rc=0
+	"$0" "$off" "$dir" || rc=$?
+	export PINS_DEMO=monster.dm2
+	bin=${PINS_BIN:-$here/../../release/quake2}
+	[ -f "$(dirname "$bin")/baseq2/demos/$PINS_DEMO" ] || "$here/../pins.sh" make-demo monster || exit 2
+	record rt-ao-entities; off=$dir
+	record bloom-dark
+	if grep '^ref_metal: bloom: ' "$dir/engine.log"; then echo "bloom-limit: bloom-dark has a light source in view" >&2; exit 1; fi
+	"$0" --dark "$off" "$dir" || rc=$?
+	exit "$rc"
 	;;
-*) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+*) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
 
 # the frames by name, in the order they were captured; the names differ only in the scenario's
@@ -45,7 +66,7 @@ for f in "$off"/*.tga "$on"/*.tga; do
 	frames+=("$f")
 done
 
-python3 -I - "${frames[@]}" <<'EOF'
+python3 -I - "$dark" "${frames[@]}" <<'EOF'
 import math
 import os
 import struct
@@ -90,7 +111,8 @@ def number(path):
     return os.path.basename(path).rsplit('-', 1)[-1]
 
 
-paths = sys.argv[1:]
+dark = sys.argv[1] == '1'
+paths = sys.argv[2:]
 half = len(paths) // 2
 off, on = paths[:half], paths[half:]
 if len(paths) % 2 or [number(p) for p in off] != [number(p) for p in on]:
@@ -106,6 +128,13 @@ for a, b in zip(off, on):
         same += 1
         continue
     halo += 1
+    if dark:
+        most = max(abs(x - y) for p, q in zip(ca, cb) for x, y in zip(p, q))
+        mean = sum(map(sum, cb)) - sum(map(sum, ca))
+        if most > 1 or mean:
+            broken += 1
+            print('%s: a channel changes by %d, the sum of all by %d' % (os.path.basename(a), most, mean))
+        continue
     darker = over = 0
     for old, new in zip(zip(*ca), zip(*cb)):
         if old != new:
@@ -116,7 +145,7 @@ for a, b in zip(off, on):
     if darker or over:
         broken += 1
         print('%s: %d channels are darker with the bloom, %d brighter than its limit' % (os.path.basename(a), darker, over))
-print('bloom-limit: %d frames, %d with a halo and %d the same byte for byte; %d break the limit' %
-      (len(off), halo, same, broken))
-sys.exit(0 if halo and not broken else 1)
+print('bloom-limit: %s: %d frames, %d changed by the bloom and %d the same byte for byte; %d break the rule' %
+      ('a view without a source' if dark else 'the limit', len(off), halo, same, broken))
+sys.exit(0 if (halo or dark) and not broken else 1)
 EOF

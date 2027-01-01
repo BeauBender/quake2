@@ -709,6 +709,36 @@ test_model(void)
 	CHECK(memcmp(in, out, sizeof(in)) == 0);
 }
 
+/* a cover: what spreads of a white source behind it is about the light that is seen of it, less the more it hides, and nothing behind an opaque one */
+static void
+test_cover(void)
+{
+	float last = 1;
+	int i, falls = 1, little = 1;
+
+	CHECK(mtl_bloom_cover(0) == 0);
+	CHECK((mtl_bloom_cover(1) == 1) && (mtl_bloom_cover(2) == 1));
+
+	for (i = 0; i <= 1000; i++)
+	{
+		const float a = i / 1000.0f, seen = mtl_hdr_linear(1 - a), left = mtl_hdr_linear(1 - mtl_bloom_cover(a));
+		const float spreads = left * mtl_bloom_keep(left);
+
+		falls &= (spreads <= last);
+		little &= (spreads <= seen + 0.035f);
+		last = spreads;
+
+		if ((i == 330) || (i == 660))
+		{
+			CHECK((spreads > 0.6f * seen) && (spreads < 1.1f * seen));   /* glass and water */
+		}
+	}
+
+	CHECK(falls);
+	CHECK(little);
+	CHECK(last == 0);
+}
+
 int
 main(void)
 {
@@ -722,6 +752,7 @@ main(void)
 	test_looks();
 	test_model();
 	test_moves();
+	test_cover();
 	printf("rm_bloom_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }
