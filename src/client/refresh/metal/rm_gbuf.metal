@@ -532,7 +532,7 @@ rm_gb_rivets(thread rm_gb_place &q, constant rm_detail &dt, texture2d<float> det
 			const float patch = far / (0.7f + 0.6f * (a2 * a2) + (0.88f * (a3 * a3) - 0.66f) * a3);   /* twice and three times round, written out */
 			const float rub = (bright ? 1.0f : rusty ? 0.3f * mtl_detail_rand(own, 40) : 0.3f + 0.6f * mtl_detail_rand(own, 40)) *
 				(1.0f - mtl_detail_step(0.5f * rv.crown, 0.45f + 0.6f * rv.crown, patch + grit.a * (0.6f * 255.0f / 127.0f) - 0.6f * 128.0f / 127.0f));
-			const float rough = (rusty ? 1.0f : bright ? 0.45f : 0.55f + 0.4f * mtl_detail_rand(own, 37)) * (1.0f - 0.5f * rub);
+			const float rough = (rusty ? 1.0f : bright ? 0.7f : 0.7f + 0.3f * mtl_detail_rand(own, 37)) * (1.0f - 0.3f * rub);
 			const float2 lumps = float2(mtl_detail_signed(grit.g), mtl_detail_signed(grit.b)) * (0.7f * rough);
 			/* rust: the plate's goes on over it; on one that is as forged it has crept up from one side, and sits in the pits first */
 			const float turn = 6.2831853f * mtl_detail_rand(own, 9);
@@ -540,8 +540,9 @@ rm_gb_rivets(thread rm_gb_place &q, constant rm_detail &dt, texture2d<float> det
 					1.15f * mtl_detail_rand(own, 39) + 0.3f * dot(c, float2(cos(turn), sin(turn))) - grit.a * (0.9f * 255.0f / 127.0f) + 0.9f * 128.0f / 127.0f + 0.25f * fray);
 			float rust = max(q.rust * (bright ? 0.6f : 1.0f), 0.95f * creep);
 
-			rust *= 1.0f - rub * mtl_clamp01(grit.a * (1.5f * 255.0f / 127.0f) + (0.85f - 1.5f * 128.0f / 127.0f));
-			rust = max(rust, 0.9f * h.cut);
+			rust *= 1.0f - rub * mtl_clamp01(grit.a * (2.5f * 255.0f / 127.0f) + (0.45f - 2.5f * 128.0f / 127.0f));   /* off the high places first */
+			/* with an edge, as the plate's rust has one: where it ends the shine begins, in one line */
+			rust = max(mtl_detail_step(0.3f, 0.6f, rust), 0.9f * h.cut);
 
 			/* its steel: between the plate's colour there and the bare metal's, each its own tone, and darker in the pits */
 			const float3 bare = q.color * pow(float3(dt.ratio), float3(-q.rust));
@@ -557,9 +558,9 @@ rm_gb_rivets(thread rm_gb_place &q, constant rm_detail &dt, texture2d<float> det
 			q.slope = mix(q.slope, lumps - float2(h.sx, h.sy), head);
 			/* the plate's lines and scratches cross it, fainter */
 			q.bumps *= 1.0f - 0.5f * head;
-			/* no polished plate: its glint is broad and dim, most where it is rubbed, and broken by the grit */
+			/* no polished plate: its glint is broad and dim, and broken by the grit; one dullness for the whole head, so that no patch of shine has an edge of its own */
 			q.worn *= 1.0f - head;
-			q.dull = mix(q.dull, clamp((bright ? 0.2f : 0.3f) - 0.2f * rub - 0.5f * shade, 0.05f, 1.0f), head);
+			q.dull = mix(q.dull, bright ? 0.4f : 0.55f, head);
 		}
 	}
 }
