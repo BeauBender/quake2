@@ -73,9 +73,14 @@ air stands in the same table, and would ask itself without end.
   roof covers, the sun through an opening, a light switched off, a jump of the eye,
   and the two switches that must show nothing. Six mutants are refused.
 
-## The owner's word
+## How strong
 
-2027-01-01: "Leave the haze as is". It stays off by default.
+The owner saw it on an iPad on 2027-01-01 with a slider on the density: 2 was
+"almost invisible", and it may go higher. Thicker air takes nearly as much of a far
+lamp's light as it shows, so the strength is what makes it seen. The defaults are
+`r_rt_air_density 1.5` and `r_rt_air_strength 2` (both were 1), set in
+`RM_RTAir_Init` alone; the strength goes to 8. The final number is the owner's to
+name. It stays off by default.
 
 ## Pictures
 

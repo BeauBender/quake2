@@ -1825,14 +1825,15 @@ is.
   saved.
 
 * **r_rt_air_density**: With `r_rt_air 1`, how thick the air is, `0`
-  (clear, nothing is seen) to `8`. The default is `1`. Thick air shows
-  more light, and that of far lamps less.
+  (clear, nothing is seen) to `8`. The default is `1.5`. Thick air shows
+  more light, and that of far lamps less. To see more of the light, raise
+  `r_rt_air_strength`.
 
 * **r_rt_air_reach**: With `r_rt_air 1`, how far into the picture the air
   shows its light, in units, `64` to `4096`. The default is `1024`.
 
 * **r_rt_air_strength**: With `r_rt_air 1`, how bright the air's light is,
-  `0` to `8`. The default is `1`.
+  `0` to `8`. The default is `2`.
 
 * **r_rt_ao**: When set to `1`, the Metal renderer darkens the world's
   creases and corners with ray-traced ambient occlusion: from the pixels
