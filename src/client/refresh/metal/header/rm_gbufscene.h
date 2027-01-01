@@ -69,6 +69,12 @@ int RM_GB_RegionView(void);
  */
 float RM_GB_PixelScale(void);
 
+/* whether r_rt_gbuffer_show asks for a development view */
+int RM_GB_Show(void);
+
+/* the pixels of the render size, right and down, that this view is drawn off its place and the scaler moves back (TASK425) */
+const float *RM_GB_JitterOut(void);
+
 /* the size of the target the view is drawn into: the render size in a MOTION or GBUFFER view, else rmb_target_size */
 void RM_GB_TargetSize(int *w, int *h);
 

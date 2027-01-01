@@ -443,7 +443,7 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 	}
 
 	/* gl1 draws the shadow after the model, never for a translucent one or the view weapon */
-	if ((s_pass_mode != RM_ALIAS_MODEL) && rm_shadow_drawn(e.flags, gl_shadows->value))
+	if ((s_pass_mode != RM_ALIAS_MODEL) && (s_pass_mode != RM_ALIAS_GLOW) && rm_shadow_drawn(e.flags, gl_shadows->value))
 	{
 		RM_MD5_Release(currententity, 1);
 

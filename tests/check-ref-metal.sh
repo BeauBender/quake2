@@ -117,7 +117,8 @@
 #     the water's and the sun's queries run (rm_rtg_stage, rm_rtg_stage_ao,
 #     rm_rtg_stage_water, rm_rtg_stage_sun and rm_rtg_stage_taken of
 #     rm_rtgate.c, TASK61 and TASK25; forty-five scratch mutants it must fail), and tests/metal/rm_retro_tex_test.c, Retro's texture upload and 480-line
-#     view (common/mtl_retro_tex.h, TASK185). The gate's
+#     view (common/mtl_retro_tex.h, TASK185). tests/metal/rm_bloom_test.c holds the bloom's arithmetic
+#     (common/mtl_bloom_math.h, TASK425), and tests/metal/rmb_look_probe.m draws its pass on the GPU. The gate's
 #     table of the r_rt_* cvars is then held to the sources: every
 #     Cvar_Get("r_rt_ name of src/client/refresh/metal's .c and .m files
 #     (a call over several lines included) must have a row, every row
@@ -1441,6 +1442,21 @@ else
 	case $retex in *", 0 failed") ;; *) bad "tests/metal/rm_retro_tex_test.c printed no result line"; retex="";; esac
 fi
 seg 10.5 ", Retro textures ${retex:-host test}"
+
+# the bloom's arithmetic (TASK425): common/mtl_bloom_math.h alone, with a model of the whole chain in C
+bloomt=""
+# shellcheck disable=SC2086 # flags is a word list
+if ! $cc $flags -o "${tmp:?}/rm_bloom_test" tests/metal/rm_bloom_test.c -lm > "${tmp:?}/cc.out" 2>&1; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/metal/rm_bloom_test.c does not compile"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/rm_bloom_test" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_bloom_test.c failed"
+else
+	bloomt=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_bloom_test: //')
+	case $bloomt in *", 0 failed") ;; *) bad "tests/metal/rm_bloom_test.c printed no result line"; bloomt="";; esac
+fi
+seg 10.55 ", bloom ${bloomt:-host test}"
 
 # the effect table (TASK179): rm_rtfx.c is built for the host with its entry points the recording stubs
 # of tests/metal/rm_rtfx_host.h (RM_RTFX_HOST), so the gate, which takes its effect switches from it, and
@@ -6590,6 +6606,8 @@ elif ! ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rmb_look_probe" "${tm
 elif grep -q '^rmb_look_probe: skipped: ' "${tmp:?}/probe.out"; then
 	[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the look probe found no Metal device"
 	echo "check-ref-metal: the look probe skipped: no Metal device"
+elif ! grep -q '^ref_metal: bloom: .* through a copy$' "${tmp:?}/probe.out"; then
+	bad "the look probe drew no bloom through a copy of the frame"
 else
 	look=$(sed -n 's/^rmb_look_probe: //p' "${tmp:?}/probe.out" | tail -n 1)
 	case $look in *", 0 failed") ;; *) bad "tests/metal/rmb_look_probe.m printed no result line"; look="";; esac

@@ -37,6 +37,7 @@
 #include "header/local.h"
 #include "header/rm_gbufscene.h"
 #include "common/mtl_matrix.h"
+#include "common/mtl_bloom_math.h"
 
 /* one draw's vertices and indices: the beam is the largest (a strip of RM_BEAM_VERTS) */
 static rm_avert_t e_verts[RM_BEAM_VERTS];
@@ -408,8 +409,8 @@ R_DrawParticles2(const rm_view_t *view, int n)
  * copy that is checked (rm_particle_ok) and drawn; one past the ring or
  * with a field out of its bound is counted and not drawn
  */
-int
-R_DrawParticles(const rm_view_t *view)
+static int
+R_DrawParticlesOf(const rm_view_t *view, int glow)
 {
 	const particle_t *in = r_newrefdef.particles;
 	long refused;
@@ -440,6 +441,11 @@ R_DrawParticles(const rm_view_t *view)
 			continue;
 		}
 
+		if (glow && !mtl_glow_particle(p.color))
+		{
+			continue;
+		}
+
 		memset(&p_in[k], 0, sizeof(p_in[k]));
 		memcpy(p_in[k].pos, p.origin, sizeof(p.origin));
 		p_in[k].pos[3] = 1;
@@ -453,4 +459,39 @@ R_DrawParticles(const rm_view_t *view)
 	}
 
 	return r_pointparameters ? R_DrawPoints(view, k) : R_DrawParticles2(view, k);
+}
+
+int
+R_DrawParticles(const rm_view_t *view)
+{
+	return R_DrawParticlesOf(view, 0);
+}
+
+int
+R_GlowParticles(const rm_view_t *view)
+{
+	const unsigned long skips = particle_skips;   /* the view's own: metal_stats counts each particle once */
+	const int ok = R_DrawParticlesOf(view, 1);
+
+	particle_skips = skips;
+	return ok;
+}
+
+int
+R_GlowParticlesAny(void)
+{
+	const particle_t *in = r_newrefdef.particles;
+	long refused;
+	const int n = rm_particle_count(r_newrefdef.num_particles, &refused);
+	int i;
+
+	for (i = 0; in && (i < n) && (i < RM_MAX_PARTICLES); i++)
+	{
+		if (mtl_glow_particle(in[i].color))
+		{
+			return 1;
+		}
+	}
+
+	return 0;
 }
