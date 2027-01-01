@@ -52,7 +52,7 @@ cvar_t *Cvar_Get(const char *n, const char *v, int f)
 	saved_archived |= !strcmp(n, "vid_preset_saved") && (f & CVAR_ARCHIVE);
 	return &cvar;
 }
-static float speed; /* sensitivity, the slider "mouse speed" */
+static float speed; /* sensitivity, the slider "mouse and keys..." */
 
 /*
  * TASK358: videomenu.c is linked too, with two of its names changed (the
@@ -2238,7 +2238,31 @@ test_keypreset_server_text(void)
 	CHECK(zone_bytes == 0 && zone_blocks == 0);
 }
 
-/* FIX467: "mouse speed..." opens its page on the first row, wherever the page was left */
+/* FIX578: the row with the keys behind it is light, as a row with a page is, also with a keyboard alone, and its help names both */
+static void
+test_mouse_and_keys_row(void)
+{
+	static const struct { int devices; const char *help; } have[] = {
+		{ ALL_DEVICES, "mouse speed; Enter: WASD, run, layouts" },
+		{ INDEV_KEYBOARD, "no mouse; Enter: WASD, run, key layouts" },
+	};
+
+	for (size_t i = 0; i < ARRLEN(have); i++)
+	{
+		devices = have[i].devices;
+		M_ForceMenuOff();
+		M_Menu_Options_f();
+		drawn[0] = '\0';
+		M_Draw();
+		CHECK(strstr(drawn, "...syek dna esuom"));	/* a name is drawn from its last letter on */
+		CHECK(!strcmp(s_options_sensitivity_slider.generic.statusbar, have[i].help));
+	}
+
+	devices = ALL_DEVICES;
+	M_ForceMenuOff();
+}
+
+/* FIX467: "mouse and keys..." opens its page on the first row, wherever the page was left */
 static void
 test_keypreset_first_row(void)
 {
@@ -2839,7 +2863,7 @@ test_tap_takes_the_item_drawn_there(void)
 static void
 test_tap_slider_and_list(void)
 {
-	const int slider = 4, list = 6, plain = 0; /* "mouse speed...", "crosshair", "effects volume" */
+	const int slider = 4, list = 6, plain = 0; /* "mouse and keys...", "crosshair", "effects volume" */
 	float x, y;
 
 	OnGlass(&glasses[0]);
@@ -4633,7 +4657,7 @@ test_pad_from_the_game(void)
 					M_Menu_Options_f();
 				}
 
-				s_options_menu.cursor = 4;	/* "mouse speed" */
+				s_options_menu.cursor = 4;	/* "mouse and keys..." */
 				FrameAfter(16);
 				CHECK(pad_set.buttons || abs(pad_set.axes[side / 2]) > 16896);
 
@@ -6903,6 +6927,7 @@ main(void)
 	test_keypreset_restart();
 	test_keypreset_server_text();
 	test_keypreset_first_row();
+	test_mouse_and_keys_row();
 	test_keypreset_under_controls();
 	test_pinch_unshown();
 	test_names_in_commands();
