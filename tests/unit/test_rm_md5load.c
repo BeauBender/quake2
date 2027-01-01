@@ -910,6 +910,7 @@ TEST(rm_md5load_names_as_the_filesystem_finds_them)
 			l_known();
 			l_change[0] = k == 1;
 			files[0].text = (k == 2) ? "mine" : "game";
+			s_toldscale = 0;
 			l_open(names[i], L_MD2);
 
 			if ((l_mod.md5 != NULL) != !k)
@@ -917,14 +918,15 @@ TEST(rm_md5load_names_as_the_filesystem_finds_them)
 				t_fail(__FILE__, __LINE__, "%s, %d: %s", names[i], k, l_lines);
 			}
 
-			/* the frames that have another number in the MD5 go by the name too */
+			/* the frames that have another number in the MD5 go by the name too, and the line on a missing md5scale */
 			if (l_mod.md5)
 			{
 				T_EQ_INT(l_mod.md5->at[187].frame, 220);
 			}
 
-			T_EQ_INT(l_count(names[i]), 1);
-			T_EQ_INT(l_count("\n"), 1);
+			T_EQ_INT(l_count("run import_md5 again"), !k);
+			T_EQ_INT(l_count(names[i]), k ? 1 : 2);
+			T_EQ_INT(l_count("\n"), k ? 1 : 2);
 			l_close();
 		}
 	}
