@@ -4852,13 +4852,32 @@ count_held(const char *name, unsigned long n, unsigned long most)
 	}
 }
 
+/* the grid of n lights: its cells, and how many lights stand in their lists */
+static unsigned long
+count_grid(const rm_rtdir_light_t *l, unsigned n, unsigned long *listed)
+{
+	unsigned long words = 0, cells = 0;
+	unsigned *g = rm_rtdir_grid_build(l, n, &words);
+
+	CHECK(g != NULL);
+
+	if (g)
+	{
+		cells = (unsigned long)g[4] * g[5] * g[6];
+		*listed = words - (MTL_RTDIR_GRID_HEAD + cells + 2 + n);
+	}
+
+	free(g);
+	return cells;
+}
+
 static void
 test_counts(void)
 {
 	static rm_rtdir_light_t l[300];
 	rest_light_t p[40];
-	unsigned long words = 0, cells, tries = 0, listed = 0, rays = 0, all = 0;
-	unsigned *g, i, round;
+	unsigned long cells, tries = 0, listed = 0, rays = 0, all = 0;
+	unsigned i, round;
 
 	grid_rng = 435u;
 
@@ -4876,19 +4895,9 @@ test_counts(void)
 		l[i].spot[3] = MTL_RTDIR_NOSPOT;
 	}
 
-	g = rm_rtdir_grid_build(l, 8, &words);
-	CHECK(g != NULL);
-
-	if (!g)
-	{
-		return;
-	}
-
-	cells = (unsigned long)g[4] * g[5] * g[6];
-	listed = words - (MTL_RTDIR_GRID_HEAD + cells + 2 + 8);
+	cells = count_grid(l, 8, &listed);
 	CHECK((cells > 10000) && (listed >= 4) && (listed % 4 == 0) && (rm_rtdir_grid_tested > 0));
 	count_held("cells tried for far lights", rm_rtdir_grid_tested, 2 * 4 * cells);
-	free(g);
 
 	/* a map's lights: each is tried against the cells of its own box alone, and listed in those its sphere meets */
 	for (i = 0; i < 300; i++)
@@ -4900,19 +4909,9 @@ test_counts(void)
 		tries += 2 * (unsigned long)powf(floorf(2.0f * (l[i].pos[3] * 1.001f + 0.25f) / (float)RM_RTDIR_GRID_CELL) + 2.0f, 3.0f);
 	}
 
-	g = rm_rtdir_grid_build(l, 300, &words);
-	CHECK(g != NULL);
-
-	if (!g)
-	{
-		return;
-	}
-
-	cells = (unsigned long)g[4] * g[5] * g[6];
-	listed = words - (MTL_RTDIR_GRID_HEAD + cells + 2 + 300);
+	(void)count_grid(l, 300, &listed);
 	count_held("cells tried for a map's lights", rm_rtdir_grid_tested, tries);
 	count_held("lights listed in the cells", listed, tries / 3);
-	free(g);
 
 	/* most lights weak, a few strong, three of ten lit: the rays of 2,000 pixels, and those with every light whole */
 	for (round = 0; round < 2000; round++)

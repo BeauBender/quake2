@@ -52,8 +52,9 @@
  *
  * Usage: rmb_light_probe [-counts] <ref_metal.metallib> <the one without
  * skips> [<the one that counts>]; without the third the work is not
- * counted, and -counts runs that part alone. Run by tests/check-ref-metal.sh, with mutants of the back ends it must fail. It
- * skips, saying so, without a Metal device or ray tracing.
+ * counted, and -counts runs that part alone. Run by tests/check-ref-metal.sh,
+ * with mutants of the back ends it must fail. It skips, saying so, without
+ * a Metal device or ray tracing.
  *
  * =======================================================================
  */
@@ -1294,8 +1295,7 @@ counts_sun(void)
 		}
 	}
 
-	CHECK(lit[1] > 0);
-	CHECK(lit[0] == 0);
+	CHECK((lit[1] > 0) && (lit[0] == 0));
 	what = "the sun's one pass";
 	CHECK(threads_of(@"rm_rtsun_temporal") == 2 * px);
 	CHECK(threads_of(@"rm_rtsun_trace") == 0);
@@ -1376,7 +1376,7 @@ static void
 lights_view(id<MTLLibrary> l, unsigned show, unsigned char *out, rm_rtdir_stats_t *s)
 {
 	static const float inv[16] = { 512, 0, 0, 0, 0, 512, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 };
-	static float styles[3 * STYLES];
+	static const float styles[3 * STYLES] = { 1, 1, 1 };
 	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
 	rm_rtdir_light_t a[LIGHTS] = { { { 0 }, { 0 }, { 0 } } };
 	rm_rt_frame_stats_t fs = { 0 };
@@ -1385,11 +1385,6 @@ lights_view(id<MTLLibrary> l, unsigned show, unsigned char *out, rm_rtdir_stats_
 	rm_rtdir_view_t v = { .vp = { 0, 0, SIDE, SIDE }, .exposure = 1, .nlights = LIGHTS, .show = show };
 	char err[256] = "";
 	int i;
-
-	for (i = 0; i < 3 * STYLES; i++)
-	{
-		styles[i] = 1;
-	}
 
 	for (i = 0; i < LIGHTS; i++)
 	{

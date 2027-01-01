@@ -6521,8 +6521,7 @@ rm_rtdenoise~rm_rtsun_denoise~ | tiles[a.t[3]]~
 rm_rtsun~rm_rtsun_tile_or~simd_or(bits)~bits
 rm_rtsun~rm_rtsun_px_trace~if (!(v.dir.w > 0.0f))~if (v.dir.w > 0.0f)
 EOF
-# TASK435: the work that is left out, done again: as cnt_take has it: build 1 in the
-# back ends, 2 and 3 in the kernels of the library that counts, each of its three files with one mutant in both
+# TASK435: the work that is left out, done again, in cnt_take's fields: build 1 in the back ends, 2 and 3 in the kernels that count
 cat > "${tmp:?}/hl/sites-counts" <<'EOF'
 1~rmb_rtsun.m~rmb_rtsun_trace~else if (!acc_go)~else~the sun's one pass
 1~rmb_rtwater.m~rmb_rtw_trace_ws~const int leave = nowater~const int leave = 0 && nowater~the water's search
@@ -6651,8 +6650,6 @@ else
 				hl_gmut=$((hl_gmut + 1))
 			fi
 		done < "${tmp:?}/hl/sites-tiles"
-		fi
-		if [ "$mskip" != 1 ]; then
 		hl_clib=${tmp:?}/hl/count/ref_metal.metallib
 		# TASK435: the counts' mutants, by build; each build must fail by the names of its own and by no other
 		hl_rows=$((hl_rows + $(grep -c . "${tmp:?}/hl/sites-counts")))

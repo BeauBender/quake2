@@ -23,10 +23,9 @@ prints when the work is done again.
 | the lights a pixel reads (414) | `rm_rtdir_direct`, the cell's list | library | 462 by 64 pixels, 480 at most | 3072 |
 | the shadow rays of light that cannot show (419) | `rm_rtdir_direct`, `mtl_rtdir_weight` | `r_rt_stats`' count | 58, 64 at most | 360 |
 
-- **The light.** The view says that no ray can meet the sky, and the sun is placed where a ray would: a pixel that is lit had its ray.
-- **Threads.** The probe puts itself in front of three Metal methods and adds up the threads that each kernel is given.
-- **Library.** What a kernel decides for itself leaves no trace. `hl_count` in the check builds the three shaders once more with a counter added
-  at each place, in the counters that are bound already. Nothing of it is in the game, so it costs no frame anything.
+The light: the view says that no ray can meet the sky, and the sun stands where a ray would, so a lit pixel had its ray. Threads: the probe
+puts itself in front of three Metal methods and adds up what each kernel is given. Library: `hl_count` in the check builds the three shaders
+once more, with a counter at each place. Nothing of it is in the game.
 
 On the host, in `test_counts` of `tests/metal/rm_rtdir_test.c`, which runs in CI too:
 
@@ -38,9 +37,8 @@ On the host, in `test_counts` of `tests/metal/rm_rtdir_test.c`, which runs in CI
 | shadow rays of 2,000 pixels with 40 lights | 40,320 | 41,000; 63,933 with every light whole |
 
 The small map of the card is in the probe too: 48 lights, points, spots and emissive faces, over a floor of 1024 units. The light by the cells'
-lists is that of a walk over all lights to the byte, for the view that the frame uses and for `r_rt_direct_show 2`.
-
-One line of text is held besides: the scene tells the water's back end that a view can show no water.
+lists is that of a walk over all lights to the byte, for the view that the frame uses and for `r_rt_direct_show 2`. One line of text is held
+besides: the scene tells the water's back end that a view can show no water.
 
 Each name has a mutant that does the work again, and the check wants a failure by that name. They are built into four programs and libraries, so
 that the check gets no more than about ten seconds longer, and each of these has to fail by the names of its own mutants and by no other. Each
@@ -58,8 +56,7 @@ number and say in its page what it costs, with `scripts/bench/bench.sh` before a
   A person reads it, and it stops nothing by itself ([record 0014](../decisions/0014-no-performance-gating.md)).
 - **CI.** The hosted Macs trace no rays, so only the host's counts run there, with the text pins of `rm_rtdir_direct`. The last line of the check begins
   `ok, WITHOUT THE GPU PROBE OF THE LIGHT` then, with the reason. The local gate on a Mac with ray tracing runs all of it.
-- **Whether a view is judged well.** How often a real map's view is told that it has no sky or no water is not counted here; `tests/metal/rm_rtsunscene_test.c`
-  has the rules on small maps.
+- **Whether a view is judged well.** `tests/metal/rm_rtsunscene_test.c` has the rules for no sky and no water, on small maps.
 - **The bound that AR-5 asks for.** A light that touches the grid is tried against every cell, so 2,048 of them still cost 4.3e9 tries while a map
   loads. The check holds the cost of one. A bound on all of them, with larger cells past it, is not built.
 
