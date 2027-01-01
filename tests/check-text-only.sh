@@ -223,6 +223,8 @@ gate_case() {
 	cp "${3:-$G}" scripts/test.sh && cp "${S%/*}/ci-select.sh" scripts/ && cp "${T:?}/sched" scripts/gate-checks.sh &&
 		cp "${S%/*}/../tests/ci-map.txt" tests/ && cp "$text" scripts/text-select.sh || { echo "$1: no tree"; return; }
 	[ "$1" != missing ] || rm scripts/text-select.sh
+	# (a short check that asked the graphics chip, TASK413, would miss rt-device.sh here)
+	[ "$2" = full ] || { mkdir tests/metal && : > tests/metal/rmb_light_probe.m; }
 	for c in $ALL check-bench.sh; do : > "tests/$c"; done
 	chmod +x tests/check-identity-env.sh
 	echo 'echo "$2" > "$REC.outcome"' > scripts/gate-times.sh
@@ -341,6 +343,7 @@ if [ "$fails" -eq 0 ]; then
 	mutant gate text short 's/ CHECK_IDENTITY_ENV_PRE_PUSH=0$//'
 	mutant gate text short 's/^	GATE_PRE_PUSH_IN_IDENTITY_ENV= /	/'
 	mutant gate text short 's/|| GATE_QUICK= /|| : /'
+	[ "$(uname -s)" != Darwin ] || mutant gate text short 's/^if \[ -z "$gate_text" \] && \[ "$(uname/if [ "$(uname/'
 	mutant gate gate-all full 's/^unset CHECK_IDENTITY_ENV_PRE_PUSH$//'
 	[ -z "$DASH" ] || mutant gate dash full 's/^		gate_text=$/		:/'
 	mutant hook told-and-handed 1 's/ && \[ "${GATE_PRE_PUSH_IN_IDENTITY_ENV:-}" != 1 \]//'
