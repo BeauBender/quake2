@@ -19,11 +19,16 @@ Nothing around the model is lit by it: the ray-traced scene does not know the gl
   its skin's image (the model's texture coordinates are the skin's). The model is then drawn as without, and one
   line says so when it loads: `r_md5: <model>: skin <image>: no glow: <why>`. A skin with no picture gets the line
   too, so the log of a map names every skin that shows none.
-- **Which entity shows it** (`rm_alias_glow`, `rm_pure.c`): the look is Enhanced or Ray traced (`rm_pres_glow`,
-  `common/rm_pres_table.h`), the switch is above 0, and the entity is not a shell, not full-bright (it is as
+- **Which entity shows it** (`rm_alias_glow`, `rm_pure.c`): the look is Enhanced or Ray traced, by the
+  bloom's rule (`R_BloomLook`): Enhanced is also what the menu and the presets write for it, `r_presentation 0` with a
+  ray-traced layer's switch on. The first version asked for `r_presentation 1` and showed nothing there; its pictures
+  were all taken with that value. The switch is above 0, and the entity is not a shell, not full-bright (it is as
   bright as its picture already), not see-through, and not one that the goggles draw red. The value of the switch is
   the strength, at most 1. The client draws a shell as a second entity round the body (`cl_entities.c`), so the body
   inside, a monster that a medic revives say, keeps its glow.
+  Measured on 2027-01-01 in the demo `glowdark`, 9 frames: in the Enhanced that the menu writes, all 9 differ between
+  `r_md5_glow` 0 and 1, only by brighter pixels, and with 1 they are equal to the byte to those of `r_presentation 1`.
+  With the layers' switches at 0 (Stock) none of the 9 differs.
 - **The skin decides** (`RM_MD5_Glow`): the picture is the one of the image that `RM_MD5_Pick` gave the draw. A
   monster whose skin number changes when it is hurt is drawn with that skin's picture from the same frame on, and a
   dead one keeps what its last skin has. A player's own skin draws the MD2 and shows none.

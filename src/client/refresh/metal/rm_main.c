@@ -1404,15 +1404,20 @@ _Static_assert((MTL_GLOW_SURF_LIGHT == SURF_LIGHT) && (MTL_GLOW_SURF_SKY == SURF
 _Static_assert((MTL_GLOW_RF_WEAPON == RF_WEAPONMODEL) && (MTL_GLOW_RF_FULLBRIGHT == RF_FULLBRIGHT) &&
 	(MTL_GLOW_RF_DEPTHHACK == RF_DEPTHHACK) && (MTL_GLOW_RF_BEAM == RF_BEAM), "the bloom's entity flags");
 
+int
+R_BloomLook(void)
+{
+	return mtl_bloom_look(rm_presentation == RM_PRES_ENHANCED, rm_presentation == RM_PRES_RTPRIMARY,
+			rm_presentation == RM_PRES_RETRO, rm_rtfx_wanted());
+}
+
 /* the bloom's strength for the view fd, 0 without it (TASK425; R_Bloom has the rule's words) */
 float
 R_BloomStrength(const refdef_t *fd)
 {
 	const float value = RM_Effect(r_bloom);
-	const int look = mtl_bloom_look(rm_presentation == RM_PRES_ENHANCED, rm_presentation == RM_PRES_RTPRIMARY,
-			rm_presentation == RM_PRES_RETRO, rm_rtfx_wanted());
 
-	return mtl_bloom_runs(value, look, (fd->rdflags & RDF_NOWORLDMODEL) != 0,
+	return mtl_bloom_runs(value, R_BloomLook(), (fd->rdflags & RDF_NOWORLDMODEL) != 0,
 			rm_rtfx_show_asked() || RM_GB_Show()) ? mtl_bloom_strength(value) : 0.0f;
 }
 

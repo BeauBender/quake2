@@ -644,6 +644,7 @@ for pin in "rm_mesh.c|md5 = RM_MD5_Pick(currententity, currentmodel, &md5skin);"
 	"rm_rtscene.c|rt_amodels[i].mid = rt_amodels[i].skin = 0;" \
 	"rm_mesh.c|RM_MD5_Release(currententity, 0);" \
 	"rm_mesh.c|RM_MD5_Release(currententity, 1);" \
+	"rm_mesh.c|return rm_alias_glow(flags, r_newrefdef.rdflags, R_BloomLook(), r_md5_glow ? r_md5_glow->value : 0.0f);" \
 	"rmb_encode.m|rm_ring_hold(&ring, &ring_held, n, RMB_RING_KEEP);" \
 	"rmb_encode.m|rm_ring_release(&ring, &ring_held, n);" \
 	"rmb_encode.m|ring_held = 0;" \
@@ -1243,6 +1244,60 @@ if [ -n "$rtdir" ]; then
 	fi
 fi
 seg 7.6 ", $rtdir_mutants fit mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
+
+# TASK435: work that TASK414 and TASK419 leave out, counted on the host (test_counts of rm_rtdir_test.c, which ran with the
+# rest above; "-counts" runs it alone): the cells tried and the lights listed when a map loads, and the shadow rays of a
+# pixel. Mutants that do each of them again are built into one program, and it must fail by the names of them all and
+# by no other. Fields of a table: the build, file, function, from, to, the count's name.
+cnt_take() { # <build> <table> <dir>: that build's mutants made in <dir>, over copies of the files they change; their names in <dir>/want
+	cnt_n=0
+	: > "$3/want"
+	while IFS='~' read -r cn_b cn_f cn_fn cn_from cn_to cn_name; do
+		[ "$cn_b" = "$1" ] || continue
+		[ -f "$3/$cn_f.mut" ] || cp "$rm_dir/$cn_f" "$3/$cn_f"
+		mv "$3/$cn_f" "$3/$cn_f.mut"
+		cn_t=$(fn_sub "$3/$cn_f.mut" "$cn_fn" "$cn_from" "$cn_to" "$3/$cn_f")
+		[ "$cn_t" = 1 ] || bad "the count's mutant of $cn_fn: its target is there $cn_t times, not once: $cn_from"
+		echo "$cn_name" >> "$3/want"
+		cnt_n=$((cnt_n + 1))
+	done < "$2"
+	LC_ALL=C sort -o "$3/want" "$3/want"
+}
+cnt_named() { # <status> <output> <dir>: 0 when a run failed by the names in <dir>/want and by no other
+	sed -n 's/^FAIL .* (\(.*\), step .*/\1/p' "$2" | LC_ALL=C sort -u > "$3/got"
+	[ "$1" != 0 ] && [ "$cnt_n" -gt 0 ] && cmp -s "$3/want" "$3/got" && ! grep '^FAIL ' "$2" | grep -vF ', step ' > /dev/null && return 0
+	cat "$2"
+	bad "the counts are not red by name (status $1; < the work done again, > what the test named)"
+	diff "$3/want" "$3/got"
+	return 1
+}
+cnt_dir=${tmp:?}/cnt cnt_mut=0
+mkdir -p "$cnt_dir/$rm_dir" "$cnt_dir/tests/metal"
+if [ -n "$rtdir" ] && [ "$mskip" != 1 ]; then
+	cp -R "$rm_dir/common" "$rm_dir/header" "$rm_dir/rm_rtdir.c" "$cnt_dir/$rm_dir/"
+	cp -R src/client/refresh/constants "$cnt_dir/src/client/refresh/"
+	cp tests/metal/rm_rtdir_test.c tests/metal/rm_rtfx_host.h "$cnt_dir/tests/metal/"
+	cat > "$cnt_dir/sites" <<'EOF'
+1~rm_rtdir.c~rm_rtdir_grid_pass~dim[2] * cell) > r * r)~dim[2] * cell) < 0.0)~cells tried for far lights
+1~rm_rtdir.c~rm_rtdir_grid_span~*a = (fa > 0.0) ? (unsigned)fa : 0u;~*a = 0u;~cells tried for a map's lights
+1~rm_rtdir.c~rm_rtdir_grid_pass~if (dy + rm_rtdir_grid_gap2(~if (0.0 * dy * rm_rtdir_grid_gap2(~lights listed in the cells
+1~common/mtl_rtdir_math.h~mtl_rtdir_weight~return (w < 1.0f) ? ((w > 0.0f) ? w : 0.0f) : 1.0f;~return (w < 1.0f) ? 1.0f : 1.0f;~shadow rays
+EOF
+	cnt_take 1 "$cnt_dir/sites" "$cnt_dir/$rm_dir"
+	# shellcheck disable=SC2086 # flags is a word list
+	if ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"$rm_dir" \
+		-o "$cnt_dir/t" "$cnt_dir/tests/metal/rm_rtdir_test.c" "$cnt_dir/$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtgate.c" \
+		"$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
+		"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1; then
+		cat "${tmp:?}/cc.out"
+		bad "the counts' mutants of rm_rtdir.c do not compile"
+	else
+		rc=0
+		"$cnt_dir/t" -counts > "$cnt_dir/out" 2>&1 || rc=$?
+		! cnt_named "$rc" "$cnt_dir/out" "$cnt_dir/$rm_dir" || cnt_mut=$cnt_n
+	fi
+fi
+seg 7.61 "; work left out counted on the host, $cnt_mut mutants refused by name"
 
 # RT-primary's light on alias models (TASK191 slice 1, PM9): rm_rtmodel.c, common/mtl_rtm_math.h and
 # common/rm_gun_reader.h (the weapon in the scene, FIX474), held
@@ -6264,6 +6319,9 @@ seg 24.5 "; $mode"
 #      compute path's view to the byte; one mutant for each effect drops the dispatch that takes the pass's place.
 #      TASK420: it also draws the sun over nine tiles from that library and from one built here without the tiles'
 #      skips (hl_off), the same to the byte, with mutants of the back end and of the two kernels.
+#      TASK435: and it counts the work that the looks leave out, which no picture shows, with the kernels' counts of
+#      r_rt_stats, the threads each kernel is given and a library that counts the rest (hl_count), and draws a small
+#      map by the cells' lists and by a walk over all lights, the same to the byte. docs/runbook/TASK435.md.
 # The tables' fields are parted by "~": file, function, (the pinned line,) what the mutant takes out, what it puts in.
 hl_build() { # <dir>: 0 when the test builds against the headers and rm_pure.c of <dir>
 	# shellcheck disable=SC2086 # flags is a word list
@@ -6426,6 +6484,12 @@ while IFS='~' read -r h_f h_fn h_line h_from h_to; do
 done < "${tmp:?}/hl/pins"
 [ "$mskip" = 1 ] || [ "$hl_pmut" = "$hl_rows" ] || bad "the light's limit: $hl_pmut of $hl_rows pinned lines refuse their mutant"
 
+# TASK435: the scene tells the water's back end that the view can show no water: without the line nothing is left out there
+hl_told='rmb_rtw_set_nowater(RM_RTSun_ViewNoWater());'
+grep -vF "$hl_told" "$rm_dir/rm_rtwaterscene.c" > "${tmp:?}/hl/untold.c"
+[ "$(hp_count "$rm_dir/rm_rtwaterscene.c" RM_RTW_View "$hl_told")$(hp_count "${tmp:?}/hl/untold.c" RM_RTW_View "$hl_told")" = 10 ] ||
+	bad "the water's search: rm_rtwaterscene.c's RM_RTW_View does not hold this line once: $hl_told"
+
 hl_probe() { # <a directory searched first, or empty> <exe>: the probe built and run, its output in $tmp/probe.out; 99 when it does not build
 	hl_src=""
 	for hl_f in rmb_rt.m rmb_rtsun.m rmb_rtao.m rmb_rtdir.m rmb_rtshadow.m rmb_rtwater.m; do
@@ -6440,9 +6504,13 @@ hl_probe() { # <a directory searched first, or empty> <exe>: the probe built and
 		return 99
 	fi
 	hl_rc=0
-	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "$2" "$hl_lib" "${tmp:?}/hl/off/ref_metal.metallib" > "${tmp:?}/probe.out" 2>&1 || hl_rc=$?
+	hl_drawn "$2" ${hl_alone:+-counts} || hl_rc=$?
 	return "$hl_rc"
 }
+hl_drawn() { # <exe> [-counts]: the built probe run
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "$@" "$hl_lib" "${tmp:?}/hl/off/ref_metal.metallib" "$hl_clib" > "${tmp:?}/probe.out" 2>&1
+}
+hl_alone="" hl_clib=${tmp:?}/hl/count/ref_metal.metallib
 hl_lib=${tmp:?}/tree/release/ref_metal.metallib
 hl_link() { # <dir> <shader>...: <dir>/ref_metal.metallib, the built library with these shaders of <dir> in place of its own
 	hl_d=$1 hl_not=""
@@ -6454,14 +6522,35 @@ hl_link() { # <dir> <shader>...: <dir>/ref_metal.metallib, the built library wit
 	# shellcheck disable=SC2046,SC2086 # word lists; the scratch paths hold no blank
 	xcrun -sdk macosx metallib $(find "${tmp:?}/tree/build/release/ref_metal" -name '*.air' $hl_not) "$hl_d"/*.air -o "$hl_d/ref_metal.metallib"
 }
-hl_off() { # the library without the tiles' skips: no history is left, no tile is idle and none is "the same"
+hl_off() { # the library without the tiles' skips: no history is left, no tile is idle and none is "the same"; and every pixel walks all lights
 	mkdir -p "${tmp:?}/hl/off"
-	cp -R "$rm_dir/common" "$rm_dir/rm_rtsun.metal" "$rm_dir/rm_rtdenoise.metal" "${tmp:?}/hl/off/"
+	cp -R "$rm_dir/common" "$rm_dir/rm_rtsun.metal" "$rm_dir/rm_rtdenoise.metal" "$rm_dir/rm_rtdir.metal" "${tmp:?}/hl/off/"
 	hl_h=common/mtl_rtd_math.h
 	[ "$(fn_sub "$rm_dir/$hl_h" mtl_rtd_tile_leave 'return (ok != 0u)' 'return (ok != ok)' "${tmp:?}/hl/off1.h")" = 1 ] &&
 		[ "$(fn_sub "${tmp:?}/hl/off1.h" mtl_rtd_tile_idle 'return (own & MTL_RTD_TILE_WORK) == 0u;' 'return own != own;' "${tmp:?}/hl/off2.h")" = 1 ] &&
 		[ "$(fn_sub "${tmp:?}/hl/off2.h" mtl_rtd_tile_same 'return ' 'return (u != u) && ' "${tmp:?}/hl/off/$hl_h")" = 1 ] &&
-		hl_link "${tmp:?}/hl/off" rm_rtsun rm_rtdenoise
+		[ "$(fn_sub "$rm_dir/common/mtl_rtdir_math.h" mtl_rtdir_grid_index 'if ((ix >= nx)' 'if ((ix == ix) || (ix >= nx)' "${tmp:?}/hl/off/common/mtl_rtdir_math.h")" = 1 ] &&
+		hl_link "${tmp:?}/hl/off" rm_rtsun rm_rtdenoise rm_rtdir
+}
+# TASK435: the library whose kernels also count what the shipped ones do not, in counters that are bound already: the
+# sun's accumulation the histories it writes (5), its denoiser the pixels whose history it reads (2) and those it
+# filters (1), and the direct light each light it reads in place of those in range
+hl_count() { # <dir>: its copies of the three sources (made here where a mutant made none) with their counts, built
+	mkdir -p "$1"
+	for hl_u in rm_rtsun rm_rtdenoise rm_rtdir; do [ -f "$1/$hl_u.metal" ] || cp "$rm_dir/$hl_u.metal" "$1/" || return 1; done
+	hl_add='atomic_fetch_add_explicit(&counts'
+	while IFS='~' read -r hl_u hl_fn hl_from hl_to; do
+		mv "$1/$hl_u.metal" "$1/was"
+		[ "$(fn_sub "$1/was" "$hl_fn" "$hl_from" "$hl_to" "$1/$hl_u.metal")" = 1 ] || { echo "no place for a count in $hl_fn: $hl_from"; return 1; }
+	done <<EOF
+rm_rtsun~rm_rtsun_temporal~hist_out.write(float4(acc, dist, (float)m, cnt), px);~hist_out.write(float4(acc, dist, (float)m, cnt), px); $hl_add[5], 1u, memory_order_relaxed);
+rm_rtdenoise~rm_rtsun_denoise~device const uint *tiles [[buffer(11)]],~device const uint *tiles [[buffer(11)]], device atomic_uint *counts [[buffer(6)]],
+rm_rtdenoise~rm_rtsun_denoise~const float4 hc = hist.read(px);~const float4 hc = hist.read(px); $hl_add[2], 1u, memory_order_relaxed);
+rm_rtdenoise~rm_rtsun_denoise~const uint m = (uint)hc.z;~const uint m = (uint)hc.z; $hl_add[1], 1u, memory_order_relaxed);
+rm_rtdir~rm_rtdir_direct~t.inrange++;~
+rm_rtdir~rm_rtdir_direct~const rm_rtdir_light l = lights[i];~const rm_rtdir_light l = lights[i]; t.inrange++;
+EOF
+	hl_link "$1" rm_rtsun rm_rtdenoise rm_rtdir
 }
 cat > "${tmp:?}/hl/sites" <<'EOF'
 rmb_rtsun.m~rmb_rtsun_prepare~d.pixelFormat = lf;~d.pixelFormat = MTLPixelFormatRGBA16Unorm;
@@ -6495,6 +6584,20 @@ rm_rtdenoise~rm_rtsun_denoise~ | tiles[a.t[3]]~
 rm_rtsun~rm_rtsun_tile_or~simd_or(bits)~bits
 rm_rtsun~rm_rtsun_px_trace~if (!(v.dir.w > 0.0f))~if (v.dir.w > 0.0f)
 EOF
+# TASK435: the work that is left out, done again, in cnt_take's fields: build 1 in the back ends, 2 and 3 in the kernels that count
+cat > "${tmp:?}/hl/sites-counts" <<'EOF'
+1~rmb_rtsun.m~rmb_rtsun_trace~else if (!acc_go)~else~the sun's one pass
+1~rmb_rtwater.m~rmb_rtw_trace_ws~const int leave = nowater~const int leave = 0 && nowater~the water's search
+1~rmb_rtwater.m~rmb_rtw_blur~if (refl_zero~if (0 && refl_zero~the water's blur
+1~rmb_rtao.m~rmb_rtao_trace~const MTLSize los = MTLSizeMake(t_ao_lo.width, t_ao_lo.height, 1);~const MTLSize los = MTLSizeMake(w, h, 1);~the AO at its traced size
+2~rm_rtdenoise.metal~rm_rtsun_denoise~if (mtl_rtd_tile_idle(~if (false && mtl_rtd_tile_idle(~the sun's tiles with nothing to filter
+3~rm_rtdenoise.metal~rm_rtsun_denoise~if (mtl_rtd_tile_same(~if (false && mtl_rtd_tile_same(~the sun's tiles of one value
+2~rm_rtsun.metal~rm_rtsun_temporal~left = mtl_rtd_tile_leave(~left = false && mtl_rtd_tile_leave(~the sun's tiles without a sample
+3~rm_rtsun.metal~rm_rtsun_temporal~if (!left)~if (inside)~the sun's tiles without a sample
+3~rm_rtsun.metal~rm_rtsun_px_trace~if (!(v.dir.w > 0.0f))~if (true)~the sun's rays
+2~rm_rtdir.metal~rm_rtdir_direct~const uint cell = mtl_rtdir_grid_cell(~const uint cell = grid[4] * grid[5] * grid[6] + 0u * mtl_rtdir_grid_cell(~the lights a pixel reads
+3~rm_rtdir.metal~rm_rtdir_direct~const float w = (v.show < 2u)~const float w = (v.show > 9u)~the shadow rays of light that cannot show
+EOF
 # those only the render stage's cases refuse: the light's format there, and FIX379's: the switch dead, and each
 # effect's compute dispatch dropped where its render-stage pass is refused
 cat > "${tmp:?}/hl/sites-rs" <<'EOF'
@@ -6512,13 +6615,16 @@ hl_note() { [ ! -f "${GATE_HDR_PROBE:-}" ] || printf '%s\n' "$1" > "$GATE_HDR_PR
 # the note's own words for a probe without its fallback cases: that path needs a broken probe to run (FIX379)
 grep -qx '[[:space:]]*hl_ran="ran without its fallback cases"' tests/check-ref-metal.sh || bad "the gate's note for a probe without its fallback cases is gone (FIX379)"
 hlprobe="GPU probe skipped"
+hl_without=""   # why the probe did not run, for the first words of the check's last line
 if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ]; then
 	# the skip's guard in (b), or the build, may have reported the cause already: under REQUIRE=1 this one fails the check too (the guard starts its chain, FIX396)
 	[ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the light's GPU probe cannot run: no ref_metal.metallib (${skip:-the build failed})"
 	echo "check-ref-metal: the light's GPU probe skipped, with the render stage's fallback (FIX379): no ref_metal.metallib (${skip:-the build failed})"
 	hl_note "skipped: no ref_metal.metallib (${skip:-the build failed})"
+	hl_without="no ref_metal.metallib: ${skip:-the build failed}"
 else
 	hl_off > "${tmp:?}/metal.out" 2>&1 || { cat "${tmp:?}/metal.out"; bad "the library without the tiles' skips is not built (TASK420)"; }
+	hl_count "${tmp:?}/hl/count" > "${tmp:?}/metal.out" 2>&1 || { cat "${tmp:?}/metal.out"; bad "the library that counts is not built (TASK435)"; }
 	rc=0
 	hl_probe "" "${tmp:?}/rmb_light_probe" || rc=$?
 	if [ "$rc" = 99 ]; then
@@ -6534,11 +6640,13 @@ else
 		[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the light's GPU probe found no Metal device with ray tracing"
 		echo "check-ref-metal: the light's GPU probe skipped, with the render stage's fallback for the shadows, the AO, the sun and the water (FIX379): no Metal device with ray tracing"
 		hl_note "skipped: no Metal device with ray tracing"
+		hl_without="no Metal device with ray tracing"
 	else
 		hlprobe=$(tail -n 1 "${tmp:?}/probe.out" | sed 's/^rmb_light_probe: //')
 		case $hlprobe in *", 0 failed") ;; *) bad "tests/metal/rmb_light_probe.m printed no result line"; hlprobe="";; esac
 		[ "$(grep -c '^rmb_light_probe: the tiles: [0-9]* views, 0 differ from those without the skips; ' "${tmp:?}/probe.out")" = 1 ] ||
 			bad "the light's GPU probe did not compare the sun's tiles with the library without skips (TASK420)"
+		[ "$(grep -c '^rmb_light_probe: counts: ' "${tmp:?}/probe.out")" = 7 ] || bad "the light's GPU probe did not count the work that is left out (TASK435)"
 		# the render stage's cases ran, or the probe said why not: their mutants need them
 		# (and the gate's note starts "ran:" only where FIX379's 8 fallback cases were drawn)
 		hl_ran="ran without its render stage"
@@ -6558,6 +6666,7 @@ else
 		hl_note "$hl_ran: $hlprobe"
 		hl_rows=0 hl_gmut=0
 		if [ "$mskip" != 1 ]; then
+		hl_clib=""   # (the views alone refuse these)
 		while IFS='~' read -r h_f h_fn h_from h_to; do
 			hl_rows=$((hl_rows + 1))
 			rm -rf "${tmp:?}/hlm"
@@ -6605,6 +6714,25 @@ else
 				hl_gmut=$((hl_gmut + 1))
 			fi
 		done < "${tmp:?}/hl/sites-tiles"
+		hl_clib=${tmp:?}/hl/count/ref_metal.metallib
+		# TASK435: the counts' mutants, by build; each build must fail by the names of its own and by no other
+		hl_rows=$((hl_rows + $(grep -c . "${tmp:?}/hl/sites-counts")))
+		for hl_b in 1 2 3; do
+			rm -rf "${tmp:?}/hlm"
+			mkdir "${tmp:?}/hlm"
+			cnt_take "$hl_b" "${tmp:?}/hl/sites-counts" "${tmp:?}/hlm"
+			rc=0
+			if [ "$hl_b" = 1 ]; then
+				hl_alone=1
+				hl_probe "${tmp:?}/hlm" "${tmp:?}/rmb_light_mutant" || rc=$?
+				hl_alone=""
+			elif hl_count "${tmp:?}/hlm" > "${tmp:?}/probe.out" 2>&1; then
+				hl_clib=${tmp:?}/hlm/ref_metal.metallib
+				hl_drawn "${tmp:?}/rmb_light_probe" -counts || rc=$?
+				hl_clib=${tmp:?}/hl/count/ref_metal.metallib
+			fi
+			! cnt_named "$rc" "${tmp:?}/probe.out" "${tmp:?}/hlm" || hl_gmut=$((hl_gmut + cnt_n))
+		done
 		fi
 		[ "$hl_gmut" = "$hl_rows" ] || bad "the light's GPU probe refused $hl_gmut of its $hl_rows mutants"
 		hlprobe="GPU probe $hlprobe, $hl_gmut mutants refused"
@@ -9149,7 +9277,7 @@ if [ "$mskip" = 1 ]; then
 	seg 99 "; every test; the scratch mutants made and not run: CHECK_REF_METAL_MUTANTS=0, no file they edit changed (the counts above are of the mutants that ran)"
 fi
 if [ "$fail" = 0 ]; then
-	echo "check-ref-metal: ok ($(sort -n "${tmp:?}/summary" | cut -f2- | tr -d '\n'))"
+	echo "check-ref-metal: ok${hl_without:+, WITHOUT THE GPU PROBE OF THE LIGHT ($hl_without)} ($(sort -n "${tmp:?}/summary" | cut -f2- | tr -d '\n'))"
 fi
 _ok=1
 exit $fail
