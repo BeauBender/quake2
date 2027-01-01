@@ -58,10 +58,11 @@ static const struct
 	const char *name;
 	int material;
 	int w, h;
+	detail_at_t spare;    /* the middle of a strip across and of one down, 10 wide, whose picture covers the seams in the plain picture */
 	const detail_at_t *rivets;
 	int nrivets;
 } detail_textures[] = {
-	{ "e1u1/metal2_1", RM_DETAIL_RUST, 64, 128, metal2_1_rivets, sizeof(metal2_1_rivets) / sizeof(metal2_1_rivets[0]) },
+	{ "e1u1/metal2_1", RM_DETAIL_RUST, 64, 128, { 26.0f, 44.0f }, metal2_1_rivets, sizeof(metal2_1_rivets) / sizeof(metal2_1_rivets[0]) },
 };
 
 /* the texture's row, -1 without one */
@@ -105,23 +106,11 @@ rm_detail_strength(float v, float max)
 	return !(v > 0.0f) ? 0.0f : (v > max) ? max : v;
 }
 
-/* an integer's hash (the finalizer of MurmurHash3, public domain) */
-static unsigned
-detail_hash(unsigned h)
-{
-	h ^= h >> 16;
-	h *= 0x85ebca6bu;
-	h ^= h >> 13;
-	h *= 0xc2b2ae35u;
-	h ^= h >> 16;
-	return h;
-}
-
 /* 0 to 1, the i-th number of seed */
 static float
 detail_rand(unsigned seed, unsigned i)
 {
-	return (float)(detail_hash(detail_hash(i * 0x27d4eb2du ^ seed) + seed) & 0xffffu) / 65535.0f;
+	return (float)(mtl_detail_hash(mtl_detail_hash(i * 0x27d4eb2du ^ seed) + seed) & 0xffffu) / 65535.0f;
 }
 
 /* smooth noise, 0 to 1, of cells to the picture's side across and down of them down: the grid repeats with it */
@@ -347,27 +336,6 @@ rm_detail_picture(int material, unsigned char *rgba)
 	return 1;
 }
 
-/* the wall's picture at a place in parts of it, between its texels as the sampler reads it: the light and dark, and how rusty (red over blue) */
-static void
-detail_wall(const unsigned char *rgba, int w, int h, float u, float v, float *lum, float *rust)
-{
-	const float x = u * (float)w - 0.5f, y = v * (float)h - 0.5f, fx = x - floorf(x), fy = y - floorf(y);
-	const int ix = (int)floorf(x), iy = (int)floorf(y);
-	int k;
-
-	*lum = *rust = 0.0f;
-
-	for (k = 0; k < 4; k++)
-	{
-		const int px = ((ix + (k & 1)) % w + w) % w, py = ((iy + (k >> 1)) % h + h) % h;
-		const unsigned char *t = &rgba[((size_t)py * (size_t)w + (size_t)px) * 4];
-		const float part = ((k & 1) ? fx : 1.0f - fx) * ((k >> 1) ? fy : 1.0f - fy);
-
-		*lum += part * (0.299f * t[0] + 0.587f * t[1] + 0.114f * t[2]) / 255.0f;
-		*rust += part * mtl_clamp01(2.0f * (float)(t[0] - t[2]) / (float)(t[0] + 1));
-	}
-}
-
 /* from a to the nearest repeat of b */
 static float
 detail_apart(float a, float b, float period)
@@ -383,122 +351,213 @@ detail_byte(float v)
 	return (unsigned char)(128.5f + 127.0f * ((v < -1.0f) ? -1.0f : (v > 1.0f) ? 1.0f : v));
 }
 
-/* what the wall's picture is multiplied by to have the light and dark want in place of lum, part of the way: its root, less 1 */
-static float
-detail_repaint(float lum, float want, float part)
+/* the wall's colour at a place in units, between its texels as the sampler reads it */
+static void
+detail_color(const unsigned char *rgba, int w, int h, int row, float u, float v, float *out)
 {
-	return sqrtf(1.0f + part * (want / ((lum > 0.02f) ? lum : 0.02f) - 1.0f)) - 1.0f;
+	const float x = u / (float)detail_textures[row].w * (float)w - 0.5f, y = v / (float)detail_textures[row].h * (float)h - 0.5f;
+	const float fx = x - floorf(x), fy = y - floorf(y);
+	const int ix = (int)floorf(x), iy = (int)floorf(y);
+	int k, i;
+
+	out[0] = out[1] = out[2] = 0.0f;
+
+	for (k = 0; k < 4; k++)
+	{
+		const int px = ((ix + (k & 1)) % w + w) % w, py = ((iy + (k >> 1)) % h + h) % h;
+		const float part = ((k & 1) ? fx : 1.0f - fx) * ((k >> 1) ? fy : 1.0f - fy);
+
+		for (i = 0; i < 3; i++)
+		{
+			out[i] += part * (float)rgba[((size_t)py * (size_t)w + (size_t)px) * 4 + (size_t)i] / 255.0f;
+		}
+	}
 }
 
-unsigned char *
-rm_detail_shapes(const char *name, const unsigned char *rgba, int w, int h, int *ow, int *oh)
+/* red over blue */
+static float
+detail_rusty(const float *c)
+{
+	return mtl_clamp01(2.0f * (c[0] - c[2]) / (c[0] + 0.004f));
+}
+
+/* how much of a place is a seam across (x) or down (y) and the rivet there: the painted ones with what is round them */
+static void
+detail_frame(int row, float u, float v, float *across, float *down, float *rivet, int *which)
+{
+	const float w = (float)detail_textures[row].w, h = (float)detail_textures[row].h;
+	int i;
+
+	*across = 1.0f - detail_step(3.0f, 4.8f, fabsf(detail_apart(u, 0.0f, w)));
+	*down = 1.0f - detail_step(3.0f, 4.8f, fabsf(detail_apart(v, -0.3f, h)));
+	*rivet = 0.0f;
+	*which = 0;
+
+	for (i = 0; i < detail_textures[row].nrivets; i++)
+	{
+		const float dx = detail_apart(u, detail_textures[row].rivets[i].x, w), dy = detail_apart(v, detail_textures[row].rivets[i].y, h);
+		const float in = 1.0f - detail_step(1.8f, 2.7f, sqrtf(dx * dx + dy * dy) / RIVET);
+
+		if (in > *rivet)
+		{
+			*rivet = in;
+			*which = i;
+		}
+	}
+}
+
+/* the wall's colour without seams and rivets: there it has that of a place near by (seams: do those too) */
+static void
+detail_plain(const unsigned char *rgba, int w, int h, int row, float u, float v, int seams, float *out)
+{
+	const float pw = (float)detail_textures[row].w, ph = (float)detail_textures[row].h;
+	float across, down, rivet, other[3], part;
+	int which, i;
+
+	detail_color(rgba, w, h, row, u, v, out);
+	detail_frame(row, u, v, &across, &down, &rivet, &which);
+	part = rivet;
+
+	if (rivet > 0.0f)
+	{
+		const detail_at_t *r = &detail_textures[row].rivets[which];
+
+		detail_color(rgba, w, h, row, (r->x < 10.0f) ? u + 9.0f : (r->x > pw - 10.0f) ? u - 9.0f : u,
+				(r->y < 10.0f) ? v + 9.0f : (r->y > ph - 10.0f) ? v - 9.0f : v, other);
+
+		for (i = 0; i < 3; i++)
+		{
+			out[i] += part * (other[i] - out[i]);
+		}
+	}
+
+	part = (across > down) ? across : down;
+
+	if (seams && (part > 0.0f))
+	{
+		detail_plain(rgba, w, h, row, (across > 0.0f) ? detail_textures[row].spare.x + detail_apart(u, 0.0f, pw) : u,
+				(down > 0.0f) ? detail_textures[row].spare.y + detail_apart(v, 0.0f, ph) : v, 0, other);
+
+		for (i = 0; i < 3; i++)
+		{
+			out[i] += part * (other[i] - out[i]);
+		}
+	}
+}
+
+void
+rm_detail_plate(const char *name, rm_detail_t *d)
 {
 	const int row = detail_row(name);
-	const float unit = 1.0f / MTL_DETAIL_DENSITY;
-	unsigned char *out;
-	float *edge, metal = 0.0f, most = 0.0f;
-	int W, H, x, y, i;
+
+	d->nrivets = 0;
+
+	if (row >= 0)
+	{
+		d->size[0] = (float)detail_textures[row].w;
+		d->size[1] = (float)detail_textures[row].h;
+		d->nrivets = (detail_textures[row].nrivets < RM_DETAIL_RIVETS) ? detail_textures[row].nrivets : RM_DETAIL_RIVETS;
+		memcpy(d->rivets, detail_textures[row].rivets, (size_t)d->nrivets * sizeof(d->rivets[0]));
+	}
+}
+
+int
+rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm_detail_wall_t *out)
+{
+	const int row = detail_row(name);
+	double sum[2][3] = { { 0 } }, part[2] = { 0 };
+	float *field;
+	int x, y, i, k;
+
+	memset(out, 0, sizeof(*out));
 
 	if ((row < 0) || !rgba || (w <= 0) || (h <= 0))
 	{
-		return NULL;
+		return 0;
 	}
 
-	W = detail_textures[row].w * (int)MTL_DETAIL_DENSITY;
-	H = detail_textures[row].h * (int)MTL_DETAIL_DENSITY;
-	out = malloc((size_t)W * (size_t)H * (4 + sizeof(float)));
+	out->pw = detail_textures[row].w * 2;
+	out->ph = detail_textures[row].h * 2;
+	out->sw = detail_textures[row].w * (int)MTL_DETAIL_DENSITY;
+	out->sh = detail_textures[row].h * (int)MTL_DETAIL_DENSITY;
+	out->plain = malloc((size_t)out->pw * (size_t)out->ph * 4);
+	out->shapes = malloc((size_t)out->sw * (size_t)out->sh * 4);
+	field = malloc((size_t)out->sw * (size_t)out->sh * sizeof(*field));
 
-	if (!out)
+	if (!out->plain || !out->shapes || !field)
 	{
-		return NULL;
+		free(out->plain);
+		free(out->shapes);
+		free(field);
+		out->plain = out->shapes = NULL;
+		return 0;
 	}
 
-	edge = (float *)(void *)(out + (size_t)W * (size_t)H * 4);
-
-	/* where rust ends: the wall's own colour decides, and noise frays the border, which its texels would leave square */
-	for (y = 0; y < H; y++)
+	for (i = 0; i < out->pw * out->ph; i++)
 	{
-		for (x = 0; x < W; x++)
+		float c[3], rust;
+
+		detail_plain(rgba, w, h, row, ((float)(i % out->pw) + 0.5f) * 0.5f, ((float)(i / out->pw) + 0.5f) * 0.5f, 1, c);
+		rust = detail_rusty(c);
+
+		for (k = 0; k < 3; k++)
 		{
-			const float u = ((float)x + 0.5f) / (float)W, v = ((float)y + 0.5f) / (float)H;
-			float lum, rust = 0.0f, part, unused;
+			out->plain[i * 4 + k] = (unsigned char)(255.0f * mtl_clamp01(c[k]) + 0.5f);
+			sum[0][k] += c[k] * (1.0f - rust);
+			sum[1][k] += c[k] * rust;
+		}
+
+		out->plain[i * 4 + 3] = (unsigned char)(255.0f * rust + 0.5f);
+		part[0] += 1.0f - rust;
+		part[1] += rust;
+	}
+
+	for (k = 0; k < 3; k++)
+	{
+		const float metal = (part[0] > 0.0) ? (float)(sum[0][k] / part[0]) : 0.3f, rust = (part[1] > 0.0) ? (float)(sum[1][k] / part[1]) : metal;
+		const float r = rust / ((metal > 0.01f) ? metal : 0.01f);
+
+		out->tone[k] = metal;
+		out->tone[3 + k] = (r < 0.2f) ? 0.2f : (r > 4.0f) ? 4.0f : r;
+	}
+
+	/* how rusty: the plain wall's own colour says it, a little round the place or the corners of its texels stay, and noise frays it */
+	for (y = 0; y < out->sh; y++)
+	{
+		for (x = 0; x < out->sw; x++)
+		{
+			const float u = ((float)x + 0.5f) / MTL_DETAIL_DENSITY, v = ((float)y + 0.5f) / MTL_DETAIL_DENSITY;
+			float f = 0.9f * (detail_octaves(x & (SIDE - 1), y & (SIDE - 1), 40, 4, 11u) - 0.5f), c[3];
 
 			for (i = 0; i < 4; i++)
 			{
-				/* a little round the place, or the corners of the texels stay */
-				detail_wall(rgba, w, h, u + ((i & 1) ? 0.6f : -0.6f) / (float)detail_textures[row].w,
-						v + ((i >> 1) ? 0.6f : -0.6f) / (float)detail_textures[row].h, &unused, &part);
-				rust += 0.25f * part;
+				detail_color(out->plain, out->pw, out->ph, row, u + ((i & 1) ? 0.6f : -0.6f), v + ((i >> 1) ? 0.6f : -0.6f), c);
+				f += 0.25f * detail_rusty(c);
 			}
 
-			detail_wall(rgba, w, h, u, v, &lum, &part);
-			edge[y * W + x] = detail_step(0.42f, 0.58f, rust + 0.9f * (detail_octaves(x & (SIDE - 1), y & (SIDE - 1), 40, 4, 11u) - 0.5f));
-			out[(y * W + x) * 4 + 3] = (unsigned char)(255.0f * mtl_clamp01(lum));
-			metal += lum * (1.0f - rust);
-			most += 1.0f - rust;
+			field[y * out->sw + x] = f;
 		}
 	}
 
-	metal = (most > 0.0f) ? metal / most : 0.3f;   /* the bare metal's mean light and dark */
-
-	for (y = 0; y < H; y++)
+	for (y = 0; y < out->sh; y++)
 	{
-		for (x = 0; x < W; x++)
+		for (x = 0; x < out->sw; x++)
 		{
-			const float u = ((float)x + 0.5f) * unit, v = ((float)y + 0.5f) * unit;
-			const float *e = edge;
-			const float lum = (float)out[(y * W + x) * 4 + 3] / 255.0f;
-			/* the plate's seam, half a texel over its edge: a groove with a clean bright lip */
-			const float gx = detail_apart(u, 0.0f, (float)detail_textures[row].w);
-			const float gy = detail_apart(v, -0.3f, (float)detail_textures[row].h);
-			const float g = (fabsf(gx) < fabsf(gy)) ? fabsf(gx) : fabsf(gy);
-			const float wall = detail_step(0.1f, 0.3f, g) * (1.0f - detail_step(0.55f, 0.8f, g));
-			const float lip = detail_step(0.55f, 0.75f, g) * (1.0f - detail_step(1.4f, 1.7f, g));
-			/* the metal stands a little over the rust beside it */
-			float sx = -0.35f * (e[y * W + (x + 1) % W] - e[y * W + (x + W - 1) % W]);
-			float sy = -0.35f * (e[((y + 1) % H) * W + x] - e[((y + H - 1) % H) * W + x]);
-			float dome = 0.0f, rust = e[y * W + x], c = -0.07f * 4.0f * rust * (1.0f - rust);
+			const float *f = field;
+			const int W = out->sw, H = out->sh;
+			unsigned char *t = &out->shapes[(y * W + x) * 4];
+			float across, down, rivet;
+			int which;
 
-			if (fabsf(gx) < fabsf(gy))
-			{
-				sx += 0.9f * wall * ((gx < 0.0f) ? -1.0f : 1.0f);
-			}
-			else
-			{
-				sy += 0.9f * wall * ((gy < 0.0f) ? -1.0f : 1.0f);
-			}
-
-			rust *= detail_step(0.3f, 1.7f, g);
-			c += detail_repaint(lum, 1.7f * metal, lip) + detail_repaint(lum, 0.45f * metal, 1.0f - detail_step(0.15f, 0.5f, g));
-
-			for (i = 0; i < detail_textures[row].nrivets; i++)
-			{
-				const float dx = detail_apart(u, detail_textures[row].rivets[i].x, (float)detail_textures[row].w);
-				const float dy = detail_apart(v, detail_textures[row].rivets[i].y, (float)detail_textures[row].h);
-				const float r = sqrtf(dx * dx + dy * dy) / RIVET;
-
-				if (r < 1.5f)
-				{
-					/* a round head in the metal's colour, lit a little from the upper left as the painter had it, and a dark ring where it meets the plate */
-					const float head = 1.0f - detail_step(0.9f, 1.0f, r), ring = detail_step(0.88f, 1.0f, r) * (1.0f - detail_step(1.05f, 1.5f, r));
-					const float lit = 1.25f - 0.45f * (dx + dy) / RIVET;
-
-					sx = sx * (1.0f - head) - 0.85f * head * dx / RIVET;
-					sy = sy * (1.0f - head) - 0.85f * head * dy / RIVET;
-					c = c * (1.0f - head) * (1.0f - ring) + detail_repaint(lum, lit * metal, head) * head +
-						detail_repaint(lum, 0.45f * metal, 1.0f) * ring * (1.0f - head);
-					dome = (head > dome) ? head : dome;
-				}
-			}
-
-			out[(y * W + x) * 4] = detail_byte(sx);
-			out[(y * W + x) * 4 + 1] = detail_byte(sy);
-			out[(y * W + x) * 4 + 2] = (unsigned char)(127.5f * rust * (1.0f - dome) + 255.0f * dome + 0.5f);
-			out[(y * W + x) * 4 + 3] = detail_byte(c);
+			detail_frame(row, ((float)x + 0.5f) / MTL_DETAIL_DENSITY, ((float)y + 0.5f) / MTL_DETAIL_DENSITY, &across, &down, &rivet, &which);
+			t[0] = detail_byte(MTL_DETAIL_FIELD_SLOPE * 0.5f * (f[y * W + (x + 1) % W] - f[y * W + (x + W - 1) % W]));
+			t[1] = detail_byte(MTL_DETAIL_FIELD_SLOPE * 0.5f * (f[((y + 1) % H) * W + x] - f[((y + H - 1) % H) * W + x]));
+			t[2] = (unsigned char)(255.0f * mtl_clamp01(MTL_DETAIL_FIELD(f[y * W + x])) + 0.5f);
+			across = (across > down) ? across : down;
+			t[3] = (unsigned char)(255.0f * ((across > rivet) ? across : rivet) + 0.5f);
 		}
 	}
 
-	*ow = W;
-	*oh = H;
-	return out;
+	free(field);
+	return 1;
 }

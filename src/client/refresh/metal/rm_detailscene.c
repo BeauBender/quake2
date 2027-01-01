@@ -139,7 +139,7 @@ RM_Detail_Wall(const image_t *image)
 	memset(&d, 0, sizeof(d));
 	d.pack = packed;
 
-	if (image && (image->detail > 0))
+	if (image && (image->detail > 0) && (image->detail_plain > 0))
 	{
 		density = MTL_DETAIL_DENSITY * rm_detail_strength(r_detail_scale->value, 4.0f) / (float)MTL_DETAIL_SIZE;
 		d.on = density > 0.0f;
@@ -150,7 +150,10 @@ RM_Detail_Wall(const image_t *image)
 		d.tile[0] = (float)image->width * density;
 		d.tile[1] = (float)image->height * density;
 		d.lit = r_dlight_term;
+		memcpy(d.metal, image->detail_tone, sizeof(d.metal));
+		memcpy(d.ratio, &image->detail_tone[3], sizeof(d.ratio));
+		rm_detail_plate(image->name, &d);
 	}
 
-	rmb_gbuf_set_detail_wall(&d, image ? image->detail : 0);
+	rmb_gbuf_set_detail_wall(&d, image ? image->detail : 0, image ? image->detail_plain : 0);
 }

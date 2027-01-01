@@ -399,12 +399,12 @@ float rmb_gbuf_flatlight(void);
  * alone: the next view's pictures of rust and of the plate (texture ids, 0 for
  * none: then no draw and no pipeline changes) and whether the tilt is packed for Ray traced's
  * trace; the eye and the lights in the next draws' space; and the next
- * draws' wall, with its large shapes' texture. rmb_gbuf_detail_packed: the
+ * draws' wall, with its own two pictures. rmb_gbuf_detail_packed: the
  * view that is open packs it, so the trace has to read it.
  */
 void rmb_gbuf_set_detail(int picture, int plate, int pack, float shine);
 void rmb_gbuf_set_detail_lights(const rm_plights_t *l);
-void rmb_gbuf_set_detail_wall(const rm_detail_t *d, int shapes);
+void rmb_gbuf_set_detail_wall(const rm_detail_t *d, int shapes, int plain);
 int rmb_gbuf_detail_packed(void);
 float rmb_gbuf_detail_shine(void);   /* TASK430: the strength of the shine there */
 

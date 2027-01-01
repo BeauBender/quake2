@@ -334,15 +334,17 @@ R_Upload32(image_t *image, unsigned *data, int width, int height, qboolean mipma
 	/* TASK432: a wall with detail up close gets its rivets, seams and rust too, whatever r_detail is, so that the setting needs no new load */
 	if (image->texnum && !retro && (image->type == it_wall) && rm_detail_material(image->name))
 	{
-		int w, h;
-		unsigned char *shapes = rm_detail_shapes(image->name, (const unsigned char *)data, width, height, &w, &h);
+		rm_detail_wall_t own;
 
-		if (shapes)
+		if (rm_detail_wall(image->name, (const unsigned char *)data, width, height, &own))
 		{
-			image->detail = rmb_texture_upload(image->detail, shapes, w, h, 1, 0);
+			image->detail = rmb_texture_upload(image->detail, own.shapes, own.sw, own.sh, 1, 0);
+			image->detail_plain = rmb_texture_upload(image->detail_plain, own.plain, own.pw, own.ph, 1, 0);
+			memcpy(image->detail_tone, own.tone, sizeof(image->detail_tone));
 		}
 
-		free(shapes);
+		free(own.shapes);
+		free(own.plain);
 	}
 
 	return has_alpha;
@@ -695,6 +697,7 @@ R_FreeUnusedImages(void)
 
 		rmb_texture_free(image->texnum);
 		rmb_texture_free(image->detail);
+		rmb_texture_free(image->detail_plain);
 		memset(image, 0, sizeof(*image));
 	}
 
@@ -817,6 +820,7 @@ R_ShutdownImages(void)
 		{
 			rmb_texture_free(gltextures[i].texnum);
 			rmb_texture_free(gltextures[i].detail);
+			rmb_texture_free(gltextures[i].detail_plain);
 		}
 
 		memset(&gltextures[i], 0, sizeof(gltextures[i]));

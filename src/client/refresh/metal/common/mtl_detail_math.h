@@ -52,27 +52,66 @@ mtl_detail_color(float v, float k)
 	return (f > 0.0f) ? f : 0.0f;
 }
 
-/* the same for the large shapes, 0 to 4: a rivet's head is brighter than its dark paint by more than twice */
 static inline float
-mtl_detail_shape(float v, float k)
+mtl_detail_step(float a, float b, float x)
 {
-	const float f = 1.0f + mtl_detail_signed(v) * mtl_clamp01(k);
+	const float t = mtl_clamp01((x - a) / (b - a));
 
-	return f * f;
+	return t * t * (3.0f - 2.0f * t);
 }
 
-/* the kind of a place, 0 metal, 0.5 rust, 1 a rivet's head: how much of it is rust, and how much a head, whose paint is replaced by plain metal */
-static inline float
-mtl_detail_rust(float v)
+/* an integer's hash (the finalizer of MurmurHash3, public domain) */
+static inline unsigned
+mtl_detail_hash(unsigned h)
 {
-	return (v < 0.5f) ? 2.0f * v : 2.0f - 2.0f * v;
+	h ^= h >> 16;
+	h *= 0x85ebca6bu;
+	h ^= h >> 13;
+	h *= 0xc2b2ae35u;
+	h ^= h >> 16;
+	return h;
 }
 
-static inline float
-mtl_detail_head(float v)
+/*
+ * A panel's own number: which repeat of the wall's picture it is, and which
+ * wall: its direction (each axis -8 to 8) and how far along that it stands.
+ */
+static inline unsigned
+mtl_detail_panel(int u, int v, int nx, int ny, int nz, int dist)
 {
-	return (v < 0.5f) ? 0.0f : 2.0f * v - 1.0f;
+	unsigned h = mtl_detail_hash((unsigned)u + 0x9e3779b9u);
+
+	h = mtl_detail_hash(h ^ ((unsigned)v + 0x7f4a7c15u));
+	h = mtl_detail_hash(h ^ (unsigned)((nx + 8) + (ny + 8) * 32 + (nz + 8) * 1024));
+	return mtl_detail_hash(h ^ (unsigned)dist);
 }
+
+/* the i-th number of a panel, 0 to 1 */
+static inline float
+mtl_detail_rand(unsigned panel, unsigned i)
+{
+	return (float)(mtl_detail_hash(panel + i * 0x9e3779b9u) >> 16) / 65535.0f;
+}
+
+/*
+ * How rusty a place is, in the second picture's blue: 0 to 1 and a noise
+ * that frays it. Rust is where it is above a half; a panel's own share moves
+ * that: 0.3 nearly clean, -0.3 mostly rust. wide: over what it changes.
+ */
+#define MTL_DETAIL_FIELD(f) (((f) + 0.5f) * 0.5f)
+#define MTL_DETAIL_FIELD_BACK(v) ((v) * 2.0f - 0.5f)
+#define MTL_DETAIL_FIELD_SLOPE 4.0f    /* its slope, a texel, is kept times this */
+
+static inline float
+mtl_detail_rust(float f, float share, float wide)
+{
+	return mtl_detail_step(0.5f + share - wide, 0.5f + share + wide, f);
+}
+
+/* a rivet's state, by its number 0 to 1 */
+#define MTL_DETAIL_RIVET_GONE 0.06f
+#define MTL_DETAIL_RIVET_RUSTY 0.28f
+#define MTL_DETAIL_RIVET_WORN 0.48f
 
 /* how much is left of a detail whose texel is 1 / texels of a pixel: all up to 1, nothing from 4 on */
 static inline float
