@@ -370,14 +370,13 @@ int RM_FX_Denoiser(void);
 int RM_PresentationMode(void);
 
 /*
- * rm_marksscene.c (TASK427): the shot marks. _Init registers r_marks and the command r_mark and makes the
- * picture, after the images; _NewMap forgets the marks; _Draw draws them as the last draw of a G-buffer
- * view's raster before the resolve (none with r_marks 0, in Retro, or in a view of another path).
+ * rm_marksscene.c (TASK427): the shot marks. _Init registers r_marks and the command r_mark. _NewMap forgets
+ * the marks and, with r_marks on, makes the picture when it is not there yet. _Draw draws them as the last draw
+ * of a G-buffer view's raster before the resolve (none with r_marks 0, in Retro, or in a view of another path).
  */
 void RM_Marks_Init(void);
 void RM_Marks_Shutdown(void);
 void RM_Marks_NewMap(void);
-int RM_Marks_Count(void);
 void RM_Marks_Draw(const rm_view_t *view, const refdef_t *fd);
 /*
  * FIX245: fx (r_metalfx) as the first world view of the map just loaded will read it, in v, and that view's

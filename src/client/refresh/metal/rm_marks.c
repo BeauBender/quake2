@@ -32,6 +32,7 @@
 #define MARK_FACE_DIST 1.5f     /* and no farther from the hit */
 #define MARK_POLY 64            /* the most vertices of a face */
 #define MARK_CUT (MARK_POLY + 8) /* the most points while a face is cut */
+#define MARK_DENT 0.25f         /* a face with a deeper dent is not convex; what a map's compiler rounds is far below */
 
 /* one finite number that is all of s */
 static int
@@ -230,8 +231,8 @@ typedef struct
 } mark_pt_t;
 
 /* Sutherland and Hodgman's cut of in (n points) by sign * st[axis] <= 1: the points left, in out. It adds one point at most to
-   a convex face; one of a map file that is not convex crosses the line more often, and one that would not fit in
-   MARK_CUT points is refused whole: 0 */
+   a convex face; one whose sides cross each other can cross the line more often, and one that would not fit in MARK_CUT
+   points is refused whole: 0 */
 static int
 mark_cut(const mark_pt_t *in, int n, int axis, float sign, mark_pt_t *out)
 {
@@ -271,13 +272,45 @@ mark_cut(const mark_pt_t *in, int n, int axis, float sign, mark_pt_t *out)
 	return c;
 }
 
+/* 1 when no corner of the face lies on the other side of its neighbours' line than the rest, by more than MARK_DENT; either
+   way round. A fan of a face with a dent would cover what is not of the face */
+static int
+mark_convex(const float *poly, int stride, int n, const float *fnormal)
+{
+	float lo = 0.0f, hi = 0.0f;
+	int i, k;
+
+	for (i = 0; i < n; i++)
+	{
+		const float *a = poly + (size_t)i * (size_t)stride;
+		const float *b = poly + (size_t)((i + 1) % n) * (size_t)stride;
+		const float *c = poly + (size_t)((i + 2) % n) * (size_t)stride;
+		float e[3], f[3], area, len, d;
+
+		for (k = 0; k < 3; k++)
+		{
+			e[k] = b[k] - a[k];
+			f[k] = c[k] - a[k];
+		}
+
+		area = (e[1] * f[2] - e[2] * f[1]) * fnormal[0] + (e[2] * f[0] - e[0] * f[2]) * fnormal[1] +
+			(e[0] * f[1] - e[1] * f[0]) * fnormal[2];
+		len = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+		d = (len > 0.0f) ? area / len : 0.0f;   /* how far b stands off the line from a to c */
+		lo = (d < lo) ? d : lo;
+		hi = (d > hi) ? d : hi;
+	}
+
+	return (lo >= -MARK_DENT) || (hi <= MARK_DENT);
+}
+
 int
 rm_mark_clip(const rm_mark_hit_t *hit, float angle, const float *poly, int stride, int n, const float *fnormal,
-		rm_mark_t *m)
+		rm_mark_t *m, int parts)
 {
 	mark_pt_t a[MARK_CUT], b[MARK_CUT];
 	float right[3], up[3], radius;
-	int i, k, c, nv, tile;
+	int i, k, c, nv, tile, room;
 
 	if (!hit || !poly || !fnormal || !m || (n < 3) || (n > MARK_POLY) || (stride < 3))
 	{
@@ -314,23 +347,26 @@ rm_mark_clip(const rm_mark_hit_t *hit, float angle, const float *poly, int strid
 	c = (c >= 3) ? mark_cut(a, c, 1, 1.0f, b) : 0;
 	c = (c >= 3) ? mark_cut(b, c, 1, -1.0f, a) : 0;
 
-	if (c < 3)
+	if ((c < 3) || !mark_convex(poly, stride, n, fnormal))
 	{
 		return 0;
 	}
 
 	nv = (c - 2) * 3;
 
-	if ((m->nv < 0) || (nv > RM_MARK_VERTS - m->nv))
+	for (i = 0, room = 0; i < parts; i++)
 	{
-		return 0;
+		if ((m[i].nv < 0) || (m[i].nv > RM_MARK_VERTS))
+		{
+			return 0;
+		}
+
+		room += (RM_MARK_VERTS - m[i].nv) / 3 * 3;
 	}
 
-	for (k = 0; k < 3; k++)
+	if (nv > room)
 	{
-		m->right[k] = right[k];
-		m->up[k] = up[k];
-		m->normal[k] = hit->normal[k];
+		return 0;
 	}
 
 	/* a fan from the first point */
@@ -338,6 +374,18 @@ rm_mark_clip(const rm_mark_hit_t *hit, float angle, const float *poly, int strid
 	{
 		const mark_pt_t *tri[3] = { &a[0], &a[i + 1], &a[i + 2] };
 		int j;
+
+		while (m->nv > RM_MARK_VERTS - 3)
+		{
+			m++;   /* there is one with room: it was counted */
+		}
+
+		for (k = 0; k < 3; k++)
+		{
+			m->right[k] = right[k];
+			m->up[k] = up[k];
+			m->normal[k] = hit->normal[k];
+		}
 
 		for (j = 0; j < 3; j++)
 		{
@@ -361,25 +409,43 @@ rm_marks_clear(rm_marks_t *r)
 	r->count = 0;
 }
 
-int
-rm_marks_add(rm_marks_t *r, const rm_mark_t *m)
+/* the oldest mark goes, with every entry of it */
+static void
+mark_drop(rm_marks_t *r)
 {
-	if (!m || (m->nv < 3) || (m->nv > RM_MARK_VERTS))
+	do
 	{
-		return 0;
-	}
-
-	if (r->count >= RM_MARK_MAX)
-	{
-		r->m[r->first] = *m;
 		r->first = (r->first + 1) % RM_MARK_MAX;
-		r->count = RM_MARK_MAX;
-		return 1;
+		r->count--;
+	}
+	while (r->count && r->m[r->first].part);
+}
+
+int
+rm_marks_add(rm_marks_t *r, const rm_mark_t *m, int parts)
+{
+	int i, n = 0;
+
+	while (m && (n < parts) && (n < RM_MARK_PARTS) && (m[n].nv >= 3) && (m[n].nv <= RM_MARK_VERTS))
+	{
+		n++;
 	}
 
-	r->m[(r->first + r->count) % RM_MARK_MAX] = *m;
-	r->count++;
-	return 1;
+	while (r->count > RM_MARK_MAX - n)
+	{
+		mark_drop(r);
+	}
+
+	for (i = 0; i < n; i++)
+	{
+		rm_mark_t *e = &r->m[(r->first + r->count) % RM_MARK_MAX];
+
+		*e = m[i];
+		e->part = i;
+		r->count++;
+	}
+
+	return n;
 }
 
 int
@@ -392,8 +458,7 @@ rm_marks_expire(rm_marks_t *r, float now)
 
 	while (r->count && (now - r->m[r->first].time >= RM_MARK_LIFE))
 	{
-		r->first = (r->first + 1) % RM_MARK_MAX;
-		r->count--;
+		mark_drop(r);
 	}
 
 	return r->count;
@@ -411,8 +476,10 @@ rm_marks_fade(const rm_marks_t *r, int i, float now)
 
 	age = now - r->m[(r->first + i) % RM_MARK_MAX].time;
 	ft = (age > 0.0f) ? (RM_MARK_LIFE - age) / RM_MARK_FADE : 1.0f;
-	/* its rank from the oldest, and the room left in the ring: the next mark's slot shows nothing */
-	fc = (float)(i + 1 + (RM_MARK_MAX - r->count)) / (float)RM_MARK_CROWD;
+	/* its mark's rank from the oldest, and the room left in the ring: what a mark of RM_MARK_PARTS entries would replace
+	   shows nothing */
+	i -= r->m[(r->first + i) % RM_MARK_MAX].part;
+	fc = (float)(i + 1 + (RM_MARK_MAX - r->count) - RM_MARK_PARTS) / (float)(RM_MARK_CROWD - RM_MARK_PARTS);
 
 	if (fc < ft)
 	{

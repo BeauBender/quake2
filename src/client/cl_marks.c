@@ -23,6 +23,7 @@
 #include <math.h>
 #include <stdio.h>
 
+#include "header/client.h"
 #include "header/marks.h"
 
 /* the faces that take no mark: the sky, water, glass and what is never drawn */
@@ -143,11 +144,36 @@ CL_MarkText(char *buf, size_t len, int kind, const cl_markhit_t *hit)
 	return n;
 }
 
-/* the map alone: its first model's tree, so no door, lift or monster is in the way or takes a mark */
+/* the map's first model, so that no door, lift or monster takes a mark. A door or a lift of the last frame that is nearer
+   ends the line, with no face: what is behind it takes none (CL_PMpointcontents goes through them in the same way) */
 static trace_t
 CL_MarkTrace(const vec3_t start, const vec3_t end)
 {
-	return CM_BoxTrace(start, end, vec3_origin, vec3_origin, 0, MASK_SOLID);
+	trace_t tr = CM_BoxTrace(start, end, vec3_origin, vec3_origin, 0, MASK_SOLID);
+	int i;
+
+	for (i = 0; i < cl.frame.num_entities; i++)
+	{
+		const entity_state_t *ent = &cl_parse_entities[(cl.frame.parse_entities + i) & (MAX_PARSE_ENTITIES - 1)];
+		const cmodel_t *cmodel = (ent->solid == 31) ? CL_ClipModel(ent->modelindex) : NULL;   /* 31: a brush model */
+		trace_t part;
+
+		if (!cmodel)
+		{
+			continue;
+		}
+
+		part = CM_TransformedBoxTrace(start, end, vec3_origin, vec3_origin, cmodel->headnode, MASK_SOLID,
+				ent->origin, ent->angles);
+
+		if (part.startsolid || part.allsolid || (part.fraction < tr.fraction))
+		{
+			tr = part;
+			tr.surface = NULL;
+		}
+	}
+
+	return tr;
 }
 
 static void

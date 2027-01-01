@@ -17,8 +17,9 @@
  * The client's side of the shot marks (TASK427, docs/runbook/TASK427.md):
  * from a hit the server told of (a temp entity, cl_tempentities.c) to the
  * renderer's command r_mark. The client finds the face of the map behind
- * the hit with the collision model, which holds the map alone: a door, a
- * lift, a monster and the sky give no mark. Nothing goes over the network
+ * the hit with the collision model: a door, a lift, a monster and the sky
+ * give no mark, and a door or a lift keeps one off what is behind it.
+ * Nothing goes over the network
  * or into a saved game, and no struct of the renderer's API changes: the
  * hit is the text of a console command the renderer registers.
  *
@@ -44,7 +45,7 @@
 #define CL_MARK_BLAST 44.0f     /* how far a blast marks */
 #define CL_MARK_BLAST_HITS 6    /* along each axis, both ways */
 
-/* a line through the map alone, as CM_BoxTrace(start, end, no box, the world, MASK_SOLID) */
+/* a line through the map, as CM_BoxTrace(start, end, no box, the world, MASK_SOLID); no surface where it ends at a door */
 typedef trace_t (*cl_marktrace_t)(const vec3_t start, const vec3_t end);
 
 /* where a mark goes: the place, the face's normal and the mark's size (1: the kind's own) */

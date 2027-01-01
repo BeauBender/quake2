@@ -42,11 +42,12 @@
 #define RM_MARK_GRENADE 5   /* a grenade's blast */
 #define RM_MARK_KINDS 6
 
-#define RM_MARK_MAX 512         /* the marks the ring holds */
-#define RM_MARK_VERTS 48        /* the vertices of one mark: 16 triangles */
+#define RM_MARK_MAX 512         /* the entries the ring holds: a mark takes one, a blast over many faces several */
+#define RM_MARK_VERTS 48        /* the vertices of one entry: 16 triangles */
+#define RM_MARK_PARTS 16        /* the most entries of one mark: 256 triangles */
 #define RM_MARK_LIFE 120.0f     /* the seconds a mark stays */
 #define RM_MARK_FADE 15.0f      /* the last seconds of them, in which it fades */
-#define RM_MARK_CROWD 96        /* the oldest marks of a full ring, which fade by their rank */
+#define RM_MARK_CROWD 96        /* the oldest entries of a full ring, which fade by their rank */
 #define RM_MARK_LIFT 0.1f       /* how far a mark lies in front of its face, in map units */
 #define RM_MARK_ARGS 8          /* the arguments of r_mark after its name */
 #define RM_MARK_COORD 65536.0f  /* no hit lies farther from the map's origin */
@@ -73,11 +74,13 @@ typedef struct
 	int kind;
 } rm_mark_hit_t;
 
-/* one mark: when it was made, and its triangles, cut to the faces it lies on */
+/* one entry: a mark, or a part of one whose triangles need several. When the mark was made, and triangles cut to the
+   faces it lies on */
 typedef struct
 {
 	float time;
 	int kind;
+	int part;                           /* which of its mark's entries: 0 the first; rm_marks_add sets it */
 	int nv;
 	float right[3], up[3], normal[3];   /* the picture's axes on the wall, and the hit's normal */
 	float xyz[RM_MARK_VERTS][3];
@@ -140,13 +143,16 @@ int rm_mark_face_ok(const rm_mark_hit_t *hit, const float *fnormal, float fdist)
 /*
  * Cuts the hit's mark, a square of twice its radius turned by angle, to
  * the convex face poly (n vertices of 3 floats, stride floats apart, on
- * the plane of fnormal) and adds the triangles of what is left to m,
+ * the plane of fnormal) and adds the triangles of what is left to the
+ * mark's entries m[0] to m[parts - 1], the next one when one is full,
  * lifted RM_MARK_LIFT along fnormal, each vertex with its place in the
  * picture. The vertices added: 0 when the square misses the face, when n
- * is not 3 to 64, or when m has no room for all of them (none is added).
+ * is not 3 to 64, when the face has a dent deeper than a quarter of a
+ * unit (it is not convex), or when the entries have no room for all of
+ * them (none is added).
  */
 int rm_mark_clip(const rm_mark_hit_t *hit, float angle, const float *poly, int stride, int n, const float *fnormal,
-		rm_mark_t *m);
+		rm_mark_t *m, int parts);
 
 /* the tile of a mark of kind at origin: one of a bullet's or a pellet's RM_MARK_VARIANTS by the place, so that
    neighbours differ and the same hit gives the same mark; -1 for a kind outside the list */
@@ -158,8 +164,13 @@ void rm_mark_uv(int tile, float s, float t, float *uv);
 /* empties the ring (a new map, a restart of the renderer, time that ran back) */
 void rm_marks_clear(rm_marks_t *r);
 
-/* adds m as the newest, in place of the oldest when the ring is full; 0 for a mark without a triangle */
-int rm_marks_add(rm_marks_t *r, const rm_mark_t *m);
+/*
+ * Adds the mark of the entries m[0] to m[parts - 1], up to the first
+ * without a triangle, as the newest. Where the ring has no room for them
+ * the oldest marks go, each with all its entries. The entries added: 0
+ * for a mark without a triangle.
+ */
+int rm_marks_add(rm_marks_t *r, const rm_mark_t *m, int parts);
 
 /*
  * Drops the marks whose time is over at now, and all of them when now is
@@ -169,16 +180,17 @@ int rm_marks_add(rm_marks_t *r, const rm_mark_t *m);
 int rm_marks_expire(rm_marks_t *r, float now);
 
 /*
- * How much of mark i (0 the oldest) shows at now, 0 to 1: the less of
+ * How much of entry i (0 the oldest) shows at now, 0 to 1: the less of
  * its time's last RM_MARK_FADE seconds and of its rank among the oldest
  * RM_MARK_CROWD of a ring that is nearly full, so the oldest fade first
- * and the mark the next one replaces is already gone.
+ * and a mark the next one can replace, whatever that one's entries, shows
+ * nothing. The rank is the mark's first entry's: a mark fades as one.
  */
 float rm_marks_fade(const rm_marks_t *r, int i, float now);
 
 /*
  * The vertices of the marks that show at now, the oldest first, into out
- * (cap vertices): the count. A mark that does not fit whole is left out,
+ * (cap vertices): the count. An entry that does not fit whole is left out,
  * and the ones after it. eye is where the view is (NULL: straight in
  * front of every vertex).
  */
