@@ -50,7 +50,7 @@ static float mark_now;      /* the time of the last view that could draw marks *
 
 /* the hit being cut to the map's faces, and what it has so far */
 static rm_mark_hit_t cut_hit;
-static rm_mark_t cut_mark;
+static rm_mark_t cut_mark[RM_MARK_PARTS];
 static float cut_angle, cut_reach;
 
 static void
@@ -76,7 +76,7 @@ RM_MarkSurface(const rm_world_t *w, const msurface_t *surf)
 	if (rm_mark_face_ok(&cut_hit, normal, dist))
 	{
 		rm_mark_clip(&cut_hit, cut_angle, w->verts[surf->first_vertex].pos,
-				(int)(sizeof(rm_wvert_t) / sizeof(float)), (int)surf->num_vertices, normal, &cut_mark);
+				(int)(sizeof(rm_wvert_t) / sizeof(float)), (int)surf->num_vertices, normal, cut_mark, RM_MARK_PARTS);
 	}
 }
 
@@ -118,13 +118,25 @@ RM_MarkNode(const model_t *world, const mnode_t *node)
 	}
 }
 
+/* makes the picture, unless it is there */
+static void
+RM_MarkPicture(void)
+{
+	if (!mark_tex)
+	{
+		rm_mark_texture(mark_pic);
+		mark_tex = rmb_texture_upload(0, mark_pic, RM_MARK_TEX_W, RM_MARK_TEX_H, 1, 0);
+	}
+}
+
 /* r_mark <kind> <x> <y> <z> <nx> <ny> <nz> <size>: a hit on the map, from the client (cl_marks.c) */
 static void
 RM_Mark_f(void)
 {
 	const char *argv[RM_MARK_ARGS];
 	const int argc = ri.Cmd_Argc() - 1;
-	int i;
+	float half;
+	int i, under;
 
 	for (i = 0; (i < argc) && (i < RM_MARK_ARGS); i++)
 	{
@@ -143,16 +155,15 @@ RM_Mark_f(void)
 		return;
 	}
 
-	/* the picture, at the first hit: a command runs between the frames, where a texture can be made */
-	if (!mark_tex)
+	RM_MarkPicture();   /* r_marks came on after the map: a command runs between the frames, where a texture can be made */
+	memset(cut_mark, 0, sizeof(cut_mark));
+
+	for (i = 0; i < RM_MARK_PARTS; i++)
 	{
-		rm_mark_texture(mark_pic);
-		mark_tex = rmb_texture_upload(0, mark_pic, RM_MARK_TEX_W, RM_MARK_TEX_H, 1, 0);
+		cut_mark[i].time = mark_now;
+		cut_mark[i].kind = cut_hit.kind;
 	}
 
-	memset(&cut_mark, 0, sizeof(cut_mark));
-	cut_mark.time = mark_now;
-	cut_mark.kind = cut_hit.kind;
 	cut_angle = rm_mark_angle(cut_hit.origin);
 
 	/* no two holes of a burst are one size: a bullet's and a pellet's follow from the place too, 0.7 to 1 of it */
@@ -163,8 +174,18 @@ RM_Mark_f(void)
 
 	/* the square's corner is the farthest of it */
 	cut_reach = rm_mark_radius(cut_hit.kind) * cut_hit.scale * 1.4143f;
+	half = rm_mark_radius(cut_hit.kind) * cut_hit.scale;
+	under = rm_marks_under(&marks, &cut_hit, half);
+
+	for (i = 0; i < RM_MARK_PARTS; i++)
+	{
+		cut_mark[i].under = under;
+		cut_mark[i].half = half;
+		VectorCopy(cut_hit.origin, cut_mark[i].origin);
+	}
+
 	RM_MarkNode(r_worldmodel, r_worldmodel->nodes);
-	rm_marks_add(&marks, &cut_mark);
+	rm_marks_add(&marks, cut_mark, RM_MARK_PARTS);
 }
 
 void
@@ -174,7 +195,7 @@ RM_Marks_Init(void)
 	ri.Cmd_AddCommand("r_mark", RM_Mark_f);
 	rm_marks_clear(&marks);
 	mark_now = 0.0f;
-	mark_tex = 0;   /* made at the first hit with r_marks on: off, the renderer holds nothing of the marks */
+	mark_tex = 0;   /* made with r_marks on, when a map loads or at a hit: off, the renderer holds nothing of the marks */
 }
 
 void
@@ -196,12 +217,12 @@ RM_Marks_NewMap(void)
 {
 	rm_marks_clear(&marks);
 	mark_now = 0.0f;
-}
 
-int
-RM_Marks_Count(void)
-{
-	return marks.count;
+	/* here, while the map loads, so that the first shot does not wait for it */
+	if (r_marks && r_marks->value)
+	{
+		RM_MarkPicture();
+	}
 }
 
 void

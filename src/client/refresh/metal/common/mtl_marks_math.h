@@ -158,23 +158,23 @@ mtl_mark_solid(float r, float g, float b)
 /* how much of a mark's colour is the wall's own, and the brightness of a mark at which that part is the wall unchanged */
 #define MTL_MARK_WALL 0.6f
 #define MTL_MARK_EVEN 0.3f
-/* the brightest a mark is: the wall's own albedo times this, and this much more for a wall that is nearly black */
-#define MTL_MARK_LIGHTER 1.5f
-#define MTL_MARK_LEAST 0.02f
+/* this much more, at the most, for a wall that is nearly black */
+#define MTL_MARK_LEAST 0.005f
 
 /*
  * One channel of a mark over the wall's: mark is the picture's, bright
  * the picture's brightness (its three channels' mean), wall the wall's
  * albedo. Most of it is the wall, lighter where the mark is bright and
  * darker where it is dark, so its colour and its coarse grain go on
- * through the mark. Bare metal in good light is held to
- * MTL_MARK_LIGHTER times the wall, or a dark wall would show white
- * spots, and to 1.
+ * through the mark. Bare metal in good light is held to lighter times
+ * the wall (rm_mark_lighter: 1.35 for a mark on the bare wall, 1 for one
+ * over another, which makes nothing lighter), or a dark wall would
+ * show white spots, and to 1.
  */
 static inline float
-mtl_mark_tone(float mark, float bright, float wall)
+mtl_mark_tone(float mark, float bright, float wall, float lighter)
 {
-	const float most = wall * MTL_MARK_LIGHTER + MTL_MARK_LEAST;
+	const float most = wall * lighter + MTL_MARK_LEAST * 2.0f * (lighter - 1.0f);
 	float c = mark * (1.0f - MTL_MARK_WALL) + wall * (bright / MTL_MARK_EVEN) * MTL_MARK_WALL;
 
 	c = (c < most) ? c : most;

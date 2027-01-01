@@ -43,7 +43,9 @@ renderer's pure part of the MD5 models `src/client/refresh/metal/rm_md5pure.c`
 `src/client/refresh/metal/rm_marks.c` (TASK427, the C library alone, tested in
 `tests/unit/test_rm_marks.c`) and the client's side of them `src/client/cl_marks.c`
 (tested in `tests/unit/test_cl_marks.c` on a line through a map that the test
-answers itself); and
+answers itself, and from each temp entity through the real `CL_ParseTEnt` in a small
+map with a door); the marks in the scene, `rm_marksscene.c`, are included whole by
+`tests/unit/test_rm_marksscene.c`, with a fake `ri` and back end; and
 `tests/unit/test_imgsize.c` includes `src/client/refresh/files/pcx.c` and
 `wal.c` whole, with a fake `ri`, and tests the pure checks in `imgsize.h`; only
 `main()` is replaced by the

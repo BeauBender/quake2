@@ -293,10 +293,11 @@ too. A later start copies only what is missing. What is there already is never
 replaced or removed, be it a model of your own, there or in *baseq2* of your game
 folder, or anything else.
 
-**If you had switched "fine models" off in an earlier version** (1.0.0), the first
-start of this one that finds the re-release switches them on again, once. That
-version also saved them as off for those who never touched the setting, and the
-game cannot tell the two apart. Switch them off again: from then on they stay off.
+**If you had switched "fine models" off before the game found the re-release,** in
+an earlier version (1.0.0) or in this one, the first start that finds it switches
+them on, once. They are also saved as off for those who never touched the
+setting, and the game cannot tell the two apart. Switch them off again: from then
+on they stay off.
 
 **When it fails,** because the disk is full or the file is damaged, say, one line
 in the console says why, nothing is left behind, and the game draws the models
@@ -308,7 +309,8 @@ says what it is, at each start until it is gone.
 
 **To switch it off:** in the menu under "video", "fine textures...", set "fine
 models" to off, or type `r_md5 0` in the console. The game then draws the models
-of 1997, and no later start copies anything or switches them on again. To get the
+of 1997, and once a start has found the re-release, no later one copies anything
+or switches them on again. To get the
 room on the disk back too, delete the folders named *md5* below *models*. To leave
 the models out from the first start on, start the game once with `+set r_md5 0`,
 or keep *rerelease* somewhere else.

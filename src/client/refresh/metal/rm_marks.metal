@@ -44,9 +44,10 @@ struct rm_mark_vert
 	packed_float2 light;
 	packed_float3 view;
 	float glow;
+	float lighter;
 };
 
-static_assert(sizeof(rm_mark_vert) == 48, "rm_mark_vert_t's 48 bytes");
+static_assert(sizeof(rm_mark_vert) == 52, "rm_mark_vert_t's 52 bytes");
 
 /* header/rm_marks.h: the tiles' size in the picture, whose lower half is the relief */
 #define RM_MARK_UV_S (0.5f * 127.0f / 512.0f)
@@ -60,6 +61,7 @@ struct rm_mark_varying
 	float2 light [[flat]];
 	float3 view;
 	float glow [[flat]];
+	float lighter [[flat]];
 };
 
 vertex rm_mark_varying
@@ -77,6 +79,7 @@ rm_vertex_mark(uint vid [[vertex_id]],
 	out.light = float2(v[vid].light);
 	out.view = float3(v[vid].view);
 	out.glow = v[vid].glow;
+	out.lighter = v[vid].lighter;
 	return out;
 }
 
@@ -111,9 +114,9 @@ rm_fragment_mark(rm_mark_varying in [[stage_in]],
 	mtl_rgba_t c;
 
 	/* shaded by its slope, with the wall's colour and grain in it; a fresh burn's middle glows and cools */
-	c.r = mix(mtl_mark_tone(t.r * shade, bright, wall.r), 1.0f, hot);
-	c.g = mix(mtl_mark_tone(t.g * shade, bright, wall.g), 0.62f, hot);
-	c.b = mix(mtl_mark_tone(t.b * shade, bright, wall.b), 0.2f, hot);
+	c.r = mix(mtl_mark_tone(t.r * shade, bright, wall.r, in.lighter), 1.0f, hot);
+	c.g = mix(mtl_mark_tone(t.g * shade, bright, wall.g, in.lighter), 0.62f, hot);
+	c.b = mix(mtl_mark_tone(t.b * shade, bright, wall.b, in.lighter), 0.2f, hot);
 	c.a = max(t.a, hot) * mtl_mark_solid(wall.r, wall.g, wall.b);
 	c = mtl_mark_color(c, in.fade);
 	out.albedo = float4(c.r, c.g, c.b, c.a);

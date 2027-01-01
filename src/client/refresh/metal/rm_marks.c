@@ -31,6 +31,8 @@
 #define MARK_FACE_COS 0.98f     /* a face within about 11 degrees of the hit's normal */
 #define MARK_FACE_DIST 1.5f     /* and no farther from the hit */
 #define MARK_POLY 64            /* the most vertices of a face */
+#define MARK_CUT (MARK_POLY + 8) /* the most points while a face is cut */
+#define MARK_DENT 0.25f         /* a face with a deeper dent is not convex; what a map's compiler rounds is far below */
 
 /* one finite number that is all of s */
 static int
@@ -228,7 +230,9 @@ typedef struct
 	float st[2];
 } mark_pt_t;
 
-/* Sutherland and Hodgman's cut of the convex in (n points) by sign * st[axis] <= 1: the points left, in out */
+/* Sutherland and Hodgman's cut of in (n points) by sign * st[axis] <= 1: the points left, in out. It adds one point at most to
+   a convex face; one whose sides cross each other can cross the line more often, and one that would not fit in MARK_CUT
+   points is refused whole: 0 */
 static int
 mark_cut(const mark_pt_t *in, int n, int axis, float sign, mark_pt_t *out)
 {
@@ -238,6 +242,11 @@ mark_cut(const mark_pt_t *in, int n, int axis, float sign, mark_pt_t *out)
 	{
 		const mark_pt_t *a = &in[i], *b = &in[(i + 1) % n];
 		const float da = sign * a->st[axis] - 1.0f, db = sign * b->st[axis] - 1.0f;
+
+		if (c > MARK_CUT - 2)   /* an edge gives two points at most */
+		{
+			return 0;
+		}
 
 		if (da <= 0.0f)
 		{
@@ -263,13 +272,45 @@ mark_cut(const mark_pt_t *in, int n, int axis, float sign, mark_pt_t *out)
 	return c;
 }
 
+/* 1 when no corner of the face lies on the other side of its neighbours' line than the rest, by more than MARK_DENT; either
+   way round. A fan of a face with a dent would cover what is not of the face */
+static int
+mark_convex(const float *poly, int stride, int n, const float *fnormal)
+{
+	float lo = 0.0f, hi = 0.0f;
+	int i, k;
+
+	for (i = 0; i < n; i++)
+	{
+		const float *a = poly + (size_t)i * (size_t)stride;
+		const float *b = poly + (size_t)((i + 1) % n) * (size_t)stride;
+		const float *c = poly + (size_t)((i + 2) % n) * (size_t)stride;
+		float e[3], f[3], area, len, d;
+
+		for (k = 0; k < 3; k++)
+		{
+			e[k] = b[k] - a[k];
+			f[k] = c[k] - a[k];
+		}
+
+		area = (e[1] * f[2] - e[2] * f[1]) * fnormal[0] + (e[2] * f[0] - e[0] * f[2]) * fnormal[1] +
+			(e[0] * f[1] - e[1] * f[0]) * fnormal[2];
+		len = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+		d = (len > 0.0f) ? area / len : 0.0f;   /* how far b stands off the line from a to c */
+		lo = (d < lo) ? d : lo;
+		hi = (d > hi) ? d : hi;
+	}
+
+	return (lo >= -MARK_DENT) || (hi <= MARK_DENT);
+}
+
 int
 rm_mark_clip(const rm_mark_hit_t *hit, float angle, const float *poly, int stride, int n, const float *fnormal,
-		rm_mark_t *m)
+		rm_mark_t *m, int parts)
 {
-	mark_pt_t a[MARK_POLY + 8], b[MARK_POLY + 8];
+	mark_pt_t a[MARK_CUT], b[MARK_CUT];
 	float right[3], up[3], radius;
-	int i, k, c, nv, tile;
+	int i, k, c, nv, tile, room;
 
 	if (!hit || !poly || !fnormal || !m || (n < 3) || (n > MARK_POLY) || (stride < 3))
 	{
@@ -306,23 +347,26 @@ rm_mark_clip(const rm_mark_hit_t *hit, float angle, const float *poly, int strid
 	c = (c >= 3) ? mark_cut(a, c, 1, 1.0f, b) : 0;
 	c = (c >= 3) ? mark_cut(b, c, 1, -1.0f, a) : 0;
 
-	if (c < 3)
+	if ((c < 3) || !mark_convex(poly, stride, n, fnormal))
 	{
 		return 0;
 	}
 
 	nv = (c - 2) * 3;
 
-	if ((m->nv < 0) || (nv > RM_MARK_VERTS - m->nv))
+	for (i = 0, room = 0; i < parts; i++)
 	{
-		return 0;
+		if ((m[i].nv < 0) || (m[i].nv > RM_MARK_VERTS))
+		{
+			return 0;
+		}
+
+		room += (RM_MARK_VERTS - m[i].nv) / 3 * 3;
 	}
 
-	for (k = 0; k < 3; k++)
+	if (nv > room)
 	{
-		m->right[k] = right[k];
-		m->up[k] = up[k];
-		m->normal[k] = hit->normal[k];
+		return 0;
 	}
 
 	/* a fan from the first point */
@@ -330,6 +374,18 @@ rm_mark_clip(const rm_mark_hit_t *hit, float angle, const float *poly, int strid
 	{
 		const mark_pt_t *tri[3] = { &a[0], &a[i + 1], &a[i + 2] };
 		int j;
+
+		while (m->nv > RM_MARK_VERTS - 3)
+		{
+			m++;   /* there is one with room: it was counted */
+		}
+
+		for (k = 0; k < 3; k++)
+		{
+			m->right[k] = right[k];
+			m->up[k] = up[k];
+			m->normal[k] = hit->normal[k];
+		}
 
 		for (j = 0; j < 3; j++)
 		{
@@ -353,25 +409,80 @@ rm_marks_clear(rm_marks_t *r)
 	r->count = 0;
 }
 
-int
-rm_marks_add(rm_marks_t *r, const rm_mark_t *m)
+/* the oldest mark goes, with every entry of it */
+static void
+mark_drop(rm_marks_t *r)
 {
-	if (!m || (m->nv < 3) || (m->nv > RM_MARK_VERTS))
+	do
 	{
-		return 0;
-	}
-
-	if (r->count >= RM_MARK_MAX)
-	{
-		r->m[r->first] = *m;
 		r->first = (r->first + 1) % RM_MARK_MAX;
-		r->count = RM_MARK_MAX;
-		return 1;
+		r->count--;
+	}
+	while (r->count && r->m[r->first].part);
+}
+
+int
+rm_marks_under(const rm_marks_t *r, const rm_mark_hit_t *hit, float half)
+{
+	int i, j, n = 0;
+
+	for (i = 0; i < r->count; i++)
+	{
+		const rm_mark_t *m = &r->m[(r->first + i) % RM_MARK_MAX];
+		const float reach = (m->half + half) * RM_MARK_NEAR;
+		float way = 0.0f, off = 0.0f, same = 0.0f;
+
+		if (m->part)
+		{
+			continue;
+		}
+
+		for (j = 0; j < 3; j++)
+		{
+			const float d = hit->origin[j] - m->origin[j];
+
+			way += d * d;
+			off += d * m->normal[j];
+			same += hit->normal[j] * m->normal[j];
+		}
+
+		n += (way < reach * reach) && (fabsf(off) <= 1.5f) && (same > 0.98f);
 	}
 
-	r->m[(r->first + r->count) % RM_MARK_MAX] = *m;
-	r->count++;
-	return 1;
+	return n;
+}
+
+float
+rm_mark_lighter(int under)
+{
+	return (under > 0) ? 1.0f : 1.35f;
+}
+
+int
+rm_marks_add(rm_marks_t *r, const rm_mark_t *m, int parts)
+{
+	int i, n = 0;
+
+	while (m && (n < parts) && (n < RM_MARK_PARTS) && (m[n].nv >= 3) && (m[n].nv <= RM_MARK_VERTS))
+	{
+		n++;
+	}
+
+	while (r->count > RM_MARK_MAX - n)
+	{
+		mark_drop(r);
+	}
+
+	for (i = 0; i < n; i++)
+	{
+		rm_mark_t *e = &r->m[(r->first + r->count) % RM_MARK_MAX];
+
+		*e = m[i];
+		e->part = i;
+		r->count++;
+	}
+
+	return n;
 }
 
 int
@@ -384,8 +495,7 @@ rm_marks_expire(rm_marks_t *r, float now)
 
 	while (r->count && (now - r->m[r->first].time >= RM_MARK_LIFE))
 	{
-		r->first = (r->first + 1) % RM_MARK_MAX;
-		r->count--;
+		mark_drop(r);
 	}
 
 	return r->count;
@@ -403,8 +513,10 @@ rm_marks_fade(const rm_marks_t *r, int i, float now)
 
 	age = now - r->m[(r->first + i) % RM_MARK_MAX].time;
 	ft = (age > 0.0f) ? (RM_MARK_LIFE - age) / RM_MARK_FADE : 1.0f;
-	/* its rank from the oldest, and the room left in the ring: the next mark's slot shows nothing */
-	fc = (float)(i + 1 + (RM_MARK_MAX - r->count)) / (float)RM_MARK_CROWD;
+	/* its mark's rank from the oldest, and the room left in the ring: what a mark of RM_MARK_PARTS entries would replace
+	   shows nothing */
+	i -= r->m[(r->first + i) % RM_MARK_MAX].part;
+	fc = (float)(i + 1 + (RM_MARK_MAX - r->count) - RM_MARK_PARTS) / (float)(RM_MARK_CROWD - RM_MARK_PARTS);
 
 	if (fc < ft)
 	{
@@ -459,6 +571,7 @@ rm_marks_emit(const rm_marks_t *r, float now, const float *eye, rm_mark_vert_t *
 			out[n].light[0] = lx * m->right[0] + ly * m->right[1] + lz * m->right[2];
 			out[n].light[1] = lx * m->up[0] + ly * m->up[1] + lz * m->up[2];
 			out[n].glow = glow;
+			out[n].lighter = rm_mark_lighter(m->under);
 
 			if (eye)
 			{
@@ -646,7 +759,7 @@ mark_texel(int tile, float u, float v, float *c, float *depth, float *glow)
 	const float grit = mark_noise(u * 13.0f + 30.0f, v * 13.0f + 30.0f, seed ^ 0x9876u);
 	const float facet = mark_noise(u * 7.0f + 5.0f, v * 7.0f + 5.0f, seed ^ 0x4444u);
 	mark_crater_t k;
-	float a, h = 0.0f, dish, edge;
+	float a, h = 0.0f, dish, edge, slag, lip;
 
 	c[0] = c[1] = c[2] = c[3] = 0.0f;
 	*glow = 0.0f;
@@ -675,17 +788,23 @@ mark_texel(int tile, float u, float v, float *c, float *depth, float *glow)
 			break;
 		}
 		case RM_MARK_BLASTER:
-			mark_crater(u, v, seed, 0.46f, 0.2f, 9, 0.17f, 0, 0.0f, 0, &k);
+			mark_crater(u, v, seed, 0.4f, 0.3f, 11, 0.13f, 0, 0.0f, 0, &k);
+			/* the metal ran: the burn's border is wavy, and ridges of slag stand in it round the small, deep middle */
+			k.q += 0.5f * (facet - 0.5f) + 0.25f * (grit - 0.5f);
 			dish = mark_clamp01((1.0f - k.q) * 2.5f);
-			/* an uneven scorch that ends in rays, a ring of ash, the burn, the melted middle */
-			a = mark_clamp01(1.0f - d / (0.62f + 0.32f * ray));
-			mark_over(c, 46.0f, 24.0f, 9.0f, 0.75f * powf(a, 1.4f) * (0.35f + 0.65f * mark_clamp01(grit * 1.6f - 0.2f)));
-			a = mark_clamp01(1.0f - fabsf(k.q - 1.0f) / 0.22f);
-			mark_over(c, 104.0f, 88.0f, 72.0f, 0.4f * a * (0.3f + 0.7f * fine));
-			mark_over(c, 30.0f, 17.0f, 8.0f, 0.88f * mark_clamp01((1.0f - k.q) * 4.0f) * (0.7f + 0.3f * blot));
+			slag = mark_clamp01(1.0f - fabsf(mark_noise(u * 9.0f + 12.0f, v * 9.0f + 12.0f, seed ^ 0x2323u) - 0.5f) / 0.13f) * dish;
+			/* an uneven scorch that ends in long rays, the brown of heated metal, the burn, its bright, broken lip, the slag */
+			a = mark_clamp01(1.0f - d / (0.45f + 0.55f * ray));
+			mark_over(c, 30.0f, 20.0f, 12.0f, 0.8f * powf(a, 1.2f) * (0.25f + 0.75f * mark_clamp01(grit * 1.6f - 0.2f)));
+			a = mark_clamp01(1.0f - fabsf(k.q - 1.35f) / 0.3f);
+			mark_over(c, 122.0f, 74.0f, 34.0f, 0.4f * a * (0.3f + 0.7f * blot));
+			mark_over(c, 40.0f, 27.0f, 18.0f, 0.85f * mark_clamp01((1.0f - k.q) * 4.0f) * (0.6f + 0.4f * blot));
+			lip = mark_clamp01(1.0f - fabsf(k.q - 0.95f) / 0.16f) * mark_clamp01(fine * 2.2f - 0.6f);
+			mark_over(c, 158.0f, 134.0f, 108.0f, 0.7f * lip);
+			mark_over(c, 118.0f, 88.0f, 62.0f, 0.6f * slag);
 			mark_over(c, 9.0f, 6.0f, 4.0f, 0.95f * k.core);
-			h = 0.28f * dish * (0.6f + 0.4f * facet);
-			h += (0.75f - h) * k.core;
+			h = 0.42f * dish * (0.6f + 0.4f * facet) * (1.0f - 0.7f * slag);
+			h += (0.85f - h) * k.core;
 			a = mark_clamp01(1.0f - d / 0.42f);
 			*glow = a * sqrtf(a);
 			break;
@@ -712,6 +831,8 @@ mark_texel(int tile, float u, float v, float *c, float *depth, float *glow)
 
 			mark_crater(u, v, seed, rocket ? 0.25f : 0.2f, 0.32f, rocket ? 8 : 7, rocket ? 0.09f : 0.07f, rocket ? 7 : 5,
 					rocket ? 0.42f : 0.3f, 8, &k);
+			/* the edge of the broken stone is ragged, not straight from corner to corner */
+			k.q += 0.7f * (facet - 0.5f) + 0.4f * (grit - 0.5f);
 			dish = mark_clamp01((1.0f - k.q) * 3.0f);
 
 			if (rocket)
@@ -731,7 +852,9 @@ mark_texel(int tile, float u, float v, float *c, float *depth, float *glow)
 			/* the shallow, cracked crater in the middle, of broken, sooted stone */
 			mark_over(c, 20.0f, 18.0f, 16.0f, 0.9f * k.crack);
 			mark_over(c, 118.0f * stone, 110.0f * stone, 98.0f * stone, 0.75f * k.chip);
-			mark_over(c, 96.0f * stone, 90.0f * stone, 80.0f * stone, 0.9f * mark_clamp01((1.0f - k.q) * 8.0f));
+			/* soot lies in its hollows, so it is no even patch */
+			a = stone * (0.35f + 0.9f * facet * (0.5f + 0.5f * patch));
+			mark_over(c, 112.0f * a, 104.0f * a, 92.0f * a, 0.9f * mark_clamp01((1.0f - k.q) * 4.0f));
 			mark_over(c, 14.0f, 12.0f, 11.0f, 0.9f * k.core);
 			h = fmaxf(0.3f * k.crack, 0.15f * k.chip);
 			h = fmaxf(h, 0.45f * dish * (0.6f + 0.4f * facet));

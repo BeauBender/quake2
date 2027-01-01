@@ -89,13 +89,14 @@ src/client/input/sdl3.c@IN_TouchEvent@FIX533@-@int w, h; cls.input_time = cls.re
 src/client/refresh/metal/rm_main.c@R_HoldBegin@FIX533@-@if (what == RM_HOLD_SHOW) { rmb_keep_show(); RM_FX_Still(1); }
 src/client/vid/vid.c@VID_CheckChanges@FIX508@#ifndef STATIC_MODULES;#ifdef STATIC_MODULES;#else;#ifdef STATIC_MODULES;#else@cls.disable_screen = false; Cvar_RendererRead(true); VID_MenuRestarted();
 src/client/vid/vid.c@VID_Init@FIX543@#if defined(TARGET_OS_IOS) && TARGET_OS_IOS;#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE;#elif defined(TARGET_OS_OSX) && TARGET_OS_OSX@FS_RequireGameData(); ... VID_CheckChanges();
-src/client/cl_main.c@CL_Init@TASK422@-@SCR_Init(); CL_MD5AutoBegin(); VID_Init();
-src/client/cl_main.c@CL_Init@TASK422@-@CL_InitLocal(); CL_MD5AutoCopy(1000); Cbuf_Execute();
 src/client/refresh/metal/rm_main.c@RI_RenderFrame@TASK425@-@R_WaterRipple(fd); } R_Bloom(fd); if (rm_presentation == RM_PRES_RETRO) { R_RetroFinish(fd); } else if (rmb_hdr_on()) { R_HdrToneMap(fd); } if (hold == RM_HOLD_DRAW) { R_HoldEnd(fd); }
 src/client/refresh/metal/rm_main.c@R_RenderViewDraw@TASK425@-@R_DrawAlphaSurfaces(&r_view); } R_PolyBlend(); R_DrawGlow(&r_view); }
 src/client/refresh/metal/rm_main.c@R_RenderViewGB@TASK425@-@R_PolyBlend(); R_DrawGlow(&r_view); } RM_GB_End();
 src/client/refresh/metal/rm_main.c@R_DrawEntitiesOnList@TASK425@-@R_DrawEntity(&r_newrefdef.entities[i], &depth_write); } } R_GlowKeep(); depth_write = 0;
 src/client/refresh/metal/rm_main.c@R_DrawEntitiesSplit@TASK425@-@if (raster) { return; } R_GlowKeep(); depth_write = 0;
+src/client/refresh/metal/rmb_gbuf.m@rmb_gbuf_pipe3d@TASK425@-@switch (rm_rtfx_pipe(pass_kind, pipe, view_surf, glow_target ? NULL : rm_rtfx_forward, &fx_fwd))
+src/client/cl_main.c@CL_Init@TASK422@-@SCR_Init(); CL_MD5AutoBegin(); VID_Init();
+src/client/cl_main.c@CL_Init@TASK422@-@CL_InitLocal(); CL_MD5AutoCopy(1000); Cbuf_Execute();
 EOF
 
 # the settings of the player's that the Metal renderer corrects; what else it writes is a report

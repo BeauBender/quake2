@@ -23,7 +23,8 @@ It prints one line when it copied, one when it left a model out, and one when it
   `1`, and only where the pak is.
 - **Once, over a saved `0`.** Version 1.0.0 saves `r_md5 "0"` in the `config.cfg` of each player who switched "fine models" on neither
   by itself nor with a preset. A rule that spares a saved `0` would reach none of them, and nothing in the file tells that `0` from a choice. **So a player who had switched "fine models" off
-  before this version gets them switched on once**; the guide says so. When they switch them off again, `cl_md5_given` keeps every
+  before a start found the re-release gets them switched on once**, be it in 1.0.0 or in this version, which saves the same `0` as long
+  as it has found none; the guide says so. When they switch them off again, `cl_md5_given` keeps every
   later start away from it. This was decided in the rework after the first review.
 - **Not over the command line.** `+set r_md5 0` is somebody's word in this version, and is told from the file's `0`
   (`Cvar_LoadWrote`). The mark is set all the same, so the `0` that this start saves stands too.
@@ -86,9 +87,24 @@ folder with the pak, and without it.
 
 | Start | Median | From, to |
 | --- | --- | --- |
-| A, with the re-release | not measured yet | |
-| B, without | not measured yet | |
-| A - B, pair by pair | not measured yet | |
+| A, with the re-release | 164.6 ms | 149.1 to 171.3 ms |
+| B, without | 162.4 ms | 140.1 to 168.1 ms |
+| A - B, pair by pair | 3.2 ms | -11.8 to 28.0 ms |
+
+Measured on the M6 on 2026-12-31 with the build of 163eaae5b, in a quiet window. The difference has a standard deviation of 8.9 ms
+over the 20 pairs, more than its median. Both rows are of this card's build.
+
+Against the build before the card (8f5694ff1 of main; this card's own build had not merged that commit's change
+of the renderer yet), the same evening, 30 rounds of three starts in turn, the same player:
+
+| Start | Median | From, to |
+| --- | --- | --- |
+| main, with the re-release beside the game | 166.2 ms | 149.1 to 186.6 ms |
+| this card, with it | 171.1 ms | 158.1 to 199.1 ms |
+| this card, without it | 166.3 ms | 143.8 to 189.1 ms |
+
+Round by round this card takes 5.8 ms more than main (the median; the mean is 8.2 with a standard error of 2.0). **So a later start with
+the models there is longer by about 5 to 8 ms in 170**, the look at the 614 files, and one without the re-release is not.
 
 ## Tests
 
@@ -128,8 +144,22 @@ seconds, and a first round that deleted the object alone ran two changes with th
 ## Real starts
 
 `scripts/md5-starts.py starts --take-screen release <new directory>` makes eleven starts of the game in a window of 640x480, each player
-with a home directory of its own, and says for each whether it left what it has to. It has been tried on a stand-in of the game, which
-opens no window, and **not on the game yet**: the screen of this Mac was in use.
+with a home directory of its own, and says for each whether it left what it has to. On the M6 on 2026-12-31, with the build of
+163eaae5b, all eleven did:
+
+| Start | Files | `r_md5` | Models loaded from their MD5 |
+| --- | --- | --- | --- |
+| first, untouched | 614, in 0.18 s | 1 | 25 |
+| later | 614 | 1 | 21 |
+| switched off | 614 | 0 | 0 |
+| later again | 614 | 0 | 0 |
+| off from the first | 0 | 0 | 0 |
+| the start after it | 0 | 0 | 0 |
+| saved by 1.0.0, no folder *rerelease* | 0 | 0 | 0 |
+| the folder is there now | 614, in 0.10 s | 1 | 21 |
+| something in the way of some models | 382 | not read | not read |
+| a full disk ("No space left on device" in the console) | 0 | 1 | 0 |
+| the same with room | 614, in 0.10 s | 1 | 21 |
 
 These were seen before the rework, on an M6, with the scripts that this one replaces:
 
@@ -147,7 +177,6 @@ The last one needs a client that is built for it, so the script does not make it
 
 ## Left
 
-- The two runs of `scripts/md5-starts.py` on the game: the table of the times above, and the starts with the mark.
 - A player whose data is in the write directory, and every iPhone and iPad, still has to use "import models".
 - A program that is killed while it writes a file leaves that one file with a *.tmp* name, as `import_md5` does.
 - A pak that names a file and then another one below it cannot be copied whole: each start then copies the others and removes them
