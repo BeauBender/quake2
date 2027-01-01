@@ -86,8 +86,14 @@ score and 0.005 for the share of pixels over 8 levels ("bad"):
 
 `rt-ao`, `rt-all-e` and `iq-a` are within the limits (worst bad 0.000013): the new path runs only with accumulation and below
 scale 1, and with relaxed shader math on both sides, at `abb775e57`, the three showed no difference in any frame. Of the
-committed pins only `iq-e` and `iq-h` take the new path. The commits after `ab644d609` change no arithmetic of a picture: the
+committed pins only `iq-e` and `iq-h` take the new path. The card's own commits after `ab644d609` change no arithmetic of a picture: the
 guard of `mtl_rtup_hist` is written as a test of the bits and gives the same answer for every value.
+
+Eight more pins have the AO on and were not compared: `iq-a-half`, `iq-b`, `iq-c`, `iq-ref`, `rt-all-h`, `rt-all-metalfx2`,
+`rt-ao-entities` and `rt-ao-stage1`. Each sets scale 1 or `r_rt_temporal 0`, so none takes the new path.
+
+Of the 689 frames of `demo1` in Enhanced at 640x480, five have more than 0.005 of their pixels over 8 levels from the build before:
+614 to 616, 623 and 624, the worst 0.0257 in frame 615. The worst score is 0.0022. By eye no difference was seen in frame 615.
 
 The frame-to-frame change (the mean difference of a frame and the next) over `demo1` at 640x480, at `a45546acf` against the build
 before the card:
