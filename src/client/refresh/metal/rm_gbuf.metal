@@ -417,7 +417,7 @@ rm_gb_seam(thread rm_gb_place &q, constant rm_detail &dt, float2 at, float near)
 	const float wall = mtl_detail_step(0.1f, 0.3f, g) * (1.0f - mtl_detail_step(0.55f, 0.8f, g));
 
 	q.rust *= mix(1.0f, mtl_detail_step(0.3f, 1.7f, g), near);
-	rm_gb_paint(q, dt, 1.7f, near * mtl_detail_step(0.55f, 0.75f, g) * (1.0f - mtl_detail_step(1.4f, 1.7f, g)));
+	rm_gb_paint(q, dt, 1.65f, 0.65f * near * mtl_detail_step(0.55f, 0.75f, g) * (1.0f - mtl_detail_step(1.4f, 1.7f, g)));
 	rm_gb_paint(q, dt, 0.45f, near * (1.0f - mtl_detail_step(0.15f, 0.5f, g)));
 	q.slope += near * 0.9f * wall * ((abs(x.x) < abs(x.y)) ? float2(sign(x.x), 0.0f) : float2(0.0f, sign(x.y)));
 }
@@ -491,9 +491,9 @@ rm_gb_rivets(thread rm_gb_place &q, constant rm_detail &dt, uint panel, float2 a
 			const bool rusty = state < MTL_DETAIL_RIVET_RUSTY, worn = !rusty && (state < MTL_DETAIL_RIVET_WORN);
 			const float high = 0.55f + 0.4f * mtl_detail_rand(own, 5);
 			const float2 lean = 0.3f * (float2(mtl_detail_rand(own, 6), mtl_detail_rand(own, 7)) - 0.5f);
-			/* a part of a ball */
+			/* a part of a ball: how far it leans outward */
 			const float2 ball = c * high / sqrt(max(1.35f - r * r, 0.35f)) + lean;
-			const float3 up = normalize(float3(-ball, 1.0f));
+			const float3 up = normalize(float3(ball, 1.0f));
 			const float lit = max(dot(up, normalize(float3(-0.35f, -0.75f, 0.75f))), 0.0f);
 			const float glint = pow(lit, worn ? 24.0f : 14.0f) * (rusty ? 0.15f : worn ? 1.0f : 0.55f);
 			const float tone = 0.85f + 0.3f * mtl_detail_rand(own, 8);
@@ -505,7 +505,7 @@ rm_gb_rivets(thread rm_gb_place &q, constant rm_detail &dt, uint panel, float2 a
 			const float creep = rusty ? 1.0f : worn ? 0.0f : mtl_detail_step(0.55f, 1.25f, r * mtl_detail_rand(own, 9) * 1.3f + 0.6f * fray);
 
 			rm_gb_stain(q, dt, head * creep * 0.95f);
-			q.slope = mix(q.slope, ball, head);
+			q.slope = mix(q.slope, -ball, head);
 			q.rough *= 1.0f - head * (rusty ? 0.3f : 0.9f);
 			q.worn = mix(q.worn, worn ? 1.0f : 0.35f, head * (1.0f - creep));
 		}
@@ -571,7 +571,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	const float fray = mtl_detail_signed(det.sample(rm_gb_dsmp, in.uv * float2(0.5f, 0.35f) + move, level(3.0f)).a);
 
 	const float near = mtl_detail_fade(texels * 0.6f) * mtl_clamp01(dt.shape);
-	const float apart = mtl_detail_fade(texels * 1.2f);
+	const float apart = mtl_detail_fade(texels * 1.6f);
 	const float field = MTL_DETAIL_FIELD_BACK(shape.b), wide = mix(0.35f, 0.08f, apart);
 	rm_gb_place q;
 
