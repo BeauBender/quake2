@@ -577,7 +577,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 
 	/* the surface: rust by the panel's share. Far away the picture's own rust stays, more or less of it */
 	q.rust = mtl_detail_rust(field, share, wide);
-	q.color = stock.rgb * pow(float3(dt.ratio), float3(mix(q.rust - mtl_detail_rust(field, 0.0f, wide), q.rust - stock.a, apart * mtl_clamp01(dt.shape))));
+	q.color = stock.rgb * pow(float3(dt.ratio), float3(mix(1.8f * (q.rust - mtl_detail_rust(field, 0.0f, wide)), q.rust - stock.a, apart * mtl_clamp01(dt.shape))));
 	q.slope = -(float2(mtl_detail_signed(shape.r), mtl_detail_signed(shape.g)) * flip) * near *
 		(0.7f / MTL_DETAIL_FIELD_SLOPE * 1.5f / (2.0f * 0.08f)) * 4.0f * q.rust * (1.0f - q.rust);
 	q.color *= 1.0f - 0.28f * near * q.rust * (1.0f - q.rust);
@@ -591,7 +591,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	rm_gb_rivets(q, dt, panel, at, fray, pixel, near);
 
 	/* the whole panel lighter or darker, warmer or colder; this and the share of rust do not fade */
-	const float tone = (0.88f + 0.24f * mtl_detail_rand(panel, 4)) * (1.0f + 0.12f * slow), warm = 0.05f * (2.0f * mtl_detail_rand(panel, 5) - 1.0f);
+	const float tone = (0.81f + 0.38f * mtl_detail_rand(panel, 4)) * (1.0f + 0.12f * slow), warm = 0.08f * (2.0f * mtl_detail_rand(panel, 5) - 1.0f);
 
 	q.color *= tone * float3(1.0f + warm, 1.0f, 1.0f - warm);
 
