@@ -149,7 +149,7 @@ TEST(cl_marks_blast_marks_what_is_near)
 	/* on the floor: one mark, under the blast, nearly whole; six lines were asked */
 	t_reset();
 	T_REQUIRE(CL_MarkBlastAt(t_floor, near, h) == 1);
-	T_CHECK(t_lines == 6);
+	T_CHECK(t_lines == 7);   /* and one point, for where they start */
 	T_CHECK(h[0].at[0] == 0.0f && h[0].at[2] == 0.0f && h[0].normal[2] == 1.0f);
 	T_CHECK(h[0].scale > 0.9f && h[0].scale <= 1.0f);
 
@@ -249,7 +249,7 @@ TEST(cl_marks_no_command_no_mark)
 #define T_EAST(D) { { 1, 0, 0 }, (D), PLANE_X }
 #define T_WEST(D) { { -1, 0, 0 }, -(D), PLANE_X }
 
-static const dplane_t t_planes[] = { T_UP(0), T_EAST(26), T_UP(128), T_EAST(24), T_EAST(20), T_WEST(26), T_DOWN(128), T_WEST(20) };
+static dplane_t t_planes[] = { T_UP(0), T_EAST(26), T_UP(128), T_EAST(24), T_EAST(20), T_WEST(26), T_DOWN(128), T_WEST(20) };
 static const dnode_t t_nodes[] = {
 	{ 0, { 1, -1 }, { 0 }, { 0 }, 0, 0 },     /* the world: above the floor, or in it */
 	{ 1, { -3, 2 }, { 0 }, { 0 }, 0, 0 },     /* in the wall, or not */
@@ -326,9 +326,12 @@ t_enter(int door, int open)
 	}
 
 	t_write_file("data/baseq2/maps/t_marks.bsp", map.b, at);
+	CM_LoadMap("", true, &sum);   /* a map of the same name is kept, and the test may have moved its floor */
 	T_REQUIRE(CM_LoadMap("maps/t_marks.bsp", true, &sum) != NULL);
 
 	stub_client_cvars();
+	Cvar_Get("r_marks", "1", 0);
+	Cvar_Set("r_marks", "1");   /* the renderer's setting, which the client reads */
 	cl_limitsparksounds = Cvar_Get("cl_limitsparksounds", "0", 0);   /* CL_ParseTEnt reads it */
 	memset(&cl, 0, sizeof(cl));
 	fx_CL_ClearEffects();
@@ -497,6 +500,68 @@ TEST(cl_marks_no_other_temp_entity)
 			t_fail(__FILE__, __LINE__, "temp entity %d is in the tables %d times", type, n);
 		}
 	}
+}
+
+/*
+ * A grenade and a barrel go off where they lie: a 32nd off the floor, which the message cuts to an eighth towards 0, so at 0
+ * or above they are sent from in the floor's plane. The floor has its mark there as below 0, and so has the wall beside it.
+ */
+TEST(cl_marks_a_grenade_at_rest)
+{
+	static const int types[] = { TE_GRENADE_EXPLOSION, TE_GRENADE_EXPLOSION_WATER, TE_EXPLOSION2 };
+	static const float floors[] = { 0, 64, -64 };
+	const vec3_t none = { 0, 0, 0 };
+	size_t f, i;
+
+	for (f = 0; f < 3; f++)
+	{
+		const vec3_t from = { -100, 4, floors[f] + 30 }, to = { -100, 4, floors[f] - 30 };
+		const vec3_t wfrom = { 0, 4, floors[f] + 30 }, wto = { 0, 4, floors[f] - 30 };
+
+		t_planes[0].dist = floors[f];
+
+		for (i = 0; i < 3; i++)
+		{
+			trace_t tr;
+
+			t_enter(0, 0);
+			tr = CM_BoxTrace(from, to, none, none, 0, MASK_SOLID);
+			T_REQUIRE(tr.fraction < 1.0f);
+			t_tent(types[i], "p", tr.endpos, none, none);
+			T_EQ_INT(t_nhits, 1);
+			T_CHECK(fabsf(t_hits[0].origin[2] - floors[f]) < 0.1f && t_hits[0].normal[2] == 1.0f);
+
+			/* 26 units from the wall */
+			t_enter(0, 0);
+			tr = CM_BoxTrace(wfrom, wto, none, none, 0, MASK_SOLID);
+			t_tent(types[i], "p", tr.endpos, none, none);
+			T_EQ_INT(t_nhits, 2);
+		}
+	}
+
+	t_planes[0].dist = 0;
+}
+
+/* a shot in the corner of a wall and the floor: the line to the floor starts in no wall */
+TEST(cl_marks_a_shot_beside_a_wall)
+{
+	const vec3_t at = { 25, 4, 0.125f }, slant = { 1, 0, 1 }, none = { 0, 0, 0 };
+
+	t_enter(0, 0);
+	t_tent(TE_GUNSHOT, "pd", at, none, slant);
+	T_EQ_INT(t_nhits, 1);
+	T_CHECK(t_hits[0].normal[2] == 1.0f);
+}
+
+/* switched off, the client asks for no line and hands nothing on */
+TEST(cl_marks_off_is_off)
+{
+	const vec3_t at = { -100, 4, 2 }, none = { 0, 0, 0 };
+
+	t_enter(0, 0);
+	Cvar_Set("r_marks", "0");
+	t_tent(TE_GRENADE_EXPLOSION, "p", at, none, none);
+	T_EQ_INT(t_nhits, 0);
 }
 
 /* the wall is 2 units behind a closed door: no weapon that hits the door marks it. With the door away, each does */

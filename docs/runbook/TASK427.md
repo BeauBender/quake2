@@ -20,15 +20,17 @@ under them. `r_marks` is `0` by default. No look and no graphics preset turns it
    `cl_marks_each_temp_entity_its_kind` sends each of these through `CL_ParseTEnt` at a floor, a ceiling and a wall, and
    `cl_marks_no_other_temp_entity` every other one that the client knows, which leave none.
 2. The client traces a line through the collision model of the map alone (`CM_BoxTrace` with head node 0). For a shot it goes
-   from 4 units in front of the hit to 8 behind it. An explosion carries no direction, so the client traces 44 units along
-   each of the six axis directions and makes a mark, smaller with the distance, on each face found. A door, a lift and every
+   from 4 units in front of the hit to 8 behind it, or from half a unit where another wall is nearer than 4. An explosion carries no direction, so the client traces 44 units along
+   each of the six axis directions and makes a mark, smaller with the distance, on each face found. A grenade or a barrel at rest is sent from
+   in the floor's plane on every floor at 0 or above (the message cuts its place to an eighth of a unit towards 0), where no
+   line can start, so its place is moved off by a quarter of a unit first (`cl_marks_a_grenade_at_rest`). A door, a lift and every
    other moving part is a model of its own and is not in that tree, so it takes no mark. The line is traced through the solid
    brush models of the last frame too, and where it meets one first there is no mark: what is behind a closed door or under a
    lift stays clean, for a shot as for a blast (`cl_marks_a_door_keeps_what_is_behind_it`). A monster is not looked for: a hit
    on one leaves no mark by itself (`TE_BLOOD`), but a blast beside one marks the wall behind it. A face of sky, water or
    glass, and one that is never drawn, is refused by its flags.
 3. The client runs the console command `r_mark <kind> <x> <y> <z> <nx> <ny> <nz> <size>` (`Cmd_ExecuteString`), only when a
-   command of that name exists.
+   command of that name exists and `r_marks` is not 0; else the client traces nothing (`cl_marks_off_is_off`).
 4. `ref_metal` registers `r_mark` with `ri.Cmd_AddCommand`, a function of `refimport_t` that every renderer has always had and
    that it already uses for `imagelist` and `screenshot`.
 
@@ -166,8 +168,12 @@ run has the marks as they are here. The pictures are kept outside the repository
 | machine gun along the wall | the same holes, squeezed by the angle as the wall's picture is; none stands off the wall |
 | rocket along the wall | *Enhanced*: soot and two cracks; *Ray traced*: as dark as that end of the wall, hard to make out |
 | railgun, head-on | one small, clean, dark hole |
-| machine gun, on a dark floor and on a rock ceiling | dark holes; before the change of `rm_mark_lighter` the floor had a nearly white patch |
-| a rocket's and a grenade's mark on a dark floor (placed with `r_mark`, since a blast throws the player off) | soot and cracks, darker than the floor round them |
+| machine gun, on a dark floor | dark holes; the first of the burst has a faint, lighter rim |
+| machine gun, on a rock ceiling far above | small dark holes with light specks |
+| a rocket's and a grenade's mark on a dark floor | soot and long cracks, darker than the floor round them |
+
+The last four rows are a third run, off beside on as well. The two marks in the last row were placed with `r_mark`: a rocket
+throws the player off, and a grenade rolls away. The way from a grenade at rest to its mark is held by a unit test alone.
 
 In both looks the marks are as light or dark as the wall they are on.
 

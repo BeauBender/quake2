@@ -29,6 +29,8 @@
 /* the faces that take no mark: the sky, water, glass and what is never drawn */
 #define MARK_NO_FLAGS (SURF_SKY | SURF_WARP | SURF_TRANS33 | SURF_TRANS66 | SURF_NODRAW)
 #define MARK_FACING 0.05f       /* the face is turned to where the shot came from by at least this */
+#define MARK_CLOSE 0.5f         /* a shot's line starts this far off where a wall beside it leaves no more room */
+#define MARK_STEP 0.25f         /* a blast's place is moved by this, out of the face it lies on */
 #define MARK_BLAST_FAR 0.6f     /* a blast's mark at the end of its reach is this much smaller */
 
 static int
@@ -69,6 +71,13 @@ CL_MarkShotAt(cl_marktrace_t trace, const vec3_t pos, const vec3_t back, cl_mark
 	VectorMA(pos, -CL_MARK_BEHIND, dir, end);
 	tr = trace(start, end);
 
+	if (tr.startsolid)
+	{
+		/* another wall, or a closed door, is nearer than that in front of this one */
+		VectorMA(pos, MARK_CLOSE, dir, start);
+		tr = trace(start, end);
+	}
+
 	if (!mark_face(&tr) || !(DotProduct(tr.plane.normal, dir) >= MARK_FACING))
 	{
 		return 0;
@@ -80,9 +89,36 @@ CL_MarkShotAt(cl_marktrace_t trace, const vec3_t pos, const vec3_t back, cl_mark
 	return 1;
 }
 
+/*
+ * The place of a blast, where a line can start. A grenade lies a 32nd of a unit off the floor, and the message cuts its
+ * place to an eighth, towards 0: on every floor at 0 or above it then is in the floor's plane, which counts as solid, and
+ * so does a line along it. It is moved off by MARK_STEP, up first, and along two or three axes in a corner.
+ */
+static void
+mark_clear(cl_marktrace_t trace, const vec3_t pos, vec3_t at)
+{
+	static const float way[3] = { 0.0f, MARK_STEP, -MARK_STEP };
+	int i;
+
+	for (i = 0; i < 27; i++)
+	{
+		at[0] = pos[0] + way[i / 9];
+		at[1] = pos[1] + way[i / 3 % 3];
+		at[2] = pos[2] + way[i % 3];
+
+		if (!trace(at, at).startsolid)
+		{
+			return;
+		}
+	}
+
+	VectorCopy(pos, at);
+}
+
 int
 CL_MarkBlastAt(cl_marktrace_t trace, const vec3_t pos, cl_markhit_t hits[CL_MARK_BLAST_HITS])
 {
+	vec3_t from;
 	int i, n = 0;
 
 	if (!trace || !hits || !mark_finite(pos))
@@ -90,14 +126,16 @@ CL_MarkBlastAt(cl_marktrace_t trace, const vec3_t pos, cl_markhit_t hits[CL_MARK
 		return 0;
 	}
 
+	mark_clear(trace, pos, from);
+
 	for (i = 0; i < CL_MARK_BLAST_HITS; i++)
 	{
 		vec3_t end;
 		trace_t tr;
 
-		VectorCopy(pos, end);
+		VectorCopy(from, end);
 		end[i / 2] += (i & 1) ? CL_MARK_BLAST : -CL_MARK_BLAST;
-		tr = trace(pos, end);
+		tr = trace(from, end);
 
 		if (!mark_face(&tr))
 		{
@@ -187,13 +225,19 @@ CL_MarkSend(int kind, const cl_markhit_t *hit)
 	}
 }
 
+/* the renderer's command: without it there is nobody to hand a mark to, and switched off nobody wants one */
+static int
+CL_MarksOn(void)
+{
+	return Cmd_Exists("r_mark") && (Cvar_VariableValue("r_marks") != 0.0f);
+}
+
 void
 CL_MarkShot(int kind, const vec3_t pos, const vec3_t back)
 {
 	cl_markhit_t hit;
 
-	/* the renderer's command: without it there is nobody to hand a mark to */
-	if (!Cmd_Exists("r_mark"))
+	if (!CL_MarksOn())
 	{
 		return;
 	}
@@ -210,7 +254,7 @@ CL_MarkBlast(int kind, const vec3_t pos)
 	cl_markhit_t hits[CL_MARK_BLAST_HITS];
 	int i, n;
 
-	if (!Cmd_Exists("r_mark"))
+	if (!CL_MarksOn())
 	{
 		return;
 	}

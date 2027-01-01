@@ -316,7 +316,7 @@ int rmb_gbuf_view_begin(int path, int rw, int rh, int stencil, const float *clea
 /*
  * TASK427: the shot marks, a draw of the open G-buffer raster after the
  * world and the models: nv vertices (rm_mark_vert_t of header/rm_marks.h,
- * 48 bytes each, as triangles) with the picture tex through sampler smp,
+ * 52 bytes each, as triangles) with the picture tex through sampler smp,
  * with mvp in viewport vp. Depth-tested as gl1 tests (less or equal),
  * a little towards the eye, and not written; only the albedo's colour is
  * written, blended by the fragment's alpha. 0 when nothing was drawn:

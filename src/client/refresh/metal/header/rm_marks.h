@@ -45,6 +45,7 @@
 #define RM_MARK_MAX 512         /* the entries the ring holds: a mark takes one, a blast over many faces several */
 #define RM_MARK_VERTS 48        /* the vertices of one entry: 16 triangles */
 #define RM_MARK_PARTS 16        /* the most entries of one mark: 256 triangles */
+#define RM_MARK_FACES 1024      /* the faces one mark is cut to at most: a map of very many small ones does not stall it */
 #define RM_MARK_LIFE 120.0f     /* the seconds a mark stays */
 #define RM_MARK_FADE 15.0f      /* the last seconds of them, in which it fades */
 #define RM_MARK_CROWD 96        /* the oldest entries of a full ring, which fade by their rank */
