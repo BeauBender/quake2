@@ -1529,25 +1529,22 @@ again on its way to the screen, and the line does not say so.
   with the configuration.
 
 * **r_skin_detail**: Off (`0`) by default; no look, preset or menu item
-  sets it. A trial on one weapon, the railgun in the hand, which has one
-  texel of its skin for many pixels of the screen. When it is above `0`,
-  in the Enhanced and Ray traced looks, the borders in the skin's painting
-  are drawn as smooth, sharp lines and no longer as blurred stairs of
-  texels, bare metal gets a fine grain and a highlight that moves with the
-  light and the view, paint and grip get a coarser grain and no highlight,
-  and the painting's lines and the grain take the light as slopes. With
-  `r_md5_glow` the borders of the lit parts are drawn the same way. It is
-  made on this machine, from the player's own picture and the program's
-  own noise. The value is the strength, from `0` (off, the picture as
-  without it) to `1`, the trial's look, up to `2`; a larger value is `2`.
-  Only the game's own pictures get it, that of 1997 and the re-release's,
-  known by every texel: a mod's repaint, a copy that `upscale_textures`
-  made (drawn with `r_retexturing 1`), or the game's picture under another
-  palette is drawn as ever, and with `developer 1` the console says so
-  when the picture loads. The Stock and Retro looks never draw it. The
-  pictures are made when a skin loads, so turning it on from `0` applies
-  after `vid_restart`; the strength, and off, apply at once. Saved with
-  the configuration.
+  sets it. A trial on one weapon, the railgun in the hand, whose skin has
+  one texel for many pixels of the screen. Above `0`, in the Enhanced and
+  Ray traced looks, its skin is read smoothed, so no texel shows as a
+  square or a stair, the borders in its painting are made steeper, bare
+  metal gets a fine grain and a highlight that moves with the view, paint
+  and grip a coarser grain and no highlight, and the painting and the
+  grain take the light as slopes. With `r_md5_glow` the lit parts are read
+  the same way. It is made on this machine, from the player's own picture
+  and the program's own noise. The value is the strength: `1` is the
+  trial's look, `2` the most. Only the game's own pictures get it, that of
+  1997 and the re-release's, known by every texel: a mod's repaint, a copy
+  that `upscale_textures` made or the picture under another palette is
+  drawn as ever, and with `developer 1` the console says so when it loads.
+  The Stock and Retro looks never draw it. The pictures are made when a
+  skin loads, so turning it on from `0` applies after `vid_restart`; the
+  strength, and off, apply at once. Saved with the configuration.
 
 * **cl_md5_given**: `1` once a start has found the models of the re-release
   beside the game and switched `r_md5` on (above); `0` (the default) before

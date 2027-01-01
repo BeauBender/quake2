@@ -58,11 +58,7 @@
 #include "../../src/client/refresh/metal/rm_image.c"
 
 /* TASK437: rm_skin.c's, which rm_image.c calls; no picture here has detail */
-void RM_Skin_Seen(const char *name, imagetype_t type, const byte *pic, int w, int h, int bits)
-{
-	(void)name, (void)type, (void)pic, (void)w, (void)h, (void)bits;
-}
-
+void RM_Skin_Seen(const char *n, imagetype_t t, const byte *p, int w, int h, int b) { (void)n, (void)t, (void)p, (void)w, (void)h, (void)b; }
 void RM_Skin_Upload(image_t *image) { (void)image; }
 void RM_Skin_Keep(image_t *image) { (void)image; }
 
