@@ -242,8 +242,8 @@ rm_fragment_world_color(rm_varying3d in [[stage_in]],
 
 /*
  * TASK437: rm_fragment_world_color for the glow picture of a skin with
- * detail: what the picture adds, its colour times its alpha, with its
- * borders redrawn (common/mtl_skin_math.h), in the pipeline's blend.
+ * detail: what the picture adds, its colour times its alpha, read as
+ * the skin is (common/mtl_skin_math.h), in the pipeline's blend.
  */
 fragment float4
 rm_fragment_glow_sharp(rm_varying3d in [[stage_in]],
@@ -253,9 +253,9 @@ rm_fragment_glow_sharp(rm_varying3d in [[stage_in]],
 		texture2d<float> hi [[texture(7)]],
 		constant rm_skin_u &sk [[buffer(7)]])
 {
-	const float4 v = saturate(in.color), g = tex.sample(smp, in.uv);
+	const float4 v = saturate(in.color), g = rm_skin_smooth(tex, smp, in.uv);
 
-	return float4(v.rgb * saturate(rm_skin_colour(g.rgb * g.a, lo.sample(smp, in.uv).rgb, hi.sample(smp, in.uv).rgb, sk.k.x)), v.a);
+	return float4(v.rgb * saturate(rm_skin_colour(g.rgb * g.a, lo, hi, smp, in.uv, sk.k.x).rgb), v.a);
 }
 
 /*

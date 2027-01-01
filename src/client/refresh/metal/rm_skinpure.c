@@ -7,13 +7,11 @@
  * =======================================================================
  *
  * A skin's detail up close (TASK437): the pictures that get it, and what
- * is made of one on the player's machine (header/rm_skin.h). No engine
- * state: tests/metal/rm_skin_test.c runs it on the host.
+ * is made of one on the player's machine (header/rm_skin.h).
  *
  * =======================================================================
  */
 
-#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -28,26 +26,22 @@ const rm_skin_row_t rm_skin_rows[] = {
 };
 
 const rm_skin_row_t *
-rm_skin_row(const char *name)
+rm_skin_row(const char *name, int w, int h, const unsigned char *rgba, unsigned long long *sum)
 {
-	const rm_skin_row_t *r;
+	const rm_skin_row_t *r = rm_skin_rows;
 
-	for (r = rm_skin_rows; name && r->name; r++)
+	while (name && r->name && strcmp(r->name, name))
 	{
-		if (!strcmp(r->name, name))
-		{
-			return r;
-		}
+		r++;
 	}
 
-	return NULL;
-}
+	if (!name || !r->name || !rgba)
+	{
+		return (name && r->name) ? r : NULL;
+	}
 
-int
-rm_skin_is(const rm_skin_row_t *row, int w, int h, const unsigned char *rgba, unsigned long long *sum)
-{
-	*sum = ((w > 0) && (h > 0)) ? rm_md5_sum(RM_MD5_SUM, rgba, (long)w * h * 4) : 0;
-	return row && (row->w == w) && (row->h == h) && (row->sum == *sum);
+	*sum = rm_md5_sum(RM_MD5_SUM, rgba, (long)w * h * 4);
+	return ((r->w == w) && (r->h == h) && (r->sum == *sum)) ? r : NULL;
 }
 
 void
@@ -81,13 +75,45 @@ rm_skin_mask(const unsigned char *rgba, int w, int h, unsigned char *mask)
 	while (changed);
 }
 
+/* the texels about texel i of pad, four bytes each, that m does not mask: how many, and of each colour the sum, the least and the most */
+static int
+rm_skin_about(const unsigned char *pad, const unsigned char *m, int w, int h, int i, int *sum, unsigned char *lo, unsigned char *hi)
+{
+	int x, y, c, n = 0;
+
+	for (y = i / w - 1; y <= i / w + 1; y++)
+	{
+		for (x = i % w - 1; x <= i % w + 1; x++)
+		{
+			if ((x < 0) || (x >= w) || (y < 0) || (y >= h) || (m && m[y * w + x]))
+			{
+				continue;
+			}
+
+			for (c = 0; c < 3; c++)
+			{
+				const unsigned char v = pad[(y * w + x) * 4 + c];
+
+				sum[c] += v;
+				lo[c] = (v < lo[c]) ? v : lo[c];
+				hi[c] = (v > hi[c]) ? v : hi[c];
+			}
+
+			n++;
+		}
+	}
+
+	return n;
+}
+
 int
 rm_skin_make(const unsigned char *rgba, const unsigned char *mask, int w, int h, int glow, unsigned char *lo,
 		unsigned char *hi)
 {
 	const int n = w * h;
 	unsigned char *pad = malloc((size_t)n * 6), *m = pad ? pad + n * 4 : NULL, *m2 = pad ? pad + n * 5 : NULL;
-	int i, c, x, y, dx, dy, pass;
+	unsigned char l[3] = { 0, 0, 0 }, u[3] = { 0, 0, 0 };
+	int i, c, pass, cnt, sum[3];
 
 	if (!pad)
 	{
@@ -113,26 +139,8 @@ rm_skin_make(const unsigned char *rgba, const unsigned char *mask, int w, int h,
 
 		for (i = 0; i < n; i++)
 		{
-			int sum[3] = { 0, 0, 0 }, cnt = 0;
-
-			for (dy = -1; m[i] && (dy <= 1); dy++)
-			{
-				for (dx = -1; dx <= 1; dx++)
-				{
-					x = i % w + dx;
-					y = i / w + dy;
-
-					if ((x >= 0) && (x < w) && (y >= 0) && (y < h) && !m[y * w + x])
-					{
-						for (c = 0; c < 3; c++)
-						{
-							sum[c] += pad[(y * w + x) * 4 + c];
-						}
-
-						cnt++;
-					}
-				}
-			}
+			sum[0] = sum[1] = sum[2] = 0;
+			cnt = m[i] ? rm_skin_about(pad, m, w, h, i, sum, l, u) : 0;
 
 			for (c = 0; cnt && (c < 3); c++)
 			{
@@ -149,58 +157,16 @@ rm_skin_make(const unsigned char *rgba, const unsigned char *mask, int w, int h,
 	{
 		const unsigned char *p = pad + i * 4;
 
-		memcpy(lo + i * 4, p, 3);
-		memcpy(hi + i * 4, p, 3);
+		memcpy(l, p, 3);
+		memcpy(u, p, 3);
+		sum[0] = sum[1] = sum[2] = 0;
+		rm_skin_about(pad, NULL, w, h, i, sum, l, u);
+		memcpy(lo + i * 4, l, 3);
+		memcpy(hi + i * 4, u, 3);
 		lo[i * 4 + 3] = 255;
 		hi[i * 4 + 3] = (unsigned char)((p[0] * 77 + p[1] * 150 + p[2] * 29) >> 8);
-
-		for (dy = -1; dy <= 1; dy++)
-		{
-			for (dx = -1; dx <= 1; dx++)
-			{
-				x = i % w + dx;
-				y = i / w + dy;
-
-				if ((x < 0) || (x >= w) || (y < 0) || (y >= h))
-				{
-					continue;
-				}
-
-				for (c = 0; c < 3; c++)
-				{
-					const unsigned char v = pad[(y * w + x) * 4 + c];
-
-					lo[i * 4 + c] = (v < lo[i * 4 + c]) ? v : lo[i * 4 + c];
-					hi[i * 4 + c] = (v > hi[i * 4 + c]) ? v : hi[i * 4 + c];
-				}
-			}
-		}
 	}
 
 	free(pad);
 	return 1;
-}
-
-void
-rm_skin_light(const float *lum, float *dir)
-{
-	const float lean = 1.2f, sum = lum[0] + lum[1] + lum[2] + lum[3] + 0.05f;
-	float x = 3.0f * (lum[1] - lum[0]) / sum, y = 3.0f * (lum[3] - lum[2]) / sum, len;
-
-	/* a sample that is not a number leans it as far as it goes, and no further */
-	x = (x > -lean) ? ((x < lean) ? x : lean) : -lean;
-	y = (y > -lean) ? ((y < lean) ? y : lean) : -lean;
-	len = sqrtf(x * x + y * y);
-
-	if (len > lean)
-	{
-		x *= lean / len;
-		y *= lean / len;
-		len = lean;
-	}
-
-	len = sqrtf(len * len + 1.0f);
-	dir[0] = x / len;
-	dir[1] = y / len;
-	dir[2] = 1.0f / len;
 }

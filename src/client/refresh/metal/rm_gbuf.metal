@@ -276,43 +276,26 @@ rm_vertex_alias_gb(uint vid [[vertex_id]],
 	return out;
 }
 
-/* TASK437: the alpha of t at uv, the relief's height, smoothed over four by four texels (a cubic B-spline in four taps) */
-static float
-rm_skin_height(texture2d<float> t, sampler s, float2 uv, float2 size)
-{
-	const float2 p = uv * size - 0.5f, i = floor(p), f = p - i;
-	const float2 w0 = (1.0f - f) * (1.0f - f) * (1.0f - f) / 6.0f, w1 = (4.0f - 6.0f * f * f + 3.0f * f * f * f) / 6.0f;
-	const float2 w3 = f * f * f / 6.0f, g0 = w0 + w1, g1 = 1.0f - g0;
-	const float2 h0 = (i - 0.5f + w1 / g0) / size, h1 = (i + 1.5f + w3 / g1) / size;
-
-	return g0.y * (g0.x * t.sample(s, h0).a + g1.x * t.sample(s, float2(h1.x, h0.y)).a) +
-		g1.y * (g0.x * t.sample(s, float2(h0.x, h1.y)).a + g1.x * t.sample(s, h1).a);
-}
-
 /*
- * TASK437: the texel c of a skin with detail (common/mtl_skin_math.h): its
- * borders redrawn, the grain of its material, and what the slopes of the
- * relief and of the grain make of it under the light from sk.light, with
- * bare metal's highlight. The slopes tilt the model's own normal by the
- * change of the height from pixel to pixel; the normal attachment keeps the
- * smooth one.
+ * TASK437: the texel of a skin with detail (common/mtl_skin_math.h): read
+ * smoothed with its borders made steeper, the grain of its material, and
+ * what the slopes of the painting's relief and of the grain make of it
+ * under the light from sk.light, with bare metal's highlight. The slopes
+ * tilt the model's own normal by the change of the height from pixel to
+ * pixel; the normal attachment keeps the smooth one.
  */
 static float3
-rm_skin_texel(float3 c, rm_varying_gb in, constant rm_skin_u &sk, texture2d<float> lo, texture2d<float> hi, sampler smp)
+rm_skin_texel(rm_varying_gb in, constant rm_skin_u &sk, texture2d<float> tex, texture2d<float> lo, texture2d<float> hi, sampler smp)
 {
-	const float2 size = float2(float(hi.get_width()), float(hi.get_height())), p = in.uv * size;
-	const float2 px = dfdx(p), py = dfdy(p);
+	const float2 p = in.uv * float2(float(hi.get_width()), float(hi.get_height())), px = dfdx(p), py = dfdy(p);
 	const float texel = 1.0f / max(max(length(px), length(py)), 1.0e-4f);   /* a texel's width in pixels */
 	const float3 dx = dfdx(in.mpos), dy = dfdy(in.mpos);
 	const float nl = length(in.mnrm);
-
-	c = rm_skin_colour(c, lo.sample(smp, in.uv).rgb, hi.sample(smp, in.uv).rgb, sk.k.x);
-
-	const float metal = mtl_skin_metal(c.r, c.g, c.b);
+	const float4 s = rm_skin_colour(rm_skin_smooth(tex, smp, in.uv).rgb, lo, hi, smp, in.uv, sk.k.x);
+	const float metal = mtl_skin_metal(s.r, s.g, s.b);
 	const float grain = mtl_skin_grain(p.x, p.y, metal, texel);
-	const float h = (rm_skin_height(hi, smp, in.uv, size) * MTL_SKIN_RELIEF + grain) * sk.k.x;   /* in texels */
-
-	c *= 1.0f + MTL_SKIN_GRAIN_COLOUR * grain * sk.k.x;
+	const float h = (s.a * MTL_SKIN_RELIEF + grain) * sk.k.x;   /* in texels */
+	float3 c = s.rgb * (1.0f + MTL_SKIN_GRAIN_COLOUR * grain * sk.k.x);
 
 	if (nl > 0.0f)
 	{
@@ -370,7 +353,7 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 
 	if (rm_gb_skin)
 	{
-		t.rgb = rm_skin_texel(t.rgb, in, sk, skin_lo, skin_hi, smp);
+		t.rgb = rm_skin_texel(in, sk, tex, skin_lo, skin_hi, smp);
 	}
 
 	out.albedo = t;
