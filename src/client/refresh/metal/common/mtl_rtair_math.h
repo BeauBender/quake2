@@ -39,7 +39,7 @@
 #define MTL_RTA_DIV 2u
 
 /* the places asked along a view ray, each moved within its share of the ray from frame to frame */
-#define MTL_RTA_STEPS 16u
+#define MTL_RTA_STEPS 24u
 
 /* the settings' ends; a value that is no number reads 0 (reach: its least) */
 #define MTL_RTA_DENSITY_MAX 8.0f
@@ -51,7 +51,7 @@
 #define MTL_RTA_SIGMA (1.0f / 1000.0f)
 
 /* how far forward the air throws light (Henyey and Greenstein's g): 0 is every way alike */
-#define MTL_RTA_G 0.45f
+#define MTL_RTA_G 0.6f
 
 /*
  * What the glow of each kind of light is worth beside its light on a
@@ -59,16 +59,29 @@
  * close about it; a light entity is often a helper of the map's author
  * with no lamp there, so it only fills the air, and softly.
  */
-#define MTL_RTA_FACE 3.0f
-#define MTL_RTA_POINT 0.6f
-#define MTL_RTA_SPOT 2.0f
-#define MTL_RTA_SUN 2.5f
+#define MTL_RTA_FACE 2.5f
+#define MTL_RTA_POINT 0.12f
+#define MTL_RTA_SPOT 1.0f
+#define MTL_RTA_SUN 28.0f
 
-/* a face's light falls as if it were this far away at least, which keeps the glow finite at the lamp */
-#define MTL_RTA_SOFT 20.0f
+/* how far from a lamp's face its glow is down to about a third, and the most that the face counts for, in qrad3's units */
+#define MTL_RTA_GLOW 80.0f
+#define MTL_RTA_LAMP 380.0f
+
+/* of a light in a place of the air, what is left out: the faint rest of many lights, an even fog without a shape */
+#define MTL_RTA_BASE 0.08f
 
 /* the most of one light in one place of the air, in the lightmap's units after the exposure */
 #define MTL_RTA_MOST 6.0f
+
+/* how far the sun's colour in the air goes from the sky's toward a warm white, so that a shaft under a red sky reads as light */
+#define MTL_RTA_PALE 0.6f
+
+/* a view ray through this much sunlit air has half of the sun's most (mtl_rta_open) */
+#define MTL_RTA_OPEN 60.0f
+
+/* the most that the sun's light in the air comes to in a picture: a yard under the sky keeps its walls and its dark corners */
+#define MTL_RTA_VEIL 0.25f
 
 /* of what lies behind, the share that the brightest air hides: a little, so that it is the air that glows and not a veil */
 #define MTL_RTA_HIDE 0.35f
@@ -122,8 +135,9 @@ mtl_rta_phase(float cosang)
  * A light of the direct light's buffer at a place of the air, in qrad3's
  * units, with nothing between: intensity and stopdot as mtl_rtdir_contrib
  * takes them, dist to the light, spotdot the cosine at the light between
- * its direction and the way to the place. A lamp's face falls with the
- * square of the distance and lights the half before it; a light entity
+ * its direction and the way to the place. A lamp's face glows close about
+ * itself, in the half before it, and a very bright one is held to
+ * MTL_RTA_LAMP, or it would fill its room with fog; a light entity
  * falls to 0 at its reach, twice as steeply near its end as on a wall, so
  * its haze has no edge; a spotlight only inside its cone. 0 out of reach.
  */
@@ -137,7 +151,10 @@ mtl_rta_light(float intensity, float dist, float spotdot, float stopdot)
 
 	if (stopdot == MTL_RTDIR_EMITTER)
 	{
-		return (spotdot > 0.0f) ? MTL_RTA_FACE * spotdot * intensity / (dist * dist + MTL_RTA_SOFT * MTL_RTA_SOFT) : 0.0f;
+		const float q = 1.0f + dist * dist / (MTL_RTA_GLOW * MTL_RTA_GLOW);
+		const float e = intensity / (MTL_RTA_GLOW * MTL_RTA_GLOW);
+
+		return (spotdot > 0.0f) ? MTL_RTA_FACE * (0.3f + 0.7f * spotdot) * ((e < MTL_RTA_LAMP) ? e : MTL_RTA_LAMP) / (q * MTL_SQRT(q)) : 0.0f;
 	}
 
 	if (!(spotdot > stopdot))
@@ -148,11 +165,42 @@ mtl_rta_light(float intensity, float dist, float spotdot, float stopdot)
 	return ((stopdot == MTL_RTDIR_NOSPOT) ? MTL_RTA_POINT : MTL_RTA_SPOT) * (intensity - dist) * (1.0f - dist / intensity);
 }
 
-/* how far along a ray of length len the i-th of the steps is asked, u in [0, 1) this frame's place within its share */
+/*
+ * The sunlit length of a view ray as it counts: nearly all of it where a
+ * thin shaft crosses a dark room, and never more than MTL_RTA_OPEN in the
+ * open, where every ray is sunlit and the light would be a fog over all.
+ */
+static inline float
+mtl_rta_open(float len)
+{
+	return len / (1.0f + len / MTL_RTA_OPEN);
+}
+
+/* what the sun's light in the air, most in its brightest channel, is multiplied by to stay below MTL_RTA_VEIL */
+static inline float
+mtl_rta_veil(float most)
+{
+	return MTL_RTA_VEIL / (MTL_RTA_VEIL + most);
+}
+
+/*
+ * How far along a ray of length len the i-th of the steps is asked, u in
+ * [0, 1) this frame's place within its share; the shares are shorter near
+ * the eye, where an edge in the air is larger in the picture.
+ */
 static inline float
 mtl_rta_at(unsigned i, float u, float len)
 {
-	return ((float)i + u) / (float)MTL_RTA_STEPS * len;
+	const float x = ((float)i + u) / (float)MTL_RTA_STEPS;
+
+	return x * (0.5f + 0.5f * x) * len;
+}
+
+/* the length that place stands for */
+static inline float
+mtl_rta_share(unsigned i, float u, float len)
+{
+	return (0.5f + ((float)i + u) / (float)MTL_RTA_STEPS) * len / (float)MTL_RTA_STEPS;
 }
 
 /* the share of what lies behind that the air's light hides, at its brightest channel (0 to 1) */
