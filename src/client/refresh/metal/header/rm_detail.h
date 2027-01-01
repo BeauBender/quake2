@@ -51,7 +51,7 @@ int rm_detail_picture(int material, unsigned char *rgba);
  * What a listed wall has of its own, from its picture (RGBA, w x h texels,
  * repeated) and its row in the table, MTL_DETAIL_DENSITY texels a unit: the
  * slopes of its rivets, its seams and the border of rust and metal (red and
- * green, as above), where it is rust (blue, 255) and where metal, and what
+ * green, as above), where it is metal, rust or a rivet (blue: 0, 128, 255), and what
  * its colour is multiplied by, mtl_detail_shape's byte (alpha). The caller
  * frees it. NULL without memory, or for a wall that is not listed.
  */

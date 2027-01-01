@@ -457,7 +457,7 @@ rm_detail_shapes(const char *name, const unsigned char *rgba, int w, int h, int 
 			/* the metal stands a little over the rust beside it */
 			float sx = -0.35f * (e[y * W + (x + 1) % W] - e[y * W + (x + W - 1) % W]);
 			float sy = -0.35f * (e[((y + 1) % H) * W + x] - e[((y + H - 1) % H) * W + x]);
-			float rust = e[y * W + x], c = -0.07f * 4.0f * rust * (1.0f - rust);
+			float dome = 0.0f, rust = e[y * W + x], c = -0.07f * 4.0f * rust * (1.0f - rust);
 
 			if (fabsf(gx) < fabsf(gy))
 			{
@@ -487,13 +487,13 @@ rm_detail_shapes(const char *name, const unsigned char *rgba, int w, int h, int 
 					sy = sy * (1.0f - head) - 0.85f * head * dy / RIVET;
 					c = c * (1.0f - head) * (1.0f - ring) + detail_repaint(lum, lit * metal, head) * head +
 						detail_repaint(lum, 0.45f * metal, 1.0f) * ring * (1.0f - head);
-					rust *= 1.0f - head;
+					dome = (head > dome) ? head : dome;
 				}
 			}
 
 			out[(y * W + x) * 4] = detail_byte(sx);
 			out[(y * W + x) * 4 + 1] = detail_byte(sy);
-			out[(y * W + x) * 4 + 2] = (unsigned char)(255.0f * rust + 0.5f);
+			out[(y * W + x) * 4 + 2] = (unsigned char)(127.5f * rust * (1.0f - dome) + 255.0f * dome + 0.5f);
 			out[(y * W + x) * 4 + 3] = detail_byte(c);
 		}
 	}

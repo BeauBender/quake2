@@ -170,7 +170,9 @@ TEST(rm_detail_shapes_keep_the_rivets_the_seams_and_the_rust)
 	T_CHECK((S(63.6f, 64, 0) < 100) && (S(0.4f, 64, 0) > 156));
 	T_CHECK((S(0, 64, 3) < 110) && (S(1, 64, 3) > 140));
 	/* rust where the colour is, and a step down to it; level between */
-	T_CHECK((S(32, 60, 2) == 255) && (S(15, 60, 2) == 0));
+	T_CHECK((S(32, 60, 2) == 128) && (S(15, 60, 2) == 0) && (S(5.5f, 26.4f, 2) == 255));
+	T_CHECK((mtl_detail_rust(0.5f) == 1.0f) && (mtl_detail_rust(0.0f) == 0.0f) && (mtl_detail_rust(1.0f) == 0.0f));
+	T_CHECK((mtl_detail_head(0.5f) == 0.0f) && (mtl_detail_head(1.0f) == 1.0f));
 	T_CHECK((S(32, 60, 0) == 128) && (S(15, 60, 0) == 128) && (S(15, 60, 3) == 128));
 #undef S
 

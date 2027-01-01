@@ -347,20 +347,29 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 
 	/* what the wall has of its own: the slopes of rivets, seams and flakes, where it is rust, its colour's change */
 	const float4 shape = shapes.sample(rm_gb_dsmp, in.uv);
-	const float4 d = mix(plate.sample(rm_gb_dsmp, uv), det.sample(rm_gb_dsmp, uv), shape.b);
+	const float rust = mtl_detail_rust(shape.b);
+	const float4 d = mix(plate.sample(rm_gb_dsmp, uv), det.sample(rm_gb_dsmp, uv), rust);
 	/* read far larger, by a factor that never lines up with the tiles */
 	const float patch = mtl_detail_patch(det.sample(rm_gb_dsmp, uv * 0.2137f + 0.37f).a);
 	const float fade = mtl_detail_fade(texels) * patch;
 	/* the large shapes last twice as far */
-	const float ks = dt.shape * mtl_detail_fade(texels * 0.5f), kb = dt.bump * fade;
+	const float ks = dt.shape * mtl_detail_fade(texels * 0.6f), kb = dt.bump * fade;
 	const float s = mtl_detail_signed(d.g) * kb + mtl_detail_signed(shape.r) * ks;
 	const float v = mtl_detail_signed(d.b) * kb + mtl_detail_signed(shape.g) * ks;
 	const float3 bent = normalize(n - s * rm_gb_unit(rm_gb_along(in.uv.x, r1, r2, area)) -
 			v * rm_gb_unit(rm_gb_along(in.uv.y, r1, r2, area)));
 
-	/* TASK430: bare metal is polished, less where it is stained, and rust is not; the far wall's texels are too fine to shine one by one */
-	const float polish = mtl_clamp01((1.0f - shape.b) * (0.9f + mtl_detail_signed(d.r))) * mtl_detail_fade(texels * 0.25f);
+	/*
+	 * TASK430: bare metal is polished, less where it is stained, and rust is
+	 * not. As the texels get smaller than the pixels the two first become one
+	 * dull shine, and that fades: bright metal beside dark rust would be a
+	 * pattern of spots.
+	 */
+	const float apart = mtl_detail_fade(texels * 1.2f);
+	const float polish = mix(0.4f, mtl_clamp01((1.0f - rust) * (0.9f + mtl_detail_signed(d.r))), apart) * mtl_detail_fade(texels * 0.6f);
 
+	/* a rivet's head has one colour, whatever rust was painted across it */
+	t.rgb = mix(t.rgb, float3(1.03f, 1.0f, 0.95f) * rm_gb_lum(t.rgb), mtl_detail_head(shape.b) * mtl_clamp01(ks));
 	t.rgb *= mtl_detail_color(d.r, dt.color * fade) * mtl_detail_shape(shape.a, ks);
 
 	if (dt.pack)
@@ -369,7 +378,9 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 		const float3 a = normalize(cross((abs(wn.z) < 0.9f) ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f), wn));
 		const float up = max(dot(wb, wn), 0.1f);
 
-		const int level = int(polish * 3.0f + 0.5f);
+		/* four steps; where it fades, scattered over the pixels, so that no step shows as a line */
+		const float scatter = fract(52.9829189f * fract(dot(floor(in.position.xy), float2(0.06711056f, 0.00583715f))));
+		const int level = int(polish * 3.0f + mix(scatter, 0.5f, apart));
 
 		t.a = mtl_detail_pack(dot(wb, a) / up, level & 1);
 		light.a = mtl_detail_pack(dot(wb, cross(wn, a)) / up, level >> 1);

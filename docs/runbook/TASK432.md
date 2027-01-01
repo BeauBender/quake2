@@ -57,6 +57,12 @@ place is comes from the third picture (rust or metal) and the plate's stains.
   sky's colour. Models are not in the mirror. The polish goes with the tilt, one
   bit in each of the two alphas, so the tilt has 7 bits.
 
+As its texels get smaller than the pixels, metal and rust first get one dull
+shine, and that then fades to the stock picture: bright metal beside dark rust
+was a pattern of spots. What is mirrored is held to 0.4 of full light, and the
+shine is made to fit under the limit as a whole. Cut channel by channel, the red
+sky of base1 had turned yellow, which is green on blue-grey steel.
+
 The highlight multiplies the wall's own colour, as metal does, so it needs no
 attachment of its own. Without HDR the light stops at 1, and so does it.
 

@@ -951,6 +951,7 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 		{
 #ifdef RM_RTDIR_DETAIL_TU
 			/* TASK430: the highlights and the mirror join the light, so they have the wall's colour, as metal has them; more of it at a slant */
+			const float4 dull = rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w);
 			float3 gloss = t.lamps * (MTL_RTDIR_UNIT * v.exposure) + t.sun;
 
 			if ((t.gain > 0.0f) && (t.polish > 0.0f) && (v.show == 0u))
@@ -958,11 +959,17 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 				const float3 p = rm_rtdir_position(v, px, d), n = normalize(nn.xyz * 2.0f - 1.0f);
 				const float slant = 1.0f - mtl_clamp01(dot(n, normalize(v.eye.xyz - p)));
 
-				gloss += rm_rtdir_mirror(v, px, p, n, styles, ias, inst, tmat, ntris, self, tile, atlas, verts, idx, g, brec,
+				const float3 seen = rm_rtdir_mirror(v, px, p, n, styles, ias, inst, tmat, ntris, self, tile, atlas, verts, idx, g, brec,
 						t.bent, t.polish) * (t.gain * (1.0f + 2.0f * slant * slant * slant));
+
+				/* rusty steel is no looking glass: the room in it stays a modest part */
+				gloss += seen * min(1.0f, 0.4f * shine / max(max(seen.r, max(seen.g, seen.b)), 0.0001f));
 			}
 
-			light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce + gloss, v.show, v.sun.w), px);
+			/* made to fit as a whole: cut channel by channel, a bright red in it turned yellow, and green on blue-grey steel */
+			const float3 room = max(float3(v.sun.w) - dull.rgb, 0.0f) / max(gloss, 0.0001f);
+
+			light_out.write(float4(dull.rgb + gloss * min(1.0f, min(room.r, min(room.g, room.b))), dull.a), px);
 #else
 			light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w), px);
 #endif

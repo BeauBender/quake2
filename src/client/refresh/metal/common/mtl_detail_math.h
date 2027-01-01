@@ -61,6 +61,19 @@ mtl_detail_shape(float v, float k)
 	return f * f;
 }
 
+/* the kind of a place, 0 metal, 0.5 rust, 1 a rivet's head: how much of it is rust, and how much a head, whose paint is replaced by plain metal */
+static inline float
+mtl_detail_rust(float v)
+{
+	return (v < 0.5f) ? 2.0f * v : 2.0f - 2.0f * v;
+}
+
+static inline float
+mtl_detail_head(float v)
+{
+	return (v < 0.5f) ? 0.0f : 2.0f * v - 1.0f;
+}
+
 /* how much is left of a detail whose texel is 1 / texels of a pixel: all up to 1, nothing from 4 on */
 static inline float
 mtl_detail_fade(float texels)
