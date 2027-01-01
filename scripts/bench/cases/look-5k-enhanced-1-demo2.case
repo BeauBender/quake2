@@ -1,0 +1,16 @@
+# TASK434 (#1822, docs/runbook/TASK434.md): preset-5k-enhanced-1.case, for the times in gfx_looks (src/client/menu/vidrules.c):
+# Enhanced at 1 of the width, demo2.dm2, 5120x2880 pixels. Otherwise the same settings.
+adapter=quake2
+description=TASK434: Enhanced at 1 of the size, demo2, 5120x2880 pixels
+targets=client game ref_metal macos-app
+settings=renderer=metal size=2560x1440 fullscreen=1 bundle=1 game_mode=1 hidpi=1 vsync=0 maxfps=999 pace=timedemo demo=demo2.dm2 frames=617 seconds=60 cvar.metal_stats=1 cvar.metal_rate_start=0.1 cvar.cl_maxfps=1000 cvar.cl_async=0 cvar.nextdemo=quit cvar.vid_pauseonfocuslost=0 cvar.r_presentation=1 cvar.r_metalfx=0 cvar.r_metalfx_scale=1 cvar.r_rt_denoiser=1 cvar.r_anisotropic=16 cvar.r_retexturing=1 cvar.r_md5=1 cvar.r_hdr=0
+requires=physical-gpu raytracing metalfx
+runs=3
+warmup=0
+prewarm=60
+wall=100
+metric=fps
+better=higher
+abs_tol=1
+rel_tol=0.05
+accept=0

@@ -1,4 +1,4 @@
-# TASK354 (#1423), TASK374 (#1612, docs/runbook/TASK374.md): Enhanced at full size with no scaler, the Quality preset on an M6 at this output since FIX536 (#1662), but for HDR, which is off here: 34.0 frames a second.
+# TASK354 (#1423), TASK374 (#1612, docs/runbook/TASK374.md): Enhanced at full size with no scaler, the Quality preset on an M6 at this output since FIX536 (#1662), but for HDR, which is off here: 60.5 frames a second (TASK434, docs/runbook/TASK434.md).
 # The description below still has the old words: it is part of the key of the stored baselines.
 # demo1.dm2 as fast as it goes (timedemo 1, display sync off), 2560x1440 full screen with vid_highdpiaware 1
 # (5120x2880 pixels), from the app bundle with Game Mode on. The engine quits when the demo ends (nextdemo quit);

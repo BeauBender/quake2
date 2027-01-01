@@ -178,7 +178,7 @@ measure your own device (below). The line says which of the two it is
 ("speed guessed" or "speed measured"). The iPhone 15 Pro Max slows down as
 it gets warm. On a device with an A17 Pro the presets go by the speed that it has
 then, and "measure speed" can only lower it. A speed that an older version measured
-no longer counts, since it was too high on a small screen: measure the device
+no longer counts, since the effects took longer to draw then: measure the device
 again. The M1 Max comes with 24 or with 32 GPU cores, and it was not recorded
 which one was measured. An iPad Air with M4 has the same GPU name as the iPad
 Pro, but one GPU core fewer. It was not timed, and its line says "speed measured"
