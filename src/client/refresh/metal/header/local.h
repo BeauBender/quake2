@@ -258,7 +258,7 @@ void R_GlowKeep(void);
 void R_DrawGlow(const rm_view_t *view);
 /* rm_main.c's, for them */
 float R_BloomStrength(const refdef_t *fd);
-/* whether the look is one that has the bloom and a wall's detail (mtl_bloom_look) */
+/* whether the look is one that has the bloom and the models' glow (mtl_bloom_look) */
 int R_BloomLook(void);
 void R_DrawEntity(const entity_t *currententity, int *depth_write);
 void R_PolyBlend(void);
@@ -356,6 +356,8 @@ int R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel,
 #define RM_ALIAS_SHADOW 2
 #define RM_ALIAS_GLOW 3         /* the model as the forward pass draws it, without its shadow: a source of the bloom (TASK425) */
 void R_AliasPassMode(int mode);
+/* TASK424: 1 when the entity is an alias model whose MD5 has a glow picture and the glow is drawn now (the look, r_md5_glow, its flags) */
+int R_AliasGlows(const entity_t *e);
 int R_DrawBrushModel(const entity_t *currententity, const model_t *currentmodel, const rm_view_t *view,
 		int depth_write);
 

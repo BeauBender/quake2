@@ -3380,6 +3380,7 @@ ref_metal: the device floor (apple%d) is not checked in the simulator|about the 
 ref_metal: the Metal device supports no Apple GPU family from|the renderer does not start, so it draws no frame that could be taken for a good one|ok
 r_md5: %s: drawn as MD2: |from the loader, for a model the view may not hold; the -md5 scenarios name the model they are for|ok
 r_md5: %s: no %s: parts its MD2 hides are drawn|the same: the model is drawn from its MD5, without the file that hides its parts|ok
+r_md5: %s: skin %s: no glow: |from the loader under r_md5_glow, for each skin without a glow picture that can be drawn, as most have none; the model is drawn as without the switch|ok
 ref_metal: metal_stats: md5: %lu frames skinned, |counts, printed when they are 0 too|ok
 ref_metal: metal_stats: %lu frames, |counts, printed when they are 0 too|ok
 ref_metal: menu: %lu scenes drawn, |counts of metal_stats at the end, printed only when a menu held the view; a kept picture is no fallback|ok

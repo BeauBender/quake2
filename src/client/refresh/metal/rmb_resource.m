@@ -383,7 +383,7 @@ rmb_new_pipe_3d(rm_pipe3d_t which, NSError **e)
 		vf = [library newFunctionWithName:@"rm_vertex_world"];
 		ff = [library newFunctionWithName:@"rm_fragment_world_color"];
 	}
-	else if ((which == RM_PIPE_ALIAS) || (which == RM_PIPE_ALIAS_BLEND))
+	else if ((which == RM_PIPE_ALIAS) || (which == RM_PIPE_ALIAS_BLEND) || (which == RM_PIPE_ALIAS_GLOW))
 	{
 		/* N7: the vertex colour times the skin, gl1's GL_MODULATE (rm_fragment_world_color, on the vertex's colour) */
 		vf = [library newFunctionWithName:@"rm_vertex_alias"];
@@ -441,6 +441,15 @@ rmb_new_pipe_3d(rm_pipe3d_t which, NSError **e)
 		d.colorAttachments[0].blendingEnabled = YES;
 		d.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorOne;
 		d.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorOne;
+		d.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOne;
+		d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOne;
+	}
+	else if (which == RM_PIPE_ALIAS_GLOW)
+	{
+		/* TASK424: the glow picture's colour by its alpha on top of the colour there, whose alpha stays */
+		d.colorAttachments[0].blendingEnabled = YES;
+		d.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
+		d.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorZero;
 		d.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOne;
 		d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOne;
 	}
