@@ -5169,6 +5169,58 @@ test_alias_shade(void)
 	CHECK(!rm_alias_lit(RF_SHELL_DOUBLE) && !rm_alias_lit(RF_FULLBRIGHT) && rm_alias_lit(RF_MINLIGHT | RF_GLOW));
 	CHECK(!rm_alias_lit(RF_SHELL_HALF_DAM) && !rm_alias_lit(RF_SHELL_BLUE) && rm_alias_lit(RF_TRANSLUCENT));
 
+	/*
+	 * TASK424: the strength of a model's glow picture. None in a look that does not draw it, with the switch
+	 * at 0 or no number, under a shell, on a full-bright or a see-through model, and on what the goggles show.
+	 */
+	{
+		static const int none[] = { RF_SHELL_RED, RF_SHELL_GREEN, RF_SHELL_BLUE, RF_SHELL_DOUBLE, RF_SHELL_HALF_DAM,
+			RF_FULLBRIGHT, RF_TRANSLUCENT, RF_TRANSLUCENT | RF_WEAPONMODEL, RF_FULLBRIGHT | RF_GLOW };
+		static const int some[] = { 0, RF_GLOW, RF_MINLIGHT, RF_WEAPONMODEL | RF_DEPTHHACK, RF_IR_VISIBLE,
+			RF_GLOW | RF_MINLIGHT | RF_IR_VISIBLE };
+		rm_avert_t gv[3];
+		int k;
+
+		for (n = 0; n < (int)(sizeof(none) / sizeof(none[0])); n++)
+		{
+			CHECK(rm_alias_glow(none[n], 0, 1, 1.0f) == 0.0f);
+			CHECK(rm_alias_glow(none[n], RDF_IRGOGGLES, 1, 1.0f) == 0.0f);
+		}
+
+		for (n = 0; n < (int)(sizeof(some) / sizeof(some[0])); n++)
+		{
+			CHECK(rm_alias_glow(some[n], 0, 1, 1.0f) == 1.0f);
+			CHECK(rm_alias_glow(some[n], 0, 0, 1.0f) == 0.0f);
+			CHECK(rm_alias_glow(some[n], 0, 1, 0.0f) == 0.0f);
+			CHECK(rm_alias_glow(some[n], 0, 1, -1.0f) == 0.0f);
+			CHECK(rm_alias_glow(some[n], 0, 1, NAN) == 0.0f);
+			CHECK(rm_alias_glow(some[n], 0, 1, INFINITY) == 1.0f);
+			CHECK(rm_alias_glow(some[n], 0, 1, 7.0f) == 1.0f);
+			CHECK(rm_alias_glow(some[n], 0, 1, 0.25f) == 0.25f);
+			/* the goggles draw a marked model red and nothing else differently */
+			CHECK((rm_alias_glow(some[n], RDF_IRGOGGLES, 1, 1.0f) == 0.0f) == ((some[n] & RF_IR_VISIBLE) != 0));
+		}
+
+		/* the vertices of the glow's draw: where they were, the strength as their colour, opaque */
+		memset(gv, 0, sizeof(gv));
+
+		for (k = 0; k < 3; k++)
+		{
+			gv[k].pos[0] = (float)k;
+			gv[k].pos[3] = 1.0f;
+			gv[k].uv[0] = 0.5f;
+			gv[k].pad[1] = 3.0f;
+			gv[k].color[0] = 0.1f;
+			gv[k].color[3] = 0.3f;
+		}
+
+		rm_alias_glow_verts(gv, 2, 0.25f);
+		CHECK(gv[0].color[0] == 0.25f && gv[0].color[1] == 0.25f && gv[0].color[2] == 0.25f && gv[0].color[3] == 1.0f);
+		CHECK(gv[1].color[2] == 0.25f && gv[1].color[3] == 1.0f && gv[1].pos[0] == 1.0f && gv[1].uv[0] == 0.5f);
+		CHECK(gv[1].pad[0] == 0.0f && gv[1].pad[1] == 3.0f);
+		CHECK(gv[2].color[0] == 0.1f && gv[2].color[3] == 0.3f && gv[2].pad[1] == 3.0f);
+	}
+
 	for (n = 0; n < 60000; n++)
 	{
 		entity_t e;
