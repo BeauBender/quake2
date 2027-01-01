@@ -1980,7 +1980,7 @@ TEST(vidrules_gfx_presets_hold_their_rate_on_the_warm_iphone)
 }
 
 /* TASK434: on the iPhone a measured speed, a share of the M6's times now, makes no look faster than the table has it, by a
-   share of the times then: 31.7 ms for Enhanced at 1/2 at its size. Measured at 20 ms, or at 30, which is a speed of 0.084,
+   share of the times then: 31.7 ms for Enhanced at 1/2 at its size. Measured at 20 ms, or at 30, which is a speed of 0.083,
    it has the table's time; at 40 ms, a speed of 0.063, its own. Nor has a preset a better look than the table's at any size */
 TEST(vidrules_gfx_a_measurement_makes_the_warm_iphone_no_faster)
 {

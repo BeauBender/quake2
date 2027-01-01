@@ -6572,6 +6572,42 @@ TEST(gfxleave_a_preset_without_the_temporal_scaler)
 	gs_custom_end();
 }
 
+/* TASK434: Balanced on an M6 at 5120x2880 as the version before left it, Enhanced at 1/2, with a speed that it measured: the
+   speed is put aside, the preset stays in force as it is, and only a pick gives it the look of the new times, 2/3 */
+TEST(gfxleave_an_update_leaves_a_preset_as_it_was)
+{
+	static const char saved[] = "preset=1:effects:0.5 r_metalfx=0";
+
+	gs_custom(0);
+	Cvar_Set(VIDGFX_SPEED_CVAR, "1.020000 v2 " GS_GPU);
+	for (int i = 0; i < VidRules_GfxNum(); i++)
+	{
+		const char *v = VidRules_GfxValue(7, i, VIDMFX_ALL, 0);
+
+		if (v)
+		{
+			Cvar_Set(VidRules_GfxRow(i)->cvar, v);
+		}
+	}
+	Cvar_Set(VIDGFX_SAVED_CVAR, saved);
+	M_Menu_Video_f();
+	T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
+	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 60 fps; Enter fits it again");
+	gs_leave();
+	T_EQ_STR(gs_saved("r_metalfx_scale"), "0.5");
+	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), saved);
+
+	M_Menu_Video_f();
+	gs_choose(VIDGFX_QUALITY);
+	gs_choose(VIDGFX_BALANCED);
+	gs_leave();
+	T_EQ_STR(gs_saved("r_metalfx_scale"), "0.6667");
+	T_EQ_STR(Cvar_VariableString(VIDGFX_SAVED_CVAR), "preset=1:effects:0.6667 r_metalfx=0");
+	M_Menu_Video_f();
+	T_EQ_STR(s_gfx_list.generic.statusbar, "aims at 60 fps; GPU speed measured");
+	gs_custom_end();
+}
+
 /* TASK374: the size of the frame changes under a preset in force: it stays, with the look that was chosen, and says that
    it can be picked again; picked again it takes the look for the new size, and the player's own values stay kept */
 TEST(gfxleave_a_preset_stays_when_the_size_changes)
