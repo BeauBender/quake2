@@ -109,7 +109,7 @@ mtl_detail_rust(float f, float share, float wide)
 }
 
 /* a rivet's state, by its number 0 to 1 */
-#define MTL_DETAIL_RIVET_GONE 0.06f
+#define MTL_DETAIL_RIVET_GONE 0.04f
 #define MTL_DETAIL_RIVET_RUSTY 0.28f
 #define MTL_DETAIL_RIVET_WORN 0.48f
 
