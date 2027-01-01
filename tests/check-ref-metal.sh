@@ -644,6 +644,7 @@ for pin in "rm_mesh.c|md5 = RM_MD5_Pick(currententity, currentmodel, &md5skin);"
 	"rm_rtscene.c|rt_amodels[i].mid = rt_amodels[i].skin = 0;" \
 	"rm_mesh.c|RM_MD5_Release(currententity, 0);" \
 	"rm_mesh.c|RM_MD5_Release(currententity, 1);" \
+	"rm_mesh.c|return rm_alias_glow(flags, r_newrefdef.rdflags, R_BloomLook(), r_md5_glow ? r_md5_glow->value : 0.0f);" \
 	"rmb_encode.m|rm_ring_hold(&ring, &ring_held, n, RMB_RING_KEEP);" \
 	"rmb_encode.m|rm_ring_release(&ring, &ring_held, n);" \
 	"rmb_encode.m|ring_held = 0;" \

@@ -1269,7 +1269,7 @@ int rm_alias_lit(int flags);
 /*
  * TASK424: how strongly a model drawn from its MD5 shows its skin's glow
  * picture, 0 to 1; 0 is no draw. look is 1 in a look that draws it
- * (rm_pres_glow), value the switch r_md5_glow (0, a negative and no
+ * (R_BloomLook), value the switch r_md5_glow (0, a negative and no
  * number are off, above 1 is 1). None under a shell, on a full-bright
  * model (it is as bright as its picture already), on a see-through one
  * and on a model the IR goggles draw red.

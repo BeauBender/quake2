@@ -5202,11 +5202,6 @@ test_alias_shade(void)
 			CHECK((rm_alias_glow(some[n], RDF_IRGOGGLES, 1, 1.0f) == 0.0f) == ((some[n] & RF_IR_VISIBLE) != 0));
 		}
 
-		/* the looks that draw it: Enhanced and Ray traced, neither Stock nor Retro, no other number */
-		CHECK(!rm_pres_glow(RM_PRES_STOCK) && !rm_pres_glow(RM_PRES_RETRO));
-		CHECK(rm_pres_glow(RM_PRES_ENHANCED) && rm_pres_glow(RM_PRES_RTPRIMARY));
-		CHECK(!rm_pres_glow(-1) && !rm_pres_glow(RM_PRES_COUNT));
-
 		/* the vertices of the glow's draw: where they were, the strength as their colour, opaque */
 		memset(gv, 0, sizeof(gv));
 
