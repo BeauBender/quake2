@@ -197,10 +197,17 @@ rmb_gbuf_marks(const void *verts, unsigned long nv, int tex, int smp, const floa
 		rmb_counts.draws++;
 
 		/* TASK436: the view's walls with detail have their tilt in the two alphas, for the trace: a dent levels it */
-		if (rmb_gbuf_detail_packed() && rmb_fmt_bind(enc, mark_pipes[surf ? 3 : 2]))
+		if (rmb_gbuf_detail_packed())
 		{
-			[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:(NSUInteger)nv];
-			rmb_counts.draws++;
+			if (rmb_fmt_bind(enc, mark_pipes[surf ? 3 : 2]))
+			{
+				[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:(NSUInteger)nv];
+				rmb_counts.draws++;
+			}
+			else
+			{
+				rmb_counts.draw_skips++;
+			}
 		}
 
 		[enc setDepthBias:0.0f slopeScale:0.0f clamp:0.0f];

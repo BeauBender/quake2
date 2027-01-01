@@ -254,6 +254,8 @@ mtl_mark_metal(float mark, float metal)
  * mtl_mark_dent takes, metal the sum of the plate's three channels, 0 for a
  * wall without detail.
  */
+#define MTL_MARK_FLAT (128.0f / 255.0f)   /* the alpha that is level and of the least polish: mtl_detail_pack(0, 0) */
+
 static inline int
 mtl_mark_levels(float a, float dent, float metal)
 {

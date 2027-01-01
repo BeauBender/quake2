@@ -1369,7 +1369,7 @@ TEST(rm_marks_a_dent_on_a_wall_with_detail_is_its_plate)
    trace reads there become level and dull, and nowhere else */
 TEST(rm_marks_a_dent_levels_the_bumps_under_it)
 {
-	const float level = mtl_detail_pack(0.0f, 0);
+	const float level = MTL_MARK_FLAT;
 	const mtl_detail_v3 n = MTL_DETAIL_V3(0.6f, 0.0f, 0.8f), b = mtl_detail_untilt(n, level, level);
 
 	T_CHECK(mtl_mark_levels(0.51f, 1.0f, 0.9f) && mtl_mark_levels(1.0f, 0.02f, 0.01f));
@@ -1377,7 +1377,7 @@ TEST(rm_marks_a_dent_levels_the_bumps_under_it)
 	T_CHECK(!mtl_mark_levels(1.0f, 0.0f, 0.9f));   /* a blast is no dent */
 	T_CHECK(!mtl_mark_levels(1.0f, 1.0f, 0.0f));   /* a wall without detail: its alphas are not the trace's */
 	/* what is written: a wall with detail (the trace reads it as one), no tilt, the least polish */
-	T_CHECK(mtl_detail_packed(level) && !mtl_detail_bit(level));
+	T_CHECK((level == mtl_detail_pack(0.0f, 0)) && mtl_detail_packed(level) && !mtl_detail_bit(level));
 	T_CHECK(fabsf(b.x - n.x) < 1e-6f && fabsf(b.y - n.y) < 1e-6f && fabsf(b.z - n.z) < 1e-6f);
 }
 

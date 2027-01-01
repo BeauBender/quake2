@@ -41,7 +41,6 @@ using namespace metal;
 
 #include "common/mtl_shader_math.h"
 #include "common/mtl_marks_math.h"
-#include "common/mtl_detail_math.h"   /* TASK436: mtl_detail_pack, what the trace reads as a level, dull place */
 
 /* rm_mark_vert_t (header/rm_marks.h) */
 struct rm_mark_vert
@@ -211,6 +210,7 @@ rm_fragment_mark_level(rm_mark_varying in [[stage_in]],
 		discard_fragment();
 	}
 
-	out.albedo = out.light = float4(0.0f, 0.0f, 0.0f, mtl_detail_pack(0.0f, 0));
+	/* (a constant: mtl_detail_pack of a constant is folded into a product that assumes no NaN) */
+	out.albedo = out.light = float4(0.0f, 0.0f, 0.0f, MTL_MARK_FLAT);
 	return out;
 }

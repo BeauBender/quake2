@@ -48,9 +48,12 @@ without the detail and with and without the marks (1280x720, Enhanced as the men
 | --- | --- | --- | --- |
 | plain (`r_detail 0`) | 4.1 | 0.4 | 0.14 |
 | with detail, before | 4.1 | 3.3 | 0.95 |
+| with detail, now | 5.8 | 3.1 | 0.86 |
 
 The fine relief is each changed pixel less the mean of the 5 by 5 around it, root mean square; the last column is its
-correlation with and without the marks. So a dent was as strong as on the plain wall, in a wall that is eight times as
+correlation with and without the marks, over every pixel the marks change: most of a dent's square is wall that only
+its shade touches, so the last row counts much that is meant to stay. In Ray traced the same view went from 7.3 and
+0.84 to 9.7 and 0.63; the lit wall in Enhanced from 4.3 and 0.96 to 6.5 and 0.82. So a dent was as strong as on the plain wall, in a wall that is eight times as
 busy, and it left that wall as busy as it was. With the detail's settings taken off one by one (real shots, another
 view): all of it 5.0, `r_detail_shine 0` 1.4, bumps and shapes off too 0.5, the colour off too 0.34, which is the plain
 wall's. In Ray traced 2.6, 2.1, 0.7, 0.4.
@@ -66,7 +69,7 @@ wall's. In Ray traced 2.6, 2.1, 0.7, 0.4.
   The dent's form and burnt edge shade it as before.
 - **Level and dull.** In Ray traced the marks are drawn a second time (`rm_fragment_mark_level`), into the two alphas
   alone: where a dent's bare metal covers more than half of a pixel (`mtl_mark_levels`) the tilt becomes level and the
-  polish the least, so the wall's bumps and its highlight end at the dent. The dent has no highlight of its own.
+  polish the least (`MTL_MARK_FLAT`), so the wall's bumps and its highlight end at the dent. The dent has no highlight of its own.
 - **Which vertex.** The cut gives each vertex the wall of its face (`rm_mark_hit_t`'s `wall`, one of `RM_MARK_WALLS`
   pictures a map), and each view asks which of them it draws with detail (`RM_Detail_Metal`). So a dent over the edge
   of two pictures has the plate on one side only, `r_detail` can be switched in the level, and Stock, a wall without
@@ -76,7 +79,7 @@ wall's. In Ray traced 2.6, 2.1, 0.7, 0.4.
 
 Nothing was timed. Counted: the fragment reads the picture three times, as before; its LLVM text has 333 instructions
 with the read it now shares with the second draw (254 and 79), was 263 and before TASK436 179 (relaxed math, as
-built), and only a bullet's pixel runs the dent's branch. The second draw's fragment has 127; it runs only in a view
+built), and only a bullet's pixel runs the dent's branch. The second draw's fragment has 121; it runs only in a view
 that packs a tilt, Ray traced with `r_detail 1`, and then for every mark. A vertex is 68 bytes, was 52; the picture has
 four more tiles in the room it had; two pipelines were added, no pass, texture or buffer.
 
@@ -98,3 +101,9 @@ four more tiles in the room it had; two pipelines were added, no pass, texture o
   darker than a highlight. It breaks the highlight and the bumps; it does not bend them, and has no shine of its own.
 - A rivet under a dent's bare metal is gone, and the rest of it stands.
 - The shader's use of the rule is proven by pictures; `tests/check-ref-metal.sh` pins no line of it.
+- The pictures' scene and tools are not in the tree: they place the marks by `r_mark` on a map of the game's, at
+  standing places written from its data. With the shadows as the only ray-traced layer two runs give the same bytes:
+  so drawn, three views with `r_marks 0`, and the same with the marks on the wall without detail (dents, grazes,
+  pellets, a blaster's, a railgun's, a rocket's and a grenade's mark), are equal byte for byte before and after. A
+  fourth view, with the sky in it, differs from run to run also with `r_marks 0`. With every layer of Enhanced on, the
+  layers' noise differs from run to run in a tenth of the bytes, by 1 of 255.
