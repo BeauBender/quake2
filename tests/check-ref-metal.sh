@@ -8702,7 +8702,8 @@ seg 7.99 "; image-quality outputs ${iq:-host test}, $iq_mutants mutants refused 
 say_count() { # <dir>
 	(cd "$1" && grep -c PRINT_ALL ./*.c | sed -n 's|^\./\(.*\):\([1-9][0-9]*\)$|\1 \2|p')
 }
-say_want='rm_draw.c 5
+say_want='rm_detailscene.c 1
+rm_draw.c 5
 rm_fxscene.c 1
 rm_image.c 7
 rm_main.c 34

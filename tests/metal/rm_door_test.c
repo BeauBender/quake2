@@ -83,6 +83,19 @@ t_drawn(unsigned long indices)
 
 void rmb_depth_offset(int on) { offset = on; }
 
+/* TASK432: a wall's detail, off here */
+void
+RM_Detail_Lights(const entity_t *e)
+{
+	(void)e;
+}
+
+void
+RM_Detail_Wall(const image_t *image)
+{
+	(void)image;
+}
+
 int
 rmb_draw_world_dyn(const rm_wvert_t *v, unsigned nv, const unsigned *idx, unsigned long ni, const rmb_dyn_t *d,
 		const float *mvp, const rm_viewport_t *vp, int cull)
