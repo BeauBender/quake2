@@ -115,6 +115,27 @@ mark_clear(cl_marktrace_t trace, const vec3_t pos, vec3_t at)
 	VectorCopy(pos, at);
 }
 
+/* 1 when what the line tr found lies on the face of one of the n hits */
+static int
+mark_found(const cl_markhit_t *hits, int n, const trace_t *tr)
+{
+	int i;
+
+	for (i = 0; i < n; i++)
+	{
+		vec3_t to;
+
+		VectorSubtract(tr->endpos, hits[i].at, to);
+
+		if ((DotProduct(tr->plane.normal, hits[i].normal) > 0.98f) && (fabsf(DotProduct(to, hits[i].normal)) < 1.5f))
+		{
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
 int
 CL_MarkBlastAt(cl_marktrace_t trace, const vec3_t pos, cl_markhit_t hits[CL_MARK_BLAST_HITS])
 {
@@ -131,7 +152,7 @@ CL_MarkBlastAt(cl_marktrace_t trace, const vec3_t pos, cl_markhit_t hits[CL_MARK
 	for (i = 0; i < CL_MARK_BLAST_HITS; i++)
 	{
 		vec3_t end;
-		trace_t tr;
+		trace_t tr, foot;
 
 		VectorCopy(from, end);
 		end[i / 2] += (i & 1) ? CL_MARK_BLAST : -CL_MARK_BLAST;
@@ -144,6 +165,20 @@ CL_MarkBlastAt(cl_marktrace_t trace, const vec3_t pos, cl_markhit_t hits[CL_MARK
 
 		/* the face looks at the blast */
 		if (!((i & 1) ? (tr.plane.normal[i / 2] < 0.0f) : (tr.plane.normal[i / 2] > 0.0f)))
+		{
+			continue;
+		}
+
+		/* a slanted wall is met by two or three of the lines, and is marked once, at the place of it nearest to the blast */
+		VectorMA(from, -CL_MARK_BLAST, tr.plane.normal, end);
+		foot = trace(from, end);
+
+		if (mark_face(&foot) && (DotProduct(foot.plane.normal, tr.plane.normal) > 0.98f))
+		{
+			tr = foot;
+		}
+
+		if (mark_found(hits, n, &tr))
 		{
 			continue;
 		}
