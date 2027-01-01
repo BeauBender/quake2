@@ -7014,7 +7014,7 @@ else
 	case $look in *", 0 failed") ;; *) bad "tests/metal/rmb_look_probe.m printed no result line"; look="";; esac
 	# TASK428: a back end that hears of no fading sprite, and one that reads the depth wrong, each in a program of its own
 	if [ "$mskip" != 1 ]; then
-	for look_m in 's/soft_want = want != 0;/soft_want = want < 0;/' 's/soft_u.b = b;/soft_u.b = a;/'; do
+	for look_m in 's/soft_want = want != 0;/soft_want = want < 0;/' 's/soft_u.b = b;/soft_u.b = 2.0f * b;/'; do
 		sed "$look_m" "$rm_dir/rmb_gbuf.m" > "${tmp:?}/look_gbuf.m"
 		if cmp -s "$rm_dir/rmb_gbuf.m" "${tmp:?}/look_gbuf.m" || ! look_build "${tmp:?}/look_gbuf.m" "${tmp:?}/rmb_look_mutant"; then
 			bad "the look probe's mutant ($look_m) changes nothing or does not compile"
