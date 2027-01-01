@@ -87,8 +87,8 @@ static float show_a, show_b;
 static int pipes_state;   /* 0 not made, 1 made, -1 failed */
 static id<MTLRenderPipelineState> gbs_pipes[RM_PIPE_3D_COUNT];  /* the raster's with the surface attachment (TASK131) */
 static int surf_pipes_state;   /* as pipes_state, made at the first view with the attachment */
-/* TASK437: a skin with detail: the raster's alias pipeline without and with that attachment, and its glow picture's */
-static id<MTLRenderPipelineState> gbk_pipes[3];
+/* TASK437: a skin with detail: the forward pass's alias pipeline (the weapon in the hand is drawn there) and its glow picture's */
+static id<MTLRenderPipelineState> gbk_pipes[2];
 static int skin_pipes_state;   /* as pipes_state, made at the first draw of such a skin */
 static bool fn_skin;           /* the functions that are being made are theirs */
 static const rmb_alias_draw_t *skin_d;   /* the alias draw that comes next, when its skin has detail */
@@ -548,7 +548,6 @@ rmb_gbuf_free_pipes(void)
 	surf_pipes_state = 0;
 	rmb_gbuf_state(&gbk_pipes[0], nil);
 	rmb_gbuf_state(&gbk_pipes[1], nil);
-	rmb_gbuf_state(&gbk_pipes[2], nil);
 	skin_pipes_state = 0;
 
 	for (i = 0; i < RMB_DS_COUNT; i++)
@@ -693,11 +692,10 @@ rmb_gbuf_skin_pipes(void)
 	@autoreleasepool
 	{
 		fn_skin = true;
-		rmb_gbuf_state(&gbk_pipes[0], rmb_gbuf_new_raster(RM_PIPE_ALIAS, 0, &e));
-		rmb_gbuf_state(&gbk_pipes[1], rmb_gbuf_new_raster(RM_PIPE_ALIAS, 1, &e));
-		rmb_gbuf_state(&gbk_pipes[2], rmb_gbuf_new_motion(RM_PIPE_ALIAS_GLOW, &e));
+		rmb_gbuf_state(&gbk_pipes[0], rmb_gbuf_new_motion(RM_PIPE_ALIAS, &e));
+		rmb_gbuf_state(&gbk_pipes[1], rmb_gbuf_new_motion(RM_PIPE_ALIAS_GLOW, &e));
 		fn_skin = false;
-		skin_pipes_state = (gbk_pipes[0] && gbk_pipes[1] && gbk_pipes[2]) ? 1 : -1;
+		skin_pipes_state = (gbk_pipes[0] && gbk_pipes[1]) ? 1 : -1;
 
 		if (skin_pipes_state < 0)
 		{
@@ -1264,13 +1262,13 @@ rmb_gbuf_pipe3d(int pipe)
 {
 	id<MTLRenderPipelineState> p;
 
-	/* TASK437: a skin with detail in the raster, and its glow picture over the resolved image; not in the bloom's sources */
-	skin_bound = skin_d && !glow_target && (((pass_kind == RMB_GB_PASS_RASTER) && (pipe == RM_PIPE_ALIAS)) ||
-		((pass_kind == RMB_GB_PASS_MOTION) && (pipe == RM_PIPE_ALIAS_GLOW))) && rmb_gbuf_skin_pipes();
+	/* TASK437: a skin with detail and its glow picture, in the forward pass with the motion; not in the bloom's sources */
+	skin_bound = skin_d && !glow_target && (pass_kind == RMB_GB_PASS_MOTION) &&
+		((pipe == RM_PIPE_ALIAS) || (pipe == RM_PIPE_ALIAS_GLOW)) && rmb_gbuf_skin_pipes();
 
 	if (skin_bound)
 	{
-		return gbk_pipes[(pipe == RM_PIPE_ALIAS_GLOW) ? 2 : (view_surf ? 1 : 0)];
+		return gbk_pipes[pipe == RM_PIPE_ALIAS_GLOW];
 	}
 
 	/*

@@ -50,6 +50,10 @@ test_border(void)
 	CHECK(mtl_skin_step(0.5f + 0.51f / MTL_SKIN_GAIN, fw, 1.0f) == 1.0f && mtl_skin_step(0.5f - 0.51f / MTL_SKIN_GAIN, fw, 1.0f) == 0.0f);
 	CHECK(fabsf(mtl_skin_step(0.6f, 0.5f, 1.0f) - (0.5f + 0.1f / (0.5f * MTL_SKIN_EDGE_PIXELS))) < 1.0e-6f);
 	CHECK(mtl_skin_step(0.6f, 2.0f, 1.0f) == 0.6f);
+	/* a brown between black and orange that the border makes dark has no green of its own left */
+	CHECK(mtl_skin_keep(0.3f, 0.3f) == 1.0f && mtl_skin_keep(0.0f, 0.0f) == 1.0f && mtl_skin_keep(1.0f, 1.0f) == 1.0f);
+	CHECK(mtl_skin_keep(0.25f, 0.0f) == 0.0f && mtl_skin_keep(0.75f, 1.0f) == 0.0f);
+	CHECK(fabsf(mtl_skin_keep(0.25f, 0.1f) - 0.4f) < 1.0e-6f && fabsf(mtl_skin_keep(0.5f, 0.75f) - 0.5f) < 1.0e-6f);
 }
 
 /* bare metal is grey and light, and it alone shines; a flat place keeps its texel, and a slope changes it within limits */

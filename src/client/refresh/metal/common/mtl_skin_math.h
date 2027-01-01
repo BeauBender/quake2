@@ -24,7 +24,7 @@
 #define MTL_SKIN_RATIO_MIN 0.45f     /* the limits of what a slope makes of a texel */
 #define MTL_SKIN_RATIO_MAX 1.9f
 #define MTL_SKIN_SHINE 2.2f          /* how much of the texel bare metal's highlight adds at the most */
-#define MTL_SKIN_GRAIN_FINE 9.0f     /* grains to a texel: bare metal's, and the coarse one of paint and grip */
+#define MTL_SKIN_GRAIN_FINE 6.0f     /* grains to a texel: bare metal's, and the coarse one of paint and grip */
 #define MTL_SKIN_GRAIN_COARSE 3.0f
 #define MTL_SKIN_GRAIN_PIXELS 2.5f   /* a grain smaller than this many pixels is left out */
 #define MTL_SKIN_RELIEF 1.5f         /* the height of the painting's relief from black to white, in texels */
@@ -63,6 +63,13 @@ mtl_skin_step(float t, float fw, float s)
 
 	g = (g < most) ? g : most;
 	return (g > 1.0f) ? mtl_skin_sat((t - 0.5f) * g + 0.5f) : t;
+}
+
+/* the share kept of what a colour holds beside the line from the darkest to the lightest, when the place on it goes from t to t2: all of it where nothing moves, none at either end, so that no hue of its own is left in a dark or a light place */
+static inline float
+mtl_skin_keep(float t, float t2)
+{
+	return (t2 < t) ? t2 / t : ((t2 > t) ? (1.0f - t2) / (1.0f - t) : 1.0f);
 }
 
 /* how bare the metal of a colour is: 1 grey and light, 0 coloured (paint, rust, a lit part) or dark (grip, a gap) */
@@ -106,7 +113,7 @@ mtl_skin_grain(float x, float y, float metal, float px)
 	const float coarse = mtl_skin_noise(x * MTL_SKIN_GRAIN_COARSE + 57.0f, y * MTL_SKIN_GRAIN_COARSE + 113.0f) *
 		mtl_skin_smooth(MTL_SKIN_GRAIN_PIXELS, 2.0f * MTL_SKIN_GRAIN_PIXELS, px / MTL_SKIN_GRAIN_COARSE);
 
-	return 0.2f * coarse * (1.0f - 0.6f * metal) + 0.07f * fine * (0.35f + 0.65f * metal);
+	return 0.16f * coarse * (1.0f - 0.6f * metal) + 0.06f * fine * (0.35f + 0.65f * metal);
 }
 
 /* what a slope makes of a texel: the light on the tilted place (lit) over that on the smooth one (flat), each 0 to 1 */
@@ -165,7 +172,9 @@ rm_skin_colour(float3 c, texture2d<float> lo, texture2d<float> hi, sampler s, fl
 	const float dd = dot(d, d);
 	const float t = (dd > 1.0e-5f) ? dot(x - l, d) / dd : 0.5f;
 
-	return float4(x + d * (mtl_skin_step(t, fwidth(t), mtl_skin_edge(sqrt(dd), strength)) - t), h.a);
+	const float t2 = mtl_skin_step(t, fwidth(t), mtl_skin_edge(sqrt(dd), strength));
+
+	return float4(l + d * t2 + (x - l - d * t) * mtl_skin_keep(t, t2), h.a);
 }
 #endif
 

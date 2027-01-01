@@ -10,8 +10,9 @@
  * docs/runbook/TASK437.md). With r_skin_detail above 0 when a picture of
  * rm_skin_rows loads, and only when its texels are that row's, two more
  * pictures are made of it and uploaded as skins are: the image keeps them.
- * A draw with such an image names them, and the G-buffer's raster draws it
- * with the pipelines of rmb_gbuf.m. Any other picture under the name is
+ * A draw with such an image names them, and the forward pass with the
+ * motion, where the weapon in the hand is drawn, takes the pipelines of
+ * rmb_gbuf.m for it. Any other picture under the name is
  * drawn as ever: a mod's, a copy of upscale_textures, another palette.
  *
  * =======================================================================
