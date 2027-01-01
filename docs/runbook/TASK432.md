@@ -56,7 +56,8 @@ without detail (run with the device's answer forced to no).
 
 A panel is one repeat of the wall's picture, and its edges are its seams. Its
 number is a hash of which repeat it is, the face's direction and, on a wall along
-an axis, where that stands. From it come:
+an axis, where that stands. Direction and place are those in the model's own
+space, so a door that turns keeps its panels. From the number come:
 
 - which part of the plain picture it shows, and whether mirrored;
 - its share of rust, from nearly clean to mostly rust;
@@ -96,7 +97,12 @@ the stock trace.
 place is comes from its rust and the plate's stains.
 
 - *Enhanced*: a highlight for the lightmap's light, from the side it is taken to
-  come from, and one for each moving light. The view moves them.
+  come from, and one for each moving light. The view moves them. A moving light's
+  highlight, like its share of the bumps, does not ask whether something stands
+  between the light and the wall: the raster draws it before the rays of
+  `r_rt_shadows` are traced, which this look has on. So a rocket behind a pillar
+  adds no light to the wall, but its highlight still shows on the bare metal, in
+  the light that the wall has anyway (found by reading; no picture shows it).
 - *Ray traced*: a highlight for each light the trace lets through and for the
   sun, and one mirror ray from the bump, spread by the roughness. At its end it
   takes the lightmap times the face's mean colour, a lamp's own light, or the
@@ -130,9 +136,9 @@ On an M6, 2027-01-01. Nothing was timed; the frame rate is left to #1805.
 main's engine against this one's, both in the math mode that ships: the same to
 the byte in 688 of them. The last frame comes out in one of two ways, about 30
 pixels apart ([TASK420](TASK420.md)): main's engine alone gave both in seven runs
-of *Stock* and of *Retro* and in two of *Enhanced*, and this one gave the same
-two. The stock trace compiles to the same code as
-main's.
+of *Stock* and of *Retro* and in two of *Enhanced*. This one gave the same two in
+*Stock* and in *Retro*, and one of the same two in *Enhanced*, which it drew once.
+The stock trace compiles to the same code as main's.
 
 **The mean colour from 300 units,** ten places before walls of `base1`, 339
 panels, by a ray for every 4th pixel each way. The picture's own mean is 34.1,
@@ -184,6 +190,7 @@ with `r_detail 0` as with 1.
 | close, 40 units | the blur is bare metal with fine upright lines, rust with a clear border, round rivets, a seam; a streaky highlight where the lightmap is brightest | the same, lighter and without that one highlight; the plates mirror the room, as soft pale patches |
 | at an angle | rust's edges and the rivets catch the light on one side; two rivets are gone and left a hole; the detail ends softly at the third panel | the same under the red sky: metal and rivets take its colour |
 | 300 units | the wall everybody knows; panels differ in lightness and rust, one is bluer | the same, a little more |
+| from the side, three steps along the wall at 40 units | the streaky highlight goes with the eye, from panel to panel; each panel has its own rust, and a dark one beside a light one meets it at the seam | no such highlight; the panel in shadow is the warmer one, its fine lines and a deep scratch show, and the metal is lighter than the blur was |
 | a rocket bursting beside it | rivets and seams turn a bright side to the blast | the same |
 
 **Shot marks** ([TASK427](TASK427.md)) on it, a burst of the machine gun and a

@@ -15,8 +15,8 @@
  * =======================================================================
  *
  * The arithmetic of a wall's detail up close (TASK432), which the shaders
- * (rm_gbuf.metal, rm_rtdir_detail.metal) and the unit test
- * (tests/unit/test_rm_detail.c) share. C99 and Metal alike, as
+ * (rm_gbuf.metal, rm_rtdir_detail.metal) and the tests
+ * (tests/unit/test_rm_detail.c, tests/metal/rm_rtdir_test.c) share. C99 and Metal alike, as
  * common/mtl_shader_math.h, which it needs first.
  *
  * =======================================================================
@@ -91,6 +91,33 @@ mtl_detail_panel(int u, int v, int nx, int ny, int nz, int dist)
 	h = mtl_detail_hash(h ^ ((unsigned)v + 0x7f4a7c15u));
 	h = mtl_detail_hash(h ^ (unsigned)((nx + 8) + (ny + 8) * 32 + (nz + 8) * 1024));
 	return mtl_detail_hash(h ^ (unsigned)dist);
+}
+
+/*
+ * A direction n in the world, back in the space of the model that the draw
+ * turned: one axis of it, by that axis's column c of the turn. The turn is a
+ * rotation alone, so its columns are the axes as they stand in the world.
+ */
+static inline float
+mtl_detail_back(float cx, float cy, float cz, float nx, float ny, float nz)
+{
+	return cx * nx + cy * ny + cz * nz;
+}
+
+/*
+ * The panel of a face with the direction x, y, z that stands dist along it,
+ * both in the model's own space, so that a door keeps its panels as it
+ * turns. Only along an axis is the distance sure to be the same whole number
+ * all over the face, and only there does it count.
+ */
+static inline unsigned
+mtl_detail_face(int u, int v, float x, float y, float z, float dist)
+{
+	const float ax = (x < 0.0f) ? -x : x, ay = (y < 0.0f) ? -y : y, az = (z < 0.0f) ? -z : z;
+	const int straight = (ax > 0.9999f) || (ay > 0.9999f) || (az > 0.9999f);
+
+	return mtl_detail_panel(u, v, (int)MTL_FLOOR(x * 8.0f + 0.5f), (int)MTL_FLOOR(y * 8.0f + 0.5f),
+			(int)MTL_FLOOR(z * 8.0f + 0.5f), straight ? (int)MTL_FLOOR(dist + 0.5f) : 0);
 }
 
 /* the i-th number of a panel, 0 to 1 */
@@ -218,6 +245,69 @@ static inline float
 mtl_detail_unpack(float a)
 {
 	return MTL_FLOOR(a * 127.5f + 0.25f) / 62.0f - 64.0f / 62.0f;
+}
+
+/*
+ * The two axes along a wall of direction n (a unit) for which a tilt is
+ * packed: the first across the way up, or across x where the wall itself
+ * looks up or down, and the second n cross the first. The raster packs along
+ * them and the trace reads along them, in the world.
+ */
+typedef struct
+{
+	float x, y, z;
+} mtl_detail_dir_t;
+
+static inline mtl_detail_dir_t
+mtl_detail_axis(float nx, float ny, float nz, int second)
+{
+	const int level = (nz < 0.9f) && (nz > -0.9f);
+	const float ax = level ? -ny : 0.0f, ay = level ? nx : -nz, az = level ? 0.0f : ny;
+	const float k = 1.0f / MTL_SQRT(ax * ax + ay * ay + az * az);
+	mtl_detail_dir_t a;
+
+	a.x = second ? (ny * az - nz * ay) * k : ax * k;
+	a.y = second ? (nz * ax - nx * az) * k : ay * k;
+	a.z = second ? (nx * ay - ny * ax) * k : az * k;
+	return a;
+}
+
+/* the tilt of the bump b (a unit) on the wall n along one of its axes: what mtl_detail_pack takes */
+static inline float
+mtl_detail_tilt(float nx, float ny, float nz, float bx, float by, float bz, int second)
+{
+	const mtl_detail_dir_t a = mtl_detail_axis(nx, ny, nz, second);
+	const float up = bx * nx + by * ny + bz * nz;
+
+	return (bx * a.x + by * a.y + bz * a.z) / ((up > 0.1f) ? up : 0.1f);
+}
+
+/* and back: the bump on the wall n from the two alphas, n itself where there is none */
+static inline mtl_detail_dir_t
+mtl_detail_untilt(float nx, float ny, float nz, float first, float second)
+{
+	const mtl_detail_dir_t a = mtl_detail_axis(nx, ny, nz, 0), b = mtl_detail_axis(nx, ny, nz, 1);
+	const float s = mtl_detail_unpack(first), t = mtl_detail_unpack(second);
+	mtl_detail_dir_t o;
+	float k;
+
+	o.x = nx;
+	o.y = ny;
+	o.z = nz;
+
+	if (!mtl_detail_packed(second))
+	{
+		return o;
+	}
+
+	o.x = nx + s * a.x + t * b.x;
+	o.y = ny + s * a.y + t * b.y;
+	o.z = nz + s * a.z + t * b.z;
+	k = 1.0f / MTL_SQRT(o.x * o.x + o.y * o.y + o.z * o.z);
+	o.x *= k;
+	o.y *= k;
+	o.z *= k;
+	return o;
 }
 
 /* the bit beside it */

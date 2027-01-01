@@ -41,6 +41,8 @@
 #include "../../src/client/refresh/metal/header/rm_rtdir.h"
 #include "../../src/client/refresh/metal/header/rm_rtgate.h"
 #include "../../src/client/refresh/metal/common/mtl_gbuf_math.h"
+#include "../../src/client/refresh/metal/common/mtl_shader_math.h"
+#include "common/mtl_detail_math.h"   /* TASK432: by the include path, so that the check can put a mutant in its place */
 
 /* src/common/shared/shared.c, linked for rm_pure.c, prints through the engine */
 void
@@ -938,13 +940,210 @@ stock_unit(char *src, char *detail)
 	return !mode && (blocks > 0) && !strstr(src, "RM_RTDIR_BUMP") && !strstr(src, "RM_RTDIR_SHINE") && !strstr(src, "RM_RTDIR_DETAIL_TU");
 }
 
-/* TASK432: the detail's unit reads the raster's light for its alpha alone, the tilt, and the lightmap's colour nowhere */
+/* TASK432: each bump that the raster packs, on walls of many directions, is the one that the trace reads back */
+static void
+test_detail_tilt(void)
+{
+	int i, j, k, good = 1, bits_good = 1, flat_good = 1;
+
+	for (i = 0; i < 400; i++)
+	{
+		/* spread over the sphere, and the six axes */
+		const float z = 1.0f - 2.0f * ((float)(i % 394) + 0.5f) / 394.0f, r = sqrtf(1.0f - z * z), turn = 2.3999632f * (float)i;
+		float n[3] = { r * cosf(turn), r * sinf(turn), z };
+		float side[3], up[3], len;
+		mtl_detail_dir_t o;
+
+		if (i >= 394)
+		{
+			n[0] = n[1] = n[2] = 0.0f;
+			n[(i - 394) % 3] = (i < 397) ? 1.0f : -1.0f;
+		}
+
+		/* two directions along the wall, of this test's own */
+		k = (fabsf(n[0]) < 0.5f) ? 0 : 1;
+
+		for (j = 0; j < 3; j++)
+		{
+			side[j] = ((j == k) ? 1.0f : 0.0f) - n[k] * n[j];
+		}
+
+		len = sqrtf(side[0] * side[0] + side[1] * side[1] + side[2] * side[2]);
+
+		for (j = 0; j < 3; j++)
+		{
+			side[j] /= len;
+		}
+
+		for (j = 0; j < 3; j++)
+		{
+			up[j] = n[(j + 1) % 3] * side[(j + 2) % 3] - n[(j + 2) % 3] * side[(j + 1) % 3];
+		}
+
+		for (k = 0; k < 24; k++)
+		{
+			const float lean = 0.3f * (float)(k % 4), way = 0.2617994f * (float)k;
+			float b[3], a[2];
+
+			for (j = 0; j < 3; j++)
+			{
+				b[j] = n[j] + lean * (cosf(way) * side[j] + sinf(way) * up[j]);
+			}
+
+			len = sqrtf(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
+
+			for (j = 0; j < 3; j++)
+			{
+				b[j] /= len;
+			}
+
+			for (j = 0; j < 2; j++)
+			{
+				/* what the attachment keeps of it, with the place's polish, 0 to 3 */
+				a[j] = floorf(mtl_detail_pack(mtl_detail_tilt(n[0], n[1], n[2], b[0], b[1], b[2], j), ((k / 4) >> j) & 1) * 255.0f +
+						0.5f) / 255.0f;
+			}
+
+			/* a step of the tilt is 1/62 on each axis: within three quarters of a degree */
+			o = mtl_detail_untilt(n[0], n[1], n[2], a[0], a[1]);
+			good = good && (o.x * b[0] + o.y * b[1] + o.z * b[2] > 0.99992f);
+			bits_good = bits_good && (mtl_detail_bit(a[0]) + 2 * mtl_detail_bit(a[1]) == ((k / 4) & 3));
+		}
+
+		/* where the raster packed none, the wall's own */
+		o = mtl_detail_untilt(n[0], n[1], n[2], 1.0f, 0.0f);
+		flat_good = flat_good && (o.x == n[0]) && (o.y == n[1]) && (o.z == n[2]);
+	}
+
+	if (!good)
+	{
+		printf("detail: a bump is not read back as it was packed\n");
+	}
+
+	CHECK(good);
+	CHECK(bits_good);
+	CHECK(flat_good);
+}
+
+/* rm_gbuf.metal's and rm_rtdir.metal's lines that make the bump take the light, and the panel the model's: n times each */
+#define DETAIL_RATIO "t.rgb *= (still * (mtl_detail_ratio(dot(n, from), dot(bent, from)) + gain * mtl_detail_gloss(dot(bent, normalize(from + eye)), polish)) +\n\t\t\t\tbright) / all;"
+#define DETAIL_MOVING "bright += add * (mtl_detail_ratio(dot(n, dir), dot(bent, dir)) + gain * mtl_detail_gloss(dot(bent, normalize(normalize(to) + eye)), polish));"
+#define DETAIL_PACK0 "t.a = mtl_detail_pack(mtl_detail_tilt(wn.x, wn.y, wn.z, wb.x, wb.y, wb.z, 0), level & 1);"
+#define DETAIL_PACK1 "light.a = mtl_detail_pack(mtl_detail_tilt(wn.x, wn.y, wn.z, wb.x, wb.y, wb.z, 1), level >> 1);"
+#define DETAIL_BUMP "#define RM_RTDIR_BUMP(dir) * mtl_detail_ratio(dot(n, normalize(dir)), dot(t.bent, normalize(dir)))\n"
+#define DETAIL_SHINE "#define RM_RTDIR_SHINE(sum, e, dir) \\\n\tt.sum += (e) * (t.gain * mtl_detail_gloss(dot(t.bent, normalize(normalize(dir) + normalize(v.eye.xyz - p))), t.polish));\n"
+#define DETAIL_BENT "t.bent = world ? rm_rtdir_bent(normalize(nn.xyz * 2.0f - 1.0f), code.x, code.y) : float3(0.0f);"
+
+static const struct
+{
+	int trace;   /* in rm_rtdir.metal, else in rm_gbuf.metal */
+	const char *line, *why;
+} detail_pins[] = {
+	{ 1, DETAIL_BUMP, "the traced light does not take the bump" },
+	{ 1, DETAIL_SHINE, "the traced light gives no highlight on the bump" },
+	{ 1, "raw += add RM_RTDIR_BUMP(l.pos.xyz - p);\n\t\tRM_RTDIR_SHINE(lamps, add, l.pos.xyz - p)", "a map light is without the bump" },
+	{ 1, "sum += a * d.color.rgb RM_RTDIR_BUMP(d.pos.xyz - p + n * 32.0f);\n\t\tRM_RTDIR_SHINE(lamps, a * d.color.rgb, d.pos.xyz - p)", "a moving light is without the bump" },
+	{ 1, "RM_RTDIR_BUMP(v.sun_dir.xyz);\n\t\t\tRM_RTDIR_SHINE(sun, v.sun.rgb * (vis * nl), v.sun_dir.xyz)", "the sun is without the bump" },
+	{ 1, "const float2 code = world ? float2(albedo.read(px).a, lm.read(px).a) : float2(0.0f);", "the two alphas are not read as they were packed" },
+	{ 1, DETAIL_BENT, "the two alphas are not read as they were packed" },
+	{ 1, "const mtl_detail_dir_t d = mtl_detail_untilt(n.x, n.y, n.z, a, b);\n\n\treturn float3(d.x, d.y, d.z);", "the two alphas are not read as they were packed" },
+	{ 0, "const float3 wb = (m.nrm * float4(bent, 0.0f)).xyz;", "the tilt is not packed in the world's space" },
+	{ 0, DETAIL_PACK0, "the tilt is not packed on its two axes" },
+	{ 0, DETAIL_PACK1, "the tilt is not packed on its two axes" },
+	{ 0, DETAIL_RATIO, "the raster's light does not take the bump" },
+	{ 0, DETAIL_MOVING, "the raster's moving lights do not take the bump" },
+	{ 0, "const float3 wall = float3(mtl_detail_back(m.nrm[0].x, m.nrm[0].y, m.nrm[0].z, wn.x, wn.y, wn.z),\n"
+		"\t\t\tmtl_detail_back(m.nrm[1].x, m.nrm[1].y, m.nrm[1].z, wn.x, wn.y, wn.z),\n"
+		"\t\t\tmtl_detail_back(m.nrm[2].x, m.nrm[2].y, m.nrm[2].z, wn.x, wn.y, wn.z));", "a turning door does not keep its panels" },
+	{ 0, "const uint panel = mtl_detail_face(int(which.x), int(which.y), wall.x, wall.y, wall.z, dot(p + pl.eye.xyz, n));", "a turning door does not keep its panels" },
+};
+
+/* NULL, or what the detail's shaders do not do; rt and gb are the two files */
+static const char *
+detail_broken(const char *rt, const char *gb)
+{
+	static char trt[65536], tgb[65536];
+	int i;
+
+	strip_comments(rt, trt, sizeof(trt));
+	strip_comments(gb, tgb, sizeof(tgb));
+
+	for (i = 0; i < (int)(sizeof(detail_pins) / sizeof(detail_pins[0])); i++)
+	{
+		const char *t = detail_pins[i].trace ? trt : tgb;
+
+		if (count_in(t, strlen(t), detail_pins[i].line) != 1)
+		{
+			return detail_pins[i].why;
+		}
+	}
+
+	return NULL;
+}
+
+/*
+ * TASK432: the detail's unit reads the raster's light for its alpha alone,
+ * the tilt, and the lightmap's colour nowhere. And the shaders use the bump:
+ * each mutant that leaves it out, or takes it from another side, is refused.
+ * That the two sides of the tilt fit is test_detail_tilt's, whose mutants
+ * are in tests/check-ref-metal.sh.
+ */
 static void
 test_detail_unit(void)
 {
-	static char src[65536], detail[65536];
+	static char src[65536], gb[65536], detail[65536], m[65536 + 1024];
+	const char *why;
+	int i, refused = 0;
 
-	CHECK(read_file("src/client/refresh/metal/rm_rtdir.metal", src, sizeof(src)) && stock_unit(src, detail));
+	static const struct
+	{
+		const char *name;
+		int trace;
+		const char *from, *to, *why;
+	} mutants[] = {
+		{ "bump-empty", 1, DETAIL_BUMP, "#define RM_RTDIR_BUMP(dir)\n", "the traced light does not take the bump" },
+		{ "bump-flat", 1, "dot(t.bent, normalize(dir)))\n", "dot(n, normalize(dir)))\n", "the traced light does not take the bump" },
+		{ "shine-flat", 1, "mtl_detail_gloss(dot(t.bent,", "mtl_detail_gloss(dot(n,", "the traced light gives no highlight on the bump" },
+		{ "lamp-flat", 1, "raw += add RM_RTDIR_BUMP(l.pos.xyz - p);", "raw += add;", "a map light is without the bump" },
+		{ "moving-flat", 1, " RM_RTDIR_BUMP(d.pos.xyz - p + n * 32.0f);", ";", "a moving light is without the bump" },
+		{ "sun-flat", 1, " RM_RTDIR_BUMP(v.sun_dir.xyz);", ";", "the sun is without the bump" },
+		{ "alphas-swapped", 1, ", code.x, code.y)", ", code.y, code.x)", "the two alphas are not read as they were packed" },
+		{ "side-wrong", 1, "return float3(d.x, d.y, d.z);", "return 2.0f * n - float3(d.x, d.y, d.z);", "the two alphas are not read as they were packed" },
+		{ "pack-in-model", 0, "(m.nrm * float4(bent, 0.0f)).xyz;", "bent;", "the tilt is not packed in the world's space" },
+		{ "pack-one-axis", 0, "wb.x, wb.y, wb.z, 1), level >> 1)", "wb.x, wb.y, wb.z, 0), level >> 1)", "the tilt is not packed on its two axes" },
+		{ "ratio-one", 0, "t.rgb *= (still * (mtl_detail_ratio(dot(n, from), dot(bent, from))", "t.rgb *= (still * (1.0f", "the raster's light does not take the bump" },
+		{ "moving-ratio-one", 0, "bright += add * (mtl_detail_ratio(dot(n, dir), dot(bent, dir))", "bright += add * (1.0f", "the raster's moving lights do not take the bump" },
+		{ "panel-in-world", 0, "wall.x, wall.y, wall.z, dot(", "wn.x, wn.y, wn.z, dot(", "a turning door does not keep its panels" },
+	};
+
+	CHECK(read_file("src/client/refresh/metal/rm_gbuf.metal", gb, sizeof(gb)));
+	CHECK(read_file("src/client/refresh/metal/rm_rtdir.metal", src, sizeof(src)));
+	why = detail_broken(src, gb);
+
+	if (why)
+	{
+		printf("detail: %s\n", why);
+	}
+
+	CHECK(why == NULL);
+
+	for (i = 0; i < (int)(sizeof(mutants) / sizeof(mutants[0])); i++)
+	{
+		why = mutate(mutants[i].trace ? src : gb, mutants[i].from, mutants[i].to, m, sizeof(m)) ?
+			detail_broken(mutants[i].trace ? m : src, mutants[i].trace ? gb : m) : NULL;
+
+		if (!why || strcmp(why, mutants[i].why))
+		{
+			printf("detail mutant %s: %s\n", mutants[i].name, why ? why : "not refused");
+		}
+
+		CHECK(why && !strcmp(why, mutants[i].why));
+		refused += why && !strcmp(why, mutants[i].why);
+	}
+
+	printf("rm_rtdir_test: %d detail mutants refused\n", refused);
+
+	CHECK(stock_unit(src, detail));
 	CHECK(count_in(detail, strlen(detail), ".read(") == 2);
 	CHECK(count_in(detail, strlen(detail), "albedo.read(px).a") == 1);
 	CHECK(count_in(detail, strlen(detail), "lm.read(px).a") == 1);
@@ -5041,15 +5240,119 @@ test_rest(void)
 	CHECK((b.rays == 0) && (b.light[0] == 0.0f) && b.cut);
 }
 
-int
-main(void)
+/* ---- TASK435: the work that TASK414 and TASK419 leave out, counted -------------------------- */
+
+/* a count held to its bound: a line that names what is done again, and a failure */
+static void
+count_held(const char *name, unsigned long n, unsigned long most)
 {
+	checks++;
+	printf("rm_rtdir_test: counts: %s: %lu, at most %lu\n", name, n, most);
+
+	if (n > most)
+	{
+		failures++;
+		printf("FAIL %s:%d: %lu > %lu (%s, step 0, host)\n", __FILE__, __LINE__, n, most, name);
+	}
+}
+
+/* the grid of n lights: its cells, and how many lights stand in their lists */
+static unsigned long
+count_grid(const rm_rtdir_light_t *l, unsigned n, unsigned long *listed)
+{
+	unsigned long words = 0, cells = 0;
+	unsigned *g = rm_rtdir_grid_build(l, n, &words);
+
+	CHECK(g != NULL);
+
+	if (g)
+	{
+		cells = (unsigned long)g[4] * g[5] * g[6];
+		*listed = words - (MTL_RTDIR_GRID_HEAD + cells + 2 + n);
+	}
+
+	free(g);
+	return cells;
+}
+
+static void
+test_counts(void)
+{
+	static rm_rtdir_light_t l[300];
+	rest_light_t p[40];
+	unsigned long cells, tries = 0, listed = 0, rays = 0, all = 0;
+	unsigned i, round;
+
+	grid_rng = 435u;
+
+	/*
+	 * Lights far outside the bound, whose boxes of reach cover the grid (AR-5): the sphere of four of them meets its
+	 * corner and that of four does not. One of the first is tried against every cell in both passes, and one of the
+	 * others against none. That cost a light is as it is: nothing bounds the tries of all of them together.
+	 */
+	memset(l, 0, sizeof(l));
+
+	for (i = 0; i < 8; i++)
+	{
+		l[i].pos[0] = l[i].pos[1] = l[i].pos[2] = (i % 2) ? 18192.0f : RM_RTDIR_GRID_BOUND + 0.995f * RM_RTDIR_MAX_INTENSITY / sqrtf(3.0f);
+		l[i].pos[3] = RM_RTDIR_MAX_INTENSITY;
+		l[i].spot[3] = MTL_RTDIR_NOSPOT;
+	}
+
+	cells = count_grid(l, 8, &listed);
+	CHECK((cells > 10000) && (listed >= 4) && (listed % 4 == 0) && (rm_rtdir_grid_tested > 0));
+	count_held("cells tried for far lights", rm_rtdir_grid_tested, 2 * 4 * cells);
+
+	/* a map's lights: each is tried against the cells of its own box alone, and listed in those its sphere meets */
+	for (i = 0; i < 300; i++)
+	{
+		l[i].pos[0] = grid_rand(-2000, 2000);
+		l[i].pos[1] = grid_rand(-1500, 1500);
+		l[i].pos[2] = grid_rand(-300, 500);
+		l[i].pos[3] = grid_rand(100, 500);
+		tries += 2 * (unsigned long)powf(floorf(2.0f * (l[i].pos[3] * 1.001f + 0.25f) / (float)RM_RTDIR_GRID_CELL) + 2.0f, 3.0f);
+	}
+
+	(void)count_grid(l, 300, &listed);
+	count_held("cells tried for a map's lights", rm_rtdir_grid_tested, tries);
+	count_held("lights listed in the cells", listed, tries / 3);
+
+	/* most lights weak, a few strong, three of ten lit: the rays of 2,000 pixels, and those with every light whole */
+	for (round = 0; round < 2000; round++)
+	{
+		for (i = 0; i < 40; i++)
+		{
+			const float u = grid_rand(0.0f, 1.0f);
+
+			rest_white(&p[i], 0.01f + 200.0f * powf(u, 8.0f), 1.0f);
+			p[i].lit = grid_rand(0.0f, 1.0f) < 0.3f;
+		}
+
+		rays += rest_pixel(p, 40, 1.0f, 1).rays;
+		all += rest_pixel(p, 40, 1.0f, 0).rays;
+	}
+
+	printf("rm_rtdir_test: counts: %lu shadow rays with every light whole\n", all);
+	count_held("shadow rays", rays, 41000);
+}
+
+int
+main(int argc, char **argv)
+{
+	if ((argc > 1) && !strcmp(argv[1], "-counts"))
+	{
+		test_counts();
+		printf("rm_rtdir_test: %d checks, %d failed\n", checks, failures);
+		return failures ? 1 : 0;
+	}
+
 	test_on();
 	test_scale();
 	test_at();
 	test_light();
 	test_no_lightmap_kernel();
 	test_detail_unit();
+	test_detail_tilt();
 	test_host_binding();
 	test_open_kernel();
 	test_fit_binding();
@@ -5085,6 +5388,7 @@ main(void)
 	test_grid();
 	test_weight();
 	test_rest();
+	test_counts();
 	printf("rm_rtdir_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

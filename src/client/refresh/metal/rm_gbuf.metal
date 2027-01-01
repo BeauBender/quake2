@@ -326,7 +326,7 @@ struct rm_gb_place
 	float3 color;
 	float2 slope;    /* of the large shapes */
 	float rust;      /* 0 metal, 1 rust */
-	float rough;     /* how much of the fine picture's bumps is there */
+	float bumps;     /* how much of the fine picture's bumps is there, 0 to 1: nothing to do with mtl_detail_rough, a highlight's width */
 	float worn;      /* rubbed bright */
 };
 
@@ -506,7 +506,7 @@ rm_gb_rivets(thread rm_gb_place &q, constant rm_detail &dt, uint panel, float2 a
 
 			rm_gb_stain(q, dt, head * creep * 0.95f);
 			q.slope = mix(q.slope, -ball, head);
-			q.rough *= 1.0f - head * (rusty ? 0.3f : 0.9f);
+			q.bumps *= 1.0f - head * (rusty ? 0.3f : 0.9f);
 			q.worn = mix(q.worn, worn ? 1.0f : 0.35f, head * (1.0f - creep));
 		}
 	}
@@ -550,11 +550,12 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	 */
 	const float2 size = float2(dt.size_u, dt.size_v), cell = float2(in.uv.x, in.uv.y + 0.3f / size.y), which = floor(cell);
 	const float2 at = (cell - which) * size;
-	const float3 wall = normalize(in.normal), flat = abs(wall);
-	const bool straight = max(flat.x, max(flat.y, flat.z)) > 0.9999f;   /* only then is the distance sure to be the same whole number everywhere */
-	const int3 dir = int3(floor(wall * 8.0f + 0.5f));
-	const uint panel = mtl_detail_panel(int(which.x), int(which.y), dir.x, dir.y, dir.z,
-			straight ? int(floor(dot(p + pl.eye.xyz, n) + 0.5f)) : 0);
+	/* the face's direction in the world, which the trace has too, and in the model's own space, which a turning door keeps */
+	const float3 wn = normalize(in.normal);
+	const float3 wall = float3(mtl_detail_back(m.nrm[0].x, m.nrm[0].y, m.nrm[0].z, wn.x, wn.y, wn.z),
+			mtl_detail_back(m.nrm[1].x, m.nrm[1].y, m.nrm[1].z, wn.x, wn.y, wn.z),
+			mtl_detail_back(m.nrm[2].x, m.nrm[2].y, m.nrm[2].z, wn.x, wn.y, wn.z));
+	const uint panel = mtl_detail_face(int(which.x), int(which.y), wall.x, wall.y, wall.z, dot(p + pl.eye.xyz, n));
 	const float2 flip = float2((mtl_detail_rand(panel, 0) < 0.5f) ? -1.0f : 1.0f, 1.0f);
 	const float2 move = float2(mtl_detail_rand(panel, 1), mtl_detail_rand(panel, 2));
 	const float2 uvx = dfdx(in.uv), uvy = dfdy(in.uv), own = in.uv * flip + move;
@@ -581,7 +582,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	q.slope = -(float2(mtl_detail_signed(shape.r), mtl_detail_signed(shape.g)) * flip) * near *
 		(0.7f / MTL_DETAIL_FIELD_SLOPE * 1.5f / (2.0f * 0.08f)) * 4.0f * q.rust * (1.0f - q.rust);
 	q.color *= 1.0f - 0.28f * near * q.rust * (1.0f - q.rust);
-	q.rough = 1.0f;
+	q.bumps = 1.0f;
 	q.worn = 0.0f;
 
 	/* far away the picture's own seams and rivets come back */
@@ -598,7 +599,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	const float4 d = mix(plate.sample(rm_gb_dsmp, fine, gradient2d(dx2, dy2)), det.sample(rm_gb_dsmp, fine, gradient2d(dx2, dy2)), q.rust);
 	/* read far larger, by a factor that never lines up with the tiles */
 	const float patch = mtl_detail_patch(det.sample(rm_gb_dsmp, uv * 0.2137f + 0.37f).a);
-	const float fade = mtl_detail_fade(texels) * patch * q.rough;
+	const float fade = mtl_detail_fade(texels) * patch * q.bumps;
 	const float kb = dt.bump * fade;
 	const float s = mtl_detail_signed(d.g) * flip.x * kb + q.slope.x * dt.shape;
 	const float v = mtl_detail_signed(d.b) * kb + q.slope.y * dt.shape;
@@ -617,16 +618,14 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 
 	if (dt.pack)
 	{
-		const float3 wn = normalize(in.normal), wb = (m.nrm * float4(bent, 0.0f)).xyz;
-		const float3 a = normalize(cross((abs(wn.z) < 0.9f) ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f), wn));
-		const float up = max(dot(wb, wn), 0.1f);
+		const float3 wb = (m.nrm * float4(bent, 0.0f)).xyz;
 
 		/* four steps; where it fades, scattered over the pixels, so that no step shows as a line */
 		const float scatter = fract(52.9829189f * fract(dot(floor(in.position.xy), float2(0.06711056f, 0.00583715f))));
 		const int level = int(polish * 3.0f + mix(scatter, 0.5f, apart));
 
-		t.a = mtl_detail_pack(dot(wb, a) / up, level & 1);
-		light.a = mtl_detail_pack(dot(wb, cross(wn, a)) / up, level >> 1);
+		t.a = mtl_detail_pack(mtl_detail_tilt(wn.x, wn.y, wn.z, wb.x, wb.y, wb.z, 0), level & 1);
+		light.a = mtl_detail_pack(mtl_detail_tilt(wn.x, wn.y, wn.z, wb.x, wb.y, wb.z, 1), level >> 1);
 		return;
 	}
 
