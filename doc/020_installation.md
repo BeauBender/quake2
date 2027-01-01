@@ -300,15 +300,22 @@ drawn as they are:
 
 * a model that a mod brings, or one of your own in *baseq2*, as a file or in a
   *.pak*. The console says "not a model of the original game".
+* a model of the original game that a mod or a file of your own repaints: one of
+  its skins is another *.pcx* than the original's or, with "fine textures" on,
+  there is a *.tga* or *.jpg* in its place. One new skin is enough, also when it
+  is for another rank or for a wounded monster: the model is then drawn in its
+  old shape with all its skins. The console says "painted with a skin that is not
+  the original game's" and names the skin.
 * a model for which the re-release has no detailed one, such as the pieces of the
   dead and the ships.
 
 A mod that brings detailed models of its own, in a folder named *md5* beside its
-model, gets those. Two things the game cannot tell: a mod that only repaints a
-model of the original game gets the re-release's shape with the re-release's
-paint, and an edition of the re-release whose models are other files than those
-of Steam's copy still replaces a mod's model of the same name. Set "fine models"
-to off for such a mod.
+model, gets those, also when only the images there are its own. Two things the
+game cannot tell: a *.png* in place of a skin can be a mod's repaint or a copy of
+the game's own skin that you made on the page "fine textures...", so it does not
+count, and you get the re-release's model. And an edition of the re-release whose models are
+other files than those of Steam's copy still replaces a mod's model of the same
+name. Set "fine models" to off for such a mod.
 
 **If you had switched "fine models" off before the game found the re-release,** in
 an earlier version (1.0.0) or in this one, the first start that finds it switches

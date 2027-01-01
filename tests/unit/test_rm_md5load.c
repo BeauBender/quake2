@@ -43,7 +43,7 @@
 #undef rm_md5_listed
 int rm_md5_listed(const rm_md5_file_t *list, const char *model, long size, unsigned long long sum);
 
-static rm_md5_file_t l_stock[3], l_rerelease[3], l_images[5];
+static rm_md5_file_t l_stock[3], l_rerelease[3], l_images[6];
 
 int
 l_listed(const rm_md5_file_t *list, const char *model, long size, unsigned long long sum)
@@ -787,7 +787,7 @@ TEST(rm_md5load_own_models_are_drawn)
 static void
 l_known(void)
 {
-	static const char *const images[] = { L_INF "skin.pcx", L_INF "pain.pcx", L_INF "md5/skin.png", L_INF "md5/pain.png" };
+	static const char *const images[] = { L_INF "skin.pcx", L_INF "pain.pcx", L_INF "md5/skin.png", L_INF "md5/pain.png", L_INF "md5/skin.tga" };
 	int i;
 
 	l_change[0] = l_change[1] = l_change[2] = 0;
@@ -798,7 +798,7 @@ l_known(void)
 	l_rerelease[0] = (rm_md5_file_t) { L_INF "tris.md2", (long)(strlen(l_mesh) + strlen(l_anim)),
 		rm_md5_sum(rm_md5_sum(RM_MD5_SUM, l_mesh, (long)strlen(l_mesh)), l_anim, (long)strlen(l_anim)) };
 
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < 5; i++)
 	{
 		l_images[i] = (rm_md5_file_t) { images[i], 4, rm_md5_sum(RM_MD5_SUM, "game", 4) };
 	}
@@ -839,6 +839,7 @@ TEST(rm_md5load_own_paint_is_drawn)
 		{ "an MD2 and its skin", 1, 0, 1, "not a model of the original game", { { L_INF "skin.pcx", "mine" } } },
 		{ "an MD2 and a repaint of the MD5", 1, 0, 0, NULL, { { L_INF "md5/skin.png", "mine" } } },
 		{ "an MD2 and one of the MD5's second image", 1, 0, 0, NULL, { { L_INF "md5/pain.png", "mine" } } },
+		{ "an MD2, and the re-release has a .tga", 1, 0, 1, "not a model of the original game", { { L_INF "md5/skin.png", NULL }, { L_INF "md5/skin.tga", "game" } } },
 		{ "an MD2 and a .tga over the MD5's", 1, 0, 1, NULL, { { L_INF "md5/skin.tga", "mine" } } },
 		{ "an MD2 and a .tga that is not drawn", 1, 0, 0, "not a model of the original game", { { L_INF "md5/skin.tga", "mine" } } }
 	};
