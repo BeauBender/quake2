@@ -12,9 +12,10 @@
 #   - no channel gains more, in linear light, than 0.6 of what the pixel's brightest channel has below white
 #     (MTL_BLOOM_TOP in common/mtl_bloom_math.h), rounded up to a byte: white stays white, and nothing is washed out.
 # It is for frames of r_hdr 0 only: with r_hdr 1 the tone map runs after the bloom, and the limit is of the light before it.
-# The view without a source, rt-ao-entities against bloom-dark, both on PINS_DEMO=monster.dm2 (made with pins.sh
-# make-demo monster where it is missing): no pixel changes by more than 1 of 255 and the mean of no frame changes at
-# all. The log of that record may not hold the pass's line, since the view then has a source.
+# The view without a source, rt-ao-entities against bloom-dark, both on PINS_DEMO=dark.dm2 (made with pins.sh
+# make-demo dark where it is missing): no pixel changes by more than 1 of 255 and the mean of no frame changes at
+# all. A lamp stands behind a wall there, so the bloom's passes run and have to find nothing: the scenario's log-line
+# sees to it that they did.
 #
 # One line a frame that breaks a rule, then a line of counts, with the frames that are the same byte for byte. Exit
 # status: 0 all hold; 1 a frame breaks one, or no frame of the limit has a halo, since it was then held to nothing;
@@ -47,12 +48,11 @@ case $# in
 	record bloom
 	rc=0
 	"$0" "$off" "$dir" || rc=$?
-	export PINS_DEMO=monster.dm2
+	export PINS_DEMO=dark.dm2
 	bin=${PINS_BIN:-$here/../../release/quake2}
-	[ -f "$(dirname "$bin")/baseq2/demos/$PINS_DEMO" ] || "$here/../pins.sh" make-demo monster || exit 2
+	[ -f "$(dirname "$bin")/baseq2/demos/$PINS_DEMO" ] || "$here/../pins.sh" make-demo dark || exit 2
 	record rt-ao-entities; off=$dir
 	record bloom-dark
-	if grep '^ref_metal: bloom: ' "$dir/engine.log"; then echo "bloom-limit: bloom-dark has a light source in view" >&2; exit 1; fi
 	"$0" --dark "$off" "$dir" || rc=$?
 	exit "$rc"
 	;;
