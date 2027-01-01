@@ -909,6 +909,14 @@ rmb_gbuf_view_begin(int path, int rw, int rh, int stencil, const float *clear_rg
 	return ok;
 }
 
+/* TASK427 (rmb_marks.m): the raster's encoder while its pass is open, with *surf 1 when it has the surface attachment; nil outside it */
+id<MTLRenderCommandEncoder>
+rmb_gbuf_raster_enc(int *surf)
+{
+	*surf = view_surf;
+	return (pass_kind == RMB_GB_PASS_RASTER) ? raster_enc : nil;
+}
+
 /* a split (rmb_encode_split) reopens the pass that was open, every attachment loaded */
 int
 rmb_gbuf_reopen(void)
