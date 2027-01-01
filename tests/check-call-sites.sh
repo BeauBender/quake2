@@ -95,6 +95,8 @@ src/client/refresh/metal/rm_main.c@R_RenderViewGB@TASK425@-@R_PolyBlend(); R_Dra
 src/client/refresh/metal/rm_main.c@R_DrawEntitiesOnList@TASK425@-@R_DrawEntity(&r_newrefdef.entities[i], &depth_write); } } R_GlowKeep(); depth_write = 0;
 src/client/refresh/metal/rm_main.c@R_DrawEntitiesSplit@TASK425@-@if (raster) { return; } R_GlowKeep(); depth_write = 0;
 src/client/refresh/metal/rmb_gbuf.m@rmb_gbuf_pipe3d@TASK425@-@switch (rm_rtfx_pipe(pass_kind, pipe, view_surf, glow_target ? NULL : rm_rtfx_forward, &fx_fwd))
+src/client/cl_main.c@CL_Init@TASK422@-@SCR_Init(); CL_MD5AutoBegin(); VID_Init();
+src/client/cl_main.c@CL_Init@TASK422@-@CL_InitLocal(); CL_MD5AutoCopy(1000); Cbuf_Execute();
 EOF
 
 # the settings of the player's that the Metal renderer corrects; what else it writes is a report
