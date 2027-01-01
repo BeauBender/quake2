@@ -57,10 +57,12 @@ rm_rta_ray(constant rm_rtdir_view &v, uint2 px, float depth, float reach, thread
 
 /*
  * The light of the map's lights that the air at p throws toward -dir,
- * before the density, in the lightmap's units; sunlit 1 where the sun is seen.
+ * before the density, in the lightmap's units; sunlit.x 1 where the
+ * sun is seen, and sunlit.y then how much of it counts: two ways up, by turn,
+ * ask whether the place is within a room or under the open sky.
  */
 static float3
-rm_rta_at(constant rm_rtdir_view &v, float3 p, float3 dir, float pick, thread float &sunlit, constant packed_float3 *styles,
+rm_rta_at(constant rm_rtdir_view &v, float3 p, float3 dir, float pick, float2 turn, thread float2 &sunlit, constant packed_float3 *styles,
 		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
 		device const rm_rtdir_light *lights, device const uint *grid)
 {
@@ -116,7 +118,17 @@ rm_rta_at(constant rm_rtdir_view &v, float3 p, float3 dir, float pick, thread fl
 	if ((max(v.sun.r, max(v.sun.g, v.sun.b)) > 0.0f) &&
 		(rm_rtdir_sky_hit(ray(p, v.sun_dir.xyz, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > 0.5f))
 	{
-		sunlit = 1.0f;
+		float roof = 1.0f;
+
+		for (uint i = 0u; i < 2u; i++)
+		{
+			const float a = 6.2831853f * (turn.x + 0.5f * float(i));
+			const float z = mix(0.6f, 1.0f, fract(turn.y + 0.5f * float(i))), r = sqrt(1.0f - z * z);
+
+			roof *= 1.0f - rm_rtdir_sky_hit(ray(p, float3(r * cos(a), r * sin(a), z), 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris);
+		}
+
+		sunlit = float2(1.0f, mix(MTL_RTA_YARD, 1.0f, roof));
 	}
 
 	return sum;
@@ -145,25 +157,25 @@ rm_rta_trace(depth2d<float, access::read> depth [[texture(0)]],
 	const float3 sun = MTL_RTA_SUN * mtl_rta_phase(dot(v.sun_dir.xyz, dir)) *
 			mix(v.sun.rgb, max(v.sun.r, max(v.sun.g, v.sun.b)) * float3(1.0f, 0.86f, 0.66f), MTL_RTA_PALE);
 	const float bright = max(sun.r, max(sun.g, sun.b));
-	float mid = 0.0f, weight = 0.0f, open = 0.0f;
+	float mid = 0.0f, weight = 0.0f, open = 0.0f, room = 0.0f;
 
 	for (uint i = 0u; i < MTL_RTA_STEPS; i++)
 	{
 		const float t = mtl_rta_at(i, u, len);
 		const float part = mtl_rta_share(i, u, len) * exp(-a.sigma * t);
-		float lit = 0.0f;
-		const float3 c = part * rm_rta_at(v, v.eye.xyz + dir * t, dir, fract(w + float(i) * 0.6180340f), lit, styles, ias,
-				inst, tmat, ntris, lights, grid);
-		const float m = max(c.r, max(c.g, c.b)) + lit * bright * part;
+		float2 lit = float2(0.0f);
+		const float3 c = part * rm_rta_at(v, v.eye.xyz + dir * t, dir, fract(w + float(i) * 0.6180340f),
+				fract(float2(u, w) + float(i) * float2(0.7548777f, 0.5698403f)), lit, styles, ias, inst, tmat, ntris, lights, grid);
+		const float m = max(c.r, max(c.g, c.b)) + lit.x * bright * part;
 
-		open += lit * part;
-
+		open += lit.x * part;
+		room += lit.x * lit.y * part;
 		sum += c;
 		mid += m * t;
 		weight += m;
 	}
 
-	open = mtl_rta_open(open) * a.sigma;
+	open = mtl_rta_open(open) * a.sigma * (room / max(open, 1.0e-6f));
 	sum = sum * a.sigma + sun * open * mtl_rta_veil(bright * open);
 	out.write(float4(sum, (weight > 0.0f) ? mid / weight : 0.5f * len), px);
 }
