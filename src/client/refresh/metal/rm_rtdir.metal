@@ -343,12 +343,16 @@ rm_rtdir_dyn(constant rm_rtdir_view &v, float3 p, float3 n, float3 o, instance_a
  * The direct light at the world point p of unit normal n, in the
  * lightmap's units: of the lights in range and facing, point lights and
  * emissive faces alike (mtl_rtdir_reach, mtl_rtdir_contrib), the
- * MTL_RTDIR_MAX_RAYS strongest are the candidates (mtl_rtdir_keep);
+ * MTL_RTDIR_MAX_RAYS strongest are the candidates (mtl_rtdir_keep), by
+ * the contribution times the colour and style (mtl_rtdir_top, TASK419);
  * traced strongest first (mtl_rtdir_keep_rank, TASK188 slice 3), the first
  * MTL_RTDIR_MAX_TRACED whose shadow ray reaches the point (mtl_rtdir_walk)
  * are summed, each one's contribution times its colour and style, so an
- * occluded light takes no place; under r_rt_direct_show 3 no ray is
- * traced and the first MTL_RTDIR_MAX_TRACED are. At most
+ * occluded light takes no place; the last ones fade out and the walk ends
+ * where the candidates left cannot add what the picture shows
+ * (mtl_rtdir_weight, TASK419). Under r_rt_direct_show 3 no ray is traced
+ * and the first MTL_RTDIR_MAX_TRACED are summed; under it and the views 2
+ * and 4 to 7 every light is whole and the walk goes to its bounds. At most
  * MTL_RTDIR_MAX_RAYS rays a pixel; past the bound a pixel is capped
  * (mtl_rtdir_capped). TASK188 slice 3b adds the frame's dynamic lights
  * (rm_rtdir_dyn, their own term) and the light of an emissive face the
@@ -369,7 +373,6 @@ rm_rtdir_direct(constant rm_rtdir_view &v, float3 p, float3 n, constant packed_f
 	const float3 o = p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k);
 	mtl_rtdir_keep_t k;
 	float3 raw = float3(0.0f);
-	uint seen = 0u;
 
 	k.n = 0u;
 	k.capped = 0u;
@@ -411,13 +414,33 @@ rm_rtdir_direct(constant rm_rtdir_view &v, float3 p, float3 n, constant packed_f
 		}
 
 		t.inrange++;
-		mtl_rtdir_keep(&k, i, s);
+
+		/* TASK419: kept by the light it would be written with; one that is switched off is no candidate */
+		const float3 c = l.color.rgb * float3(styles[(uint)l.color.w & 255u]);
+
+		s *= mtl_rtdir_top(c.r, c.g, c.b);
+
+		if (s > 0.0f)
+		{
+			mtl_rtdir_keep(&k, i, s);
+		}
 	}
 
 	mtl_rtdir_keep_rank(&k);
 
-	for (uint j = 0; mtl_rtdir_walk(j, k.n, seen); j++)
+	mtl_rtdir_walk_t st = mtl_rtdir_begin();
+
+	for (uint j = 0; mtl_rtdir_walk(j, k.n, st.seen); j++)
 	{
+		/* TASK419: the last lights fade out, and none gets a ray that the picture cannot show beside the light found */
+		const float w = (v.show < 2u) ? mtl_rtdir_weight(&k, j, st.found, v.exposure) : 1.0f;
+
+		if (!(w > 0.0f))
+		{
+			st.cut = 1u;
+			break;
+		}
+
 		const rm_rtdir_light l = lights[k.i[j]];
 
 		if (v.show != 3u)
@@ -435,11 +458,14 @@ rm_rtdir_direct(constant rm_rtdir_view &v, float3 p, float3 n, constant packed_f
 			t.lit++;
 		}
 
-		seen++;
-		raw += k.s[j] * l.color.rgb * float3(styles[(uint)l.color.w & 255u]);
+		const float3 c = l.color.rgb * float3(styles[(uint)l.color.w & 255u]);
+		const float3 add = w * k.s[j] * (c / mtl_rtdir_top(c.r, c.g, c.b));
+
+		mtl_rtdir_found(&st, add.r, add.g, add.b);
+		raw += add;
 	}
 
-	t.capped = mtl_rtdir_capped(k.capped, seen);
+	t.capped = mtl_rtdir_capped(k.capped, st);
 
 	{
 		const float3 dyn = rm_rtdir_dyn(v, p, n, o, ias, inst, tmat, ntris, dl, t);
