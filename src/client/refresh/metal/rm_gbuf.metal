@@ -515,7 +515,8 @@ rm_gb_rivets(thread rm_gb_place &q, constant rm_detail &dt, texture2d<float> det
 		/* rust gathers at its foot, on the plate and on its side */
 		const float foot = mtl_clamp01(1.6f * mtl_detail_rand(own, 38) - 0.6f + (rusty ? 0.5f : bright ? -0.2f : 0.0f));
 
-		rm_gb_stain(q, dt, near * foot * (1.0f - mtl_detail_step(0.04f, 0.16f + 0.16f * foot + 0.14f * low,
+		/* the band's end never comes down to its start: above a head with little rust it would, and the step would divide by nothing */
+		rm_gb_stain(q, dt, near * foot * (1.0f - mtl_detail_step(0.04f, max(0.16f + 0.16f * foot + 0.14f * low, 0.06f),
 						abs(h.way - 1.0f) + 0.22f * fray - 0.1f * low + grit.a * (0.3f * 255.0f / 127.0f) - 0.3f * 128.0f / 127.0f)));
 
 		if (h.in > 0.0f)
