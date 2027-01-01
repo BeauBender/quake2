@@ -1,0 +1,125 @@
+/*
+ * Copyright (C) 2026 Portmanbeau Quake II contributors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or (at
+ * your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ *
+ * See the GNU General Public License for more details.
+ *
+ * =======================================================================
+ *
+ * The arithmetic of a wall's detail up close (TASK432), which the shaders
+ * (rm_gbuf.metal, rm_rtdir_detail.metal) and the unit test
+ * (tests/unit/test_rm_detail.c) share. C99 and Metal alike, as
+ * common/mtl_shader_math.h, which it needs first.
+ *
+ * =======================================================================
+ */
+
+#ifndef MTL_DETAIL_MATH_H
+#define MTL_DETAIL_MATH_H
+
+#define MTL_DETAIL_SIZE 512         /* the detail picture's side */
+#define MTL_DETAIL_DENSITY 8.0f     /* its texels for each of the wall's, at r_detail_scale 1 */
+
+/* the light of a bump over the light of the flat wall stays between these */
+#define MTL_DETAIL_RATIO_MIN 0.35f
+#define MTL_DETAIL_RATIO_MAX 1.9f
+
+/* a lightmap has no direction: its slope over its light, times this many units, is the light's slant, at most the second */
+#define MTL_DETAIL_REACH 64.0f
+#define MTL_DETAIL_SLANT 0.8f
+
+/* a byte of the pictures (0 to 1 as the sampler gives it) as a number round 0: 128 is 0 */
+static inline float
+mtl_detail_signed(float v)
+{
+	return (v * 255.0f - 128.0f) / 127.0f;
+}
+
+/* what the wall's colour is multiplied by: 1 where the picture is level, strength k */
+static inline float
+mtl_detail_color(float v, float k)
+{
+	const float f = 1.0f + 0.5f * mtl_detail_signed(v) * k;
+
+	return (f > 0.0f) ? f : 0.0f;
+}
+
+/* how much is left of a detail whose texel is 1 / texels of a pixel: all up to 1, nothing from 4 on */
+static inline float
+mtl_detail_fade(float texels)
+{
+	const float f = (4.0f - texels) / 3.0f;
+
+	return (f > 0.0f) ? ((f < 1.0f) ? f : 1.0f) : 0.0f;
+}
+
+/* the strength at a place, 0.5 to 1.5, by the height v of the same picture read far larger: it hides the repeat */
+static inline float
+mtl_detail_patch(float v)
+{
+	return 0.5f + mtl_clamp01(v);
+}
+
+/*
+ * The light of a bump over that of the flat wall, from the two cosines to
+ * the light. Exactly 1 where they are equal; a light behind the wall (flat
+ * not above 0) or a cosine that is no number changes nothing.
+ */
+static inline float
+mtl_detail_ratio(float flat_nl, float bent_nl)
+{
+	const float r = 1.0f + (bent_nl - flat_nl) / flat_nl;
+
+	if (!(flat_nl > 0.0f) || !(r > -1.0e9f))
+	{
+		return 1.0f;
+	}
+
+	return (r < MTL_DETAIL_RATIO_MIN) ? MTL_DETAIL_RATIO_MIN : (r > MTL_DETAIL_RATIO_MAX) ? MTL_DETAIL_RATIO_MAX : r;
+}
+
+/* the factor of a light's slant along the wall: len = lightmap's slope / its light, a unit */
+static inline float
+mtl_detail_slant(float len)
+{
+	const float s = len * MTL_DETAIL_REACH;
+
+	return !(s > 0.0f) ? 0.0f : (s > MTL_DETAIL_SLANT) ? MTL_DETAIL_SLANT : s;
+}
+
+/*
+ * Ray traced: one axis of a bump's tilt (the tangent, -1 to 1) in the alpha
+ * of a G-buffer attachment of 8 bits. 1 to 254 of 255, 128 level. 0 and 255
+ * are what a wall without detail has there.
+ */
+static inline float
+mtl_detail_pack(float t)
+{
+	const float v = (t > -1.0f) ? ((t < 1.0f) ? t : 1.0f) : -1.0f;
+
+	return (128.0f + MTL_FLOOR(v * 126.0f + 0.5f)) / 255.0f;
+}
+
+static inline int
+mtl_detail_packed(float a)
+{
+	const float c = a * 255.0f;
+
+	return (c > 0.5f) && (c < 254.5f);
+}
+
+static inline float
+mtl_detail_unpack(float a)
+{
+	return (MTL_FLOOR(a * 255.0f + 0.5f) - 128.0f) / 126.0f;
+}
+
+#endif
