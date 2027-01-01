@@ -68,7 +68,8 @@ mtl_mark_under(float wall, float mark, float a)
 #define MTL_MARK_SHADE_MAX 1.5f
 
 /*
- * How bright a place of a mark is, 1 where it is level: sx and sy are
+ * How much of the one light a place of a mark gets, 1 where it is level
+ * and 0 or less where it is turned away: sx and sy are
  * the slope of its depth along s and t (deeper along the axis is above
  * 0), lx and ly the way to the light along them (rm_marks.c: a unit
  * vector's two parts, the third is along the wall's normal and is held
@@ -76,18 +77,22 @@ mtl_mark_under(float wall, float mark, float a)
  * surface there has the normal (sx, sy, 1): the side of a crater towards
  * the light slopes away from it and is dark, the far side is bright. In
  * the mark's own axes, which rm_marks.c turns with it, so the light
- * stays where it is in the map however the mark is turned. Held to
- * MTL_MARK_SHADE_MIN and MTL_MARK_SHADE_MAX; it multiplies the albedo,
- * so a dark room's mark stays dark.
+ * stays where it is in the map however the mark is turned.
  */
+static inline float
+mtl_mark_lit(float sx, float sy, float lx, float ly)
+{
+	float lz = 1.0f - lx * lx - ly * ly;
+
+	lz = (lz > 0.09f) ? MTL_SQRT(lz) : 0.3f;
+	return (sx * lx + sy * ly + lz) / (lz * MTL_SQRT(sx * sx + sy * sy + 1.0f));
+}
+
+/* mtl_mark_lit held to its limits: the shade of a blaster's, a railgun's, a rocket's and a grenade's mark */
 static inline float
 mtl_mark_shade(float sx, float sy, float lx, float ly)
 {
-	float lz = 1.0f - lx * lx - ly * ly;
-	float s;
-
-	lz = (lz > 0.09f) ? MTL_SQRT(lz) : 0.3f;
-	s = (sx * lx + sy * ly + lz) / (lz * MTL_SQRT(sx * sx + sy * sy + 1.0f));
+	float s = mtl_mark_lit(sx, sy, lx, ly);
 
 	if (!(s > MTL_MARK_SHADE_MIN))
 	{
@@ -100,6 +105,34 @@ mtl_mark_shade(float sx, float sy, float lx, float ly)
 	}
 
 	return s;
+}
+
+/*
+ * TASK436, a bullet's dent in armour plate. MTL_MARK_AMBIENT of a wall's
+ * light comes from all sides and the rest from the one light, so the
+ * side of a dent that is turned away from the light keeps that share and
+ * is the darkest a dent's form gets; the side turned to it gets
+ * MTL_MARK_DENT_LIT times the one light at the most, which is 1.5 times
+ * the wall. MTL_MARK_BURNT is what the burnt edge takes away.
+ */
+#define MTL_MARK_AMBIENT 0.5f
+#define MTL_MARK_DENT_LIT 2.0f
+#define MTL_MARK_BURNT 0.45f
+
+/*
+ * What a dent's colour is multiplied by: lit is mtl_mark_lit there,
+ * burnt how much of the burnt edge it is (0 to 1) and dent how much of
+ * the dent is left (1: fresh; rm_marks_wear). The form alone is never
+ * darker than MTL_MARK_AMBIENT nor brighter than 1.5, the burnt edge in
+ * the dent's own shadow is MTL_MARK_AMBIENT * (1 - MTL_MARK_BURNT), and
+ * a dent that is worn away changes nothing.
+ */
+static inline float
+mtl_mark_dent(float lit, float burnt, float dent)
+{
+	const float l = (lit > 0.0f) ? ((lit < MTL_MARK_DENT_LIT) ? lit : MTL_MARK_DENT_LIT) : 0.0f;
+
+	return (1.0f + (1.0f - MTL_MARK_AMBIENT) * (l - 1.0f) * dent) * (1.0f - MTL_MARK_BURNT * burnt * dent);
 }
 
 /*
@@ -179,6 +212,51 @@ mtl_mark_tone(float mark, float bright, float wall, float lighter)
 
 	c = (c < most) ? c : most;
 	return (c < 1.0f) ? c : 1.0f;
+}
+
+/* how much of the paint's colour bare metal keeps */
+#define MTL_MARK_PAINT 0.35f
+
+/*
+ * One channel of a dent's bare metal (TASK436): mark is the picture's
+ * grey, wall the wall's channel and mean the mean of its three. As
+ * bright as mtl_mark_tone makes a grey wall of the wall's brightness, so
+ * held to lighter times it, and grey but for MTL_MARK_PAINT of the
+ * wall's colour: the three channels' mean is that brightness, whatever
+ * the wall's colour.
+ */
+static inline float
+mtl_mark_bare(float mark, float wall, float mean, float lighter)
+{
+	const float g = mtl_mark_tone(mark, mark, mean, lighter);
+
+	return g * (1.0f - MTL_MARK_PAINT) + g * MTL_MARK_PAINT * wall / ((mean > 1.0e-4f) ? mean : 1.0e-4f);
+}
+
+/*
+ * One channel of the wall under a dent: the wall's, bare metal by the
+ * picture's alpha a, and all of it, paint and metal, shaded by the dent's
+ * form (mtl_mark_dent). solid is mtl_mark_solid: a hole stays a hole.
+ */
+static inline float
+mtl_mark_dented(float wall, float bare, float a, float form, float solid)
+{
+	return (wall + (bare - wall) * a * solid) * (1.0f + (form - 1.0f) * solid);
+}
+
+/*
+ * How much of a dent shows at a place of its tile, fx and fy 0 to 1
+ * across it: all of it, but nothing in the outer sixteenth and less up
+ * to an eighth. A dent's fragment writes its whole square, and along the
+ * square's border a coarser level of the picture mixes the next tile in.
+ */
+static inline float
+mtl_mark_inside(float fx, float fy)
+{
+	const float ex = (fx < 0.5f) ? fx : 1.0f - fx, ey = (fy < 0.5f) ? fy : 1.0f - fy;
+	const float e = ((ex < ey) ? ex : ey) * 16.0f - 1.0f;
+
+	return (e > 0.0f) ? ((e < 1.0f) ? e : 1.0f) : 0.0f;
 }
 
 /* the texels of a mark's picture along a map unit that are kept: a wall's own picture has one */
