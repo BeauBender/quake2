@@ -35,6 +35,7 @@
 #include "header/local.h"
 #include "header/rm_gbufscene.h"
 #include "common/mtl_matrix.h"
+#include "common/mtl_bloom_math.h"
 
 /* gl1's sky state: the six images (suffix order), the rotation and the visible bounds */
 static image_t *sky_images[6];
@@ -181,11 +182,13 @@ RM_AddSkySurface(const rm_world_t *w, const msurface_t *fa)
  * world matrix moved to the view origin and turned by the sky's rotation.
  * Returns the faces that could not be drawn (no texture, no room).
  */
-int
-RM_DrawSkyBox(const rm_view_t *view)
+static int
+RM_DrawSkyBoxOf(const rm_view_t *view, float dim, int *drawn)
 {
 	float mv[16], mvp[16];
 	int i, failed = 0;
+
+	*drawn = 0;
 
 	if (!rm_sky_prepare(&skybounds, skyrotate))
 	{
@@ -260,9 +263,12 @@ RM_DrawSkyBox(const rm_view_t *view)
 		}
 
 		memset(&d, 0, sizeof(d));
-		d.kind = RM_DYN_TEX;
+		d.kind = (dim < 1.0f) ? RM_DYN_TEXC : RM_DYN_TEX;
+		d.color[0] = d.color[1] = d.color[2] = dim;
+		d.color[3] = 1.0f;
 		d.tex = image->texnum;
 		d.smp = image->sampler;
+		(*drawn)++;
 
 		if (!rm_world_fan(0, 4, idx, 6) || !rmb_draw_world_dyn(v, 4, idx, 6, &d, mvp, &view->vp, view->cull))
 		{
@@ -272,6 +278,23 @@ RM_DrawSkyBox(const rm_view_t *view)
 
 	RM_GB_WorldMotion(MTL_GB_MAT_WORLD);
 	return failed;
+}
+
+int
+RM_DrawSkyBox(const rm_view_t *view)
+{
+	int drawn;
+
+	return RM_DrawSkyBoxOf(view, 1.0f, &drawn);
+}
+
+int
+RM_GlowSkyBox(const rm_view_t *view)
+{
+	int drawn;
+
+	RM_DrawSkyBoxOf(view, MTL_GLOW_SKY, &drawn);
+	return drawn;
 }
 
 /* ---- the batch of per-frame vertices ------------------------------------------------ */

@@ -25,6 +25,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [TASK40](../runbook/TASK40.md): Observed on sky, water and cinematics
 - [TASK394](../runbook/TASK394.md): the Mac app's icon, name and version 1.0.0, its first start in full screen, the way to the presets and ray tracing, and what it says without game data
 - [TASK409](../runbook/TASK409.md): the Mac app's icon is a numeral II of two halves; how it was compared with the draft that was chosen, and why it has no picture of 32 pixels or less
+- [TASK422](../runbook/TASK422.md): a start copies the detailed models of the re-release by itself when its pak lies beside the game, and switches them on once: when it does not, what is in the way of a model, what a failure leaves, and what it costs
 - [TASK41](../runbook/TASK41.md): `gl1` references and the `soft` against `gl1` thresholds (card P3)
 - [TASK49](../runbook/TASK49.md): The `world` scenario against the software renderer
 - [TASK50](../runbook/TASK50.md): Sky, water and translucent surfaces against the software renderer
@@ -305,6 +306,7 @@ One line per card file in this directory, in no required order: git merges this 
 - [FIX548](../runbook/FIX548.md): a row of the video pages that is moved while "measure speed" runs stays where the player put it and is saved; one function for a choice of the player's, what the pages show meanwhile, and the check of who saves a value
 - [FIX549](../runbook/FIX549.md): `inc`, `dec`, `toggle`, `sizeup` and `sizedown` count from the player's own value while "measure speed" runs; the limits of a view size that waits, which other commands read a value and stay as they are, and the check of a line that reads one
 - [FIX547](../runbook/FIX547.md): "apply" on the video page saves the resolution that the player chose, also while a server has the fullscreen mode at the desktop's; the pair is decided from the player's own two values, and what a start does with a resolution under a server's fullscreen mode
+- [TASK425](../runbook/TASK425.md): `r_bloom`, the bloom of the Metal renderer, off by default: what gives light and what does not, how the sources are drawn once more, with what lies over them as black covers, the pyramid of small pictures, the limit, small things that move, where it sits in the frame and why, how it will sit with frame generation, the pictures it was judged by, the pin scenario, and what is open
 - [TASK401](../runbook/TASK401.md): the graphics presets know the Apple M1 Max: its measured rates at 3456x2234, its share of an M6's speed, a second share for Ray traced looks, and what was run on that Mac
 - [TASK404](../runbook/TASK404.md): the graphics presets know the M4 of an iPad Pro and the A17 Pro of an iPhone 15 Pro: the measured rates, why the iPhone counts as it is when warm, also after "measure speed", and why Quality there is Stock with HDR
 - [FIX543](../runbook/FIX543.md): a start from the Terminal without the game's files ends with an error that names `pak0.pak`, `baseq2`, `-datadir` and the folders searched; why the test is the renderer's own file and not `pak0.pak`

@@ -1,0 +1,498 @@
+/*
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or (at
+ * your option) any later version.
+ *
+ * =======================================================================
+ *
+ * What the scene gives the bloom on the host (TASK425): the renderer's
+ * own rm_effects.c, rm_surf.c and rm_warp.c draw a small view with one of
+ * each kind of thing, then its sources, and the back end here writes down
+ * what comes, in order: what is drawn as light, what as a cover, with
+ * which depth writes, and the jitter that is passed on. Run by
+ * tests/check-ref-metal.sh.
+ *
+ * =======================================================================
+ */
+
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+
+#include "header/local.h"
+#include "header/rm_gbufscene.h"
+#include "common/mtl_matrix.h"
+#include "common/mtl_bloom_math.h"
+
+static int checks, failures;
+
+#define CHECK(cond) \
+	do { \
+		checks++; \
+		if (!(cond)) \
+		{ \
+			failures++; \
+			printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+		} \
+	} while (0)
+
+/* ---- what was drawn, a word each ---- */
+
+static char said[1024];
+static int cover, in_glow, keep_ok = 1, begin_ok = 1;
+
+static void
+say(const char *fmt, ...)
+{
+	const size_t n = strlen(said);
+	va_list ap;
+
+	va_start(ap, fmt);
+	vsnprintf(said + n, sizeof(said) - n, fmt, ap);
+	va_end(ap);
+}
+
+/* in the sources' pass: the word and, for a cover, a dash behind it */
+static void
+draws(const char *what, int id, const char *more)
+{
+	if (in_glow)
+	{
+		say(" %s%d%s%s", what, id, more, cover ? "-" : "");
+	}
+}
+
+/* ---- the engine ---- */
+
+refimport_t ri;
+refdef_t r_newrefdef;
+image_t gltextures[MAX_GLTEXTURES];
+image_t *r_notexture = gltextures, *r_particletexture;
+int numgltextures = 32;
+byte gammatable[256];
+unsigned d_8to24table[256];
+vec3_t vup, vpn, vright, r_origin;
+float rm_sw_gamma = 1, rm_inverse_intensity_value = 0.5f;
+model_t *r_worldmodel;
+int r_viewcluster, r_viewcluster2, r_oldviewcluster, r_oldviewcluster2;
+
+static cvar_t t_zero, t_one = { .value = 1 }, t_size = { .value = 40 }, t_ents = { .value = 1 };
+cvar_t *metal_stats = &t_zero, *gl1_flashblend = &t_zero, *gl1_minlight = &t_zero, *r_modulate = &t_one,
+	*r_fixsurfsky = &t_zero, *r_lightlevel = &t_zero, *gl3_colorlight = &t_one, *r_pixel_dlights = &t_zero,
+	*gl1_dynamic = &t_zero, *gl1_overbrightbits = &t_zero, *gl_lightmap = &t_zero, *gl_zfix = &t_zero,
+	*metal_lightmap_filter = &t_zero, *r_cull = &t_zero, *r_drawentities = &t_ents, *r_drawworld = &t_one,
+	*r_farsee = &t_zero, *r_fullbright = &t_one, *r_lockpvs = &t_zero, *r_novis = &t_zero, *gl1_pointparameters = &t_one,
+	*gl1_particle_min_size = &t_one, *gl1_particle_max_size = &t_size, *gl1_particle_size = &t_size,
+	*gl1_particle_att_a = &t_one, *gl1_particle_att_b = &t_zero, *gl1_particle_att_c = &t_zero,
+	*gl1_particle_square = &t_one, *metal_particle_cap = &t_zero, *r_particle_fade = &t_zero;
+
+void Com_Printf(const char *msg, ...) { (void)msg; }
+void R_Printf(int level, const char *msg, ...) { (void)level; (void)msg; }
+float RM_Effect(const cvar_t *cv) { return cv->value; }
+void R_InitParticleTexture(void) { }
+
+/* ---- rm_main.c and the entities ---- */
+
+static float strength;
+static int alias_mode;
+static model_t doors[2];
+static rm_view_t view;
+
+float R_BloomStrength(const refdef_t *fd) { (void)fd; return strength; }
+void R_PolyBlend(void) { draws("blend", 0, ""); }
+void R_AliasPassMode(int mode) { alias_mode = mode; }
+
+void
+R_DrawEntity(const entity_t *e, int *depth_write)
+{
+	if (e->model && (e->model->type == mod_brush))
+	{
+		R_DrawBrushModel(e, e->model, &view, *depth_write);
+		return;
+	}
+
+	CHECK(!in_glow || (alias_mode == RM_ALIAS_GLOW));
+	draws("ent", (int)(e - r_newrefdef.entities), *depth_write ? "w" : "");
+
+	if (e->flags & RF_BEAM)
+	{
+		*depth_write = 1;
+	}
+}
+
+/* ---- the back end ---- */
+
+int
+rmb_glow_keep(void)
+{
+	say(" keep");
+	return keep_ok;
+}
+
+int
+rmb_glow_begin(const rm_viewport_t *vp, const float *jitter)
+{
+	CHECK(vp == &view.vp);
+	say(" begin(%g %g)", jitter[0], jitter[1]);
+	in_glow = begin_ok;
+	return begin_ok;
+}
+
+void rmb_glow_end(void) { say(" end"); in_glow = cover = 0; }
+void rmb_glow_cover(int on) { cover = on; }
+
+const float *
+RM_GB_JitterOut(void)
+{
+	static const float j[2] = { 0.25f, -0.5f };
+
+	return j;
+}
+
+int
+rmb_draw_world_dyn(const rm_wvert_t *v, unsigned nv, const unsigned *idx, unsigned long ni, const rmb_dyn_t *d,
+		const float *mvp, const rm_viewport_t *vp, int cull)
+{
+	char dim[16] = "";
+
+	(void)v; (void)nv; (void)idx; (void)ni; (void)mvp; (void)vp; (void)cull;
+
+	if (d->kind == RM_DYN_TEXC)
+	{
+		snprintf(dim, sizeof(dim), "*%g", d->color[2]);
+	}
+
+	draws((d->kind == RM_DYN_TEXC_BLEND) ? "pane" : "face", d->tex, (d->kind == RM_DYN_TEXC_BLEND) ? (d->nowrite ? "" : "w") : dim);
+	return 1;
+}
+
+int
+rmb_draw_world(int vbuf, const unsigned *idx, unsigned long count, int tex, int smp, const float *mvp,
+		const rm_viewport_t *vp, int cull)
+{
+	(void)vbuf; (void)idx; (void)count; (void)smp; (void)mvp; (void)vp; (void)cull;
+	draws("face", tex, "");
+	return 1;
+}
+
+/* the particles: each one's red as a letter, L for light, 0 for black */
+int
+rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsigned long ni, const rmb_alias_draw_t *d,
+		const float *mvp, const rm_viewport_t *vp)
+{
+	char each[32] = ":";
+	unsigned i;
+
+	(void)idx; (void)ni; (void)mvp; (void)vp;
+	CHECK(d->point && d->blend);
+
+	for (i = 0; (i < nv) && (i < 4 * 16); i += 4)
+	{
+		CHECK(v[i].color[3] == 1);
+		strcat(each, (v[i].color[0] + v[i].color[1] + v[i].color[2] > 0) ? "L" : "0");
+	}
+
+	draws("points", (int)(nv / 4), each);
+	return 1;
+}
+
+int
+rmb_draw_world_lm(int vbuf, const unsigned *idx, unsigned long count, const rmb_lm_draw_t *d, const float *mvp,
+		const rm_viewport_t *vp, int cull)
+{
+	(void)vbuf; (void)idx; (void)count; (void)mvp; (void)vp; (void)cull;
+	draws("lit", d->tex, "");
+	return 1;
+}
+
+/* ---- what this view does not need ---- */
+
+int RM_GB_Path(void) { return RM_GB_PATH_FORWARD; }
+int RM_GB_RegionView(void) { return 0; }
+int RM_GB_Raster(void) { return 0; }
+int RM_GB_Material(void) { return 0; }
+float RM_GB_PixelScale(void) { return 1; }
+void RM_GB_TargetSize(int *w, int *h) { *w = *h = 64; }
+void RM_GB_SetMaterial(int material) { (void)material; }
+void RM_GB_FlushMaterial(int material) { (void)material; }
+void RM_GB_WorldMotion(int material) { (void)material; }
+void RM_GB_EntityMotion(const entity_t *e, const float *vm, int brush, const float *w) { (void)e; (void)vm; (void)brush; (void)w; }
+void RM_GB_SkyMotion(const float *vm, const float *prev) { (void)vm; (void)prev; }
+int RM_GB_PrevView(const float **w, const float **org, float *time) { (void)w; (void)org; (void)time; return 0; }
+void rmb_gbuf_set_forward(unsigned code) { (void)code; }
+void rmb_gbuf_set_dyn_normals(const float (*n)[4], unsigned nv) { (void)n; (void)nv; }
+void rmb_draw_lights(const rm_plights_t *l) { (void)l; }
+void rmb_depth_offset(int on) { (void)on; }
+int rmb_texture_array(int slices) { (void)slices; return 1; }
+void rmb_texture_free(int id) { (void)id; }
+
+int
+rmb_texture_region(int id, int slice, int x, int y, int w, int h, const unsigned char *rgba, long stride)
+{
+	(void)id; (void)slice; (void)x; (void)y; (void)w; (void)h; (void)rgba; (void)stride;
+	return 1;
+}
+
+const byte *Mod_ClusterPVS(int cluster, const model_t *model) { (void)cluster; (void)model; return NULL; }
+struct image_s *R_FindImage(const char *name, imagetype_t type) { (void)name; (void)type; return NULL; }
+
+struct image_s *
+GetSkyImage(const char *skyname, const char *surfname, qboolean palettedtexture, findimage_t find_image)
+{
+	(void)skyname; (void)surfname; (void)palettedtexture; (void)find_image;
+	return &gltextures[3];
+}
+
+/* ---- the view: a wall, a lamp, a glass pane and a sky in the world, and the two doors' faces; each its texture's number ---- */
+
+enum { WALL, LAMP, GLASS, SKY, DOOR, DOOR_LAMP, DOOR_GLASS, PANE, PANE_GLASS, FACES };
+
+static const int face_flags[FACES] = { 0, SURF_LIGHT, SURF_TRANS33, SURF_SKY, 0, SURF_LIGHT, SURF_TRANS66, 0, SURF_TRANS33 };
+static rm_wvert_t verts[4];
+static unsigned indices[6] = { 0, 1, 2, 0, 2, 3 }, scratch[6 * FACES];
+static cplane_t plane;
+static msurface_t surfs[FACES], *marks[4];
+static mtexinfo_t infos[FACES];
+static rm_world_t world;
+static model_t worldmodel, alias[4];
+static mnode_t node;
+static mleaf_t leafs[2];
+static entity_t ents[10];
+static particle_t parts[3];
+static byte areas[32];
+
+static void
+t_setup(void)
+{
+	static const float corner[4][2] = { { -50, -50 }, { 50, -50 }, { 50, 50 }, { -50, 50 } };
+	int i;
+
+	for (i = 0; i < 256; i++)
+	{
+		gammatable[i] = i;
+		d_8to24table[i] = 0xffffffff;
+	}
+
+	plane.normal[0] = 1;
+	plane.type = PLANE_X;
+
+	for (i = 0; i < 4; i++)
+	{
+		verts[i].pos[0] = -50;
+		verts[i].pos[1] = corner[i][0];
+		verts[i].pos[2] = corner[i][1];
+		verts[i].pos[3] = 1;
+		marks[i] = &surfs[i];
+	}
+
+	for (i = 0; i < FACES; i++)
+	{
+		infos[i].flags = face_flags[i];
+		infos[i].image = &gltextures[i];
+		gltextures[i].texnum = 10 + i;
+		gltextures[i].registration_sequence = 1;
+		surfs[i].plane = &plane;
+		surfs[i].texinfo = &infos[i];
+		surfs[i].num_vertices = 4;
+		surfs[i].num_indices = 6;
+		surfs[i].lightmaptexturenum = -1;
+		memset(surfs[i].styles, 255, sizeof(surfs[i].styles));
+	}
+
+	world.verts = verts;
+	world.indices = indices;
+	world.scratch = scratch;
+	world.size.verts = 4;
+	world.size.indices = 6 * FACES;
+	worldmodel.world = &world;
+	worldmodel.surfaces = surfs;
+	worldmodel.numsurfaces = FACES;
+	worldmodel.nodes = &node;
+	node.contents = CONTENTS_NODE;
+	node.plane = &plane;
+	node.numsurfaces = 4;
+	node.children[0] = (mnode_t *)&leafs[0];
+	node.children[1] = (mnode_t *)&leafs[1];
+	leafs[0].firstmarksurface = marks;
+	leafs[0].nummarksurfaces = 4;
+	leafs[1].contents = CONTENTS_SOLID;
+	memset(areas, 255, sizeof(areas));
+	r_newrefdef.areabits = areas;
+	r_worldmodel = &worldmodel;
+
+	for (i = 0; i < 2; i++)
+	{
+		doors[i].type = mod_brush;
+		doors[i].firstmodelsurface = i ? PANE : DOOR;
+		doors[i].nummodelsurfaces = i ? 2 : 3;
+		doors[i].radius = 50;
+	}
+
+	for (i = 0; i < 4; i++)
+	{
+		alias[i].type = mod_alias;
+	}
+
+	strcpy(alias[0].name, "models/monsters/soldier/tris.md2");
+	strcpy(alias[1].name, "models/objects/explode/tris.md2");
+	strcpy(alias[2].name, "models/objects/smoke/tris.md2");
+	strcpy(alias[3].name, "models/objects/laser/tris.md2");
+
+	ents[0].model = &doors[0];
+	ents[1].model = &alias[2];
+	ents[1].flags = RF_TRANSLUCENT;   /* smoke */
+	ents[2].model = &alias[0];        /* a soldier, and the shell round one below */
+	ents[3].flags = RF_TRANSLUCENT | RF_BEAM;
+	ents[4].model = &alias[1];        /* an explosion */
+	ents[4].flags = RF_FULLBRIGHT;
+	ents[5].model = &alias[3];        /* a bolt, translucent */
+	ents[5].flags = RF_TRANSLUCENT;
+	ents[6].model = &doors[1];        /* a door of glass */
+	ents[6].flags = RF_TRANSLUCENT;
+	ents[7].flags = RF_TRANSLUCENT;   /* no model */
+	ents[8].model = &alias[0];
+	ents[8].flags = RF_TRANSLUCENT | RF_WEAPONMODEL | RF_SHELL_RED;
+	ents[9].model = &alias[0];        /* the player's gun, fullbright */
+	ents[9].flags = RF_WEAPONMODEL | RF_FULLBRIGHT;
+	r_newrefdef.entities = ents;
+
+	for (i = 0; i < 3; i++)
+	{
+		parts[i].alpha = 1;
+		parts[i].color = (i == 1) ? 4 : 0xe0;   /* a spark, a grey of smoke, a spark */
+	}
+
+	r_newrefdef.particles = parts;
+	r_newrefdef.width = r_newrefdef.height = 64;
+	r_newrefdef.vieworg[0] = r_origin[0] = 100;
+	mtl_mat_identity(view.mvp);
+	mtl_mat_identity(view.proj);
+	mtl_mat_identity(view.world);
+	view.vp.w = view.vp.h = 64;
+	view.vp.zfar = 1;
+	R_InitParticles();
+	RM_SetSky("unit", 0, vup);
+}
+
+/* a view as R_RenderViewDraw has it, and its sources; what came in said */
+static void
+t_view(int nents, int nparts)
+{
+	int i, pass, depth_write;
+
+	said[0] = 0;
+	r_newrefdef.num_entities = nents;
+	r_newrefdef.num_particles = nparts;
+	r_framecount++;
+	RM_WorldSkipsClear();
+	R_DrawWorld(&view);
+
+	for (pass = 0; pass < 2; pass++)
+	{
+		for (i = 0, depth_write = !pass; i < nents; i++)
+		{
+			if (((ents[i].flags & RF_TRANSLUCENT) != 0) == pass)
+			{
+				R_DrawEntity(&ents[i], &depth_write);
+			}
+		}
+
+		if (!pass)
+		{
+			R_GlowKeep();
+		}
+	}
+
+	R_DrawParticles(&view);
+	R_DrawAlphaSurfaces(&view);
+	R_DrawGlow(&view);
+	CHECK(!in_glow && !cover && (alias_mode == RM_ALIAS_ALL));
+}
+
+static void
+t_said(int line, const char *want)
+{
+	checks++;
+
+	if (strcmp(said, want))
+	{
+		failures++;
+		printf("FAIL %s:%d:\n  got %s\n want %s\n", __FILE__, line, said, want);
+	}
+}
+
+int
+main(void)
+{
+	static const int at[] = { LAMP, SKY, DOOR_LAMP };
+	int i;
+
+	t_setup();
+	strength = 6;
+
+	/*
+	 * the lamp, the sky darker, the door's lamp and the explosion; then in the list's order the smoke as a cover, the
+	 * beam, after which depth is written, the bolt, the glass door whole, what has no model and the shell as covers; the
+	 * particles, the grey one black; the glass of the doors and of the world, and the screen's blend. The view has
+	 * drawn all of it before in the same order.
+	 */
+	t_view(10, 3);
+	t_said(__LINE__, " keep begin(0.25 -0.5) face11 face13*0.7 face15 ent4w ent1- ent3 ent5w pane17w- ent7w- ent8w-"
+			" points3:L0L pane18w- pane16w- pane12w- blend0- end");
+	t_view(10, 3);   /* and again: the chains of the view before are gone */
+	t_said(__LINE__, " keep begin(0.25 -0.5) face11 face13*0.7 face15 ent4w ent1- ent3 ent5w pane17w- ent7w- ent8w-"
+			" points3:L0L pane18w- pane16w- pane12w- blend0- end");
+
+	/* r_drawentities 0: none of them */
+	t_ents.value = 0;
+	t_view(0, 3);
+	r_newrefdef.num_entities = 10;
+	R_GlowKeep();
+	R_DrawGlow(&view);
+	t_said(__LINE__, " keep begin(0.25 -0.5) face11 face13*0.7 points3:L0L pane12w- blend0- end"
+			" keep begin(0.25 -0.5) face11 face13*0.7 points3:L0L pane12w- blend0- end");
+	t_ents.value = 1;
+
+	/* off: not a call; no depth kept, or no pass: nothing drawn */
+	strength = 0;
+	t_view(10, 3);
+	t_said(__LINE__, "");
+	strength = 6;
+	keep_ok = 0;
+	t_view(10, 3);
+	t_said(__LINE__, " keep");
+	keep_ok = 1;
+	begin_ok = 0;
+	t_view(10, 3);
+	t_said(__LINE__, " keep begin(0.25 -0.5)");
+	begin_ok = 1;
+
+	/* no source in the view, with smoke, a soldier, glass and a grey particle in it: no pass */
+	for (i = 0; i < 3; i++)
+	{
+		infos[at[i]].flags = 0;
+	}
+
+	parts[0].color = 4;
+	t_view(3, 1);
+	t_said(__LINE__, "");
+
+	/* each kind of source alone is one */
+	for (i = 0; i < 3; i++)
+	{
+		infos[at[i]].flags = face_flags[at[i]];
+		t_view(3, 0);
+		CHECK(!strncmp(said, " keep begin", 11));
+		infos[at[i]].flags = 0;
+	}
+
+	t_view(4, 0);   /* the beam */
+	CHECK(!strncmp(said, " keep begin", 11));
+	parts[0].color = 0xe0;
+	t_view(3, 1);
+	CHECK(!strncmp(said, " keep begin", 11));
+
+	printf("rm_glow_test: %d checks, %d failed\n", checks, failures);
+	return failures != 0;
+}

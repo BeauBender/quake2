@@ -710,6 +710,7 @@ r_rt_water r_rt_water_scale|no water reflections
 r_rt_water_hits|no world-space shading
 r_rt_water_hits|r_rt_water_hits 1 refused
 r_water_ripple|r_water_ripple is off: its pipeline was not built
+r_bloom|r_bloom is off: its pipeline
 r_rt_temporal|no reflection blur pipeline
 r_rt_temporal|cannot make the reflection blur
 r_rt_temporal|rt temporal: no
@@ -3337,6 +3338,7 @@ fallback_said='3 ref_metal: the MetalFX temporal scaler from 320x240 to 640x480 
 1 ref_metal: rt water: maps/base1.bsp: no world-space shading (-1 images)
 1 ref_metal: rt water: no kernel; r_rt_water_hits 1 refused, its hits shaded as 0'"'"'s
 1 ref_metal: r_water_ripple is off: its pipeline was not built
+1 ref_metal: r_bloom is off: its pipeline rm_fragment_bloom_first was not built
 1 ref_metal: rt water: no reflection blur pipeline
 1 ref_metal: rt water: cannot make the reflection blur'"'"'s 640x480 output
 7 ref_metal: rt temporal: no sun denoise pipeline

@@ -407,6 +407,15 @@ int rmb_gbuf_size(int *w, int *h);
  * until the frame's command buffer ends.
  */
 #ifdef __OBJC__
+/*
+ * TASK425, for rmb_glow_begin and _end (rmb_encode.m): with the view's
+ * forward pass closed, opens a pass of the same kind into target, cleared,
+ * over the depth z, a copy of the view's; 0 when it cannot. The view's own
+ * attachments are not touched but for the stencil, which is cleared. _close
+ * goes back to them.
+ */
+int rmb_gbuf_glow_open(id<MTLTexture> target, id<MTLTexture> z);
+void rmb_gbuf_glow_close(void);
 id<MTLTexture> rmb_gbuf_depth(void);
 id<MTLTexture> rmb_gbuf_motion(void);
 #endif
