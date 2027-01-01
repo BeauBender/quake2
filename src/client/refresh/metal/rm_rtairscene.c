@@ -45,8 +45,8 @@ void
 RM_RTAir_Init(const rmb_caps_t *caps)
 {
 	r_rt_air = ri.Cvar_Get("r_rt_air", "1", 0);
-	r_rt_air_density = ri.Cvar_Get("r_rt_air_density", "1", 0);
-	r_rt_air_strength = ri.Cvar_Get("r_rt_air_strength", "1", 0);
+	r_rt_air_density = ri.Cvar_Get("r_rt_air_density", "1.5", 0);
+	r_rt_air_strength = ri.Cvar_Get("r_rt_air_strength", "2", CVAR_ARCHIVE);
 	r_rt_air_reach = ri.Cvar_Get("r_rt_air_reach", "1024", 0);
 	air_device = caps->raytracing != 0;
 	air_opened = air_refused = air_active = 0;
@@ -142,7 +142,7 @@ RM_RTAir_View(const rm_view_t *view)
 	}
 
 	memset(&a, 0, sizeof(a));
-	a.sigma = mtl_rta_sigma(r_rt_air_density->value);
+	a.sigma = mtl_rta_sigma(1.5f);   /* the play build alone: the slider is the strength */
 	a.strength = mtl_rta_clamp(r_rt_air_strength->value, 0.0f, MTL_RTA_STRENGTH_MAX);
 	a.reach = mtl_rta_clamp(r_rt_air_reach->value, MTL_RTA_REACH_MIN, MTL_RTA_REACH_MAX);
 

@@ -3993,10 +3993,10 @@ VideoMenu_Init(void)
 	SliderInit(&s_glow_slider, "glow", "r_bloom", 0.0f, 2.0f, 0.1f, "%.1f");
 	s_glow_slider.generic.y = (y += 10);
 	s_glow_slider.generic.statusbar = "the halo around lights; 0 is off, 1 is as it was";
-	Cvar_Get("r_rt_air_density", "1", CVAR_ARCHIVE);
-	SliderInit(&s_haze_slider, "haze", "r_rt_air_density", 0.0f, 2.0f, 0.1f, "%.1f");
+	Cvar_Get("r_rt_air_strength", "2", CVAR_ARCHIVE);
+	SliderInit(&s_haze_slider, "haze", "r_rt_air_strength", 0.0f, 6.0f, 0.25f, "%.2f");
 	s_haze_slider.generic.y = (y += 10);
-	s_haze_slider.generic.statusbar = "how thick the air is; 0 is clear, 1 is as it was";
+	s_haze_slider.generic.statusbar = "how bright the light in the air is; 0 is none";
 	SliderInit(&s_fov_slider, "field of view", "fov", 60, 120, 1, "%.0f");
 	s_fov_slider.generic.y = (y += 10);
 	s_fov_slider.generic.statusbar = "how wide the view is, in degrees";
