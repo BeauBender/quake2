@@ -55,6 +55,18 @@
 # would block the scheduler in open(2), and a link would be written through.
 # GATE_TIMES is not passed on to the checks.
 #
+# GATE_DRAWS and GATE_ASK (TASK413; scripts/test.sh sets both) name the checks
+# that start a program which uses the graphics chip, and the program that asks
+# that chip for one result (rt_question, lib/rt-device.sh). It is asked again
+# as soon as one of those checks has failed, for whatever reason, before
+# another check starts, and each time one has run for gate_ask_polls polls more:
+# a check that hangs in the graphics has no end of its own. No answer in time
+# ends every check, as a signal does, after the log of each check seen to have
+# failed before the question is printed; the status is then 3, and nothing else
+# here gives that. Any other end of the question changes nothing. Neither is
+# passed on to the checks, and with no GATE_ASK (scripts/ci-checks.sh,
+# scripts/lane-checks.sh) nothing is asked.
+#
 # Every check runs under a process supervisor of its own (lib/supervise.c in
 # this script's directory, TASK218; TASK221): the supervisor starts it as the
 # leader of a new process group, with every signal at its default, and owns
@@ -71,6 +83,9 @@ me=gate
 # the seconds from SIGTERM to SIGKILL, so that a check's own cleanup trap
 # can finish on a loaded host
 gate_grace=10
+# the polls (gate_reap, 0.2 s and a little more each) of a check of GATE_DRAWS
+# from one question to the next: five minutes or somewhat more
+gate_ask_polls=1500
 # A standard error that is closed (scripts/ci-checks.sh execs this as it was
 # started) becomes /dev/null first, so that a line this script writes there
 # cannot fail under set -e: an error before any check starts keeps its
@@ -150,6 +165,7 @@ gate_start() {
 	_grun="$_grun $1:$_gsp:$_gs0"
 	_gss=
 	_gnr=$((_gnr + 1))
+	! gate_in "$_gdraws" "${_gsc##*/}" || _gdraw="$_gdraw $1"
 }
 
 # gate_last: _glast, the pid of the last background job ($!), empty before
@@ -158,6 +174,26 @@ gate_last() {
 	set +u
 	_glast=$!
 	set -u
+}
+
+# gate_ask [<why>]: asks the graphics chip again (GATE_ASK). With no answer in
+# its time the run ends here, and gate_cleanup ends every check; each check seen
+# to have failed before the question, and not printed yet since one before it
+# still runs, is printed first. One that fails while the question is out is not:
+# nothing reaps then. A signal ends the wait at once; only the look at this
+# script's parent waits for it.
+gate_ask() {
+	_gpolls=0
+	_gaq=0
+	rt_question "$_gask" "$_gd/ask" || _gaq=$?
+	[ "$_gaq" -eq 2 ] || return 0
+	_gai=$_gnext _gan=$_gn
+	while [ "$_gai" -le "$_gan" ]; do
+		! grep -qv '^0 ' "$_gd/$_gai.end" 2> /dev/null || { _gnext=$_gai _gn=$_gai; gate_flush; }
+		_gai=$((_gai + 1))
+	done
+	echo "$me: ${1:-}the graphics chip gives no answer; ending every check"
+	exit 3
 }
 
 # gate_reap: waits until at least one running check's supervisor has ended
@@ -172,7 +208,7 @@ gate_reap() {
 			echo "$me: the process that started this run (pid $_gparent) is gone; ending every check" >&2 || :
 			exit 1
 		fi
-		_grk= _grd=0
+		_grk= _grd=0 _grw= _grl=
 		for _grp in $_grun; do
 			_grk_i=${_grp%%:*}
 			_grr=${_grp#*:}
@@ -180,6 +216,7 @@ gate_reap() {
 			_grt0=${_grr#*:}
 			if bench_pid_alive "$_grpid"; then
 				_grk="$_grk $_grp"
+				! gate_in "$_gdraw" "$_grk_i" || _grl=1
 				continue
 			fi
 			_grst=0
@@ -187,13 +224,18 @@ gate_reap() {
 			gate_drop "$_grp"
 			printf '%s %s\n' "$_grst" "$(($(date +%s) - _grt0))" > "$_gd/$_grk_i.end"
 			_grd=$((_grd + 1))
+			[ "$_grst" -eq 0 ] || ! gate_in "$_gdraw" "$_grk_i" ||
+				_grw="$(sed 's|.*/||' "$_gd/$_grk_i.path") failed (status $_grst), and "
 		done
 		_grun=$_grk
 		_gnr=$((_gnr - _grd))
 		if [ "$_grd" -gt 0 ]; then
 			gate_flush
+			[ -z "$_grw" ] || gate_ask "$_grw"
 			return 0
 		fi
+		[ -z "$_grl" ] || _gpolls=$((_gpolls + 1))
+		[ "$_gpolls" -lt "$gate_ask_polls" ] || gate_ask
 		sleep 0.2 2> /dev/null || sleep 1
 	done
 }
@@ -273,9 +315,10 @@ gate_end() {
 
 # gate_cleanup: on the way out (a signal, an error, the parent gone), ends
 # every check still running and everything it started (gate_end on each
-# check's supervisor, and on the one a signal kept from _grun); then removes
-# the logs
+# check's supervisor, and on the one a signal kept from _grun), and the question
+# to the graphics chip, if one is out; then removes the logs
 gate_cleanup() {
+	sv_term
 	_gcg=
 	for _gcp in $_grun; do
 		_gcr=${_gcp#*:}
@@ -287,6 +330,7 @@ gate_cleanup() {
 	fi
 	# shellcheck disable=SC2086 # a list of process groups
 	[ -z "$_gcg" ] || gate_end $_gcg
+	sv_wait || :
 	rm -rf "${_gd:?}"
 }
 
@@ -305,6 +349,14 @@ gate_run_checks() {
 	unset GATE_QUICK
 	_gtimes=${GATE_TIMES:-}
 	unset GATE_TIMES
+	_gask=${GATE_ASK:-} _gdraws= _gdraw= _gpolls=0
+	if [ -n "$_gask" ]; then
+		_gdraws=${GATE_DRAWS:-}
+		# shellcheck source=lib/rt-device.sh
+		. "$gate_lib/rt-device.sh"
+		SV_BIN=$gate_sv
+	fi
+	unset GATE_ASK GATE_DRAWS
 	if [ -n "$_gtimes" ] && { [ -L "$_gtimes" ] || [ ! -f "$_gtimes" ]; }; then _gtimes=; fi
 	_gj=$(gate_jobs)
 	case $_gj in *[!0-9]* | 0*)
