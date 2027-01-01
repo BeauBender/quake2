@@ -31,6 +31,7 @@
 #define MARK_FACE_COS 0.98f     /* a face within about 11 degrees of the hit's normal */
 #define MARK_FACE_DIST 1.5f     /* and no farther from the hit */
 #define MARK_POLY 64            /* the most vertices of a face */
+#define MARK_CUT (MARK_POLY + 8) /* the most points while a face is cut */
 
 /* one finite number that is all of s */
 static int
@@ -228,7 +229,9 @@ typedef struct
 	float st[2];
 } mark_pt_t;
 
-/* Sutherland and Hodgman's cut of the convex in (n points) by sign * st[axis] <= 1: the points left, in out */
+/* Sutherland and Hodgman's cut of in (n points) by sign * st[axis] <= 1: the points left, in out. It adds one point at most to
+   a convex face; one of a map file that is not convex crosses the line more often, and one that would not fit in
+   MARK_CUT points is refused whole: 0 */
 static int
 mark_cut(const mark_pt_t *in, int n, int axis, float sign, mark_pt_t *out)
 {
@@ -238,6 +241,11 @@ mark_cut(const mark_pt_t *in, int n, int axis, float sign, mark_pt_t *out)
 	{
 		const mark_pt_t *a = &in[i], *b = &in[(i + 1) % n];
 		const float da = sign * a->st[axis] - 1.0f, db = sign * b->st[axis] - 1.0f;
+
+		if (c > MARK_CUT - 2)   /* an edge gives two points at most */
+		{
+			return 0;
+		}
 
 		if (da <= 0.0f)
 		{
@@ -267,7 +275,7 @@ int
 rm_mark_clip(const rm_mark_hit_t *hit, float angle, const float *poly, int stride, int n, const float *fnormal,
 		rm_mark_t *m)
 {
-	mark_pt_t a[MARK_POLY + 8], b[MARK_POLY + 8];
+	mark_pt_t a[MARK_CUT], b[MARK_CUT];
 	float right[3], up[3], radius;
 	int i, k, c, nv, tile;
 

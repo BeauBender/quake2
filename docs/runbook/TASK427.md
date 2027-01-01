@@ -58,6 +58,10 @@ albedo. Both looks get the marks from this one pass.
 and checks every vertex). A face round a corner faces another way and takes nothing. The triangles lie 0.1 units in
 front of the face, with a depth bias towards the eye.
 
+**A face that is not convex.** No check of a map file asks for a convex face, and a cut of one can make three points of two. The
+cut stops before its buffer's end and the face takes no mark (`rm_marks_clip_of_a_zigzag_stays_in_its_buffers`, all four sides,
+faces of 46 to 64 corners).
+
 **Count and fading.** The ring holds 512 marks of at most 16 triangles each. A mark stays 120 seconds and fades in the
 last 15. When the ring is nearly full the oldest 96 fade by their rank, so the mark the next shot replaces already shows
 nothing. A new level, a loaded game (it loads the level again), a renderer restart and a demo that starts over empty the
@@ -128,7 +132,7 @@ Nothing is timed here; the card moved the cost to #1805.
 
 Two runs in a window of 1280 by 720 in `base1`, *Enhanced* and *Ray traced*: the player stands before a wall of
 `e1u1/metal2_1` (starts added to the map's entities, no monsters), each weapon fires, the frame is taken, `r_marks` is set to
-0 (the marks are kept and not drawn), and the frame is taken again from the same place. The first run led to the repair of two
+0 (which also forgets the marks), and the frame is taken again from the same place. The first run led to the repair of two
 marks: the blaster's was still an even black blob, and the middle of the rocket's a pale shape with straight sides. The second
 run has the marks as they are here. The pictures are kept outside the repository. Looked at, off beside on at 1:1:
 

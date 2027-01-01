@@ -208,6 +208,43 @@ TEST(rm_marks_clip_never_over_an_edge)
 	T_CHECK(none > 0 && whole > 0 && cut > 0);
 }
 
+/* a map file can hold a face that is not convex: its corners cross a side of the mark by turns, and a cut makes up to
+   three points of two (ASAN=1 names a write past the cutter's buffers; without it the stack's guard ends the test) */
+TEST(rm_marks_clip_of_a_zigzag_stays_in_its_buffers)
+{
+	const rm_mark_hit_t h = t_hit(RM_MARK_ROCKET, 0, 0, 0);
+	const float rad = rm_mark_radius(h.kind) * h.scale;
+	float face[64][3], r[3], u[3];
+	int n, side, i, k;
+
+	rm_mark_basis(h.normal, 0.3f, r, u);
+
+	for (n = 46; n <= 64; n++)
+	{
+		for (side = 0; side < 4; side++)
+		{
+			rm_mark_t m, was;
+
+			for (i = 0; i < n; i++)
+			{
+				const float over = ((side & 1) ? -1.0f : 1.0f) * ((i & 1) ? 1.1f : 0.9f);
+				const float along = -0.8f + 1.6f * (float)i / (float)n;
+				const float s = (side & 2) ? along : over, w = (side & 2) ? over : along;
+
+				for (k = 0; k < 3; k++)
+				{
+					face[i][k] = (s * r[k] + w * u[k]) * rad;
+				}
+			}
+
+			memset(&m, 0, sizeof(m));
+			was = m;
+			T_CHECK(rm_mark_clip(&h, 0.3f, &face[0][0], 3, n, up, &m) == 0);
+			T_CHECK(!memcmp(&m, &was, sizeof(m)));
+		}
+	}
+}
+
 TEST(rm_marks_clip_refusals)
 {
 	const rm_mark_hit_t h = t_hit(RM_MARK_ROCKET, 50, 50, 0), far = t_hit(RM_MARK_BULLET, 500, 50, 0);
