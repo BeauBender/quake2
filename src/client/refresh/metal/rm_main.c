@@ -841,6 +841,7 @@ RI_Init(void)
 	rtcaps.raytracing = rm_rtg_traces(&rm_rtg);   /* the scenes trace only where the gate has a path (TASK60) */
 	RM_RT_Init(&rtcaps); /* the r_rt_* cvars (TASK53); builds nothing */
 	RM_GB_Init();        /* the G-buffer's development cvars (TASK54) */
+	RM_Detail_Init();    /* r_detail and its strengths (TASK432); makes nothing */
 	RM_Marks_Init();     /* r_marks and the command r_mark (TASK427) */
 	RM_FX_Init(&caps);   /* the MetalFX cvars and what the device supports (TASK111); makes no scaler */
 	RM_RTG_Init();       /* the effect switches read 0 where there is no ray tracing (TASK60) */
@@ -876,6 +877,7 @@ RI_Shutdown(void)
 	RM_Marks_Shutdown();   /* r_mark and the marks' picture (TASK427) */
 	Mod_FreeAll();
 	RM_ShutdownDraw();
+	RM_Detail_Shutdown();
 	R_ShutdownImages();
 	RI_ShutdownContext();
 	RM_Close();
@@ -1401,15 +1403,20 @@ _Static_assert((MTL_GLOW_SURF_LIGHT == SURF_LIGHT) && (MTL_GLOW_SURF_SKY == SURF
 _Static_assert((MTL_GLOW_RF_WEAPON == RF_WEAPONMODEL) && (MTL_GLOW_RF_FULLBRIGHT == RF_FULLBRIGHT) &&
 	(MTL_GLOW_RF_DEPTHHACK == RF_DEPTHHACK) && (MTL_GLOW_RF_BEAM == RF_BEAM), "the bloom's entity flags");
 
+int
+R_BloomLook(void)
+{
+	return mtl_bloom_look(rm_presentation == RM_PRES_ENHANCED, rm_presentation == RM_PRES_RTPRIMARY,
+			rm_presentation == RM_PRES_RETRO, rm_rtfx_wanted());
+}
+
 /* the bloom's strength for the view fd, 0 without it (TASK425; R_Bloom has the rule's words) */
 float
 R_BloomStrength(const refdef_t *fd)
 {
 	const float value = RM_Effect(r_bloom);
-	const int look = mtl_bloom_look(rm_presentation == RM_PRES_ENHANCED, rm_presentation == RM_PRES_RTPRIMARY,
-			rm_presentation == RM_PRES_RETRO, rm_rtfx_wanted());
 
-	return mtl_bloom_runs(value, look, (fd->rdflags & RDF_NOWORLDMODEL) != 0,
+	return mtl_bloom_runs(value, R_BloomLook(), (fd->rdflags & RDF_NOWORLDMODEL) != 0,
 			rm_rtfx_show_asked() || RM_GB_Show()) ? mtl_bloom_strength(value) : 0.0f;
 }
 
