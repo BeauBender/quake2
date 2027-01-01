@@ -37,7 +37,19 @@
 #define rm_entity_count md5load_entity_count
 #define rm_alias_skin md5load_alias_skin
 #define rm_alias_lerp_setup md5load_alias_lerp_setup
+/* the shipped lists hold the game's files, which are not here: l_listed has lists of the files made below */
+#define rm_md5_listed l_listed
 #include "../../src/client/refresh/metal/rm_md5.c"
+#undef rm_md5_listed
+int rm_md5_listed(const rm_md5_file_t *list, const char *model, long size, unsigned long long sum);
+
+static rm_md5_file_t l_stock[3], l_rerelease[3];
+
+int
+l_listed(const rm_md5_file_t *list, const char *model, long size, unsigned long long sum)
+{
+	return rm_md5_listed((list == rm_md5_stock) ? l_stock : l_rerelease, model, size, sum);
+}
 
 /* ---- the engine ---- */
 
@@ -53,13 +65,13 @@ l_load(const char *name, void **buf)
 {
 	const char *text = NULL;
 
-	if (!strcmp(name, "models/monsters/infantry/md5/tris.md5mesh") ||
+	if (!strcasecmp(name, "models/monsters/infantry/md5/tris.md5mesh") ||
 		!strcmp(name, "models/monsters/tank/md5/tris.md5mesh") ||
 		!strcmp(name, "models/monsters/soldier/md5/tris.md5mesh"))
 	{
 		text = l_mesh;
 	}
-	else if (!strcmp(name, "models/monsters/infantry/md5/tris.md5anim") ||
+	else if (!strcasecmp(name, "models/monsters/infantry/md5/tris.md5anim") ||
 			 !strcmp(name, "models/monsters/tank/md5/tris.md5anim") ||
 			 !strcmp(name, "models/monsters/soldier/md5/tris.md5anim"))
 	{
@@ -342,6 +354,9 @@ l_vertex(int f, int mesh, int k, float *p)
 	p[2] = (mesh ? 20 + n % 4 : 0) + l_weights[mesh][k][2] * size[mesh] + shift[2];
 }
 
+/* whether one byte, which says nothing to the loader, is another: of the MD2, the mesh and the animation */
+static int l_change[3];
+
 /* the MD2: each frame the two ends of the box of what it should look like */
 static struct
 {
@@ -353,7 +368,7 @@ static struct
 		char name[16];
 		dtrivertx_t v[2];
 	} f[L_MD2];
-} l_md2;
+} l_md2, l_file;    /* the model as it was loaded, and the bytes of its file */
 
 static model_t l_mod;
 static cvar_t l_on;
@@ -417,13 +432,18 @@ l_open(const char *name, int md2_frames)
 		snprintf(l_md2.f[f].name, sizeof(l_md2.f[f].name), "f%d", f);
 	}
 
+	l_md2.f[9].name[15] = (char)l_change[0];
+	l_mesh[strlen(l_mesh) - 1] = l_change[1] ? ' ' : '\n';
+	l_anim[strlen(l_anim) - 1] = l_change[2] ? ' ' : '\n';
 	strcpy(l_md2.f[184].name, "attak101");
 	strcpy(l_md2.f[198].name, "attak115");
+	l_file = l_md2;
+	l_md2.f[8].name[15] = 1;    /* a loader may change what it read */
 	memset(&l_mod, 0, sizeof(l_mod));
 	Q_strlcpy(l_mod.name, name, sizeof(l_mod.name));
 	l_mod.type = mod_alias;
 	l_mod.extradata = &l_md2;
-	RM_MD5_Load(&l_mod);
+	RM_MD5_Load(&l_mod, &l_file, (int)sizeof(l_file));
 }
 
 static void
@@ -535,7 +555,7 @@ TEST(rm_md5load_cache_holds_the_placed_frames)
 	/* two MD2 frames of one animation frame, as the launchers have, in two places */
 	RM_MD5_Free(l_mod.md5);
 	l_mod.md5 = NULL;
-	RM_MD5_Load(&l_mod);
+	RM_MD5_Load(&l_mod, &l_file, (int)sizeof(l_file));
 	T_CHECK(l_mod.md5 != NULL);
 
 	if (l_mod.md5)
@@ -654,6 +674,74 @@ TEST(rm_md5load_old_import_line)
 	T_EQ_INT(l_count("tris.md5scale: no joint 'leg'"), 1);
 	T_EQ_INT(l_count("\n"), 1);
 	T_EQ_INT(s_toldscale, 0);
+}
+
+/*
+ * Whose model is drawn (FIX575). An MD2 of the original game or a pack is
+ * drawn from the re-release's MD5, and any MD2 from an MD5 that is not the
+ * re-release's. Every other MD2 is drawn itself, with the one line that
+ * says why: its frames, its skin and its size are the game's, and one byte
+ * is not. The MD2 is the file's bytes, not the model that was made of them.
+ */
+TEST(rm_md5load_own_models_are_drawn)
+{
+	static const char infantry[] = "models/monsters/infantry/tris.md2", soldier[] = "models/monsters/soldier/tris.md2";
+	static const struct
+	{
+		const char *what, *model;
+		int md2, mesh, anim;    /* the byte of each that somebody changed, 0 for none */
+		int drawn;
+	} c[] = {
+		{ "the game's", infantry, 0, 0, 0, 1 },
+		{ "the game's, asked for in capitals", "models/monsters/INFANTRY/tris.md2", 0, 0, 0, 1 },
+		{ "a mod's MD2", infantry, 1, 0, 0, 0 },
+		{ "a mod's MD2 with an md5 folder of its own", infantry, 1, 1, 1, 1 },
+		{ "a mod's MD2 with a mesh of its own", infantry, 1, 1, 0, 1 },
+		{ "a mod's MD2 with an animation of its own", infantry, 1, 0, 1, 1 },
+		{ "the game's MD2 with a mod's md5 folder", infantry, 0, 1, 1, 1 },
+		{ "the game's MD2 under another model's name", soldier, 0, 0, 0, 0 }
+	};
+	size_t i;
+
+	s_toldscale = 1;
+	l_scalefile = NULL;
+	l_noskin = 0;
+
+	for (i = 0; i < sizeof(c) / sizeof(c[0]); i++)
+	{
+		/* the files once, for the lists, then with their changes */
+		l_change[0] = l_change[1] = l_change[2] = 0;
+		memset(l_stock, 0, sizeof(l_stock));
+		memset(l_rerelease, 0, sizeof(l_rerelease));
+		l_open(infantry, L_MD2);
+		l_close();
+		l_stock[0].model = infantry;
+		l_stock[0].size = sizeof(l_file);
+		l_stock[0].sum = rm_md5_sum(RM_MD5_SUM, &l_file, sizeof(l_file));
+		l_rerelease[0].model = infantry;
+		l_rerelease[1].model = soldier;
+		l_rerelease[0].size = l_rerelease[1].size = (long)(strlen(l_mesh) + strlen(l_anim));
+		l_rerelease[0].sum = l_rerelease[1].sum =
+			rm_md5_sum(rm_md5_sum(RM_MD5_SUM, l_mesh, (long)strlen(l_mesh)), l_anim, (long)strlen(l_anim));
+		l_change[0] = c[i].md2;
+		l_change[1] = c[i].mesh;
+		l_change[2] = c[i].anim;
+		l_open(c[i].model, L_MD2);
+
+		if ((l_mod.md5 != NULL) != c[i].drawn)
+		{
+			t_fail(__FILE__, __LINE__, "%s: %s", c[i].what, l_lines);
+		}
+
+		T_EQ_INT(l_count("\n"), 1);
+		T_EQ_INT(l_count("MD5 loaded"), c[i].drawn);
+		T_EQ_INT(l_count(": drawn as MD2: not a model of the original game"), !c[i].drawn);
+		l_close();
+	}
+
+	l_change[0] = l_change[1] = l_change[2] = 0;
+	memset(l_stock, 0, sizeof(l_stock));
+	memset(l_rerelease, 0, sizeof(l_rerelease));
 }
 
 #define L_TANK "models/monsters/tank/md5/"
