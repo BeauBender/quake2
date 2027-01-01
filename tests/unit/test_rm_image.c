@@ -57,6 +57,15 @@
 
 #include "../../src/client/refresh/metal/rm_image.c"
 
+/* TASK437: rm_skin.c's, which rm_image.c calls; no picture here has detail */
+void RM_Skin_Seen(const char *name, imagetype_t type, const byte *pic, int w, int h, int bits)
+{
+	(void)name, (void)type, (void)pic, (void)w, (void)h, (void)bits;
+}
+
+void RM_Skin_Upload(image_t *image) { (void)image; }
+void RM_Skin_Keep(image_t *image) { (void)image; }
+
 cvar_t *gl_anisotropic, *r_2D_unfiltered, *gl_nolerp_list, *r_lerp_list;
 static cvar_t t_aniso;
 static int t_level, t_mode = RM_PRES_STOCK;

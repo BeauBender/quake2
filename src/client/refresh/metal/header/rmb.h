@@ -2449,7 +2449,13 @@ typedef struct
 	int stencil;            /* depth writes and gl1's stencil shadow test (RMB_DS_STENCIL_SHADOW, N8) */
 	int point;              /* untextured: the quads of gl1's GL_POINTS (rm_point_quads), blended, the particle pipeline (N9) */
 	int glow;               /* textured: added to what is there by the texel's alpha, no depth writes, drawn a little nearer (TASK424) */
+	/* TASK437: a skin with detail (rm_skin.c), 0 for none: the textures of its darkest and lightest colours, and rm_skin_u */
+	int skin_lo, skin_hi;
+	float skin[12];         /* to the light and to the eye from the model's origin, in its own space; the strength, three unused */
 } rmb_alias_draw_t;
+
+/* TASK437: the alias draw that comes next, for the pipelines of a skin with detail (rmb_gbuf.m) */
+void rmb_gbuf_set_skin(const rmb_alias_draw_t *d);
 
 /*
  * Draws one alias entity (or, from N8, one sprite, beam, null model,

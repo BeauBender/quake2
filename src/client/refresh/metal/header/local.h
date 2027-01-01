@@ -156,6 +156,7 @@ typedef struct image_s
 	int scrapnum;                       /* the atlas index of a scrap image, its texture looked up at each draw */
 	qboolean has_alpha;
 	float mean[3];                      /* TASK56: a sky image's mean colour as uploaded, 0 to 1 a channel (rm_rtsun_mean); 0 for the rest */
+	struct image_s *detail[2];          /* TASK437: a skin with detail: its darkest and lightest colours (rm_skin.c); NULL for the rest */
 } image_t;
 
 /* the lightmap block of gl1 (BLOCK_WIDTH, BLOCK_HEIGHT), which the lightmap coordinates are relative to */

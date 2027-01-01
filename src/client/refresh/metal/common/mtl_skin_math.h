@@ -44,6 +44,9 @@
 #define MTL_SKIN_GRAIN_FINE 9.0f
 #define MTL_SKIN_GRAIN_COARSE 3.0f
 #define MTL_SKIN_GRAIN_PIXELS 2.5f
+/* the height of the painting's relief from black to white, in texels, and how much a grain's height changes the colour */
+#define MTL_SKIN_RELIEF 1.5f
+#define MTL_SKIN_GRAIN_COLOUR 1.2f
 
 /* x between 0 and 1; not a number is 0 */
 static inline float
@@ -123,7 +126,7 @@ mtl_skin_fade(float px, float grains)
 	return mtl_skin_smooth(MTL_SKIN_GRAIN_PIXELS, 2.0f * MTL_SKIN_GRAIN_PIXELS, px / grains);
 }
 
-/* the grain's height at a place in texels, -0.5 to 0.5: fine on bare metal, coarse on the rest; px is a texel's width in pixels */
+/* the grain's height at a place, both in texels, about -0.1 to 0.1: fine on bare metal, coarse on the rest; px is a texel's width in pixels */
 static inline float
 mtl_skin_grain(float x, float y, float metal, float px)
 {
@@ -131,7 +134,7 @@ mtl_skin_grain(float x, float y, float metal, float px)
 	const float coarse = mtl_skin_noise(x * MTL_SKIN_GRAIN_COARSE + 57.0f, y * MTL_SKIN_GRAIN_COARSE + 113.0f) *
 		mtl_skin_fade(px, MTL_SKIN_GRAIN_COARSE);
 
-	return coarse * (1.0f - 0.6f * metal) + fine * (0.35f + 0.65f * metal);
+	return 0.2f * coarse * (1.0f - 0.6f * metal) + 0.07f * fine * (0.35f + 0.65f * metal);
 }
 
 /* what a slope makes of a texel: the light on the tilted place (lit) over that on the smooth one (flat), each 0 to 1 */
@@ -158,6 +161,16 @@ mtl_skin_shine(float ndh, float metal, float strength)
 }
 
 #ifdef __METAL_VERSION__
+/* rmb_alias_draw_t's skin */
+struct rm_skin_u
+{
+	float4 light;       /* to the light, in the model's space, unit length */
+	float4 eye;         /* to the eye from the model's origin, in the model's space */
+	float4 k;           /* x: r_skin_detail, at most MTL_SKIN_MAX */
+};
+
+static_assert(sizeof(rm_skin_u) == 48, "rmb_alias_draw_t's skin, 48 bytes");
+
 /* the colour c between its neighbours' darkest and lightest, with the border between the two redrawn (mtl_skin_step) */
 static float3
 rm_skin_colour(float3 c, float3 lo, float3 hi, float strength)

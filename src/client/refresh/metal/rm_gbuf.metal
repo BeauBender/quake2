@@ -52,12 +52,14 @@ using namespace metal;
 #include "common/mtl_gbuf_math.h"
 #include "common/mtl_rtp_math.h"   /* FIX219: the G-buffer depth and normal tests (mtl_rtp_below1, mtl_rtp_above_half) */
 #include "common/mtl_iq_math.h"    /* TASK110 slice 3a: the region and linear depth views */
+#include "common/mtl_skin_math.h"  /* TASK437: a skin's detail up close */
 
 /* 0 the texel alone, 1 the texel and the lightmap, 2 the vertex colour times the texel, 3 the vertex colour alone */
 constant int rm_gb_kind [[function_constant(2)]];
 constant bool rm_gb_normals [[function_constant(3)]];   /* the world's per-vertex normals at buffer 2 */
 constant bool rm_gb_atest [[function_constant(4)]];     /* gl1's alpha test, GL_GREATER 0.666 */
 constant bool rm_gb_surf [[function_constant(5)]];      /* TASK131: the surface attachment at colour 5 (the raster while the shadows trace) */
+constant bool rm_gb_skin [[function_constant(7)]];      /* TASK437: an alias model whose skin has detail (rm_skin.c) */
 constant bool rm_gb_lit = (rm_gb_kind == 4);     /* 1 with the dynamic lights for each pixel (TASK382), the motion path alone */
 constant bool rm_gb_lm = (rm_gb_kind == 1) || rm_gb_lit;
 constant bool rm_gb_tex = (rm_gb_kind != 3);
@@ -145,6 +147,8 @@ struct rm_varying_gb
 	float4 prev;        /* the previous frame's */
 	float3 normal;      /* world space */
 	uint surf [[flat, function_constant(rm_gb_surf)]];   /* the surface attachment's value (mtl_rts_gb_value) */
+	float3 mpos [[function_constant(rm_gb_skin)]];       /* TASK437: the place and the normal in the model's space */
+	float3 mnrm [[function_constant(rm_gb_skin)]];
 };
 
 static mtl_rgba_t
@@ -257,6 +261,12 @@ rm_vertex_alias_gb(uint vid [[vertex_id]],
 	out.prev = m.prev * x[vid].prev;
 	out.normal = (m.nrm * float4(x[vid].normal.xyz, 0.0f)).xyz;
 
+	if (rm_gb_skin)
+	{
+		out.mpos = v[vid].pos.xyz;
+		out.mnrm = x[vid].normal.xyz;
+	}
+
 	/* an alias model names no surface */
 	if (rm_gb_surf)
 	{
@@ -264,6 +274,60 @@ rm_vertex_alias_gb(uint vid [[vertex_id]],
 	}
 
 	return out;
+}
+
+/* TASK437: the alpha of t at uv, the relief's height, smoothed over four by four texels (a cubic B-spline in four taps) */
+static float
+rm_skin_height(texture2d<float> t, sampler s, float2 uv, float2 size)
+{
+	const float2 p = uv * size - 0.5f, i = floor(p), f = p - i;
+	const float2 w0 = (1.0f - f) * (1.0f - f) * (1.0f - f) / 6.0f, w1 = (4.0f - 6.0f * f * f + 3.0f * f * f * f) / 6.0f;
+	const float2 w3 = f * f * f / 6.0f, g0 = w0 + w1, g1 = 1.0f - g0;
+	const float2 h0 = (i - 0.5f + w1 / g0) / size, h1 = (i + 1.5f + w3 / g1) / size;
+
+	return g0.y * (g0.x * t.sample(s, h0).a + g1.x * t.sample(s, float2(h1.x, h0.y)).a) +
+		g1.y * (g0.x * t.sample(s, float2(h0.x, h1.y)).a + g1.x * t.sample(s, h1).a);
+}
+
+/*
+ * TASK437: the texel c of a skin with detail (common/mtl_skin_math.h): its
+ * borders redrawn, the grain of its material, and what the slopes of the
+ * relief and of the grain make of it under the light from sk.light, with
+ * bare metal's highlight. The slopes tilt the model's own normal by the
+ * change of the height from pixel to pixel; the normal attachment keeps the
+ * smooth one.
+ */
+static float3
+rm_skin_texel(float3 c, rm_varying_gb in, constant rm_skin_u &sk, texture2d<float> lo, texture2d<float> hi, sampler smp)
+{
+	const float2 size = float2(float(hi.get_width()), float(hi.get_height())), p = in.uv * size;
+	const float2 px = dfdx(p), py = dfdy(p);
+	const float texel = 1.0f / max(max(length(px), length(py)), 1.0e-4f);   /* a texel's width in pixels */
+	const float3 dx = dfdx(in.mpos), dy = dfdy(in.mpos);
+	const float nl = length(in.mnrm);
+
+	c = rm_skin_colour(c, lo.sample(smp, in.uv).rgb, hi.sample(smp, in.uv).rgb, sk.k.x);
+
+	const float metal = mtl_skin_metal(c.r, c.g, c.b);
+	const float grain = mtl_skin_grain(p.x, p.y, metal, texel);
+	const float h = (rm_skin_height(hi, smp, in.uv, size) * MTL_SKIN_RELIEF + grain) * sk.k.x;   /* in texels */
+
+	c *= 1.0f + MTL_SKIN_GRAIN_COLOUR * grain * sk.k.x;
+
+	if (nl > 0.0f)
+	{
+		const float3 n = in.mnrm / nl, r1 = cross(dy, n), r2 = cross(n, dx);
+		const float det = dot(dx, r1);
+		/* a texel's width on the model, by the areas a pixel covers on both */
+		const float unit = sqrt(abs(det) / max(abs(px.x * py.y - px.y * py.x), 1.0e-8f));
+		const float3 nb = normalize(abs(det) * n - sign(det) * unit * (dfdx(h) * r1 + dfdy(h) * r2));
+		const float3 v = normalize(sk.eye.xyz - in.mpos);
+
+		c *= mtl_skin_ratio(dot(n, sk.light.xyz), dot(nb, sk.light.xyz)) *
+			(1.0f + mtl_skin_shine(dot(nb, normalize(sk.light.xyz + v)), metal, sk.k.x));
+	}
+
+	return saturate(c);
 }
 
 struct rm_gb_out
@@ -283,7 +347,10 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 		texture2d<float> tex [[texture(0)]],
 		sampler smp [[sampler(0)]],
 		texture2d_array<float> lm [[texture(1), function_constant(rm_gb_lm)]],
-		sampler lsmp [[sampler(1), function_constant(rm_gb_lm)]])
+		sampler lsmp [[sampler(1), function_constant(rm_gb_lm)]],
+		constant rm_skin_u &sk [[buffer(7), function_constant(rm_gb_skin)]],
+		texture2d<float> skin_lo [[texture(6), function_constant(rm_gb_skin)]],
+		texture2d<float> skin_hi [[texture(7), function_constant(rm_gb_skin)]])
 {
 	rm_gb_out out;
 	float4 t = tex.sample(smp, in.uv);
@@ -299,6 +366,11 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 	else if (rm_gb_kind == 2)
 	{
 		light = saturate(in.color);
+	}
+
+	if (rm_gb_skin)
+	{
+		t.rgb = rm_skin_texel(t.rgb, in, sk, skin_lo, skin_hi, smp);
 	}
 
 	out.albedo = t;

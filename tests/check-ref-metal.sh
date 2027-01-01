@@ -1466,6 +1466,61 @@ else
 fi
 seg 10.55 ", bloom ${bloomt:-host test}"
 
+# a skin's detail up close (TASK437): common/mtl_skin_math.h and rm_skinpure.c on the host. Mutants, a line each:
+# name~file~function~from~to~what its FAIL line holds. The setting at 0 redraws a border; a border that moves; one
+# narrower than a pixel and a half; paint and a dark texel taken for bare metal; a slope without its limit; paint that
+# shines; a grain smaller than a pixel kept; a picture known by its size alone; a texel of the ground's colour inside
+# the painting taken for ground; the colours beside the ground not spread under it; a glow picture's colour without
+# its alpha; the light leaning as far as the samples say.
+skin_build() { # <dir with the two files>: 0 when the test builds against them
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags -I"$1" -I"$rm_dir" -o "$1/t" tests/metal/rm_skin_test.c "$1/rm_skinpure.c" "$rm_dir/rm_md5pure.c" -lm > "${tmp:?}/cc.out" 2>&1
+}
+skint="" skin_mut=0
+mkdir -p "${tmp:?}/skin/common" "${tmp:?}/skinm/common"
+cp "$rm_dir/rm_skinpure.c" "${tmp:?}/skin/" && cp "$rm_dir/common/mtl_skin_math.h" "${tmp:?}/skin/common/"
+if ! skin_build "${tmp:?}/skin"; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/metal/rm_skin_test.c does not compile"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/skin/t" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_skin_test.c failed"
+else
+	skint=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_skin_test: //')
+	case $skint in *", 0 failed") ;; *) bad "tests/metal/rm_skin_test.c printed no result line"; skint="";; esac
+	while [ "$mskip" != 1 ] && IFS='~' read -r m m_f m_fn m_from m_to want; do
+		cp "${tmp:?}/skin/rm_skinpure.c" "${tmp:?}/skinm/" && cp "${tmp:?}/skin/common/mtl_skin_math.h" "${tmp:?}/skinm/common/"
+		if [ "$(fn_sub "$rm_dir/$m_f" "$m_fn" "$m_from" "$m_to" "${tmp:?}/skinm/$m_f")" != 1 ]; then
+			bad "the skin mutant ($m)'s target is not there once: $m_from"
+		elif ! skin_build "${tmp:?}/skinm"; then
+			cat "${tmp:?}/cc.out"
+			bad "the skin mutant ($m) does not build, so it tests nothing"
+		elif UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/skinm/t" > "${tmp:?}/out" 2>&1; then
+			bad "tests/metal/rm_skin_test.c passes the skin mutant ($m)"
+		elif ! grep -qF "$want" "${tmp:?}/out"; then
+			head -n 20 "${tmp:?}/out"
+			bad "tests/metal/rm_skin_test.c refuses the skin mutant ($m), but not in: $want"
+		else
+			skin_mut=$((skin_mut + 1))
+		fi
+	done <<-'EOM'
+		off~common/mtl_skin_math.h~mtl_skin_edge~ * mtl_skin_sat(strength)~~mtl_skin_edge(1.0f, 0.0f) == 0.0f
+		moved~common/mtl_skin_math.h~mtl_skin_step~(t - 0.5f) / w~(t - 0.4f) / w~mtl_skin_step(0.5f, fw, 1.0f) == 0.5f
+		narrow~common/mtl_skin_math.h~mtl_skin_step~ * MTL_SKIN_EDGE_PIXELS~~mtl_skin_step(0.5f + 0.6f * fw, fw, 1.0f) < 1.0f
+		paint~common/mtl_skin_math.h~mtl_skin_metal~(1.0f - mtl_skin_smooth(0.14f, 0.34f, sat)) * ~~mtl_skin_metal(0.8f, 0.3f, 0.1f) == 0.0f
+		dark~common/mtl_skin_math.h~mtl_skin_metal~ * mtl_skin_smooth(0.14f, 0.34f, mx)~~mtl_skin_metal(0.1f, 0.1f, 0.1f) == 0.0f
+		limit~common/mtl_skin_math.h~mtl_skin_ratio~(r < MTL_SKIN_RATIO_MAX) ? r : MTL_SKIN_RATIO_MAX~r~mtl_skin_ratio(0.0f, 1.0f) <= MTL_SKIN_RATIO_MAX
+		matte~common/mtl_skin_math.h~mtl_skin_shine~ * mtl_skin_sat(metal)~~mtl_skin_shine(1.0f, 0.0f, 1.0f) == 0.0f
+		small~common/mtl_skin_math.h~mtl_skin_fade~return mtl_skin_smooth(MTL_SKIN_GRAIN_PIXELS, 2.0f * MTL_SKIN_GRAIN_PIXELS, px / grains)~return 1.0f~0.5f) == 0.0f
+		sum~rm_skinpure.c~rm_skin_is~ && (row->sum == *sum)~~rm_skin_is(&row, W, W, pic, &sum) == 0
+		joined~rm_skinpure.c~rm_skin_mask~((x > 0) && mask[i - 1])~(x >= 0)~mask[4 * W + 4] == 0
+		spread~rm_skinpure.c~rm_skin_make~pass < RM_SKIN_PAD~pass < 0~AT(hi, 1, 3)[3] == 124
+		alpha~rm_skinpure.c~rm_skin_make~glow ? rgba[i * 4 + 3] : 255~255~is(AT(hi, 3, 3), 0, 0, 0)
+		lean~rm_skinpure.c~rm_skin_light~if (len > lean)~if (len > 100.0f * lean)~dir[2] >= 0.64f
+	EOM
+fi
+seg 10.56 ", skin detail ${skint:-host test}, $skin_mut mutants refused"
+
 # the effect table (TASK179): rm_rtfx.c is built for the host with its entry points the recording stubs
 # of tests/metal/rm_rtfx_host.h (RM_RTFX_HOST), so the gate, which takes its effect switches from it, and
 # the table's test link no backend
