@@ -1291,13 +1291,14 @@ every other line of the console is.
   which take the light from the side it comes from. `0` (the
   default) is off, `1` on. Only the wall texture `e1u1/metal2_1` has it so
   far, and only in the looks *Enhanced* and *Ray traced* of the Metal
-  renderer; the others read it as `0`. It is made by the game's own code and
-  fades out with the distance. Like the settings below it applies from
+  renderer; the others read it as `0`. It is made by the game's own code. Each
+  panel of the wall and each rivet differs from the next. The detail fades with
+  the distance, but how rusty, light and warm a panel is does not. Like the settings below it applies from
   the next frame and is not saved.
 
 * **r_detail_color**: With `r_detail 1`, how strongly the material changes the
-  wall's colour, `0` (not at all) to `4`. The default is `1`. The wall's mean
-  colour stays.
+  wall's colour, `0` (not at all) to `4`. The default is `1`. The differences from
+  panel to panel are not part of it.
 
 * **r_detail_bump**: With `r_detail 1`, how deep the crust, the pits and the
   scratches look, `0` (flat) to `4`. The default is `1`.
