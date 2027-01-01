@@ -79,6 +79,9 @@
 #     (rm_rtdir.c and common/mtl_rtdir_math.h, TASK188; eight scratch mutants
 #     of the exposure fit in rm_rtdir.c must fail it; TASK189's sky light and
 #     sun, common/mtl_rtsky_math.h, and the kernel's mutants of them),
+#     tests/metal/rm_rtexp_test.c, the brightness of the Ray traced look that
+#     follows the light in view and the choice of the live returned light's
+#     lights (common/mtl_rtexp_math.h, common/mtl_rtlive_math.h, TASK433),
 #     tests/metal/rm_rtptemporal_test.c, RT-primary's temporal accumulation
 #     (common/mtl_rtp_math.h, TASK190 slice 1), with five mutants of the
 #     header it must fail, the bit pattern that the guards read under Metal
@@ -1096,33 +1099,43 @@ else
 fi
 seg 7 "; sun ${rtsun:-host test}"
 
-# the light seen in the air (TASK426): common/mtl_rtair_math.h, whose mutants the test must fail
-rtair="" rtair_mut=0
-rtair_test() { # <a directory with the header>: builds and runs it; 99 when it does not compile
+# a test of a header's arithmetic alone, and scratch mutants of the header that it must fail (TASK426)
+math_test() { # <test> <a directory with common/, searched first>: builds and runs tests/metal/<test>.c; 99 when it does not compile
 	# shellcheck disable=SC2086 # flags is a word list
-	cco $flags -I"$1" -I"$rm_dir" -I"$rm_dir/common" -o "${tmp:?}/rm_rtair_test" tests/metal/rm_rtair_test.c -lm > "${tmp:?}/out" 2>&1 || return 99
-	"${tmp:?}/rm_rtair_test" > "${tmp:?}/out" 2>&1
+	cco $flags -I"$2" -I"$rm_dir" -I"$2/common" -I"$rm_dir/common" -o "${tmp:?}/$1" "tests/metal/$1.c" -lm > "${tmp:?}/out" 2>&1 || return 99
+	"${tmp:?}/$1" > "${tmp:?}/out" 2>&1
 }
-if ! rtair_test "$rm_dir"; then
-	cat "${tmp:?}/out"
-	bad "tests/metal/rm_rtair_test.c failed or does not compile"
-else
-	rtair=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_rtair_test: //')
-	case $rtair in *", 0 failed") ;; *) bad "tests/metal/rm_rtair_test.c printed no result line"; rtair="";; esac
-	if [ "$mskip" != 1 ]; then
-	mkdir -p "${tmp:?}/rtairm/common"
-	while IFS= read -r rtair_m; do
-		sed "$rtair_m" "$rm_dir/common/mtl_rtair_math.h" > "${tmp:?}/rtairm/common/mtl_rtair_math.h"
+math_plain() { # <test>: runs it on the renderer's own headers; its result in math_said
+	math_said="" math_mut=0
+	if ! math_test "$1" "$rm_dir"; then
+		cat "${tmp:?}/out"
+		bad "tests/metal/$1.c failed or does not compile"
+	else
+		math_said=$(tail -n 1 "${tmp:?}/out" | sed "s/^$1: //")
+		case $math_said in *", 0 failed") ;; *) bad "tests/metal/$1.c printed no result line"; math_said="";; esac
+	fi
+}
+math_mutants() { # <test> <header>: the sed lines on stdin, each a mutant of common/<header>; counts the refused in math_mut
+	if [ -z "$math_said" ] || [ "$mskip" = 1 ]; then return 0; fi
+	rm -rf "${tmp:?}/mathm"
+	mkdir -p "${tmp:?}/mathm/common"
+	while IFS= read -r math_m; do
+		sed "$math_m" "$rm_dir/common/$2" > "${tmp:?}/mathm/common/$2"
 		rc=0
-		rtair_test "${tmp:?}/rtairm" || rc=$?
-		if cmp -s "$rm_dir/common/mtl_rtair_math.h" "${tmp:?}/rtairm/common/mtl_rtair_math.h" || [ "$rc" = 99 ]; then
-			bad "the air's mutant ($rtair_m) changes nothing or does not compile"
+		math_test "$1" "${tmp:?}/mathm" || rc=$?
+		if cmp -s "$rm_dir/common/$2" "${tmp:?}/mathm/common/$2" || [ "$rc" = 99 ]; then
+			bad "the mutant of $2 ($math_m) changes nothing or does not compile"
 		elif [ "$rc" = 0 ]; then
-			bad "tests/metal/rm_rtair_test.c passes a mutant ($rtair_m)"
+			bad "tests/metal/$1.c passes a mutant of $2 ($math_m)"
 		else
-			rtair_mut=$((rtair_mut + 1))
+			math_mut=$((math_mut + 1))
 		fi
-	done <<'EOT'
+	done
+}
+
+# the light seen in the air (TASK426)
+math_plain rm_rtair_test
+math_mutants rm_rtair_test mtl_rtair_math.h <<'EOT'
 s/return !(v > lo) ? lo :/return (v < lo) ? lo :/
 s/return (1.0f - g \* g) \/ (b \* MTL_SQRT(b));/return (1.0f - g * g) \/ b;/
 s/if (!mtl_rtdir_reach(intensity, dist, stopdot))/if (!mtl_rtdir_reach(intensity, dist, stopdot) \&\& (dist < 0.0f))/
@@ -1137,9 +1150,7 @@ s/return v \/ (1.0f + v);/return v;/
 s/return mtl_rta_clamp(v, 0.0f, MTL_RTA_STORE);/return v;/
 s/const float m = (a < b) ? a : b;/const float m = a;/
 EOT
-	fi
-fi
-seg 7.05 "; air ${rtair:-host test}, $rtair_mut mutants refused"
+seg 7.05 "; air ${math_said:-host test}, $math_mut mutants refused"
 
 # what the sun and the water ask the map (TASK420): rm_rtsunscene.c whole, on small maps, over two starts of the
 # renderer. The mutants, "~" between the function, what is taken out and what is put in: the marks kept over a start,
@@ -1199,6 +1210,34 @@ EOF
 	fi
 fi
 seg 7.1 "; the sun's map ${sunsc:-host test}, $sunsc_mut mutants refused"
+# the brightness that follows the light in view, and the live returned light's choice of a light (TASK433)
+math_plain rm_rtexp_test
+math_mutants rm_rtexp_test mtl_rtexp_math.h <<'EOT'
+s/return ((v >= lo) && (v <= hi)) ? 1 : 0;/return ((v < lo) || (v > hi)) ? 0 : 1;/
+s/0.0722f \* b) \/ k) : 0.0f;/0.0722f * b)) : 0.0f;/
+s/if (!(l > 0.0f))/if (l < 0.0f)/
+s/return n ? MTL_RTEXP_EXP2/return (n + 1u) ? MTL_RTEXP_EXP2/
+s/MTL_RTEXP_EXP2(amount \* MTL_RTEXP_LOG2(want \/ mean))/MTL_RTEXP_EXP2(MTL_RTEXP_LOG2(want \/ mean))/
+s/return (g < lo) ? lo : (g > hi) ? hi : g;/return (g < lo) ? lo : g;/
+s/		dt -= fast;//
+s/	a \*= MTL_RTEXP_EXP2(-1.442695f \* dt \/ MTL_RTEXP_TAU);/	a *= 0.9f;/
+s/	if (a > knee)/	if (a < 0.0f)/
+s/(over < dt) ? over : dt);/(over < dt) ? dt : dt);/
+s/^		s.wait = 0.0f;//
+s/float l = m \* MTL_RTEXP_HEAD;/float l = m;/
+s/	if (l > MTL_RTEXP_KNEE)/	if (l > 99.0f)/
+s/MTL_RTEXP_EXP2(contrast \* /MTL_RTEXP_EXP2(1.0f * contrast * 0.0f + /
+EOT
+math_mutants rm_rtexp_test mtl_rtlive_math.h <<'EOT'
+s/	if (!(w > 0.0f))/	if (w < 0.0f)/
+s/if (u \* p.sum < w)/if (u < 0.5f)/
+s/return (p.w > 0.0f) ? p.sum \/ p.w : 0.0f;/return (p.w > 0.0f) ? 1.0f : 0.0f;/
+s/if (!(facing > 0.9f) || !(off < room))/if (!(facing > 0.9f))/
+s/if (!(facing > 0.9f) ||/if (!(facing > -9.0f) ||/
+s/ \/ (1.0f + 0.15f \* (float)(dx \* dx + dy \* dy));/ + 0.0f * (float)(dx + dy);/
+s/return mtl_rtlive_next(x + mtl_rtlive_next(y + mtl_rtlive_next(f)));/return mtl_rtlive_next(x + y + mtl_rtlive_next(f));/
+EOT
+seg 7.2 "; brightness and returned light ${math_said:-host test}, $math_mut mutants refused"
 
 # the RT-primary presentation's direct light (TASK188, PM6): rm_rtdir.c and common/mtl_rtdir_math.h, with
 # rm_rtshadow.c for the view's inverse, rm_rtgate.c for the mode and its overlay (and the effect table's host
@@ -1230,13 +1269,13 @@ seg 7.5 "; direct light ${rtdir:-host test}"
 # Scratch mutants of rm_rtdir.c the test must fail (TASK188 slice 3c): the exposure fit's line test with a
 # leaf never solid, a split segment's first half sent down the wrong side, a point at 0 put behind, the
 # depth cap a level deeper, the visit cap gone; the fixtures sampled; the luxel's s without texturemins;
-# the sample stride rounded down
+# the sample stride rounded down; and five of TASK433's rules, named below
 rtdir_mutants=0
 if [ -n "$rtdir" ]; then
 	mkdir "${tmp:?}/dirm"
 	if [ "$mskip" != 1 ]; then
 	for dm in leaf-never-solid sides-swapped front-zero-behind depth-cap-off visits-uncapped fixtures-sampled \
-		luxel-s-unshifted every-floor; do
+		luxel-s-unshifted every-floor head-not-told adapt-no-sky reach-for-all no-sun-lit live-every-view; do
 		case $dm in
 			leaf-never-solid) sed 's/return !(nd.contents & RM_RTDIR_CONTENTS_SOLID);/return 1;/' ;;
 			sides-swapped) sed 's/rm_rtdir_clear_node(t, nd.child\[side\], a, mid, depth + 1)/rm_rtdir_clear_node(t, nd.child[!side], a, mid, depth + 1)/' ;;
@@ -1245,6 +1284,12 @@ if [ -n "$rtdir" ]; then
 			visits-uncapped) sed 's/if (t->visits >= t->cap)/if (0)/' ;;
 			fixtures-sampled) sed 's/(RM_RTDIR_SURF_LIGHT | RM_RTDIR_SURF_TRANS33/(RM_RTDIR_SURF_TRANS33/' ;;
 			luxel-s-unshifted) sed 's/vecs\[a\]\[3\] - texturemins\[a\]/vecs[a][3] - (a ? texturemins[a] : 0)/' ;;
+			# TASK433: the exposure the light is shown at; a term left out; a rocket's reach an explosion's; a map without a sun; a debug view
+			head-not-told) sed 's/v->bounce\[1\] = v->exposure \* MTL_RTEXP_HEAD;/v->bounce[1] = v->exposure;/' ;;
+			adapt-no-sky) sed 's/^\t\tv->sky\[i\] \*= k;//' ;;
+			reach-for-all) sed 's/- 1.0f) \* size \* size;/- 1.0f) * ((size > 0.0f) ? 1.0f : 0.0f);/' ;;
+			no-sun-lit) sed 's/if (!(m > 0.0f) || !(strength > 0.0f))/if (m < 0.0f)/' ;;
+			live-every-view) sed 's/mtl_rtsky_bounces(show, scale)/mtl_rtsky_bounces(0u * show, scale)/' ;;
 			every-floor) sed 's|return 1 + (total - 1) / cap;|return total / cap;|' ;;
 		esac < "$rm_dir/rm_rtdir.c" > "${tmp:?}/dirm/rm_rtdir.c"
 		if cmp -s "$rm_dir/rm_rtdir.c" "${tmp:?}/dirm/rm_rtdir.c"; then
@@ -6442,6 +6487,9 @@ rm_rtao_rs.metal~rm_fragment_resolve_rts_ao_rs~const mtl_rgba_t c = mtl_rts_reso
 rm_rtao_rs.metal~rm_fragment_resolve_rts_ao_rs~r.top);~r.top~r.lim
 rm_rtwater.metal~rm_rtw_shade_face~lr = mtl_rts_light(rm_rtw_rgba(l), t.r, t.g, t.b);~mtl_rts_light(rm_rtw_rgba(l), t.r, t.g, t.b)~mtl_rts_resolve(rm_rtw_rgba(float4(1)), rm_rtw_rgba(l), t.r, t.g, t.b, 1u, 0, 1.0f, 16.0f, 16.0f)
 rmb_rtao.m~rmb_rtao_prepare~rm_rtt_hist_reset(&thist);~rm_rtt_hist_reset(&thist);~(void)0;
+rmb_gbuf.m~rmb_gbuf_resolve~rv.lim = (rv.lim < io.light_max) ? io.light_max : rv.lim; /* TASK433 */~? io.light_max : rv.lim~? rv.lim : rv.lim
+rm_rtdirscene.c~RM_RTDir_View~const int live = !dir_lent && RM_Effect(r_rt_live);~!dir_lent && ~
+rm_rtdirscene.c~RM_RTDir_View~adapt = dir_lent ? 0 : RM_RTDir_Adapt();~dir_lent ? 0 : ~
 rmb_rtsun.m~rmb_rtsun_set_view~view.sun[3] = rm_hdr_light_max(rmb_hdr_on()); /* HD6: the light's limit, t_light's format's */~rm_hdr_light_max(rmb_hdr_on())~1.0f
 rmb_rtdir.m~rmb_rtdir_set_view~view.sun[3] = rm_hdr_light_max(rmb_hdr_on()); /* HD6: the light's limit, t_light's format's */~rm_hdr_light_max(rmb_hdr_on())~1.0f
 rmb_gbuf.m~rmb_gbuf_resolve~rv.top = rm_hdr_light_max(rmb_hdr_on());~rm_hdr_light_max(rmb_hdr_on())~1.0f
@@ -6562,13 +6610,20 @@ rmb_rtsun.m~rmb_rtsun_trace~offset:ts.was * tiles_n~offset:((ts.was + 1) % MTL_R
 rmb_rtsun.m~rmb_rtsun_trace~[ce setBytes:&ts.ok~[ce setBytes:&(uint32_t){ 1 }
 rmb_rtsun.m~rmb_rtsun_encode_lo~tiles_c = 0;~
 rmb_rtdir.m~rmb_rtdir_frame~!(lent || (traced && t_vis))~!(traced && t_vis)
+rmb_rtdir.m~rmb_rtdir_frame~rm_rtdir_view_adapt(&f->view, MTL_RTEXP_HEAD);~;
+rmb_rtdir.m~rmb_rtdir_frame~f->view.bounce[0] = live_bounce;~;
+rmb_rtdir.m~rmb_rtdir_meter~meter_k = k;~meter_k = 1.0f;
+rmb_rtdir.m~rmb_rtdir_fx_trace~io->light_max = toned ? MTL_RTEXP_WHITE : 0.0f;~io->light_max = 0.0f;
 rmb_rtair.m~rmb_rtair_fx_trace~< 128.0f~< 1.0e9f
 rmb_rtair.m~rmb_rtair_fx_trace~? RMB_RTA_KEEP : 0.0f~? 0.0f : 0.0f
 rmb_rtair.m~rmb_rtair_fx_post~!did || dview.show~!did
 EOF
 # TASK420: the kernels' part of the tiles: a sample's history left and the others not, the words read upside down,
 # the denoiser asking the pixel's own tile alone or three of the four, a lane's bits alone in a tile's word, and the
-# ray cast where none can meet the sky and nowhere else; and the air's light and sun through a roof (TASK426)
+# ray cast where none can meet the sky and nowhere else; the air's light and sun through a roof (TASK426); and the Ray
+# traced look's brightness and returned light (TASK433): what cannot show judged by the traced exposure, the head room
+# left in, the pixels counted twice, and the returned light without the lamp, the lamp's style, the lightmap's share or
+# the smoothing's sum
 cat > "${tmp:?}/hl/sites-tiles" <<'EOF'
 rm_rtsun~rm_rtsun_temporal~left = mtl_rtd_tile_leave(~left = !mtl_rtd_tile_leave(
 rm_rtsun~rm_rtsun_temporal~tiles_was[mtl_rtd_tile_at(px.x, px.y, w)]~tiles_was[mtl_rtd_tile_at(px.x, px.y, w)] ^ 3u
@@ -6576,6 +6631,13 @@ rm_rtdenoise~rm_rtsun_denoise~tiles[a.t[0]] | tiles[a.t[1]] | tiles[a.t[2]] | ti
 rm_rtdenoise~rm_rtsun_denoise~ | tiles[a.t[3]]~
 rm_rtsun~rm_rtsun_tile_or~simd_or(bits)~bits
 rm_rtsun~rm_rtsun_px_trace~if (!(v.dir.w > 0.0f))~if (v.dir.w > 0.0f)
+rm_rtdir~rm_rtdir_direct~(v.bounce.y > 0.0f) ? v.bounce.y : v.exposure~v.exposure
+rm_rtexp~rm_rtexp_tone~if (mat.read(px).r == MTL_GB_MAT_WORLD)~if (mat.read(px).r == MTL_GB_MAT_WATER)
+rm_rtexp~rm_rtexp_meter~sums[1], n,~sums[1], 2u * n,
+rm_rtlive~rm_rtlive_light~if (pick[j].w > 0.0f)~if (pick[j].w < 0.0f)
+rm_rtlive~rm_rtlive_light~float3(c.r, c.g, c.b) * float3(styles[0])~float3(c.r, c.g, c.b)
+rm_rtlive~rm_rtlive_ray~l += k.lightmap~l += 1.0f
+rm_rtlive~rm_rtlive_add~sum.rgb / sum.w~sum.rgb
 rm_rtair~rm_rta_at~tmat, ntris, 0u) > 0.5f)~tmat, ntris, 0u) > -0.5f)
 rm_rtair~rm_rta_at~MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > 0.5f))~MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > -0.5f))
 EOF
@@ -9290,7 +9352,7 @@ rm_model.c 6
 rm_rtairscene.c 1
 rm_rtaoscene.c 3
 rm_rtdata.c 1
-rm_rtdirscene.c 10
+rm_rtdirscene.c 11
 rm_rtmodelscene.c 2
 rm_rtscene.c 8
 rm_rtshadowscene.c 4

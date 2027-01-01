@@ -49,6 +49,12 @@
  * a view with a roof above its right half: light in the air on the left and
  * none on the right, and what a view keeps of the one before it.
  *
+ * Then the Ray traced look's brightness and its returned light (rooms,
+ * TASK433): the small map of the counts traced with the head room and
+ * brought back is the picture traced without it, the light is measured
+ * before its brightness, and a floor under a lit ceiling gets light back
+ * from it while its lamp is on and none when it is off.
+ *
  * Then the work that is left out (counts, TASK435), which no picture can
  * show: counted in the numbers the kernels write, in the threads each
  * kernel is given, and in those of a third library, whose kernels count
@@ -277,7 +283,8 @@ rmb_static_buffer(int bid)
 }
 
 void rmb_upload_flush(void) {}
-id<MTLTexture> rmb_texture_for_draw(int tid) { (void)tid; return nil; }
+static id<MTLTexture> room_atlas;   /* the small room's lightmap (TASK433) */
+id<MTLTexture> rmb_texture_for_draw(int tid) { return (tid == 9) ? room_atlas : nil; }
 id<MTLRenderPipelineState> rmb_pipe3d(int i) { (void)i; return nil; }
 int rmb_retro_pass_view(id<MTLTexture> t, int x, int y, int w, int h, int board, float expo)
 { (void)t; (void)x; (void)y; (void)w; (void)h; (void)board; (void)expo; return 0; }
@@ -1497,10 +1504,12 @@ air(void)
 /*
  * The small map: a floor of 1024 units, lights 30 units above it, 12
  * bright and 36 too dim to show beside them, points, spots and emissive
- * faces among both. One view from library l, its light in out.
+ * faces among both. One view from library l, its light in out: as it is
+ * traced for head 0, else at brightness head with the head room, and brought
+ * back (TASK433), in half floats.
  */
 static void
-lights_view(id<MTLLibrary> l, unsigned show, unsigned char *out, rm_rtdir_stats_t *s)
+lights_view(id<MTLLibrary> l, unsigned show, float head, unsigned char *out, rm_rtdir_stats_t *s)
 {
 	static const float inv[16] = { 512, 0, 0, 0, 0, 512, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 };
 	static const float styles[3 * STYLES] = { 1, 1, 1 };
@@ -1537,7 +1546,14 @@ lights_view(id<MTLLibrary> l, unsigned show, unsigned char *out, rm_rtdir_stats_
 	memcpy(v.inv, inv, sizeof(inv));
 	CHECK(rmb_rtdir_prepare(SIDE, SIDE));
 	rmb_rtdir_set_dlights(NULL, 0);
+
+	if (head > 0)
+	{
+		(void)rm_rtdir_view_head(&v, head);
+	}
+
 	rmb_rtdir_set_view(&v, styles);
+	CHECK(rmb_rtdir_set_tone((head > 0) ? 1.0f : 0.0f, SIDE, SIDE) == (head > 0));
 	(void)rmb_rtdir_temporal(NULL, SIDE, SIDE);
 	gbuffer(0.5, 0.5);
 	io.depth = t_depth;
@@ -1563,8 +1579,8 @@ counts_lights(id<MTLLibrary> with, id<MTLLibrary> without, id<MTLLibrary> counti
 	{
 		what = "the lights of a cell";
 		step = (int)show;
-		lights_view(with, show, cell[show], &sc[show]);
-		lights_view(without, show, all[show], &sa[show]);
+		lights_view(with, show, 0, cell[show], &sc[show]);
+		lights_view(without, show, 0, all[show], &sa[show]);
 		CHECK(!memcmp(cell[show], all[show], sizeof(cell[show])));
 		CHECK((sc[show].inrange == sa[show].inrange) && (sc[show].rays == sa[show].rays));
 	}
@@ -1577,7 +1593,7 @@ counts_lights(id<MTLLibrary> with, id<MTLLibrary> without, id<MTLLibrary> counti
 	CHECK(lit > SIDE * SIDE / 2);
 	step = 0;
 	what = "the lights a pixel reads";
-	lights_view(counting, 0, out, &read);
+	lights_view(counting, 0, 0, out, &read);
 	CHECK(read.inrange >= sc[0].inrange);
 	CHECK(read.inrange <= LIGHTS_READ);
 	what = "the shadow rays of light that cannot show";
@@ -1586,6 +1602,157 @@ counts_lights(id<MTLLibrary> with, id<MTLLibrary> without, id<MTLLibrary> counti
 	printf("rmb_light_probe: counts: %d lights, %d pixels, %u of them lit: %llu lights read, %llu in range, %llu shadow rays, "
 			"%llu with every light whole; the light is that of a walk over all lights\n", LIGHTS, SIDE * SIDE, lit, read.inrange,
 			sc[0].inrange, read.rays, sc[2].rays);
+}
+
+/* ---- the Ray traced look's brightness and returned light (TASK433) --------------------- */
+
+/*
+ * A floor 200 units wide with a ceiling 4 units over its right half and a
+ * lamp of style lamp between them, by the returned light alone
+ * (r_rt_direct_show 7): mean[0] over the left half, mean[1] over the right.
+ * live 0: the stock bounce, which reads the lightmap.
+ * k: the brightness the view is measured at, 0 not at all; *measured the
+ * newest measure, 0 for none.
+ */
+static void
+room_view(float lamp, int live, float lightmap, unsigned show, float k, float mean[2], float *measured)
+{
+	static const float inv[16] = { 100, 0, 0, 0, 0, 100, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 };
+	const float style[3] = { lamp, lamp, lamp };
+	float styles[3 * STYLES] = { 0 };
+	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
+	rm_rtdir_view_t v = { .vp = { 0, 0, SIDE, SIDE }, .eye = { 0, 0, 100, 0 }, .exposure = 1, .nlights = 1, .show = show,
+		.bounce = { 1, 0, 0, 0 } };
+	static unsigned char out[SIDE * SIDE * 8];
+	rm_rt_frame_stats_t fs = { 0 };
+	rmb_rtfx_io_t io = { 0 };
+	rmb_rtdir_frame_t f;
+	mtl_rtlive_t p;
+	float traced;
+	int i;
+
+	frame_no++;
+	ring_at = 0;
+	cmdbuf = [rmb_queue commandBuffer];
+	CHECK(rmb_rt_frame(&world, 1, NULL, 0, 1, &fs) == 1);
+	memcpy(v.inv, inv, sizeof(inv));
+	memcpy(styles, style, sizeof(style));
+	CHECK(rmb_rtdir_prepare(SIDE, SIDE));
+	rmb_rtdir_set_dlights(NULL, 0);
+	traced = rm_rtdir_view_head(&v, (k > 0) ? k : 1);
+	rmb_rtdir_set_view(&v, styles);
+	CHECK(rmb_rtdir_set_tone(1, SIDE, SIDE));
+	*measured = 0;
+	(void)rmb_rtdir_meter((k > 0) ? traced : 0, measured);
+	CHECK(rm_rtdir_live(show, 1, traced, 4, lightmap, 8, 1, &p));
+	CHECK(rmb_rtdir_set_live(live ? &p : NULL, SIDE, SIDE) == live);
+	(void)rmb_rtdir_temporal(NULL, SIDE, SIDE);
+	gbuffer(0.5, 0.5);
+	io.depth = t_depth;
+	io.normal = t_normal;
+	io.material = t_material;
+	io.lightmap = io.light = t_light;
+	rmb_rtdir_fx_trace(&io);
+
+	/* the models take the view as it is shown, with their own bounce; the resolve lets the light past 1 */
+	CHECK(rmb_rtdir_frame(&f) && (f.view.exposure == ((k > 0) ? k : 1)) && (f.view.bounce[0] == ((k > 0) ? k : 1)));
+	CHECK(io.light_max == MTL_RTEXP_WHITE);
+	light_read(io.light, SIDE, out);
+	mean[0] = mean[1] = 0;
+
+	for (i = 0; i < SIDE * SIDE; i++)
+	{
+		/* not the two columns in the middle, where the ceiling ends */
+		if (((i % SIDE) < SIDE / 2 - 1) || ((i % SIDE) > SIDE / 2))
+		{
+			mean[(i % SIDE) >= SIDE / 2] += (float)((const __fp16 *)out)[4 * i] / (SIDE * (SIDE / 2 - 1));
+		}
+	}
+}
+
+static void
+rooms(void)
+{
+	static unsigned char plain[SIDE * SIDE * 8], back[SIDE * SIDE * 8];
+	static const unsigned short black[4] = { 0, 0, 0, 65535 }, grey[4] = { 32768, 32768, 32768, 65535 };
+	const rm_rtdir_light_t lamp = { { 50, 0, 2, 300 }, { 1, 1, 1, 0 }, { 0, 0, 0, MTL_RTDIR_NOSPOT } };
+	/* the sky, and a white ceiling with slice 0 of the lightmap */
+	const unsigned rec[2] = { mtl_rtsky_brec_pack(0, 0, 0, MTL_RTSKY_NOLM), mtl_rtsky_brec_pack(255, 255, 255, 0) };
+	const unsigned own[2] = { 0, mtl_rtdir_self_pack(60, 60, 60) };
+	MTLTextureDescriptor *td = [MTLTextureDescriptor new];
+	float on[2], off[2], stock[2], share[2], glow[2], dark[2], scrap[2], m[3];
+	rm_rtdir_stats_t s;
+	float most = 0, tone = 0;
+	char err[256] = "";
+	int i, n = 0;
+
+	hdr = 0;
+	what = "the head room";
+	step = 0;
+	lights_view(lib, 0, 0, plain, &s);
+	lights_view(lib, 0, 1, back, &s);
+
+	for (i = 0; i < SIDE * SIDE; i++)
+	{
+		const float a = ((const unsigned short *)plain)[4 * i] / 65535.0f, b = (float)((const __fp16 *)back)[4 * i];
+
+		if (a < MTL_RTEXP_KNEE - 0.01f)
+		{
+			most = fmaxf(most, fabsf(a - b));
+			n++;
+		}
+		else
+		{
+			tone = fmaxf(tone, b);
+		}
+	}
+
+	/* the same light up to the knee, and past white where the other ends at 1 */
+	CHECK((n > SIDE * SIDE / 2) && (most < 0.5f / 255));
+	CHECK((tone == 0) || (tone <= MTL_RTEXP_WHITE + 0.01f));
+
+	td.textureType = MTLTextureType2DArray;
+	td.pixelFormat = MTLPixelFormatRGBA16Unorm;
+	td.width = td.height = td.arrayLength = 1;
+	td.storageMode = MTLStorageModeShared;
+	td.usage = MTLTextureUsageShaderRead;
+	room_atlas = [rmb_device newTextureWithDescriptor:td];
+	[room_atlas replaceRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0 slice:0 withBytes:black bytesPerRow:8 bytesPerImage:8];
+	rmb_rtdir_close();
+	what = "the returned light";
+	CHECK(reopen(NULL, 2, err, sizeof(err)) && rmb_rtdir_open(err, sizeof(err)) && rmb_rtdir_set_lights(&lamp, 1) &&
+			rmb_rtdir_set_bounce(rec, 2, 9) && rmb_rtdir_set_self(NULL, 0) && rmb_gbuf_textures(RM_GB_PATH_GBUFFER, SIDE, SIDE, 0, 0, 0));
+	room_view(1, 1, 0, 7, 0, on, m);
+	room_view(0, 1, 0, 7, 0, off, m);
+	room_view(1, 0, 0, 7, 0, stock, m);
+	CHECK((on[1] > 0.02f) && (on[1] < MTL_RTEXP_WHITE) && (on[0] < 0.2f * on[1]));
+	CHECK((off[0] == 0) && (off[1] == 0));       /* the lamp is off, and so is its light on the ceiling */
+	CHECK((stock[0] == 0) && (stock[1] == 0));   /* the stock bounce reads the lightmap, which is black */
+
+	/* a face that glows of itself goes out with its style too */
+	CHECK(rmb_rtdir_set_self(own, 2));
+	room_view(1, 1, 0, 7, 0, glow, m);
+	room_view(0, 1, 0, 7, 0, dark, m);
+	CHECK((glow[1] > on[1] * 1.1f) && (dark[1] == 0));
+	CHECK(rmb_rtdir_set_self(NULL, 0));
+
+	/* the share of the lightmap, for the light's later turns: a quarter of a half, four times strong */
+	[room_atlas replaceRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0 slice:0 withBytes:grey bytesPerRow:8 bytesPerImage:8];
+	room_view(0, 1, 0.05f, 7, 0, share, m);
+	CHECK((share[1] > 0.07f) && (share[1] < 0.101f));
+
+	/* the measure: the same of a view drawn twice as bright */
+	what = "the light measured";
+	room_view(1, 1, 0, 0, 1, scrap, &m[0]);
+	room_view(1, 1, 0, 0, 2, scrap, &m[1]);
+	room_view(1, 1, 0, 0, 1, scrap, &m[2]);
+	CHECK((m[0] == 0) && (m[1] > 0.02f) && (m[1] < 2) && (fabsf(m[2] - m[1]) < 0.1f * m[1]));
+	printf("rmb_light_probe: the head room: %d pixels within %.5f, the brightest past the knee %.3f; the returned light %.4f beside %.4f, "
+			"lamp off %.4f, the stock bounce %.4f, a glowing ceiling %.4f, the lightmap's share %.4f; measured %.4f and %.4f\n", n,
+			most, tone, on[1], on[0], off[1], stock[1], glow[1], share[1], m[1], m[2]);
+	rmb_rtdir_close();
+	room_atlas = nil;
+	CHECK(rmb_rtdir_open(err, sizeof(err)));
 }
 
 static void
@@ -1710,6 +1877,7 @@ main(int argc, char **argv)
 			}
 
 			air();
+			rooms();
 
 			/* the check holds that the counts ran; it leaves them out for the mutants that the views above refuse */
 			if ((argc > 3) && argv[3][0])
