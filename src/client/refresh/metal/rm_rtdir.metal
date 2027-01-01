@@ -831,7 +831,7 @@ static float3
 rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constant packed_float3 *styles,
 		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
 		device const uint *self, device const ushort *tile, texture2d_array<float> atlas, device const float4 *verts,
-		device const uint *idx, constant rm_rtdir_geom &g, device const uint *brec, float3 bent, float polish)
+		device const uint *idx, constant rm_rtdir_geom &g, device const uint *brec, float3 bent, float polish, float scale)
 {
 	intersector<triangle_data, instancing> isect;
 	const float a = mtl_detail_rough(polish);
@@ -884,7 +884,7 @@ rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constan
 			if ((slice != MTL_RTSKY_NOLM) && (slice < atlas.get_array_size()) &&
 				rm_rtdir_tri_lm(verts, idx, g, tri, hit.triangle_barycentric_coord, st))
 			{
-				c += atlas.sample(rm_rtdir_lmsmp, st, slice, level(0.0f)).rgb *
+				c += atlas.sample(rm_rtdir_lmsmp, st, slice, level(0.0f)).rgb * scale *
 					float3(mtl_rtsky_brec_albedo(rec, 0u), mtl_rtsky_brec_albedo(rec, 1u), mtl_rtsky_brec_albedo(rec, 2u));
 			}
 		}
@@ -923,7 +923,7 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 		device const uint *brec [[buffer(16)]],
 #ifdef RM_RTDIR_DETAIL_TU
 		texture2d<float, access::read> albedo [[texture(8)]],
-		constant float &shine [[buffer(17)]],
+		constant float2 &shine [[buffer(17)]],   /* r_detail_shine; the scale the view's light is kept at (r_rt_adapt) */
 #endif
 		uint2 px [[thread_position_in_grid]])
 {
@@ -950,7 +950,7 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 
 	t.bent = world ? rm_rtdir_bent(normalize(nn.xyz * 2.0f - 1.0f), code.x, code.y) : float3(0.0f);
 	t.polish = float(mtl_detail_bit(code.x) + 2 * mtl_detail_bit(code.y)) / 3.0f;
-	t.gain = (world && mtl_detail_packed(code.y)) ? shine * mtl_detail_gain(t.polish) : 0.0f;
+	t.gain = (world && mtl_detail_packed(code.y)) ? shine.x * mtl_detail_gain(t.polish) : 0.0f;
 	t.lamps = t.sun = float3(0.0f);
 #endif
 
@@ -986,10 +986,10 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 				const float slant = 1.0f - mtl_clamp01(dot(n, normalize(v.eye.xyz - p)));
 
 				const float3 seen = rm_rtdir_mirror(v, px, p, n, styles, ias, inst, tmat, ntris, self, tile, atlas, verts, idx, g, brec,
-						t.bent, t.polish) * (t.gain * (1.0f + 2.0f * slant * slant * slant));
+						t.bent, t.polish, shine.y) * (t.gain * (1.0f + 2.0f * slant * slant * slant));
 
 				/* rusty steel is no looking glass: the room in it stays a modest part */
-				gloss += seen * min(1.0f, 0.4f * shine / max(max(seen.r, max(seen.g, seen.b)), 0.0001f));
+				gloss += seen * min(1.0f, 0.4f * shine.x * shine.y / max(max(seen.r, max(seen.g, seen.b)), 0.0001f));
 			}
 
 			/* made to fit as a whole: cut channel by channel, a bright red in it turned yellow, and green on blue-grey steel */

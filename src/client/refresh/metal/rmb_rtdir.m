@@ -162,6 +162,7 @@ static id<MTLComputePipelineState> tone_pipe;
 static id<MTLTexture> t_tone;
 static int tone_refused;
 static float tone_contrast;
+static float light_scale = 1.0f;        /* what the view's light is kept at, for the mirror of r_detail_shine */
 static int toned;                       /* this view's light is in t_tone */
 
 /*
@@ -682,6 +683,7 @@ void
 rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *st)
 {
 	view_set = lent = 0;
+	light_scale = 1.0f;
 	live_set = live_view = toned = 0;
 	tone_contrast = 0;
 	meter_k = 0;
@@ -706,6 +708,12 @@ rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *st)
 
 	memcpy(styles, st, sizeof(styles));
 	view_set = 1;
+}
+
+void
+rmb_rtdir_set_scale(float k)
+{
+	light_scale = k;
 }
 
 void
@@ -1143,10 +1151,10 @@ rmb_rtdir_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 		if (rmb_gbuf_detail_packed() && rmb_rtdir_detail())
 		{
 			[ce setComputePipelineState:detail_pipe];
-			const float shine = rmb_gbuf_detail_shine();
+			const float shine[2] = { rmb_gbuf_detail_shine(), light_scale };
 
 			[ce setTexture:albedo atIndex:8];
-			[ce setBytes:&shine length:sizeof(shine) atIndex:17];
+			[ce setBytes:shine length:sizeof(shine) atIndex:17];
 		}
 		else
 		{

@@ -828,6 +828,7 @@ RM_RTDir_View(const rm_view_t *view)
 
 		rm_rtdir_view_adapt(&v, traced);
 		rmb_rtdir_set_view(&v, dir_styles);
+		rmb_rtdir_set_scale(traced);
 		rmb_rtdir_set_tone(contrast, (unsigned long)w, (unsigned long)h);
 		RM_RTDir_Measure(adapt, traced);
 		rmb_rtdir_set_live((live && rm_rtdir_live(v.show, bounce, traced, RM_Effect(r_rt_live_scale),

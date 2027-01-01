@@ -717,6 +717,7 @@ int rmb_rtdir_meter(float k, float *mean);
 int rmb_rtdir_stats(rm_rtdir_stats_t *s, int cap);
 
 /* TASK426: the view just set is not traced: it is there for the air to read alone (rmb_rtdir_frame), to the next set_view */
+void rmb_rtdir_set_scale(float k);
 void rmb_rtdir_lend(void);
 
 /* TASK179: the effect table's backend rows (rm_rtfx.c): the trace, its light in io's place, and the view */
