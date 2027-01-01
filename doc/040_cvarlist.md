@@ -1906,17 +1906,26 @@ is.
   face order when it has more). The 16 a pixel sums are chosen among the
   visible lights: of the lights and the faces in range together, the 32
   strongest are traced strongest first, and the first 16 whose shadow ray
-  reaches the pixel are summed, so an occluded light takes no place. A
-  pixel with more than 32 lights in range of which fewer than 16 are seen
-  is past the bound: the weaker lights are not tried, and the sum holds
-  the visible ones among the 32 strongest (of equal strengths the one kept is by position, not by index). The choice is made before the
-  lightstyle (a switched-off light can still take a place) and is the
+  reaches the pixel are summed, so an occluded light takes no place. How
+  strong a light is counts its colour, its lightstyle and `r_modulate`,
+  so a light that is switched off takes no place and no ray. The last
+  lights fade out: a pixel sends no more rays once the lights that are
+  left, whether a wall hides them or not, add up to less than about half
+  of a limit, and a light is dimmed from the limit down to there. The
+  limit is 2 steps of 255 and a tenth of the light found so far, and at
+  most 7 steps, as the light is written on a white surface; so a pixel is
+  darker than with every ray by less than that. A pixel with more than 32
+  lights in range of which fewer than 16 are seen is past the bound,
+  unless the walk ended by that limit: the weaker lights are not tried,
+  and the sum holds the visible ones among the 32 strongest (of equal
+  strengths the one kept is by position, not by index). The choice is the
   same for the same view. Under every other presentation
   it does nothing at any value. Forced to `0` on a device without ray
   tracing. `r_rt_stats 1` prints the map's lines of lights and emissive
   faces uploaded and of its exposure fit,
   `r_rt_stats 2` a line a frame (world pixels, lights in range, shadow
-  rays, rays that reached their light, the pixels past the bound, the
+  rays, rays that reached their light, the pixels past the bound (as
+  above: not those whose walk the limit ended), the
   view's sums of the lightmap and the traced light at every fourth pixel
   a row and a column, which are information only, and the exposure) and
   a second line a frame for the sky light and the sun (`ref_metal: rt
@@ -2019,10 +2028,12 @@ is.
   light's term alone (`r_rt_direct_sky`, with its ray), on white walls;
   `6` the sun's term alone (with its ray), on white walls; `7` the
   bounce's term alone (`r_rt_direct_bounce`, with its ray), on white
-  walls. Only the picture (`0`) adds the sky's, the sun's and the
+  walls. The picture and view `1` leave out the rays for light that
+  cannot be seen (see `r_rt_direct`); every other view sends them all, so
+  `2` shows the share of all of them. Only the picture (`0`) adds the sky's, the sun's and the
   bounce's terms to the direct term: views `1` to `4` trace none of their
   rays, so `1` is the direct term alone and `3` differs from it by its
-  shadows only, and `5`, `6` and `7` each trace only their own. Views `5` and `6` still trace
+  shadows and by the last lights that `1` fades out, and `5`, `6` and `7` each trace only their own. Views `5` and `6` still trace
   the map's and the dynamic lights' shadow rays, and count them on the
   `r_rt_stats 2` line, though they show none of that light, and so does
   view `7`. Every view of the map's lights is at the map's
@@ -2318,7 +2329,9 @@ is.
   `0.5` among them, the line ends with the traced size and the drawn
   pixels the upsample fell back to the world pixels' mean or to no
   darkening on, `, traced at WxH, F upsample fallbacks`, counted only
-  where the four traced pixels about a pixel hold different values); with
+  where the four traced pixels about a pixel hold different values; there,
+  with `r_rt_temporal` above `0`, the darkened pixels and the fallbacks are
+  counted on the accumulated darkening, not on the frame's own rays); with
   `r_rt_water` on a line for the reflections: the pixels of the view, those
   it traced (with `r_rt_water_hits 1`, the default, the water and the
   pixels next to it; at `0` every pixel), those of opaque and of translucent water, the rays
@@ -2336,8 +2349,11 @@ is.
   `r_rt_temporal` above `0` a line for its accumulation and its 5 x 5
   filter, timed together,
   `ref_metal: rt direct temporal: frame N: X ms` (`- ms` when no time was
-  measured); and under the Ray traced presentation with
-  `r_rt_direct_models` on a line for the model pass,
+  measured); and under the Ray traced presentation the direct light's own
+  line, whose fields `r_rt_direct` lists (a pixel whose walk over its lights
+  ended because the rest cannot be seen sends fewer shadow rays and is not
+  counted as past the bound); and there, with
+  `r_rt_direct_models` on, a line for the model pass,
   `ref_metal: rt models: frame N: P model pixels, R shadow rays, O sky, sun and bounce rays, T ms`:
   the model pixels it traced, their shadow rays, their sky, sun and bounce
   rays, and the pass's GPU time (`- ms` when no time was measured),
@@ -2350,12 +2366,11 @@ is.
   pass that keeps a history ends with them, after every other field,
   `, rejected N of M (S %)`: N the pixels rejected, M the pixels the
   accumulation judged and S N's share of M to three places (no share when
-  M is `0`). M is the shadows' pixels (their traced size below a
-  scale of `1`), the occlusion's pixels (the render size: its temporal
-  kernel runs over the drawn size after the upsample), the world pixels for the direct light's
-  `rt direct temporal` line and the model pixels for the model pass's;
-  a frame that accumulated nothing, and the reflections and the sun, print
-  no such field. Below `2` nothing is counted. At
+  M is `0`). M is the shadows' pixels and the occlusion's (of each of the
+  two its traced size below a scale of `1`), the world pixels for the
+  direct light's `rt direct temporal` line and the model pixels for the
+  model pass's; a frame that accumulated nothing, and the reflections and
+  the sun, print no such field. Below `2` nothing is counted. At
   `1` and above, with a MetalFX scaler on
   (`r_metalfx`), a 3D view that drops the scaler's history or that of
   `r_rt_temporal` (the history RT-primary's accumulation shares with the
