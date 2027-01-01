@@ -803,6 +803,113 @@ mutate(const char *src, const char *from, const char *to, char *out, size_t cap)
 	return 1;
 }
 
+/* a file of the tree, read whole into buf; 0 when it cannot be */
+static int
+read_file(const char *path, char *buf, size_t cap)
+{
+	FILE *f = fopen(path, "rb");
+	size_t len;
+	int ok;
+
+	if (!f)
+	{
+		return 0;
+	}
+
+	len = fread(buf, 1, cap - 1, f);
+	ok = !ferror(f) && (len < cap - 1);
+	fclose(f);
+	buf[len] = 0;
+	return ok;
+}
+
+/*
+ * TASK432: rm_rtdir.metal as its own unit compiles it, in place: without
+ * the lines under #ifdef RM_RTDIR_DETAIL_TU, and without the calls of
+ * RM_RTDIR_BUMP, which is nothing there. So every pin below holds the stock
+ * kernel to what it was. What the detail's unit has more goes to detail
+ * (NULL: nowhere), of 65536 bytes. 0 when the two are not told apart.
+ */
+static int
+stock_unit(char *src, char *detail)
+{
+	static const char call[] = " RM_RTDIR_BUMP(";
+	char *in = src, *out = src, *p;
+	int mode = 0, blocks = 0;   /* 1 in the detail's lines, 2 in those of its #else, 3 in an #ifndef's */
+
+	while (*in)
+	{
+		char *end = strchr(in, '\n');
+		const size_t n = end ? (size_t)(end - in) + 1 : strlen(in);
+
+		if (!mode && !strncmp(in, "#ifdef RM_RTDIR_DETAIL_TU\n", n))
+		{
+			mode = 1;
+			blocks++;
+		}
+		else if (!mode && !strncmp(in, "#ifndef RM_RTDIR_DETAIL_TU\n", n))
+		{
+			mode = 3;
+		}
+		else if (mode && !strncmp(in, "#endif", 6))
+		{
+			mode = 0;
+		}
+		else if ((mode == 1) && !strncmp(in, "#else\n", n))
+		{
+			mode = 2;
+		}
+		else if (mode == 1)
+		{
+			if (detail)
+			{
+				memcpy(detail, in, n);
+				detail += n;
+			}
+		}
+		else if ((mode != 2) || strncmp(in, "#define RM_RTDIR_BUMP(dir)\n", n))
+		{
+			memmove(out, in, n);
+			out += n;
+		}
+
+		in += n;
+	}
+
+	*out = 0;
+
+	if (detail)
+	{
+		*detail = 0;
+	}
+
+	while ((p = strstr(src, call)) != NULL)
+	{
+		char *e = strstr(p, ");\n");
+
+		if (!e)
+		{
+			return 0;
+		}
+
+		memmove(p, e + 1, strlen(e + 1) + 1);
+	}
+
+	return !mode && (blocks > 0) && !strstr(src, "RM_RTDIR_BUMP") && !strstr(src, "RM_RTDIR_DETAIL_TU");
+}
+
+/* TASK432: the detail's unit reads the raster's light for its alpha alone, the tilt, and the lightmap's colour nowhere */
+static void
+test_detail_unit(void)
+{
+	static char src[65536], detail[65536];
+
+	CHECK(read_file("src/client/refresh/metal/rm_rtdir.metal", src, sizeof(src)) && stock_unit(src, detail));
+	CHECK(count_in(detail, strlen(detail), ".read(") == 2);
+	CHECK(count_in(detail, strlen(detail), "albedo.read(px).a") == 1);
+	CHECK(count_in(detail, strlen(detail), "lm.read(px).a") == 1);
+}
+
 /*
  * The kernel's file holds the rule, and each mutant that gives a world
  * pixel the lightmap breaks it: the lightmap added to the write
@@ -911,6 +1018,7 @@ test_no_lightmap_kernel(void)
 	CHECK(!ferror(f) && (len < sizeof(src) - 1));
 	fclose(f);
 	src[len] = 0;
+	CHECK(stock_unit(src, NULL));
 
 	why = kernel_broken(src);
 
@@ -975,6 +1083,8 @@ static const char *const host_bindings[] = {
 	"[ce setTexture:t_light atIndex:6];",
 	/* TASK189 slice 2: the bounce's lightmap array, the one the stock draw samples (read at a hit, never at a pixel) */
 	"[ce setTexture:(lm_ok ? atlas : white_arr) atIndex:7];",
+	/* TASK432: the albedo, for its alpha, with the detail's kernel alone */
+	"[ce setTexture:albedo atIndex:8];",
 };
 
 /* TASK190 slice 1: rmb_rtdir_accumulate's, rm_rtp_temporal's ten (the guides, the trace's light, the histories, the output) */
@@ -1055,7 +1165,7 @@ binding_broken(const char *src)
 
 	if (r != PIN_OK)
 	{
-		return PIN_WHY(r, "the direct pass binds a texture beyond its known eight");
+		return PIN_WHY(r, "the direct pass binds a texture beyond its known nine");
 	}
 
 	/* TASK188 slice 2: the lights and the emissive faces in one buffer, bound once at the kernel's index 9 */
@@ -1088,26 +1198,6 @@ binding_broken(const char *src)
 	}
 
 	return NULL;
-}
-
-/* a file of the tree, read whole into buf; 0 when it cannot be */
-static int
-read_file(const char *path, char *buf, size_t cap)
-{
-	FILE *f = fopen(path, "rb");
-	size_t len;
-	int ok;
-
-	if (!f)
-	{
-		return 0;
-	}
-
-	len = fread(buf, 1, cap - 1, f);
-	ok = !ferror(f) && (len < cap - 1);
-	fclose(f);
-	buf[len] = 0;
-	return ok;
 }
 
 /*
@@ -2970,7 +3060,7 @@ test_open_kernel(void)
 		refused += (applied && why) ? 1 : 0;
 	}
 
-	CHECK(read_file("src/client/refresh/metal/rm_rtdir.metal", src, sizeof(src)));
+	CHECK(read_file("src/client/refresh/metal/rm_rtdir.metal", src, sizeof(src)) && stock_unit(src, NULL));
 	why = open_broken(src);
 
 	if (why)
@@ -3993,7 +4083,7 @@ test_bounce_kernel(void)
 		refused += (applied && why && !strcmp(why, hmutants[i].why)) ? 1 : 0;
 	}
 
-	CHECK(read_file("src/client/refresh/metal/rm_rtdir.metal", src, sizeof(src)));
+	CHECK(read_file("src/client/refresh/metal/rm_rtdir.metal", src, sizeof(src)) && stock_unit(src, NULL));
 	why = bounce_broken(src);
 
 	if (why)
@@ -4437,6 +4527,7 @@ main(void)
 	test_at();
 	test_light();
 	test_no_lightmap_kernel();
+	test_detail_unit();
 	test_host_binding();
 	test_open_kernel();
 	test_fit_binding();
