@@ -113,6 +113,7 @@ static int ndone;
 static rm_rtdir_view_t view;
 static float styles[3 * RM_RTL_STYLES];
 static int view_set, traced;
+static int lent;                        /* TASK426: the view is there for the air alone and is not traced */
 
 /*
  * TASK190 slice 1 (PM8): the accumulation of the light, made only while
@@ -638,7 +639,7 @@ rmb_rtdir_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 void
 rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *st)
 {
-	view_set = 0;
+	view_set = lent = 0;
 	tview_set = 0;          /* rmb_rtdir_temporal, after this, hands the view's accumulation over */
 
 	if (!dir_open || !v || !st)
@@ -660,6 +661,13 @@ rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *st)
 
 	memcpy(styles, st, sizeof(styles));
 	view_set = 1;
+}
+
+void
+rmb_rtdir_lend(void)
+{
+	lent = view_set;
+	view_set = 0;
 }
 
 /* the counts and times of the slots whose frames completed since the last read */
@@ -1133,7 +1141,7 @@ rmb_rtdir_frame(rmb_rtdir_frame_t *f)
 {
 	id<MTLTexture> atlas = (dir_open && brec_lmtex) ? rmb_texture_for_draw(brec_lmtex) : nil;
 
-	if (!dir_open || !traced || !t_vis || !lights || !tile || !white_arr || !f)
+	if (!dir_open || !(lent || (traced && t_vis)) || !lights || !tile || !white_arr || !f)
 	{
 		return 0;
 	}

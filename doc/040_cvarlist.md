@@ -1771,6 +1771,25 @@ switches `r_rt_gbuffer` and `r_rt_motion` and the settings beside them
 choose how a view is drawn, on any Metal GPU, and leave the picture as it
 is.
 
+* **r_rt_air**: A trial: light is seen in the air. Lamps glow in the air
+  about them, and shafts of light fall through openings, cut by their
+  edges. `0` (the default) is off, `1` on. Only in the looks *Enhanced*
+  and *Ray traced* of the Metal renderer, on a device with ray tracing.
+  The lights are the map's own and its sun, each with a ray that asks
+  whether it is seen; the light of shots and explosions is not in it. Like
+  the three settings below it applies from the next frame and is not
+  saved.
+
+* **r_rt_air_density**: With `r_rt_air 1`, how thick the air is, `0`
+  (clear, nothing is seen) to `8`. The default is `1`. Thick air shows
+  more light, and that of far lamps less.
+
+* **r_rt_air_reach**: With `r_rt_air 1`, how far into the picture the air
+  shows its light, in units, `64` to `4096`. The default is `1024`.
+
+* **r_rt_air_strength**: With `r_rt_air 1`, how bright the air's light is,
+  `0` to `8`. The default is `1`.
+
 * **r_rt_ao**: When set to `1`, the Metal renderer darkens the world's
   creases and corners with ray-traced ambient occlusion: from the pixels
   of the world (one in four with the default `r_rt_ao_scale`) two rays

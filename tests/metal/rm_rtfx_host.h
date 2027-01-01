@@ -99,6 +99,7 @@ RM_RTFX_HOST_SCENE(RM_RTSun, "sun")
 RM_RTFX_HOST_SCENE(RM_RTW, "water")
 RM_RTFX_HOST_SCENE(RM_RTDir, "direct")
 RM_RTFX_HOST_SCENE(RM_RTModel, "models")
+RM_RTFX_HOST_SCENE(RM_RTAir, "air")
 
 /* FIX519: whether its frame would trace a view (the models' answer is the direct light's) */
 RM_RTFX_HOST_WILL(RM_RTS_Will, "shadows:will")
@@ -106,6 +107,7 @@ RM_RTFX_HOST_WILL(RM_RTAO_Will, "ao:will")
 RM_RTFX_HOST_WILL(RM_RTSun_Will, "sun:will")
 RM_RTFX_HOST_WILL(RM_RTW_Will, "water:will")
 RM_RTFX_HOST_WILL(RM_RTDir_Will, "direct:will")
+RM_RTFX_HOST_WILL(RM_RTAir_Will, "air:will")
 
 /* FIX362: the line of the stage its queries ran on */
 RM_RTFX_HOST_VOID(RM_RTS_Drawn, "shadows:drawn")
@@ -129,5 +131,7 @@ RM_RTFX_HOST_VOID(rmb_rtw_view_end, "water:view_end")
 RM_RTFX_HOST_IO(rmb_rtdir_fx_trace, "direct:trace")
 RM_RTFX_HOST_IO(rmb_rtdir_fx_show, "direct:show")
 RM_RTFX_HOST_IO(rmb_rtmodel_fx_trace, "models:trace")
+RM_RTFX_HOST_IO(rmb_rtair_fx_trace, "air:trace")
+RM_RTFX_HOST_IO(rmb_rtair_fx_post, "air:post")
 
 #endif

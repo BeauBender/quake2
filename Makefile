@@ -958,7 +958,8 @@ REFMETAL_AIRS_ := \
 	src/client/refresh/metal/rm_rtptemporal.air \
 	src/client/refresh/metal/rm_rtpdenoise.air \
 	src/client/refresh/metal/rm_rtmodel.air \
-	src/client/refresh/metal/rm_rtmtemporal.air
+	src/client/refresh/metal/rm_rtmtemporal.air \
+	src/client/refresh/metal/rm_rtair.air
 REFMETAL_AIRS := $(patsubst %,$(BUILDDIR)/ref_metal/%,$(REFMETAL_AIRS_))
 
 $(REFMETAL_AIRS) : $(BUILDDIR)/ref_metal.math-$(REFMETAL_MATH_MODE).mode
@@ -1282,6 +1283,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_rtdirscene.o \
 	src/client/refresh/metal/rm_rtmodel.o \
 	src/client/refresh/metal/rm_rtmodelscene.o \
+	src/client/refresh/metal/rm_rtairscene.o \
 	src/client/refresh/metal/rm_rtwater.o \
 	src/client/refresh/metal/rm_rtwaterscene.o \
 	src/client/refresh/metal/rm_scrap.o \
@@ -1300,6 +1302,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rmb_rtsun.o \
 	src/client/refresh/metal/rmb_rtdir.o \
 	src/client/refresh/metal/rmb_rtmodel.o \
+	src/client/refresh/metal/rmb_rtair.o \
 	src/client/refresh/metal/rmb_rtwater.o \
 	src/client/refresh/metal/common/mtl_matrix.o \
 	src/client/refresh/metal/common/mtl_ring.o \
