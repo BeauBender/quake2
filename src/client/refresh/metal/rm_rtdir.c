@@ -926,6 +926,50 @@ rm_rtdir_open_format(const rm_rtdir_stats_t *s, char *buf, size_t len)
 			buf, len);
 }
 
+void
+rm_rtdir_view_adapt(rm_rtdir_view_t *v, float k)
+{
+	int i;
+
+	if (!v || !mtl_rtexp_in(k, MTL_RTEXP_MIN, MTL_RTEXP_MAX) || (k == 1.0f))
+	{
+		return;
+	}
+
+	v->exposure *= k;
+	v->bounce[0] *= k;
+
+	for (i = 0; i < 3; i++)
+	{
+		v->sky[i] *= k;
+		v->sun[i] *= k;
+	}
+}
+
+/* v held to lo and hi, lo for a value that is not a number */
+static float
+rm_rtdir_hold(float v, float lo, float hi)
+{
+	return (v > lo) ? ((v < hi) ? v : hi) : lo;
+}
+
+int
+rm_rtdir_live(unsigned show, float bounce, float k, float scale, float dlights, float lightmap, float rays, mtl_rtlive_t *out)
+{
+	scale = rm_rtdir_hold(bounce * scale, 0.0f, MTL_RTLIVE_SCALE_MAX);
+
+	if (!out || !mtl_rtsky_bounces(show, scale))
+	{
+		return 0;
+	}
+
+	out->scale = scale;
+	out->dlights = rm_rtdir_hold(dlights, 0.0f, MTL_RTLIVE_SCALE_MAX);
+	out->lightmap = rm_rtdir_hold(lightmap, 0.0f, 1.0f) * (mtl_rtexp_in(k, MTL_RTEXP_MIN, MTL_RTEXP_MAX) ? k : 1.0f);
+	out->rays = (unsigned)rm_rtdir_hold(rays, 1.0f, (float)MTL_RTLIVE_RAYS);
+	return 1;
+}
+
 float
 rm_rtdir_bounce_scale(float v)
 {

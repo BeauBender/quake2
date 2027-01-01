@@ -955,6 +955,8 @@ REFMETAL_AIRS_ := \
 	src/client/refresh/metal/rm_rtwater_rs.air \
 	src/client/refresh/metal/rm_rtdir.air \
 	src/client/refresh/metal/rm_rtdir_detail.air \
+	src/client/refresh/metal/rm_rtexp.air \
+	src/client/refresh/metal/rm_rtlive.air \
 	src/client/refresh/metal/rm_rtptemporal.air \
 	src/client/refresh/metal/rm_rtpdenoise.air \
 	src/client/refresh/metal/rm_rtmodel.air \

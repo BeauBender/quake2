@@ -1,0 +1,171 @@
+/*
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or (at
+ * your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ *
+ * See the GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA
+ * 02111-1307, USA.
+ *
+ * =======================================================================
+ *
+ * The host test of common/mtl_rtexp_math.h and common/mtl_rtlive_math.h
+ * (TASK433): the brightness that follows the light in view, and the choice
+ * of the lights of the live returned light. Run by tests/check-ref-metal.sh.
+ *
+ * =======================================================================
+ */
+
+#include <math.h>
+#include <stdio.h>
+
+#include "common/mtl_rtexp_math.h"
+#include "common/mtl_rtlive_math.h"
+
+static int checks, failed;
+
+#define CHECK(c) \
+	do \
+	{ \
+		checks++; \
+		if (!(c)) \
+		{ \
+			failed++; \
+			printf("rm_rtexp_test.c:%d: %s\n", __LINE__, #c); \
+		} \
+	} while (0)
+
+/* the brightness after t seconds at fps frames a second, each view asking for goal */
+static float
+run(float cur, float goal, float t, int fps)
+{
+	const int n = (int)(t * (float)fps + 0.5f);
+	int i;
+
+	for (i = 0; i < n; i++)
+	{
+		cur = mtl_rtexp_step(cur, goal, 1.0f / (float)fps);
+	}
+
+	return cur;
+}
+
+static float
+stops(float a, float b)
+{
+	return fabsf(log2f(a / b));
+}
+
+/* the choice among weights 1, 3, none and 4: each taken by its share, and its light over its odds the sum of all */
+static void
+test_pick(void)
+{
+	static const float w[4] = { 1.0f, 3.0f, -2.0f, 4.0f };
+	unsigned s = mtl_rtlive_seed(3, 5, 7), n[4] = { 0, 0, 0, 0 }, i, t;
+	double mean = 0;
+
+	for (t = 0; t < 80000; t++)
+	{
+		mtl_rtlive_pick_t p = { 0.0f, 0.0f, 0u };
+
+		for (i = 0; i < 4; i++)
+		{
+			float u;
+
+			s = mtl_rtlive_next(s);
+			u = mtl_rtlive_rand(s);
+			CHECK((u >= 0.0f) && (u < 1.0f));
+			p = mtl_rtlive_offer(p, i, w[i], u);
+		}
+
+		n[p.i]++;
+		mean += w[p.i] * mtl_rtlive_odds(p) / 80000;
+	}
+
+	CHECK(n[2] == 0 && fabs(n[0] / 80000.0 - 0.125) < 0.01 && fabs(n[1] / 80000.0 - 0.375) < 0.01);
+	CHECK(fabs(mean - 8.0) < 0.001);
+
+	{
+		mtl_rtlive_pick_t p = { 0.0f, 0.0f, 0u };
+
+		p = mtl_rtlive_offer(p, 1, 0.0f, 0.0f);
+		p = mtl_rtlive_offer(p, 2, NAN, 0.0f);
+		CHECK(p.sum == 0.0f && mtl_rtlive_odds(p) == 0.0f);
+	}
+
+	CHECK(mtl_rtlive_seed(1, 2, 3) != mtl_rtlive_seed(2, 1, 3) && mtl_rtlive_seed(1, 2, 3) != mtl_rtlive_seed(1, 2, 4));
+}
+
+int
+main(void)
+{
+	static const float ends[][2] = { { 0.25f, 4.0f }, { 4.0f, 0.25f }, { 1.0f, 2.5f }, { 2.0f, 0.5f }, { 1.0f, 1.1f } };
+	static const float times[] = { 0.1f, 0.5f, 1.0f, 2.0f };
+	unsigned i, k, sum = 0;
+	float v, last;
+
+	/* the same views at 30 and at 120 frames a second: the same brightness, whenever it is looked at */
+	for (i = 0; i < sizeof(ends) / sizeof(ends[0]); i++)
+	{
+		for (k = 0; k < sizeof(times) / sizeof(times[0]); k++)
+		{
+			CHECK(stops(run(ends[i][0], ends[i][1], times[k], 30), run(ends[i][0], ends[i][1], times[k], 120)) < 0.002f);
+		}
+
+		/* settled within two seconds, from one end of the widest limits to the other */
+		CHECK(stops(run(ends[i][0], ends[i][1], 2.0f, 60), ends[i][1]) < 0.06f);
+		/* and not at once: half a second in, the two widest ways are still on their way */
+		CHECK((i > 1) || (stops(run(ends[i][0], ends[i][1], 0.5f, 60), ends[i][1]) > 1.0f));
+	}
+
+	/* never more than MTL_RTEXP_RATE stops a second, never past the goal */
+	for (v = 0.25f, i = 0; i < 240; i++)
+	{
+		last = v;
+		v = mtl_rtexp_step(v, 4.0f, 1.0f / 60.0f);
+		CHECK((v >= last) && (v <= 4.0001f) && (stops(v, last) <= MTL_RTEXP_RATE / 60.0f + 0.0005f));
+	}
+
+	/* a long stall ends at the goal; no time, or time that goes back, moves nothing */
+	CHECK(stops(mtl_rtexp_step(1.0f, 2.0f, 100.0f), 2.0f) < 0.001f);
+	CHECK(mtl_rtexp_step(1.5f, 2.0f, 0.0f) == 1.5f && mtl_rtexp_step(1.5f, 2.0f, -1.0f) == 1.5f);
+
+	/* a value that is not a number leaves it where it was; a brightness that is none starts at 1 */
+	CHECK(mtl_rtexp_step(1.5f, NAN, 0.1f) == 1.5f && mtl_rtexp_step(1.5f, INFINITY, 0.1f) == 1.5f);
+	CHECK(mtl_rtexp_step(1.5f, 2.0f, NAN) == 1.5f && mtl_rtexp_step(1.5f, 0.0f, 0.1f) == 1.5f);
+	CHECK(mtl_rtexp_step(NAN, NAN, 0.1f) == 1.0f && mtl_rtexp_step(0.0f, 0.0f, 0.1f) == 1.0f);
+
+	/* the goal: a dark view asks for more, a bright one for less, within the two limits */
+	CHECK(fabsf(mtl_rtexp_goal(0.1f, 0.2f, 1.0f, 0.5f, 2.5f) - 2.0f) < 0.001f);
+	CHECK(fabsf(mtl_rtexp_goal(0.05f, 0.2f, 0.5f, 0.5f, 2.5f) - 2.0f) < 0.001f);
+	CHECK(fabsf(mtl_rtexp_goal(0.2f, 0.2f, 1.0f, 0.5f, 2.5f) - 1.0f) < 0.001f);
+	CHECK(mtl_rtexp_goal(0.01f, 0.2f, 1.0f, 0.5f, 2.5f) == 2.5f && mtl_rtexp_goal(3.0f, 0.2f, 1.0f, 0.5f, 2.5f) == 0.5f);
+	CHECK(mtl_rtexp_goal(0.01f, 0.2f, 0.0f, 0.5f, 2.5f) == 1.0f);
+	/* limits that are none of the allowed ones are the widest */
+	CHECK(mtl_rtexp_goal(1e-5f, 0.2f, 1.0f, NAN, 99.0f) == MTL_RTEXP_MAX);
+	CHECK(mtl_rtexp_goal(100.0f, 0.2f, 1.0f, -1.0f, NAN) == MTL_RTEXP_MIN);
+	/* no goal */
+	CHECK(mtl_rtexp_goal(NAN, 0.2f, 1.0f, 0.5f, 2.5f) == 0.0f && mtl_rtexp_goal(0.0f, 0.2f, 1.0f, 0.5f, 2.5f) == 0.0f);
+	CHECK(mtl_rtexp_goal(0.1f, NAN, 1.0f, 0.5f, 2.5f) == 0.0f && mtl_rtexp_goal(0.1f, 0.2f, NAN, 0.5f, 2.5f) == 0.0f);
+
+	/* the measure: a light's log, the brightness it was drawn at taken out, and the mean of several */
+	CHECK(mtl_rtexp_q(1, 1, 1, 1) == (unsigned)(MTL_RTEXP_FLOOR * MTL_RTEXP_Q));
+	CHECK(mtl_rtexp_q(0.5f, 0.5f, 0.5f, 2.0f) == mtl_rtexp_q(0.25f, 0.25f, 0.25f, 1.0f));
+	CHECK(mtl_rtexp_q(0, 0, 0, 1) == 0 && mtl_rtexp_q(NAN, 0, 0, 1) == 0 && mtl_rtexp_q(1, 1, 1, 0) == 0);
+	CHECK(mtl_rtexp_q(1e9f, 1e9f, 1e9f, 1) == (unsigned)((MTL_RTEXP_FLOOR + MTL_RTEXP_TOP) * MTL_RTEXP_Q));
+	sum = mtl_rtexp_q(1, 1, 1, 1) + mtl_rtexp_q(0.0625f, 0.0625f, 0.0625f, 1);
+	CHECK(fabsf(mtl_rtexp_mean(sum, 2) - 0.25f) < 0.005f);
+	CHECK(mtl_rtexp_mean(5, 0) == 0.0f);
+
+	test_pick();
+	printf("rm_rtexp_test: %d checks, %d failed\n", checks, failed);
+	return failed != 0;
+}
