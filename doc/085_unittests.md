@@ -37,7 +37,9 @@ tested in `tests/unit/test_md5.c` on generated files), the Metal
 renderer's pure part of the MD5 models `src/client/refresh/metal/rm_md5pure.c`
 (TASK270, the C library and `md5.h` alone, tested in
 `tests/unit/test_rm_md5.c`; its load, `rm_md5.c`, is included whole by
-`tests/unit/test_rm_md5load.c`) and its cache of skinned frames
+`tests/unit/test_rm_md5load.c`), its round heads and forearms
+`src/client/refresh/metal/rm_md5round.c` (TASK438, the C library and `md5.h`
+alone, tested in `tests/unit/test_rm_md5round.c` on dolls that the test makes) and its cache of skinned frames
 `src/client/refresh/metal/rm_md5cache.c` (the C library alone, tested in
 `tests/unit/test_rm_md5cache.c`), the pure part of its shot marks
 `src/client/refresh/metal/rm_marks.c` (TASK427, the C library alone, tested in

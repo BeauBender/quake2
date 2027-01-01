@@ -132,6 +132,8 @@ d_tube(doll_t *d, int sides, int rings, const float *radius, const float *z, con
 	mesh->tris = d->tris + t0;
 }
 
+static int d_folded = -1;       /* a joint whose part is folded into one point, as an md5scale of 0 does; -1: none */
+
 /* the frame's joints: the bind pose at frame 0, then each joint turned and moved on its own */
 static void
 d_pose(const doll_t *d, int frame, md5_pose_t *out)
@@ -157,6 +159,8 @@ d_pose(const doll_t *d, int frame, md5_pose_t *out)
 		{
 			out[j].orient[k] = q[k] / sqrtf(len);
 		}
+
+		out[j].scale = (j == d_folded) ? 0.0f : 1.0f;
 	}
 }
 
@@ -373,6 +377,30 @@ TEST(rm_md5round_no_gap_in_any_frame)
 		}
 	}
 
+	/* by the points alone, which no frame changes: every side has its other triangle */
+	for (i = 0; i < r.nverts; i++)
+	{
+		s_tmp[3 * i] = (float)r.same[i];
+		s_tmp[3 * i + 1] = s_tmp[3 * i + 2] = 0;
+	}
+
+	T_EQ_INT(d_open(s_tmp, r.idx, r.nindices), 0);
+
+	/* a frame that folds the head into one point, as the frames of a head shot off do: every vertex still with its point */
+	d_folded = J_HEAD;
+	d_skin(&s_doll, 5, s_in);
+	d_folded = -1;
+	rm_md5_round_frame(&r, s_in, s_out, s_tmp);
+
+	for (i = 0; i < r.nverts; i++)
+	{
+		T_REQUIRE(isfinite(s_out[3 * i]) && isfinite(s_out[3 * i + 1]) && isfinite(s_out[3 * i + 2]));
+		T_REQUIRE(!memcmp(&s_out[3 * i], &s_out[3 * r.same[i]], 3 * sizeof(float)));
+	}
+
+	d_skin(&s_doll, 5, s_in);
+	rm_md5_round_frame(&r, s_in, s_out, s_tmp);
+
 	/* and the count sees a gap: one new vertex on the seam a little off */
 	for (i = r.nverts - 1; r.same[i] == i; i--)
 	{
@@ -404,12 +432,14 @@ d_has_side(const unsigned short *idx, long nidx, int a, int b)
 /* what is not of a round part, and the plate's square edges, are where the file has them in every frame */
 TEST(rm_md5round_kept_edges_stay)
 {
+	static unsigned char stay[D_FILEV];
 	rm_md5_round_t r;
-	long i, moved = 0;
+	long i, moved = 0, ends = 0;
 	int f, k;
 
 	d_make(&s_doll, D_BODY | D_ARM | D_PLATE, NULL);
 	T_REQUIRE(d_round(&s_doll, D_MAXV, 3 * D_MAXV, &r));
+	memset(stay, 0, sizeof(stay));
 	T_EQ_INT(s_doll.nhard, 18);
 
 	for (i = 0; i < s_doll.nidx; i++)
@@ -422,8 +452,12 @@ TEST(rm_md5round_kept_edges_stay)
 			!rm_md5_round_part(&s_doll.model, s_doll.joint[c]))
 		{
 			T_CHECK(d_has_side(r.idx, r.nindices, a, b));
+			stay[a] = stay[b] = 1;
+			ends += rm_md5_round_part(&s_doll.model, s_doll.joint[a]);
 		}
 	}
+
+	T_CHECK(ends > 0);   /* where the head meets the neck, and the forearm the elbow and the cuff */
 
 	for (i = 0; i < s_doll.nhard; i++)
 	{
@@ -440,7 +474,7 @@ TEST(rm_md5round_kept_edges_stay)
 		{
 			const int same = !memcmp(&s_in[3 * i], &s_out[3 * i], 3 * sizeof(float));
 
-			if (!rm_md5_round_part(&s_doll.model, s_doll.joint[i]))
+			if (!rm_md5_round_part(&s_doll.model, s_doll.joint[i]) || stay[i])
 			{
 				T_CHECK(same);
 			}

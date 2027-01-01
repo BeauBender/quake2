@@ -28,6 +28,9 @@
  * either way: its frames give the cull box, the place of each pose and the
  * frame count, so the server's frame numbers mean the same. An
  * ".md5scale" beside them, when there is one, sizes the joints it names.
+ * With r_md5_round 1 (TASK438, a trial) the game's own infantry is loaded
+ * with a round head and round forearms: more vertices and triangles, made
+ * of each skinned frame by rm_md5round.c, for every reader alike.
  *
  * R_DrawAliasModel (rm_mesh.c) asks RM_MD5_Emit for the draw's vertices
  * and indices in place of rm_alias_emit's: both frames skinned on the
