@@ -86,9 +86,12 @@ folder with the pak, and without it.
 
 | Start | Median | From, to |
 | --- | --- | --- |
-| A, with the re-release | not measured yet | |
-| B, without | not measured yet | |
-| A - B, pair by pair | not measured yet | |
+| A, with the re-release | 164.6 ms | 149.1 to 171.3 ms |
+| B, without | 162.4 ms | 140.1 to 168.1 ms |
+| A - B, pair by pair | 3.2 ms | -11.8 to 28.0 ms |
+
+Measured on the M6 on 2026-12-31 with the build of 163eaae5b, in a quiet window. The difference has a standard deviation of 8.9 ms
+over the 20 pairs, more than its median. Both rows are of this card's build: the build before the card was not timed.
 
 ## Tests
 
