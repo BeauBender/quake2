@@ -1572,7 +1572,7 @@ else
 		dark~common/mtl_skin_math.h~mtl_skin_metal~ * mtl_skin_smooth(0.14f, 0.34f, mx)~~mtl_skin_metal(0.1f, 0.1f, 0.1f) == 0.0f
 		limit~common/mtl_skin_math.h~mtl_skin_ratio~(r < MTL_SKIN_RATIO_MAX) ? r : MTL_SKIN_RATIO_MAX~r~mtl_skin_ratio(0.0f, 1.0f) <= MTL_SKIN_RATIO_MAX
 		matte~common/mtl_skin_math.h~mtl_skin_shine~ * mtl_skin_sat(metal)~ * (1.0f + 0.0f * metal)~mtl_skin_shine(1.0f, 0.0f, 1.0f) == 0.0f
-		small~common/mtl_skin_math.h~mtl_skin_grain~px / MTL_SKIN_GRAIN_COARSE)~100.0f)~MTL_SKIN_GRAIN_PIXELS * MTL_SKIN_GRAIN_COARSE) == 0.0f
+		small~common/mtl_skin_math.h~mtl_skin_grain~mtl_skin_smooth(MTL_SKIN_GRAIN_PIXELS * MTL_SKIN_GRAIN_COARSE,~mtl_skin_smooth(0.0f,~MTL_SKIN_GRAIN_PIXELS * MTL_SKIN_GRAIN_COARSE) == 0.0f
 		sum~rm_skinpure.c~rm_skin_row~ && (r->sum == *sum)~~!rm_skin_row(r->name, r->w, r->h, big, &sum)
 		joined~rm_skinpure.c~rm_skin_mask~((x > 0) && mask[i - 1])~(x >= 0)~mask[4 * W + 4] == 0
 		spread~rm_skinpure.c~rm_skin_make~pass < RM_SKIN_PAD~pass < 0~AT(hi, 1, 3)[3] == 124

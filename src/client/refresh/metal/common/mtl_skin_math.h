@@ -109,11 +109,12 @@ static inline float
 mtl_skin_grain(float x, float y, float metal, float px)
 {
 	const float fine = mtl_skin_noise(x * MTL_SKIN_GRAIN_FINE, y * MTL_SKIN_GRAIN_FINE) *
-		mtl_skin_smooth(MTL_SKIN_GRAIN_PIXELS, 2.0f * MTL_SKIN_GRAIN_PIXELS, px / MTL_SKIN_GRAIN_FINE);
+		mtl_skin_smooth(MTL_SKIN_GRAIN_PIXELS * MTL_SKIN_GRAIN_FINE, 2.0f * MTL_SKIN_GRAIN_PIXELS * MTL_SKIN_GRAIN_FINE, px);
 	const float coarse = mtl_skin_noise(x * MTL_SKIN_GRAIN_COARSE + 57.0f, y * MTL_SKIN_GRAIN_COARSE + 113.0f) *
-		mtl_skin_smooth(MTL_SKIN_GRAIN_PIXELS, 2.0f * MTL_SKIN_GRAIN_PIXELS, px / MTL_SKIN_GRAIN_COARSE);
+		mtl_skin_smooth(MTL_SKIN_GRAIN_PIXELS * MTL_SKIN_GRAIN_COARSE, 2.0f * MTL_SKIN_GRAIN_PIXELS * MTL_SKIN_GRAIN_COARSE, px);
 
-	return 0.16f * coarse * (1.0f - 0.6f * metal) + 0.06f * fine * (0.35f + 0.65f * metal);
+	/* each weight one constant: relaxed math folds a product of two into an instruction marked fast (check-ref-metal, n) */
+	return coarse * (0.16f - 0.096f * metal) + fine * (0.021f + 0.039f * metal);
 }
 
 /* what a slope makes of a texel: the light on the tilted place (lit) over that on the smooth one (flat), each 0 to 1 */
