@@ -3262,7 +3262,7 @@ if [ -n "$rrp" ]; then
 			grep -qF "${p#*|}" "$1/${p%%|*}" || echo "${p%%|*} no longer has: ${p#*|}"
 		done
 		# the effect table's views: exactly the five the menu lists, and the models' and the air's rows, which ask for none
-		vp_rows=$(grep -o 'FX(RM_[A-Za-z]*_ShowAsked)' "$1/rm_rtfx.c" | sort | tr '\n' ' ')
+		vp_rows=$(grep -o 'FX(RM_[A-Za-z]*_ShowAsked)' "$1/rm_rtfx.c" | LC_ALL=C sort | tr '\n' ' ')
 		[ "$vp_rows" = "FX(RM_RTAO_ShowAsked) FX(RM_RTAir_ShowAsked) FX(RM_RTDir_ShowAsked) FX(RM_RTModel_ShowAsked) FX(RM_RTS_ShowAsked) FX(RM_RTSun_ShowAsked) FX(RM_RTW_ShowAsked) " ] ||
 			echo "rm_rtfx.c's effect table has the views $vp_rows, not the five rm_reader_parity_test.c copies, the models' and the air's"
 		for f in RM_RTModel_ShowAsked RM_RTModel_Wanted; do
