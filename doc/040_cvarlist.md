@@ -1469,6 +1469,11 @@ again on its way to the screen, and the line does not say so.
   are `cskin` and `cpain` there. A `tris.md5scale` beside them
   hides the parts the MD2 hides in some frames (the flyer's blades, the
   heads and arms shot off); a broken one keeps the MD2.
+  The re-release's MD5 is taken only for an MD2 of the original game, its
+  demo, its patch and the three official packs, told by the file's size and
+  checksum: a mod's or a player's own MD2 of the same name is drawn itself,
+  unless the MD5 beside it is not the re-release's
+  ([Which models](020_installation.md#the-models-of-the-re-release)).
   Otherwise the model is drawn from its MD2, and the console says why in
   one line per model; a model whose MD5 loads also gets a line, and one
   more when it is first drawn from it. A

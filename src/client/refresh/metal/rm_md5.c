@@ -20,8 +20,10 @@
  * "<dir>/md5/<base>.md5mesh" and ".md5anim" beside it, read through the
  * engine's filesystem and parsed by files/md5.c, when both parse, pair,
  * have at least the MD2's frames and fit one alias draw, and the md5
- * directory holds an image for the MD2's first skin. Otherwise the model
- * draws its MD2, with one console line saying why. The MD2 stays loaded
+ * directory holds an image for the MD2's first skin. The re-release's own
+ * MD5 is taken for the original game's MD2 alone, told by its bytes, and
+ * so not for a mod's or a player's of the same name (FIX575). Otherwise
+ * the model draws its MD2, with one console line saying why. The MD2 stays loaded
  * either way: its frames give the cull box, the place of each pose and the
  * frame count, so the server's frame numbers mean the same. An
  * ".md5scale" beside them, when there is one, sizes the joints it names.
@@ -306,7 +308,7 @@ RM_MD5_Place(struct rm_md5_s *md5, const char *name, const dmdl_t *h, md5_error_
 }
 
 void
-RM_MD5_Load(model_t *mod)
+RM_MD5_Load(model_t *mod, const void *file, int filelen)
 {
 	const dmdl_t *h = (const dmdl_t *)mod->extradata;
 	char meshname[MAX_QPATH], animname[MAX_QPATH], scalename[MAX_QPATH];
@@ -314,8 +316,10 @@ RM_MD5_Load(model_t *mod)
 	md5_error_t err;
 	md5_status_t st;
 	rm_md5_why_t why;
+	unsigned long long sum;
+	long size;
 	char *buf;
-	int len, i;
+	int len, i, own;
 
 	if (!r_md5 || !r_md5->value || (mod->type != mod_alias) || !h || mod->md5)
 	{
@@ -346,6 +350,10 @@ RM_MD5_Load(model_t *mod)
 		return;
 	}
 
+	/* not a file of the original game: a mod's or the player's, which the re-release's MD5 does not stand for (FIX575) */
+	own = !rm_md5_listed(rm_md5_stock, mod->name, filelen, rm_md5_sum(RM_MD5_SUM, file, filelen));
+	size = len;
+	sum = own ? rm_md5_sum(RM_MD5_SUM, buf, len) : 0;
 	st = MD5_ParseMesh(buf, (size_t)len, &md5->model, &err);
 	ri.FS_FreeFile(buf);
 
@@ -358,6 +366,13 @@ RM_MD5_Load(model_t *mod)
 	if (!(buf = RM_MD5_File(animname, RM_MD5_NOANIM, &len, &why)))
 	{
 		RM_MD5_Fallback(mod, why, NULL, animname);
+		return;
+	}
+
+	if (own && rm_md5_listed(rm_md5_rerelease, mod->name, size + len, rm_md5_sum(sum, buf, len)))
+	{
+		ri.FS_FreeFile(buf);
+		RM_MD5_Fallback(mod, RM_MD5_OWN, NULL, NULL);
 		return;
 	}
 

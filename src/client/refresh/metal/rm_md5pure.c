@@ -27,6 +27,7 @@
 #include <strings.h>
 
 #include "header/rm_md5.h"
+#include "header/rm_md5files.h"
 
 /* anorms.h's 162 light normals, as rm_pure.c holds them */
 static const float rm_md5_anorms[][3] = {
@@ -114,6 +115,8 @@ rm_md5_why_text(rm_md5_why_t why)
 			return "no image for the first skin in the md5 directory";
 		case RM_MD5_NOMEM:
 			return "out of memory";
+		case RM_MD5_OWN:
+			return "not a model of the original game, and the MD5 is the re-release's for that one";
 	}
 
 	return "unknown";
@@ -188,6 +191,34 @@ rm_md5_has_scale(const char *md2)
 	for (i = 0; rm_md5_scales[i]; i++)
 	{
 		if (!strcmp(rm_md5_scales[i], md2))
+		{
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
+unsigned long long
+rm_md5_sum(unsigned long long sum, const void *data, long len)
+{
+	const unsigned char *p = data;
+	long i;
+
+	for (i = 0; i < len; i++)
+	{
+		sum = (sum ^ p[i]) * 0x100000001b3ull;
+	}
+
+	return sum;
+}
+
+int
+rm_md5_listed(const rm_md5_file_t *list, const char *model, long size, unsigned long long sum)
+{
+	for (; list->model; list++)
+	{
+		if ((list->size == size) && (list->sum == sum) && !strcasecmp(list->model, model))
 		{
 			return 1;
 		}
