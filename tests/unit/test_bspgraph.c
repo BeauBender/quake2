@@ -2418,6 +2418,7 @@ r_no_map(const char *why)
 	} while (0)
 
 	R_EQ(CM_NumInlineModels(), 0);
+	R_EQ(nodes[4], -1);
 	tr = CM_BoxTrace(a, b, zero, zero, 0, MASK_SOLID);
 	R_EQ(tr.fraction == 1.0f, 1);
 	R_EQ(CM_PointContents(a, 0), 0);
