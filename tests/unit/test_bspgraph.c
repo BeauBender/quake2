@@ -2383,7 +2383,7 @@ r_bad(int i)
 
 /*
  * What each function that another file calls says when there is no map: an
- * empty world. Who calls it, and could before FIX576:
+ * empty world (FIX576). Who calls it, and when that can be without a map:
  *   CM_BoxTrace, CM_TransformedBoxTrace, CM_HeadnodeForBox, CM_PointContents,
  *   CM_TransformedPointContents: the client's prediction, crosshair and marks,
  *     in any frame of a server, so also one that names no map; the server's
