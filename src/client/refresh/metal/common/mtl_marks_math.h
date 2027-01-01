@@ -259,8 +259,10 @@ mtl_mark_inside(float fx, float fy)
 	return (e > 0.0f) ? ((e < 1.0f) ? e : 1.0f) : 0.0f;
 }
 
-/* the texels of a mark's picture along a map unit that are kept: a wall's own picture has one */
+/* the texels of a mark's picture along a map unit that are kept: a wall's own picture has one. A dent keeps more,
+   or its lip, a fifth of a unit wide, is lost (TASK436) */
 #define MTL_MARK_DENSITY 1.5f
+#define MTL_MARK_DENT_DENSITY 2.5f
 
 /*
  * How many of the picture's texels are read as one where it has density

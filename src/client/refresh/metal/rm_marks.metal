@@ -104,7 +104,8 @@ rm_fragment_mark(rm_mark_varying in [[stage_in]],
 	const float2 texels = in.uv * float2(tex.get_width(), tex.get_height());
 	const float unit = length(dfdx(in.view.xy)) + length(dfdy(in.view.xy));
 	const float density = (length(dfdx(texels)) + length(dfdy(texels))) / max(unit, 1.0e-6f);
-	const min_lod_clamp soft(log2(mtl_mark_soft(density)));   /* the mip level to start from */
+	const min_lod_clamp soft(log2(mtl_mark_soft(density *
+					((in.dent > 0.0f) ? MTL_MARK_DENSITY / MTL_MARK_DENT_DENSITY : 1.0f))));   /* the mip level to start from */
 	/* the depth where the view meets the wall, and the picture read aside by it: a crater's floor moves with the eye */
 	const float deep = tex.sample(smp, in.uv + below, soft).b;
 	const float2 uv = in.uv + float2(mtl_mark_parallax(in.view.x, in.view.y, in.view.z, deep, 0) * RM_MARK_UV_S,
