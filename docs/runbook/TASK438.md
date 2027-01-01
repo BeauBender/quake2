@@ -58,7 +58,8 @@ the forearm); the unit test holds "no smaller" on a ball and a tube.
 
 - TASK415's split (new vertices on a curve through the file's points, which stayed): the owner could hardly see it.
 - Both forearms by the name `lowerarm` alone: the gun's muzzle bulged and its texture was stretched. Hence the hand.
-- One cut: half the corners, still to be seen at 100 units.
+- One cut alone: most of the gain, at 284 more vertices a soldier in place of 1,396, but in the close picture of the head the
+  corners at the temples and the crown can still be made out. Two were kept for the trial; the owner may prefer one.
 - The points where a part ends left out of the move before the cut: the forearm, which has only a few points between its elbow and
   its cuff, hardly changed.
 
