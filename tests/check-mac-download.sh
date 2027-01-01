@@ -82,6 +82,13 @@ T=$(cd "$T" && pwd -P) || exit 1
 listed "$me.sh" "$T/listed" && cd "$T/listed" || { rm -rf "${T:?}"; exit 1; }
 . scripts/lib/supervise.sh
 sv=$(sv_path) || { echo "$me: no process supervisor" >&2; rm -rf "${T:?}"; exit 1; }
+# stand_in FOLDER: the stand-in of the case in that folder runs. The number alone
+# does not say so, for it may be another program's by now: the command with that
+# number has to name a file in the folder
+stand_in()
+{
+	[ -s "$1/pid" ] && ps -ww -o command= -p "$(cat "$1/pid")" 2> /dev/null | grep -F "$1/" > /dev/null
+}
 cleanup()
 {
 	local p
@@ -93,7 +100,7 @@ cleanup()
 	wait
 	# what a case that went wrong left
 	for p in "${T:?}"/*/pid; do
-		[ ! -s "$p" ] || kill -KILL "$(cat "$p")" 2> /dev/null
+		! stand_in "${p%/pid}" || kill -KILL "$(cat "$p")" 2> /dev/null
 	done
 	mount | sed -n "s|.* on \(${T:?}/.*\) (.*|\1|p" | while IFS= read -r p; do hdiutil detach -quiet -force "$p"; done
 	rm -rf "${T:?}"
@@ -359,6 +366,17 @@ go()
 		CHECK_CASE="$c" exec perl -e 'setpgrp; $SIG{INT} = $SIG{PIPE} = "DEFAULT"; open F, ">", "$ENV{CHECK_CASE}/script"; print F $$; close F; exec @ARGV' /bin/bash "$@") > "$c/said" 2>&1
 	echo $? > "$c/status"
 }
+# running CASE: its stand-in still runs, more than 2 seconds after the script of
+# the case ended
+running()
+{
+	local d=$T/$1
+	while stand_in "$d"; do
+		[ $(($(date +%s) - $(stat -f %m "$d/status"))) -le 2 ] || return 0
+		sleep 0.1
+	done
+	return 1
+}
 # left CASE: nothing is left of it
 left()
 {
@@ -366,7 +384,7 @@ left()
 	! mount | grep -F " on $d/" > /dev/null || { echo "an image is open"; return 1; }
 	! hdiutil info | grep -F "$d/" > /dev/null || { echo "an image is still attached"; return 1; }
 	[ -z "$(ls -A "$d/tmp")" ] || { echo "files are left: $(ls -A "$d/tmp")"; return 1; }
-	[ ! -s "$d/pid" ] || ! kill -0 "$(cat "$d/pid")" 2> /dev/null || { echo "the game still runs"; return 1; }
+	! running "$1" || { echo "the game still runs"; return 1; }
 	[ "$1" = meddle ] || (cd "$d/home" && find . -exec stat -f '%N %z %m' {} +) | cmp -s - "$d/before" ||
 		{ echo "the player's home changed"; return 1; }
 	[ -s "$d/out/quake2-check.txt" ] || { echo "there is no report"; return 1; }
@@ -760,7 +778,9 @@ caught() # MUTANT COMMAND...
 	! "$@" "$n" > /dev/null || bad "$n: the mutant was not caught"
 }
 caught m-clean named
-caught m-game left
+# for this reason and no other
+runs_on() { [ "$(left "$1")" != 'the game still runs' ]; }
+caught m-game runs_on
 caught m-image left
 caught m-fork left
 caught m-again left
@@ -772,6 +792,19 @@ caught m-away left_alone
 caught m-early answered
 caught m-deep seen
 removed() { removes "$T/$1.sh"; }
+# a program with the number that ends in time, and one that is not the stand-in
+# (this check itself), are not a game that still runs
+mkdir "$T/ended" "$T/foreign" && mkfifo "$T/ended/up" || exit 1
+printf 'echo > "$1"\nsleep 0.3\n:\n' > "$T/ended/game"
+/bin/bash "$T/ended/game" "$T/ended/up" &
+echo $! > "$T/ended/pid"
+read -r _ < "$T/ended/up"
+: > "$T/ended/status" # its script ends now
+echo $$ > "$T/foreign/pid"
+for n in ended foreign; do
+	cases=$((cases + 1))
+	! running "$n" || bad "$n: it is taken for a game that still runs"
+done
 caught m-cache removed
 caught m-work removed
 caught m-other removed

@@ -390,7 +390,7 @@ Mod_ForName(const char *name, model_t *parent_model, qboolean crash)
 			Mod_ReLoadSkins((struct image_s **)mod->skins, (findimage_t)R_FindImage, mod->extradata, mod->type);
 
 			/* its MD5 beside it under r_md5 1, or one line saying why not (TASK270) */
-			RM_MD5_Load(mod);
+			RM_MD5_Load(mod, buf, modfilelen);
 			break;
 
 		case IDSPRITEHEADER:

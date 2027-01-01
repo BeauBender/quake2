@@ -400,7 +400,7 @@ TEST(rm_md5_accept_decisions)
 	{
 		int i, j;
 
-		for (i = RM_MD5_OK; i <= RM_MD5_NOMEM; i++)
+		for (i = RM_MD5_OK; i <= RM_MD5_PAINT; i++)
 		{
 			T_CHECK(rm_md5_why_text((rm_md5_why_t)i)[0] != '\0');
 
@@ -427,6 +427,146 @@ TEST(rm_md5_file_reasons)
 	/* the text names the cap as a number */
 	T_EQ_INT(MD5_MAX_FILE, 16 * 1024 * 1024);
 	T_CHECK(strstr(rm_md5_why_text(RM_MD5_TOOBIG), "16 MB") != NULL);
+}
+
+/* whose files they are (FIX575): the sum of their bytes, and a row of a list by all three of its values */
+TEST(rm_md5_files_by_their_bytes)
+{
+	static const rm_md5_file_t list[] = {
+		{ "models/a/tris.md2", 6, 0x85944171f73967e8ull }, { "models/a/tris.md2", 1, 0xaf63dc4c8601ec8cull },
+		{ "models/b/tris.md2", 7, 1 }, { NULL, 0, 0 }
+	};
+
+	/* the published values of 64-bit FNV-1a; in two parts as in one; a byte above 127 */
+	T_CHECK(rm_md5_sum(RM_MD5_SUM, "", 0) == 0xcbf29ce484222325ull);
+	T_CHECK(rm_md5_sum(RM_MD5_SUM, "a", 1) == 0xaf63dc4c8601ec8cull);
+	T_CHECK(rm_md5_sum(RM_MD5_SUM, "foobar", 6) == 0x85944171f73967e8ull);
+	T_CHECK(rm_md5_sum(rm_md5_sum(RM_MD5_SUM, "foo", 3), "bar", 3) == 0x85944171f73967e8ull);
+	T_CHECK(rm_md5_sum(RM_MD5_SUM, "\xff", 1) == 0xaf64724c8602eb6eull);
+
+	T_EQ_INT(rm_md5_listed(list, "models/a/tris.md2", 6, 0x85944171f73967e8ull), 1);
+	T_EQ_INT(rm_md5_listed(list, "models/a/tris.md2", 1, 0xaf63dc4c8601ec8cull), 1);
+	T_EQ_INT(rm_md5_listed(list, "Models/A/TRIS.MD2", 1, 0xaf63dc4c8601ec8cull), 1);
+	T_EQ_INT(rm_md5_listed(list, "models/b/tris.md2", 7, 1), 1);
+	T_EQ_INT(rm_md5_listed(list, "models/b/tris.md2", 6, 0x85944171f73967e8ull), 0);
+	T_EQ_INT(rm_md5_listed(list, "models/a/tris.md2", 7, 0x85944171f73967e8ull), 0);
+	T_EQ_INT(rm_md5_listed(list, "models/a/tris.md2", 6, 0x85944171f73967e9ull), 0);
+	T_EQ_INT(rm_md5_listed(list + 3, "models/a/tris.md2", 6, 0x85944171f73967e8ull), 0);
+}
+
+/* the shipped lists: one MD5 for each of the re-release's 199 names, and an MD2 of the original only where there is one */
+TEST(rm_md5_files_of_the_game)
+{
+	/* in how many files the game, its demo, its patch and the packs have these */
+	static const struct
+	{
+		const char *model;
+		int rows;
+	} some[] = {
+		{ "models/monsters/infantry/tris.md2", 4 }, { "models/monsters/berserk/tris.md2", 3 },
+		{ "models/monsters/bitch/tris.md2", 2 }, { "models/weapons/v_blast/tris.md2", 1 },
+		{ "models/objects/laser/tris.md2", 0 }, { "players/male/tris.md2", 1 }
+	};
+	char mesh[T_NAME], anim[T_NAME], scale[T_NAME];
+	int i, j, n, stock = 0, rerelease = 0, skins = 0, images = 0;
+
+	for (i = 0; rm_md5_rerelease[i].model; i++, rerelease++)
+	{
+		T_CHECK(rm_md5_paths(rm_md5_rerelease[i].model, mesh, anim, scale, sizeof(mesh)));
+		T_CHECK(rm_md5_rerelease[i].size > 0);
+
+		for (j = 0; j < i; j++)
+		{
+			T_CHECK(strcmp(rm_md5_rerelease[i].model, rm_md5_rerelease[j].model) != 0);
+		}
+	}
+
+	for (i = 0; rm_md5_stock[i].model; i++, stock++)
+	{
+		for (j = 0, n = 0; rm_md5_rerelease[j].model; j++)
+		{
+			n += !strcmp(rm_md5_stock[i].model, rm_md5_rerelease[j].model);
+		}
+
+		if (n != 1)
+		{
+			t_fail(__FILE__, __LINE__, "%s has no MD5", rm_md5_stock[i].model);
+		}
+
+		for (j = 0; j < i; j++)
+		{
+			T_CHECK(strcmp(rm_md5_stock[i].model, rm_md5_stock[j].model) || (rm_md5_stock[i].sum != rm_md5_stock[j].sum));
+		}
+	}
+
+	T_EQ_INT(rerelease, 199);
+	T_EQ_INT(stock, 246);
+
+	/* what they are painted with (FIX577): the .pcx files of the original, the images in the md5 folders; no row twice */
+	for (i = 0; rm_md5_images[i].model; i++)
+	{
+		const int beside = strstr(rm_md5_images[i].model, "/md5/") != NULL;
+		const char *ext = strrchr(rm_md5_images[i].model, '.');
+
+		T_REQUIRE(ext != NULL);
+		T_CHECK(beside ? (!strcmp(ext, ".png") || !strcmp(ext, ".tga")) : !strcmp(ext, ".pcx"));
+		T_CHECK(!strstr(rm_md5_images[i].model, "_glow."));
+		T_CHECK(rm_md5_images[i].size > 0);
+		images += beside;
+		skins += !beside;
+
+		for (j = 0; j < i; j++)
+		{
+			T_CHECK(strcmp(rm_md5_images[i].model, rm_md5_images[j].model) || (rm_md5_images[i].sum != rm_md5_images[j].sum));
+		}
+	}
+
+	T_EQ_INT(skins, 182);
+	T_EQ_INT(images, 196);
+
+	for (i = 0; i < (int)(sizeof(some) / sizeof(some[0])); i++)
+	{
+		for (j = 0, n = 0; rm_md5_stock[j].model; j++)
+		{
+			n += !strcmp(rm_md5_stock[j].model, some[i].model);
+		}
+
+		T_EQ_INT(n, some[i].rows);
+	}
+}
+
+/* the name of a model as the lists have it: the filesystem opens the same file under both (FIX577) */
+TEST(rm_md5_names_as_the_filesystem_cleans_them)
+{
+	static const char *const same[] = {
+		"models/a.b/tris.md2", "./models/a.b/tris.md2", "/models/a.b/tris.md2", "//models/a.b/tris.md2", ".//models/a.b/tris.md2",
+		"/./models/a.b/tris.md2", "././models/a.b/tris.md2", "models//a.b/tris.md2", "models/./a.b/tris.md2",
+		"models///a.b//tris.md2", "models/././a.b/./tris.md2", "models//./a.b/tris.md2", "models/.//a.b/tris.md2"
+	};
+	char out[T_NAME];
+	size_t i;
+
+	t_write_file("data/t_md5names/models/a.b/tris.md2", "found", 5);
+	FS_BuildGameSpecificSearchPath("t_md5names");
+
+	for (i = 0; i < sizeof(same) / sizeof(same[0]); i++)
+	{
+		T_EQ_INT(FS_LoadFile(same[i], NULL), 5);
+		rm_md5_clean(same[i], out, sizeof(out));
+		T_EQ_STR(out, same[0]);
+	}
+
+	FS_BuildGameSpecificSearchPath("");
+
+	/* names that are others stay so, and one too long is cut */
+	rm_md5_clean("models/monsters/tank/../ctank/skin.pcx", out, sizeof(out));
+	T_EQ_STR(out, "models/monsters/tank/../ctank/skin.pcx");
+	rm_md5_clean("a./.b/..c/.", out, sizeof(out));
+	T_EQ_STR(out, "a./.b/..c/.");
+	rm_md5_clean("./abc/def", out, 5);
+	T_EQ_STR(out, "abc/");
+	rm_md5_clean("", out, sizeof(out));
+	T_EQ_STR(out, "");
 }
 
 /* the models with an md5scale, so an import without one is told: these nine, each by its whole name */

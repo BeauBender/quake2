@@ -54,8 +54,8 @@ static int checks, failures;
 /* ---- the stubs ---- */
 
 refimport_t ri;
-static cvar_t t_lerpmodels, t_md5, t_shadows;
-cvar_t *r_lerpmodels = &t_lerpmodels, *gl_shadows = &t_shadows;
+static cvar_t t_lerpmodels, t_md5, t_shadows, t_retexturing;
+cvar_t *r_lerpmodels = &t_lerpmodels, *gl_shadows = &t_shadows, *r_retexturing = &t_retexturing;
 
 static char t_mesh[4 << 20], t_anim[1 << 20], t_line[2048];
 static int t_nroom, t_ndrawn;   /* the lines on a ring without room, and of a first draw (FIX362) */
@@ -375,7 +375,7 @@ t_open(int frames)
 	t_mod.type = mod_alias;
 	t_mod.extradata = &t_md2;
 	t_mod.skins[0] = &t_image;
-	RM_MD5_Load(&t_mod);
+	RM_MD5_Load(&t_mod, "", 0);   /* its MD2 is nobody's, and so is its MD5 */
 
 	if (!t_mod.md5)
 	{

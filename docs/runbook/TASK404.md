@@ -28,7 +28,7 @@ measured one, so for Enhanced at 2/3 on the iPad (0.3 + 21.4 x 0.2603) / 13.9 ms
 - **iPhone: 0.099**, a little under its smallest share, and under the 0.110 that it has warm. One speed does not fit this phone: at 1/2 it has
   0.185 cool, and the larger sizes were slower than that from the start. The row is the slow side. A Ray traced look keeps 0.7: it was not timed
   warm, and 0.123 less what Enhanced at 1/2 lost (35.1 / 58.9) is 0.074.
-- **"measure speed" on an A17 Pro counts for no more than the row** (`warms`). It takes seconds, so a cool phone reads about 0.185, and Quality
+- **"measure speed" on an A17 Pro counts for no more than the row** (`warms`; since [TASK434](TASK434.md) the times are compared, and the item shows what was measured). It takes seconds, so a cool phone reads about 0.185, and Quality
   would be Enhanced at 2/3, measured at 24.8 frames a second. A lower speed counts as it is.
 - **Quality on the iPhone 15 Pro Max is Stock with HDR**, not Enhanced at 1/2 without. The preset turns HDR on, and its time is counted for every
   GPU; where it does not fit the look gives way, as at 2752x2064 on a GPU not measured (TASK374). Warm, Enhanced at 1/2 takes 28.5 ms, and HDR 7.0

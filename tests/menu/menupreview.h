@@ -349,7 +349,7 @@ PreviewWaits(vidplat_t plat, const glass_t *g)
 	up_running = 0;
 	M_ForceMenuOff();
 	VID_MenuRestarted();
-	VideoSet("vid_gpu_speed", "1 v2 11 Apple M6");
+	VideoSet("vid_gpu_speed", "1 v3 11 Apple M6");
 	VideoSet("vid_preset_saved", "");
 	OpenVideoPage((const char *const[]){ NULL });
 	StepTo("Performance");

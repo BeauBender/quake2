@@ -181,5 +181,6 @@ The last one needs a client that is built for it, so the script does not make it
 - A program that is killed while it writes a file leaves that one file with a *.tmp* name, as `import_md5` does.
 - A pak that names a file and then another one below it cannot be copied whole: each start then copies the others and removes them
   again. The re-release's was copied, so it has no such names.
-- A model of the player's own without a `.md5scale` gets that of the re-release beside it, when that model has one.
+- Which MD2 the copied models are drawn for is in [FIX575](FIX575.md).
+- A detailed model of the player's own without a `.md5scale` gets that of the re-release beside it, when that model has one.
 - With a mod that has a `config.cfg` of its own, the mark in that file is another one. It decides nothing: a start with a mod copies nothing.

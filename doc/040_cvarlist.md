@@ -862,17 +862,18 @@ shows: "The picture beside the rows" in [`030_configuration.md`](030_configurati
 
 * **vid_gpu_speed**: How fast this device's GPU is, measured by "measure
   speed" of the video page (`optimize speed`), as
-  `<speed> v2 <r_gpu>`: `1` is an Apple M6, `v2` says which measured times the
+  `<speed> v3 <r_gpu>`: `1` is an Apple M6, `v3` says which measured times the
   speed was worked out from, and the rest is the name of the GPU
   that it was measured on. The graphics presets pick their look by it
   (`vid_preset_saved`). A value of another GPU, one that is no number, or a
   speed under 1/64 or over 64 counts as none, so a configuration copied to
-  another device goes by the guess there. So does a value without `v2`, which
-  an older version wrote: on a small screen it was too high, and the presets
-  too heavy. Measure the device again to replace it. On a device with an A17 Pro
-  (iPhone 15 Pro) a speed above `0.099` counts as `0.099`: the phone slows down as
-  it gets warm, and that is what it has then. An iPad mini with
-  A17 Pro has the same limit, and was not timed. Empty (the default) until it is
+  another device goes by what the game knows of the GPU there, or by the guess. So
+  does a value without `v3`, which an older version wrote: it was worked out from other
+  times, when the effects took longer to draw. Measure the device again to replace it;
+  a preset that you have chosen stays as it is until you pick it again. On a device with an A17 Pro
+  (iPhone 15 Pro) a measured speed can make the presets plainer and not
+  better: the phone slows down as it gets warm, and the presets go by the speed
+  that it has then. An iPad mini with A17 Pro has the same limit, and was not timed. Empty (the default) until it is
   measured; set it to `""` to go back to the guess. Saved with the
   configuration. A server's line may not set it (it is player-only, as
   `nextserver` is).
@@ -1500,7 +1501,15 @@ again on its way to the screen, and the line does not say so.
   heads and arms shot off); a broken one keeps the MD2.
   Otherwise the model is drawn from its MD2, and the console says why in
   one line per model; a model whose MD5 loads also gets a line, and one
-  more when it is first drawn from it. A
+  more when it is first drawn from it.
+  The re-release's MD5 is taken only for an MD2 of the original game, its
+  demo, its patch and the three official packs with the skins they have
+  there, told by the files' sizes and checksums: a mod's or a player's own
+  MD2 of the same name is drawn itself, and so is the game's MD2 with a skin
+  of somebody's own, a `.pcx` or, with `r_retexturing 1`, a `.tga` or `.jpg`
+  in its place. An MD5 that is not the re-release's, by its mesh, its
+  animation or an image, is taken for any MD2
+  ([Which models](020_installation.md#the-models-of-the-re-release)). A
   player's own skin keeps the MD2 model. The MD2 still gives the model's
   bounding box. The ray-traced effects see the shape that is drawn: an MD5
   casts its own shadow. In a frame with no room for another MD5 (many

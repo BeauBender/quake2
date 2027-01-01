@@ -66,7 +66,7 @@ typedef struct
 	int		floodvalid;
 } carea_t;
 
-static byte *cmod_base;
+static byte *cmod_base; /* the file, while CM_LoadMap reads it */
 static byte map_visibility[MAX_MAP_VISIBILITY];
 // DG: is casted to int32_t* in SV_FatPVS() so align accordingly
 static YQ2_ALIGNAS_TYPE(int32_t) byte pvsrow[MAX_MAP_LEAFS / 8];
@@ -90,6 +90,7 @@ static int box_headnode;
 static int checkcount;
 static int emptyleaf, solidleaf;
 static int floodvalid;
+static unsigned last_checksum;
 static float *leaf_mins, *leaf_maxs;
 static int leaf_count, leaf_maxcount;
 static int *leaf_list;
@@ -125,6 +126,79 @@ int		c_traces, c_brush_traces;
 
 /* 1/32 epsilon to keep floating point happy */
 #define DIST_EPSILON (0.03125f)
+
+/*
+ * No map: the state before the first one. CM_LoadMap starts from it, and
+ * CM_Refuse leaves it behind (FIX574), with the file of the refused map
+ * freed: Com_Error does not return to CM_LoadMap (FIX576).
+ */
+static void
+CM_Unload(void)
+{
+	if (cmod_base)
+	{
+		FS_FreeFile(cmod_base);
+		cmod_base = NULL;
+	}
+
+	box_planes = NULL;
+
+	map_name[0] = 0;
+	map_entitystring[0] = 0;
+	last_checksum = 0;
+
+	numareaportals = 0;
+	numbrushes = 0;
+	numbrushsides = 0;
+	numcmodels = 0;
+	numentitychars = 0;
+	numleafbrushes = 0;
+	numnodes = 0;
+	numplanes = 0;
+	numtexinfo = 0;
+	numvisibility = 0;
+
+	/* the one leaf, area and cluster that are there without a map */
+	numareas = 1;
+	numclusters = 1;
+	numleafs = 1;
+	memset(&map_areas[0], 0, sizeof(map_areas[0]));
+	memset(&map_cmodels[0], 0, sizeof(map_cmodels[0]));
+	memset(&map_leafs[0], 0, sizeof(map_leafs[0]));
+}
+
+/*
+ * Every refusal of a map: a Com_Error(ERR_DROP) that leaves none behind.
+ * The text is made first, for it may name a count of the refused map.
+ */
+YQ2_ATTR_NORETURN static void CM_Refuse(const char *fmt, ...) PRINTF_ATTR(1, 2);
+
+static void
+CM_Refuse(const char *fmt, ...)
+{
+	char msg[MAX_STRING_CHARS];
+	va_list argptr;
+
+	va_start(argptr, fmt);
+	vsnprintf(msg, sizeof(msg), fmt, argptr);
+	va_end(argptr);
+
+	CM_Unload();
+	Com_Error(ERR_DROP, "%s", msg);
+}
+
+/*
+ * The node that a function of this file starts from. Without a map that is
+ * the one leaf there is, and not the node that was asked for: an empty world,
+ * in which a trace hits nothing and every box is in leaf 0 (FIX576). Every
+ * way into map_nodes from outside goes through here. A map without nodes is
+ * refused, so numnodes says whether there is one.
+ */
+static int
+CM_StartNode(int headnode)
+{
+	return numnodes ? headnode : -1;
+}
 
 static void
 FloodArea_r(carea_t *area, int floodnum)
@@ -199,7 +273,7 @@ CM_AreasConnected(int area1, int area2)
 {
 	int nareas;
 
-	if (map_noareas->value)
+	if (numnodes && map_noareas->value)
 	{
 		return true;
 	}
@@ -234,7 +308,7 @@ CM_WriteAreaBits(byte *buffer, int area)
 
 	bytes = (numareas + 7) >> 3;
 
-	if (map_noareas->value)
+	if (numnodes && map_noareas->value)
 	{
 		/* for debugging, send everything */
 		memset(buffer, 255, bytes);
@@ -287,12 +361,8 @@ CM_ReadPortalState(FILE *f)
 	return true;
 }
 
-/*
- * Returns true if any leaf under headnode has a cluster that
- * is potentially visible
- */
-qboolean
-CM_HeadnodeVisible(int nodenum, const byte *visbits)
+static qboolean
+CM_HeadnodeVisible_r(int nodenum, const byte *visbits)
 {
 	const cnode_t *node;
 
@@ -319,12 +389,22 @@ CM_HeadnodeVisible(int nodenum, const byte *visbits)
 
 	node = &map_nodes[nodenum];
 
-	if (CM_HeadnodeVisible(node->children[0], visbits))
+	if (CM_HeadnodeVisible_r(node->children[0], visbits))
 	{
 		return true;
 	}
 
-	return CM_HeadnodeVisible(node->children[1], visbits);
+	return CM_HeadnodeVisible_r(node->children[1], visbits);
+}
+
+/*
+ * Returns true if any leaf under headnode has a cluster that
+ * is potentially visible
+ */
+qboolean
+CM_HeadnodeVisible(int headnode, const byte *visbits)
+{
+	return CM_HeadnodeVisible_r(CM_StartNode(headnode), visbits);
 }
 
 /*
@@ -347,7 +427,7 @@ CM_InitBoxHull(void)
 		(numbrushsides + 6 > MAX_MAP_BRUSHSIDES) ||
 		(numplanes + 12 > MAX_MAP_PLANES))
 	{
-		Com_Error(ERR_DROP, "Not enough room for box tree");
+		CM_Refuse("Not enough room for box tree");
 	}
 
 	box_brush = &map_brushes[numbrushes];
@@ -412,6 +492,11 @@ CM_InitBoxHull(void)
 int
 CM_HeadnodeForBox(vec3_t mins, vec3_t maxs)
 {
+	if (!box_planes)
+	{
+		return CM_StartNode(0); /* no map, no box hull */
+	}
+
 	box_planes[0].dist = maxs[0];
 	box_planes[1].dist = -maxs[0];
 	box_planes[2].dist = mins[0];
@@ -471,12 +556,7 @@ CM_PointLeafnum_r(const vec3_t p, int num)
 int
 CM_PointLeafnum(const vec3_t p)
 {
-	if (!numplanes)
-	{
-		return 0; /* sound may call this without map loaded */
-	}
-
-	return CM_PointLeafnum_r(p, 0);
+	return CM_PointLeafnum_r(p, CM_StartNode(0));
 }
 
 /*
@@ -556,7 +636,7 @@ int
 CM_BoxLeafnums(vec3_t mins, vec3_t maxs, int *list, int listsize, int *topnode)
 {
 	return CM_BoxLeafnums_headnode(mins, maxs, list,
-			listsize, map_cmodels[0].headnode, topnode);
+			listsize, CM_StartNode(map_cmodels[0].headnode), topnode);
 }
 
 int
@@ -564,12 +644,7 @@ CM_PointContents(const vec3_t p, int headnode)
 {
 	int l;
 
-	if (!numnodes) /* map not loaded */
-	{
-		return 0;
-	}
-
-	l = CM_PointLeafnum_r(p, headnode);
+	l = CM_PointLeafnum_r(p, CM_StartNode(headnode));
 
 	return map_leafs[l].contents;
 }
@@ -602,7 +677,7 @@ CM_TransformedPointContents(const vec3_t p, int headnode,
 		p_l[2] = DotProduct(temp, up);
 	}
 
-	l = CM_PointLeafnum_r(p_l, headnode);
+	l = CM_PointLeafnum_r(p_l, CM_StartNode(headnode));
 
 	return map_leafs[l].contents;
 }
@@ -1047,11 +1122,7 @@ CM_BoxTrace(const vec3_t start, const vec3_t end, const vec3_t mins, const vec3_
 	trace_trace.fraction = 1;
 	trace_trace.surface = &(nullsurface.c);
 
-	if (!numnodes)  /* map not loaded */
-	{
-		return trace_trace;
-	}
-
+	headnode = CM_StartNode(headnode);
 	trace_contents = brushmask;
 	VectorCopy(start, trace_start);
 	VectorCopy(end, trace_end);
@@ -1210,7 +1281,7 @@ CMod_LoadSubmodels(const char *name, lump_t *l)
 
 	if (l->filelen % sizeof(*in))
 	{
-		Com_Error(ERR_DROP, "%s: Map %s has funny lump size", __func__, name);
+		CM_Refuse("%s: Map %s has funny lump size", __func__, name);
 		return;
 	}
 
@@ -1218,13 +1289,13 @@ CMod_LoadSubmodels(const char *name, lump_t *l)
 
 	if (count < 1)
 	{
-		Com_Error(ERR_DROP, "%s: Map %s with no models", __func__, name);
+		CM_Refuse("%s: Map %s with no models", __func__, name);
 		return;
 	}
 
 	if (count > MAX_MAP_MODELS)
 	{
-		Com_Error(ERR_DROP, "%s: Map %s has too many models", __func__, name);
+		CM_Refuse("%s: Map %s has too many models", __func__, name);
 		return;
 	}
 
@@ -1257,7 +1328,7 @@ CMod_LoadSurfaces(lump_t *l)
 
 	if (l->filelen % sizeof(*in))
 	{
-		Com_Error(ERR_DROP, "%s: funny lump size", __func__);
+		CM_Refuse("%s: funny lump size", __func__);
 		return;
 	}
 
@@ -1265,13 +1336,13 @@ CMod_LoadSurfaces(lump_t *l)
 
 	if (count < 1)
 	{
-		Com_Error(ERR_DROP, "%s: Map with no surfaces", __func__);
+		CM_Refuse("%s: Map with no surfaces", __func__);
 		return;
 	}
 
 	if (count > MAX_MAP_TEXINFO)
 	{
-		Com_Error(ERR_DROP, "Map has too many surfaces");
+		CM_Refuse("Map has too many surfaces");
 	}
 
 	numtexinfo = count;
@@ -1298,7 +1369,7 @@ CMod_LoadNodes(const char *name, lump_t *l)
 
 	if (l->filelen % sizeof(*in))
 	{
-		Com_Error(ERR_DROP, "%s: Map %s funny lump size " YQ2_COM_PRIdS,
+		CM_Refuse("%s: Map %s funny lump size " YQ2_COM_PRIdS,
 			__func__, name, sizeof(*in));
 		return;
 	}
@@ -1307,13 +1378,13 @@ CMod_LoadNodes(const char *name, lump_t *l)
 
 	if (count < 1)
 	{
-		Com_Error(ERR_DROP, "%s: Map %s with no nodes", __func__, name);
+		CM_Refuse("%s: Map %s with no nodes", __func__, name);
 		return;
 	}
 
 	if (count > MAX_MAP_NODES)
 	{
-		Com_Error(ERR_DROP, "Map has too many nodes");
+		CM_Refuse("Map has too many nodes");
 	}
 
 	out = map_nodes;
@@ -1326,7 +1397,7 @@ CMod_LoadNodes(const char *name, lump_t *l)
 
 		if (planenum < 0 || planenum >= numplanes)
 		{
-			Com_Error(ERR_DROP, "%s: Map %s node %d has bad plane index %d (%d planes)",
+			CM_Refuse("%s: Map %s node %d has bad plane index %d (%d planes)",
 				__func__, name, i, planenum, numplanes);
 		}
 
@@ -1340,7 +1411,7 @@ CMod_LoadNodes(const char *name, lump_t *l)
 			if ((child >= 0 && child >= count) ||
 				(child < 0 && (-1 - child) >= numleafs))
 			{
-				Com_Error(ERR_DROP, "%s: Map %s node %d has bad child %d (%d nodes, %d leafs)",
+				CM_Refuse("%s: Map %s node %d has bad child %d (%d nodes, %d leafs)",
 					__func__, name, i, child, count, numleafs);
 			}
 
@@ -1482,7 +1553,7 @@ CMod_LoadBrushes(const char *name, lump_t *l)
 
 	if (l->filelen % sizeof(*in))
 	{
-		Com_Error(ERR_DROP, "%s: Map %s funny lump size", __func__, name);
+		CM_Refuse("%s: Map %s funny lump size", __func__, name);
 		return;
 	}
 
@@ -1490,7 +1561,7 @@ CMod_LoadBrushes(const char *name, lump_t *l)
 
 	if (count > MAX_MAP_BRUSHES)
 	{
-		Com_Error(ERR_DROP, "Map has too many brushes");
+		CM_Refuse("Map has too many brushes");
 	}
 
 	out = map_brushes;
@@ -1517,7 +1588,7 @@ CMod_LoadLeafs(lump_t *l)
 
 	if (l->filelen % sizeof(*in))
 	{
-		Com_Error(ERR_DROP, "%s: funny lump size", __func__);
+		CM_Refuse("%s: funny lump size", __func__);
 		return;
 	}
 
@@ -1525,14 +1596,14 @@ CMod_LoadLeafs(lump_t *l)
 
 	if (count < 1)
 	{
-		Com_Error(ERR_DROP, "%s: Map with no leafs", __func__);
+		CM_Refuse("%s: Map with no leafs", __func__);
 		return;
 	}
 
 	/* need to save space for box planes */
 	if (count > MAX_MAP_PLANES)
 	{
-		Com_Error(ERR_DROP, "Map has too many planes");
+		CM_Refuse("Map has too many planes");
 	}
 
 	out = map_leafs;
@@ -1555,7 +1626,7 @@ CMod_LoadLeafs(lump_t *l)
 
 	if (map_leafs[0].contents != CONTENTS_SOLID)
 	{
-		Com_Error(ERR_DROP, "Map leaf 0 is not CONTENTS_SOLID");
+		CM_Refuse("Map leaf 0 is not CONTENTS_SOLID");
 	}
 
 	solidleaf = 0;
@@ -1572,7 +1643,7 @@ CMod_LoadLeafs(lump_t *l)
 
 	if (emptyleaf == -1)
 	{
-		Com_Error(ERR_DROP, "Map does not have an empty leaf");
+		CM_Refuse("Map does not have an empty leaf");
 	}
 }
 
@@ -1588,20 +1659,20 @@ CMod_LoadPlanes(lump_t *l)
 
 	if (l->filelen % sizeof(*in))
 	{
-		Com_Error(ERR_DROP, "Mod_LoadPlanes: funny lump size");
+		CM_Refuse("Mod_LoadPlanes: funny lump size");
 	}
 
 	count = l->filelen / sizeof(*in);
 
 	if (count < 1)
 	{
-		Com_Error(ERR_DROP, "Map with no planes");
+		CM_Refuse("Map with no planes");
 	}
 
 	/* need to save space for box planes */
 	if (count > MAX_MAP_PLANES)
 	{
-		Com_Error(ERR_DROP, "Map has too many planes");
+		CM_Refuse("Map has too many planes");
 	}
 
 	out = map_planes;
@@ -1641,20 +1712,20 @@ CMod_LoadLeafBrushes(const char *name, lump_t *l)
 
 	if (l->filelen % sizeof(*in))
 	{
-		Com_Error(ERR_DROP, "%s: Map %s funny lump size", __func__, name);
+		CM_Refuse("%s: Map %s funny lump size", __func__, name);
 	}
 
 	count = l->filelen / sizeof(*in);
 
 	if (count < 1)
 	{
-		Com_Error(ERR_DROP, "Map with no planes");
+		CM_Refuse("Map with no planes");
 	}
 
 	/* need to save space for box planes */
 	if (count > MAX_MAP_LEAFBRUSHES)
 	{
-		Com_Error(ERR_DROP, "Map has too many leafbrushes");
+		CM_Refuse("Map has too many leafbrushes");
 	}
 
 	out = map_leafbrushes;
@@ -1679,7 +1750,7 @@ CMod_LoadBrushSides(lump_t *l)
 
 	if (l->filelen % sizeof(*in))
 	{
-		Com_Error(ERR_DROP, "Mod_LoadBrushSides: funny lump size");
+		CM_Refuse("Mod_LoadBrushSides: funny lump size");
 	}
 
 	count = l->filelen / sizeof(*in);
@@ -1687,7 +1758,7 @@ CMod_LoadBrushSides(lump_t *l)
 	/* need to save space for box planes */
 	if (count > MAX_MAP_BRUSHSIDES)
 	{
-		Com_Error(ERR_DROP, "Map has too many planes");
+		CM_Refuse("Map has too many planes");
 	}
 
 	out = map_brushsides;
@@ -1699,7 +1770,7 @@ CMod_LoadBrushSides(lump_t *l)
 
 		if (num >= numplanes)
 		{
-			Com_Error(ERR_DROP, "Mod_LoadBrushSides: brushside %d has bad plane index %d (%d planes)",
+			CM_Refuse("Mod_LoadBrushSides: brushside %d has bad plane index %d (%d planes)",
 				i, num, numplanes);
 		}
 
@@ -1708,7 +1779,7 @@ CMod_LoadBrushSides(lump_t *l)
 
 		if (j >= numtexinfo)
 		{
-			Com_Error(ERR_DROP, "Bad brushside texinfo");
+			CM_Refuse("Bad brushside texinfo");
 		}
 
 		out->surface = (j >= 0) ? &map_surfaces[j] : &nullsurface;
@@ -1727,14 +1798,14 @@ CMod_LoadAreas(lump_t *l)
 
 	if (l->filelen % sizeof(*in))
 	{
-		Com_Error(ERR_DROP, "Mod_LoadAreas: funny lump size");
+		CM_Refuse("Mod_LoadAreas: funny lump size");
 	}
 
 	count = l->filelen / sizeof(*in);
 
 	if (count > MAX_MAP_AREAS)
 	{
-		Com_Error(ERR_DROP, "Map has too many areas");
+		CM_Refuse("Map has too many areas");
 	}
 
 	out = map_areas;
@@ -1760,14 +1831,14 @@ CMod_LoadAreaPortals(lump_t *l)
 
 	if (l->filelen % sizeof(*in))
 	{
-		Com_Error(ERR_DROP, "Mod_LoadAreaPortals: funny lump size");
+		CM_Refuse("Mod_LoadAreaPortals: funny lump size");
 	}
 
 	count = l->filelen / sizeof(*in);
 
 	if (count > MAX_MAP_AREAS)
 	{
-		Com_Error(ERR_DROP, "Map has too many areas");
+		CM_Refuse("Map has too many areas");
 	}
 
 	out = map_areaportals;
@@ -1798,12 +1869,12 @@ CMod_LoadVisibility(const char *name, lump_t *l)
 
 	if (l->filelen > MAX_MAP_VISIBILITY)
 	{
-		Com_Error(ERR_DROP, "Map has too large visibility lump");
+		CM_Refuse("Map has too large visibility lump");
 	}
 
 	if (l->filelen < 4)
 	{
-		Com_Error(ERR_DROP, "%s: Map %s has %d bytes of visibility",
+		CM_Refuse("%s: Map %s has %d bytes of visibility",
 			__func__, name, l->filelen);
 	}
 
@@ -1814,7 +1885,7 @@ CMod_LoadVisibility(const char *name, lump_t *l)
 	if ((map_vis->numclusters < 0) || (map_vis->numclusters > MAX_MAP_LEAFS) ||
 		(map_vis->numclusters > (l->filelen - 4) / 8))
 	{
-		Com_Error(ERR_DROP, "%s: Map %s has visibility of %d clusters in %d bytes",
+		CM_Refuse("%s: Map %s has visibility of %d clusters in %d bytes",
 			__func__, name, map_vis->numclusters, l->filelen);
 	}
 
@@ -1824,7 +1895,7 @@ CMod_LoadVisibility(const char *name, lump_t *l)
 
 		if ((ofs < 0) || (ofs > l->filelen))
 		{
-			Com_Error(ERR_DROP, "%s: Map %s cluster %d has its visibility at %d, outside %d bytes",
+			CM_Refuse("%s: Map %s cluster %d has its visibility at %d, outside %d bytes",
 				__func__, name, i / 2, ofs, l->filelen);
 		}
 	}
@@ -1852,7 +1923,7 @@ CMod_CheckLeafClusters(const char *name)
 		if ((cluster < -1) ||
 			(numvisibility && (cluster >= map_vis->numclusters)))
 		{
-			Com_Error(ERR_DROP, "%s: Map %s leaf %d has cluster %d, the visibility has %d clusters",
+			CM_Refuse("%s: Map %s leaf %d has cluster %d, the visibility has %d clusters",
 				__func__, name, i, cluster, map_vis->numclusters);
 		}
 	}
@@ -1878,7 +1949,7 @@ CMod_CheckAreas(const char *name)
 
 		if ((area < 0) || (area >= nareas))
 		{
-			Com_Error(ERR_DROP, "%s: Map %s leaf %d has area %d (%d areas)",
+			CM_Refuse("%s: Map %s leaf %d has area %d (%d areas)",
 				__func__, name, i, area, numareas);
 		}
 	}
@@ -1890,7 +1961,7 @@ CMod_CheckAreas(const char *name)
 		if ((a->firstareaportal < 0) || (a->numareaportals < 0) ||
 			((long long)a->firstareaportal + a->numareaportals > numareaportals))
 		{
-			Com_Error(ERR_DROP, "%s: Map %s area %d has bad area portal range %d+%d (%d area portals)",
+			CM_Refuse("%s: Map %s area %d has bad area portal range %d+%d (%d area portals)",
 				__func__, name, i, a->firstareaportal, a->numareaportals,
 				numareaportals);
 		}
@@ -1904,7 +1975,7 @@ CMod_CheckAreas(const char *name)
 		if ((portalnum < 0) || (portalnum >= numareaportals) ||
 			(otherarea < 0) || (otherarea >= numareas))
 		{
-			Com_Error(ERR_DROP, "%s: Map %s area portal %d has portal %d and area %d (%d area portals, %d areas)",
+			CM_Refuse("%s: Map %s area portal %d has portal %d and area %d (%d area portals, %d areas)",
 				__func__, name, i, portalnum, otherarea, numareaportals, numareas);
 		}
 	}
@@ -1978,12 +2049,12 @@ CMod_LoadEntityString(const lump_t *l, const char *name)
 
 	if (l->filelen < 0)
 	{
-		Com_Error(ERR_DROP, "%s: Map %s has too small entity lump", __func__, name);
+		CM_Refuse("%s: Map %s has too small entity lump", __func__, name);
 	}
 
 	if (l->filelen >= sizeof(map_entitystring))
 	{
-		Com_Error(ERR_DROP, "%s: Map %s has too large entity lump", __func__, name);
+		CM_Refuse("%s: Map %s has too large entity lump", __func__, name);
 	}
 
 	memcpy(map_entitystring, (const char *)cmod_base + l->fileofs, numentitychars);
@@ -2006,7 +2077,7 @@ CMod_CheckLumps(const char *name, const dheader_t *header, int length)
 		if (l->fileofs < 0 || l->filelen < 0 ||
 			(long long)l->fileofs + (long long)l->filelen > (long long)length)
 		{
-			Com_Error(ERR_DROP, "%s: Map %s lump %d (ofs %d, len %d) lies outside the file (%d bytes)",
+			CM_Refuse("%s: Map %s lump %d (ofs %d, len %d) lies outside the file (%d bytes)",
 				__func__, name, i, l->fileofs, l->filelen, length);
 		}
 	}
@@ -2029,7 +2100,7 @@ CMod_CheckReferences(const char *name)
 		if (l->numleafbrushes > 0 &&
 			(int)l->firstleafbrush + (int)l->numleafbrushes > numleafbrushes)
 		{
-			Com_Error(ERR_DROP, "%s: Map %s leaf %d has bad leafbrush range %d+%d (%d leafbrushes)",
+			CM_Refuse("%s: Map %s leaf %d has bad leafbrush range %d+%d (%d leafbrushes)",
 				__func__, name, i, l->firstleafbrush, l->numleafbrushes, numleafbrushes);
 		}
 	}
@@ -2038,7 +2109,7 @@ CMod_CheckReferences(const char *name)
 	{
 		if (map_leafbrushes[i] >= numbrushes)
 		{
-			Com_Error(ERR_DROP, "%s: Map %s leafbrush %d has bad brush index %d (%d brushes)",
+			CM_Refuse("%s: Map %s leafbrush %d has bad brush index %d (%d brushes)",
 				__func__, name, i, map_leafbrushes[i], numbrushes);
 		}
 	}
@@ -2049,7 +2120,7 @@ CMod_CheckReferences(const char *name)
 
 		if ((long long)b->firstbrushside + b->numsides > numbrushsides)
 		{
-			Com_Error(ERR_DROP, "%s: Map %s brush %d has bad brushside range %d+%d (%d brushsides)",
+			CM_Refuse("%s: Map %s brush %d has bad brushside range %d+%d (%d brushsides)",
 				__func__, name, i, b->firstbrushside, b->numsides, numbrushsides);
 		}
 	}
@@ -2060,7 +2131,7 @@ CMod_CheckReferences(const char *name)
 
 		if (m->headnode >= numnodes || (m->headnode < 0 && (-1 - m->headnode) >= numleafs))
 		{
-			Com_Error(ERR_DROP, "%s: Map %s submodel %d has bad headnode %d",
+			CM_Refuse("%s: Map %s submodel %d has bad headnode %d",
 				__func__, name, i, m->headnode);
 		}
 	}
@@ -2072,11 +2143,9 @@ CMod_CheckReferences(const char *name)
 cmodel_t *
 CM_LoadMap(const char *name, qboolean clientload, unsigned *checksum)
 {
-	unsigned *buf;
 	int i;
 	dheader_t header;
 	int length;
-	static unsigned last_checksum;
 
 	map_noareas = Cvar_Get("map_noareas", "0", 0);
 
@@ -2095,41 +2164,31 @@ CM_LoadMap(const char *name, qboolean clientload, unsigned *checksum)
 	}
 
 	/* free old stuff */
-	numplanes = 0;
-	numnodes = 0;
-	numleafs = 0;
-	numcmodels = 0;
-	numvisibility = 0;
-	numentitychars = 0;
-	map_entitystring[0] = 0;
-	map_name[0] = 0;
+	CM_Unload();
 
 	if (!name[0])
 	{
-		numleafs = 1;
-		numclusters = 1;
-		numareas = 1;
 		*checksum = 0;
 		return &map_cmodels[0]; /* cinematic servers won't have anything at all */
 	}
 
-	length = FS_LoadFile(name, (void **)&buf);
+	length = FS_LoadFile(name, (void **)&cmod_base);
 
-	if (!buf)
+	if (!cmod_base)
 	{
-		Com_Error(ERR_DROP, "Couldn't load %s", name);
+		CM_Refuse("Couldn't load %s", name);
 	}
 
 	if (length < (int)sizeof(dheader_t))
 	{
-		Com_Error(ERR_DROP, "%s: Map %s is too small (%d bytes)",
+		CM_Refuse("%s: Map %s is too small (%d bytes)",
 				__func__, name, length);
 	}
 
-	last_checksum = LittleLong(Com_BlockChecksum(buf, length));
+	last_checksum = LittleLong(Com_BlockChecksum(cmod_base, length));
 	*checksum = last_checksum;
 
-	header = *(dheader_t *)buf;
+	header = *(dheader_t *)cmod_base;
 
 	for (i = 0; i < sizeof(dheader_t) / 4; i++)
 	{
@@ -2138,14 +2197,11 @@ CM_LoadMap(const char *name, qboolean clientload, unsigned *checksum)
 
 	if (header.version != BSPVERSION)
 	{
-		Com_Error(ERR_DROP,
-				"CMod_LoadBrushModel: %s has wrong version number (%i should be %i)",
+		CM_Refuse("CMod_LoadBrushModel: %s has wrong version number (%i should be %i)",
 				name, header.version, BSPVERSION);
 	}
 
 	CMod_CheckLumps(name, &header, length);
-
-	cmod_base = (byte *)buf;
 
 	/* load into heap */
 	CMod_LoadSurfaces(&header.lumps[LUMP_TEXINFO]);
@@ -2164,7 +2220,7 @@ CM_LoadMap(const char *name, qboolean clientload, unsigned *checksum)
 
 		if (why)
 		{
-			Com_Error(ERR_DROP, "%s: Map %s node graph is not a tree: %s %d",
+			CM_Refuse("%s: Map %s node graph is not a tree: %s %d",
 				__func__, name, why, bad);
 		}
 	}
@@ -2177,7 +2233,8 @@ CM_LoadMap(const char *name, qboolean clientload, unsigned *checksum)
 	/* From kmquake2: adding an extra parameter for .ent support. */
 	CMod_LoadEntityString(&header.lumps[LUMP_ENTITIES], name);
 
-	FS_FreeFile(buf);
+	FS_FreeFile(cmod_base);
+	cmod_base = NULL;
 
 	CM_InitBoxHull();
 

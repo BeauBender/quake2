@@ -3997,7 +3997,7 @@ menu_exempt() { # "<cvar> <file under src/client/menu> <reads> | <why it is allo
 r_anisotropic videomenu.c 1 | the item's shown value; an on-change setting, no renderer rule
 r_consolescale videomenu.c 1 | the UI scale item compares the scales with each other; no renderer rule
 r_gpu optimize.c 1 | written by the renderer (rm_fxscene.c), kept beside the speed that was measured on it (VidRules_GfxSpeedText, TASK374)
-r_gpu videomenu.c 3 | written by the renderer (rm_fxscene.c), read back into VidRules_GfxSpeed, VidRules_GfxGuessed and VidRules_GfxSpeedKept (TASK374)
+r_gpu videomenu.c 3 | written by the renderer (rm_fxscene.c), read back into VidRules_GfxFit, VidRules_GfxGuessed and VidRules_GfxSpeedKept (TASK374)
 r_hdr videomenu.c 1 | GfxHdrWaits (!= 1, whether the Quality preset would turn it on, FIX534)
 r_hdr_headroom videomenu.c 1 | written by the renderer (rm_main.c), read back as the display's headroom (HdrHeadroom)
 r_hudscale videomenu.c 9 | the UI scale item's shown value, compared with the other scales; no renderer rule
