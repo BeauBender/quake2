@@ -283,7 +283,9 @@ rm_vertex_alias_gb(uint vid [[vertex_id]],
  * under the light from sk.light, with bare metal's highlight. The slopes
  * tilt the model's own normal by the change of the height from pixel to
  * pixel. For the forward pass with the motion (rm_fragment_mv), where
- * the weapon in the hand is drawn (rm_gb_entity_split).
+ * the weapon in the hand is drawn (rm_gb_entity_split), and for the
+ * raster, where it is drawn when the models are traced
+ * (rm_rtm_entity_split).
  */
 static float3
 rm_skin_texel(rm_varying_gb in, constant rm_skin_u &sk, texture2d<float> tex, texture2d<float> lo, texture2d<float> hi, sampler smp)
@@ -331,7 +333,10 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 		texture2d<float> tex [[texture(0)]],
 		sampler smp [[sampler(0)]],
 		texture2d_array<float> lm [[texture(1), function_constant(rm_gb_lm)]],
-		sampler lsmp [[sampler(1), function_constant(rm_gb_lm)]])
+		sampler lsmp [[sampler(1), function_constant(rm_gb_lm)]],
+		constant rm_skin_u &sk [[buffer(7), function_constant(rm_gb_skin)]],
+		texture2d<float> skin_lo [[texture(6), function_constant(rm_gb_skin)]],
+		texture2d<float> skin_hi [[texture(7), function_constant(rm_gb_skin)]])
 {
 	rm_gb_out out;
 	float4 t = tex.sample(smp, in.uv);
@@ -347,6 +352,11 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 	else if (rm_gb_kind == 2)
 	{
 		light = saturate(in.color);
+	}
+
+	if (rm_gb_skin)
+	{
+		t.rgb = rm_skin_texel(in, sk, tex, skin_lo, skin_hi, smp);   /* Ray traced draws the weapon in the hand here */
 	}
 
 	out.albedo = t;
@@ -412,7 +422,7 @@ rm_fragment_mv(rm_varying_gb in [[stage_in]],
 
 		if (rm_gb_skin)
 		{
-			t.rgb = rm_skin_texel(in, sk, tex, skin_lo, skin_hi, smp);   /* TASK437: the weapon in the hand is drawn here */
+			t.rgb = rm_skin_texel(in, sk, tex, skin_lo, skin_hi, smp);   /* TASK437: the weapon in the hand, when no model is traced */
 		}
 
 		c = rm_gb_f4(mtl_world_color(rm_gb_rgba(saturate(in.color)), rm_gb_rgba(t)));

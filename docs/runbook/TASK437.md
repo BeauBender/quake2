@@ -29,8 +29,9 @@ Off, the default, is the picture as before. It is built on TASK424's branch (its
    texels into it before the two pictures are made, and a pixel's colour is kept between them, so the ground bleeds into no
    island. The grain has no pattern, and is laid in the skin's own texels, so it crosses no seam as a shape.
 
-The weapon in the hand is not drawn in the G-buffer's raster (`rm_gb_entity_split` sends `RF_WEAPONMODEL` to the forward pass
-with the motion), so the detail is two pipelines of that pass: the skin's (`rm_fragment_mv`) and the glow picture's.
+Enhanced draws the weapon in the hand in the forward pass with the motion (`rm_gb_entity_split`), Ray traced in the G-buffer's
+raster, since its models are traced (`rm_rtm_entity_split`). So the detail is four pipelines: the skin's in the forward pass
+(`rm_fragment_mv`), the glow picture's, and the raster's without and with the surface attachment (`rm_fragment_gbuf`).
 
 Tried and dropped:
 
@@ -39,7 +40,8 @@ Tried and dropped:
   metal turned into blots and the coil into ink. Bounded steepening keeps the painter's ramps.
 - **The steeper change as a shift along the line alone**: a brown between black and orange kept its green and lost its red,
   which drew green blots into the coil in the first frames. Hence the fading of rule 2.
-- **The detail in the G-buffer's raster**: the first frames showed it on the glow picture alone, since the weapon is not there.
+- **The detail in one pass alone**: in the raster the first frames showed it on the glow picture alone, and in the forward
+  pass not in Ray traced. Pictures in both looks found both.
 - **The light's side sampled at four places beside the model**: it steps with the lightmap's samples. The fixed light does not.
 - **TASK432's pattern maker** is not on this branch; the grain is 20 lines of value noise of its own.
 
@@ -67,9 +69,12 @@ glow pictures and the other weapons have no row.
 
 - `tests/metal/rm_skin_test.c`, run by `tests/check-ref-metal.sh` with 14 mutants: each rule above that is arithmetic.
 - `rm_skin.c` must ask `R_BloomLook()` and name no look (a look asked by name misses the menu's Enhanced); the check fails otherwise.
-- @EQUAL@
+- `equal.sh` builds the commit the lane started from and this one, plays the glow ticket's recording with the railgun in the
+  hand in the four looks and compares every 30th frame as bytes: the base against `r_skin_detail 0`, which must be equal, and
+  0 against 1, which must be equal in Stock and Retro and differ in the other two. Its lines go into the pull request.
 - The pictures are made from game data and stay on the machine: `pictures.sh`, `equal.sh` and `sheet.py` in the artifact folder
-  of the ticket. @PICS@
+  of the ticket. `owner.png` there is the owner's sheet: off beside on, at 5120x2880, in a light place,
+  a dark place and while it fires.
 
 ## Open, and what the next weapon needs
 
