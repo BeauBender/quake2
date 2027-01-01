@@ -45,13 +45,15 @@ struct rm_mark_vert
 	packed_float3 view;
 	float glow;
 	float lighter;
+	float dent;
 };
 
-static_assert(sizeof(rm_mark_vert) == 52, "rm_mark_vert_t's 52 bytes");
+static_assert(sizeof(rm_mark_vert) == 56, "rm_mark_vert_t's 56 bytes");
 
 /* header/rm_marks.h: the tiles' size in the picture, whose lower half is the relief */
 #define RM_MARK_UV_S (0.5f * 127.0f / 512.0f)
 #define RM_MARK_UV_T (0.5f * 127.0f / 1024.0f)
+#define RM_MARK_COLS 4.0f   /* the tiles across the picture; 8 down, with the relief */
 
 struct rm_mark_varying
 {
@@ -62,6 +64,7 @@ struct rm_mark_varying
 	float3 view;
 	float glow [[flat]];
 	float lighter [[flat]];
+	float dent [[flat]];
 };
 
 vertex rm_mark_varying
@@ -80,6 +83,7 @@ rm_vertex_mark(uint vid [[vertex_id]],
 	out.view = float3(v[vid].view);
 	out.glow = v[vid].glow;
 	out.lighter = v[vid].lighter;
+	out.dent = v[vid].dent;
 	return out;
 }
 
@@ -100,24 +104,44 @@ rm_fragment_mark(rm_mark_varying in [[stage_in]],
 	const float2 texels = in.uv * float2(tex.get_width(), tex.get_height());
 	const float unit = length(dfdx(in.view.xy)) + length(dfdy(in.view.xy));
 	const float density = (length(dfdx(texels)) + length(dfdy(texels))) / max(unit, 1.0e-6f);
-	const min_lod_clamp soft(log2(mtl_mark_soft(density)));   /* the mip level to start from */
+	const min_lod_clamp soft(log2(mtl_mark_soft(density *
+					((in.dent > 0.0f) ? MTL_MARK_DENSITY / MTL_MARK_DENT_DENSITY : 1.0f))));   /* the mip level to start from */
 	/* the depth where the view meets the wall, and the picture read aside by it: a crater's floor moves with the eye */
 	const float deep = tex.sample(smp, in.uv + below, soft).b;
 	const float2 uv = in.uv + float2(mtl_mark_parallax(in.view.x, in.view.y, in.view.z, deep, 0) * RM_MARK_UV_S,
 			-mtl_mark_parallax(in.view.x, in.view.y, in.view.z, deep, 1) * RM_MARK_UV_T);
 	const float4 t = tex.sample(smp, uv, soft);
 	const float4 r = tex.sample(smp, uv + below, soft);
-	const float shade = mtl_mark_shade((r.r - MTL_MARK_LEVEL) * MTL_MARK_RELIEF, (r.g - MTL_MARK_LEVEL) * MTL_MARK_RELIEF,
+	const float lit = mtl_mark_lit((r.r - MTL_MARK_LEVEL) * MTL_MARK_RELIEF, (r.g - MTL_MARK_LEVEL) * MTL_MARK_RELIEF,
 			in.light.x, in.light.y);
+	const float shade = clamp(lit, MTL_MARK_SHADE_MIN, MTL_MARK_SHADE_MAX);
 	const float hot = r.a * in.glow;
 	const float bright = (t.r + t.g + t.b) * shade / 3.0f;
+	const float solid = mtl_mark_solid(wall.r, wall.g, wall.b);
 	mtl_rgba_t c;
 
-	/* shaded by its slope, with the wall's colour and grain in it; a fresh burn's middle glows and cools */
-	c.r = mix(mtl_mark_tone(t.r * shade, bright, wall.r, in.lighter), 1.0f, hot);
-	c.g = mix(mtl_mark_tone(t.g * shade, bright, wall.g, in.lighter), 0.62f, hot);
-	c.b = mix(mtl_mark_tone(t.b * shade, bright, wall.b, in.lighter), 0.2f, hot);
-	c.a = max(t.a, hot) * mtl_mark_solid(wall.r, wall.g, wall.b);
+	if (in.dent > 0.0f)
+	{
+		/* a dent (TASK436): bare metal where the picture has it, and the wall there shaded by the dent's form and its
+		   burnt edge, paint and metal alike. All of the pixel is written, so a dent over another is shaded as the first */
+		const float2 f = fract(uv * float2(RM_MARK_COLS, 8.0f));
+		const float in_tile = mtl_mark_inside(f.x, f.y) * solid;
+		const float form = mtl_mark_dent(lit, r.a, in.dent), tm = (t.r + t.g + t.b) / 3.0f, wm = (wall.r + wall.g + wall.b) / 3.0f;
+
+		c.r = mtl_mark_dented(wall.r, mtl_mark_bare(tm, wall.r, wm, in.lighter), t.a, form, in_tile);
+		c.g = mtl_mark_dented(wall.g, mtl_mark_bare(tm, wall.g, wm, in.lighter), t.a, form, in_tile);
+		c.b = mtl_mark_dented(wall.b, mtl_mark_bare(tm, wall.b, wm, in.lighter), t.a, form, in_tile);
+		c.a = 1.0f;
+	}
+	else
+	{
+		/* shaded by its slope, with the wall's colour and grain in it; a fresh burn's middle glows and cools */
+		c.r = mix(mtl_mark_tone(t.r * shade, bright, wall.r, in.lighter), 1.0f, hot);
+		c.g = mix(mtl_mark_tone(t.g * shade, bright, wall.g, in.lighter), 0.62f, hot);
+		c.b = mix(mtl_mark_tone(t.b * shade, bright, wall.b, in.lighter), 0.2f, hot);
+		c.a = max(t.a, hot) * solid;
+	}
+
 	c = mtl_mark_color(c, in.fade);
 	out.albedo = float4(c.r, c.g, c.b, c.a);
 	return out;

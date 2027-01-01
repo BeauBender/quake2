@@ -135,19 +135,19 @@ RM_MarkPicture(void)
 static void
 RM_Mark_f(void)
 {
-	const char *argv[RM_MARK_ARGS];
+	const char *argv[RM_MARK_ARGS_WAY];
 	const int argc = ri.Cmd_Argc() - 1;
 	float half;
 	int i, under;
 
-	for (i = 0; (i < argc) && (i < RM_MARK_ARGS); i++)
+	for (i = 0; (i < argc) && (i < RM_MARK_ARGS_WAY); i++)
 	{
 		argv[i] = ri.Cmd_Argv(i + 1);
 	}
 
 	if (!rm_mark_parse(argc, argv, &cut_hit))
 	{
-		R_Printf(PRINT_ALL, "usage: r_mark <kind 0-%d> <x> <y> <z> <nx> <ny> <nz> <size>\n", RM_MARK_KINDS - 1);
+		R_Printf(PRINT_ALL, "usage: r_mark <kind 0-%d> <x> <y> <z> <nx> <ny> <nz> <size> [<wx> <wy> <wz>]\n", RM_MARK_KINDS - 1);
 		return;
 	}
 
@@ -171,12 +171,12 @@ RM_Mark_f(void)
 	/* no two holes of a burst are one size: a bullet's and a pellet's follow from the place too, 0.7 to 1 of it */
 	if ((cut_hit.kind == RM_MARK_BULLET) || (cut_hit.kind == RM_MARK_SHELL))
 	{
-		cut_hit.scale *= 0.7f + 0.3f * (cut_angle * 5.0f / 6.2831853f - (float)(int)(cut_angle * 5.0f / 6.2831853f));
+		cut_hit.scale *= 0.85f + 0.15f * (cut_angle * 5.0f / 6.2831853f - (float)(int)(cut_angle * 5.0f / 6.2831853f));
 	}
 
-	/* the square's corner is the farthest of it */
-	cut_reach = rm_mark_radius(cut_hit.kind) * cut_hit.scale * 1.4143f;
+	/* the corner of the square, or of a slanted shot's longer mark, is the farthest of it */
 	half = rm_mark_radius(cut_hit.kind) * cut_hit.scale;
+	cut_reach = half * (rm_mark_slant(&cut_hit, &cut_angle) + 0.4143f);
 	cut_faces = 0;
 	under = rm_marks_under(&marks, &cut_hit, half);
 
@@ -188,6 +188,12 @@ RM_Mark_f(void)
 	}
 
 	RM_MarkNode(r_worldmodel, r_worldmodel->nodes);
+
+	if (cut_mark[0].nv >= 3)
+	{
+		rm_marks_wear(&marks, &cut_hit, half);   /* the dents it lies on are worn by it */
+	}
+
 	rm_marks_add(&marks, cut_mark, RM_MARK_PARTS);
 }
 

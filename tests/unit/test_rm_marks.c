@@ -73,6 +73,25 @@ TEST(rm_marks_parse_takes_a_hit)
 	T_CHECK(h.scale == RM_MARK_MIN_SCALE);
 }
 
+/* TASK436: the way the shot flew may follow; one that is no direction is no way, and the hit stays */
+TEST(rm_marks_parse_takes_the_way)
+{
+	const char *argv[RM_MARK_ARGS_WAY] = { "0", "1", "2", "3", "0", "0", "1", "1", "0.9", "0", "-1.2" };
+	rm_mark_hit_t h;
+
+	T_REQUIRE(rm_mark_parse(RM_MARK_ARGS_WAY, argv, &h));
+	T_CHECK(fabsf(h.way[0] - 0.6f) < 1e-6f && h.way[1] == 0.0f && fabsf(h.way[2] + 0.8f) < 1e-6f && h.origin[2] == 3.0f);
+	T_REQUIRE(rm_mark_parse(RM_MARK_ARGS, argv, &h));
+	T_CHECK(h.way[0] == 0.0f && h.way[1] == 0.0f && h.way[2] == 0.0f);
+	argv[8] = "0.1";
+	argv[10] = "0";
+	T_REQUIRE(rm_mark_parse(RM_MARK_ARGS_WAY, argv, &h));
+	T_CHECK(h.way[0] == 0.0f && h.way[2] == 0.0f);
+	argv[9] = "nan";
+	T_CHECK(!rm_mark_parse(RM_MARK_ARGS_WAY, argv, &h) && !rm_mark_parse(RM_MARK_ARGS_WAY - 1, argv, &h));
+	T_CHECK(!rm_mark_parse(RM_MARK_ARGS + 1, argv, &h));
+}
+
 TEST(rm_marks_parse_refuses_what_is_no_hit)
 {
 	rm_mark_hit_t h, was;
@@ -638,6 +657,314 @@ t_texel(int which, int kind, int x, int y)
 	return &pic[which][(ty * RM_MARK_TEX_W + tx) * 4];
 }
 
+/* 1 for the tiles of a bullet's and a pellet's dent, the grazes too */
+static int
+t_dent(int tile)
+{
+	return (tile < 2 * RM_MARK_VARIANTS) || (tile >= RM_MARK_TILES - 2 * RM_MARK_GRAZES);
+}
+
+/* the way to the map's light in the axes of a mark on a wall that looks along +x, turned by angle */
+static void
+t_wall_light(float angle, float *light)
+{
+	static const float nx[3] = { 1, 0, 0 };
+	float r[3], u[3];
+
+	rm_mark_basis(nx, angle, r, u);
+	light[0] = RM_MARK_LIGHT_X * r[0] + RM_MARK_LIGHT_Y * r[1] + RM_MARK_LIGHT_Z * r[2];
+	light[1] = RM_MARK_LIGHT_X * u[0] + RM_MARK_LIGHT_Y * u[1] + RM_MARK_LIGHT_Z * u[2];
+}
+
+/* a grey wall's albedo after a dent's texel, as rm_marks.metal's fragment works it out (no shift by the view, no fade) */
+static float
+t_frag(int tile, int x, int y, float wall, const float *light, float lighter, float dent)
+{
+	const unsigned char *t = t_texel(0, tile, x, y), *r = t_texel(0, tile + RM_MARK_COLS * 4, x, y);
+	const float lit = mtl_mark_lit(((float)r[0] / 255.0f - MTL_MARK_LEVEL) * MTL_MARK_RELIEF,
+			((float)r[1] / 255.0f - MTL_MARK_LEVEL) * MTL_MARK_RELIEF, light[0], light[1]);
+	const float m = (float)(t[0] + t[1] + t[2]) / 765.0f;
+
+	return mtl_mark_dented(wall, mtl_mark_bare(m, wall, wall, lighter), (float)t[3] / 255.0f,
+			mtl_mark_dent(lit, (float)r[3] / 255.0f, dent), mtl_mark_solid(wall, wall, wall));
+}
+
+/*
+ * TASK436: a bullet's dent in armour plate. Its colour is bare metal, never darker than the paint by more than a
+ * seventh; it is dark only by its form, down to half the wall (the share of a wall's light that comes from all
+ * sides), and along a thin burnt edge, down to 0.275; its floor is lit as the wall; it has a lit and a shadowed side.
+ */
+TEST(rm_marks_a_dent_is_no_black_dot)
+{
+	static const float walls[] = { 0.12f, 0.3f, 0.6f };
+	float light[2];
+	int tile, x, y, a;
+	size_t w;
+
+	rm_mark_texture(pic[0]);
+	/* the form's shade: level 1, turned away no less than a half, turned to the light no more than 1.5, worn away 1 */
+	T_CHECK(mtl_mark_dent(1.0f, 0.0f, 1.0f) == 1.0f && mtl_mark_dent(-3.0f, 0.0f, 1.0f) == 0.5f);
+	T_CHECK(mtl_mark_dent(9.0f, 0.0f, 1.0f) == 1.5f && mtl_mark_dent(-3.0f, 1.0f, 0.0f) == 1.0f);
+	T_CHECK(fabsf(mtl_mark_dent(-3.0f, 1.0f, 1.0f) - 0.275f) < 1e-6f && fabsf(mtl_mark_dent(0.0f, 0.0f, 0.5f) - 0.75f) < 1e-6f);
+
+	for (tile = 0; tile < RM_MARK_TILES; tile++)
+	{
+		long covered = 0, burnt = 0, deepest = 0;
+
+		if (!t_dent(tile))
+		{
+			continue;
+		}
+
+		for (y = 0; y < RM_MARK_TILE; y++)
+		{
+			for (x = 0; x < RM_MARK_TILE; x++)
+			{
+				const unsigned char *t = t_texel(0, tile, x, y), *r = t_texel(0, tile + RM_MARK_COLS * 4, x, y);
+
+				covered += (t[3] > 128);
+				burnt += (r[3] > 64);
+				deepest = (r[2] > deepest) ? r[2] : deepest;
+
+				/* bare metal: the paint's own brightness or a little more, on a dark wall and on a light one */
+				for (w = 0; t[3] && (w < sizeof(walls) / sizeof(walls[0])); w++)
+				{
+					T_CHECK(mtl_mark_bare((float)t[0] / 255.0f, walls[w], walls[w], 1.35f) >= 0.86f * walls[w]);
+					T_CHECK(mtl_mark_bare((float)t[0] / 255.0f, walls[w], walls[w], 1.0f) >= 0.86f * walls[w]);
+				}
+
+				T_CHECK(abs((int)t[0] - (int)t[1]) <= 12 && abs((int)t[1] - (int)t[2]) <= 12);   /* grey */
+			}
+		}
+
+		/* a shallow bowl, and the burnt edge is thin: less than a sixth of the mark */
+		T_CHECK(covered > 400 && deepest >= 60 && deepest <= 160);
+		T_CHECK(burnt > 20 && burnt * 6 < covered);
+
+		for (a = 0; a < 8; a++)
+		{
+			long dark = 0, lit = 0;
+
+			t_wall_light((float)a * 0.785f, light);
+
+			for (y = 0; y < RM_MARK_TILE; y++)
+			{
+				for (x = 0; x < RM_MARK_TILE; x++)
+				{
+					const unsigned char *r = t_texel(0, tile + RM_MARK_COLS * 4, x, y);
+					const float c = t_frag(tile, x, y, 0.3f, light, 1.0f, 1.0f) / 0.3f;
+
+					/* no place is darker than the form and the burnt edge explain, and the floor is not dark */
+					T_CHECK(c >= 0.275f * 0.86f && c <= 1.5f && t_frag(tile, x, y, 0.3f, light, 1.35f, 1.0f) <= 0.3f * 1.5f * 1.36f);
+					T_CHECK(r[3] || c >= 0.5f * 0.86f);
+					/* (a graze's floor slopes along its length) */
+					T_CHECK((r[2] * 10 < deepest * 9) || (!r[3] && (c > ((tile < 2 * RM_MARK_VARIANTS) ? 0.7f : 0.6f))));
+					dark += (c < 0.75f);
+					lit += (c > 1.2f);
+				}
+			}
+
+			/* it is seen by its form: a shadowed side and a lit one, each less than an eighth of the square */
+			T_CHECK(dark > 100 && lit > 100 && dark * 8 < RM_MARK_TILE * RM_MARK_TILE && lit * 8 < RM_MARK_TILE * RM_MARK_TILE);
+		}
+	}
+}
+
+/* 30 hits of a burst on the wall x = 0, within spread units of one place, as rm_marksscene.c adds them; then the
+   darkest and the brightest the wall (a grey one of that albedo) gets under them, as shares of it: at a point (lo,
+   hi) and over a patch of two units by two (plo, phi) */
+static void
+t_burst(float spread, float wall, float *lo, float *hi, float *plo, float *phi)
+{
+	static const float face[4][3] = { { 0, 0, 0 }, { 0, 100, 0 }, { 0, 100, 100 }, { 0, 0, 100 } }, nx[3] = { 1, 0, 0 };
+	static float patch[15][15];
+	float y, z;
+	int i, k;
+
+	rm_marks_clear(&ring);
+
+	for (i = 0; i < 30; i++)
+	{
+		rm_mark_hit_t h = { { 0, 0, 0 }, { 1, 0, 0 }, 1.0f, RM_MARK_BULLET };
+		rm_mark_t m;
+
+		h.origin[1] = 50.0f + spread * sinf((float)i * 2.4f) * (float)(i % 7) / 6.0f;
+		h.origin[2] = 50.0f + spread * cosf((float)i * 2.4f) * (float)(i % 5) / 4.0f;
+		memset(&m, 0, sizeof(m));
+		m.kind = h.kind;
+		m.half = rm_mark_radius(h.kind);
+		m.under = rm_marks_under(&ring, &h, m.half);
+		memcpy(m.origin, h.origin, sizeof(m.origin));
+		T_REQUIRE(rm_mark_clip(&h, rm_mark_angle(h.origin), &face[0][0], 3, 4, nx, &m, 1) > 0);
+		rm_marks_wear(&ring, &h, m.half);
+		T_REQUIRE(rm_marks_add(&ring, &m, 1) == 1);
+	}
+
+	*lo = *hi = *plo = *phi = 1.0f;
+	memset(patch, 0, sizeof(patch));
+
+	for (y = 35.0f; y < 65.0f; y += 0.125f)
+	{
+		for (z = 35.0f; z < 65.0f; z += 0.125f)
+		{
+			float c = wall;
+
+			for (i = 0; i < ring.count; i++)
+			{
+				const rm_mark_t *m = &ring.m[i];
+				const float d[3] = { 0.0f, y - m->origin[1], z - m->origin[2] };
+				float st[2], light[2];
+
+				for (k = 0; k < 2; k++)
+				{
+					const float *ax = k ? m->up : m->right;
+
+					st[k] = (d[1] * ax[1] + d[2] * ax[2]) / m->half;
+					light[k] = RM_MARK_LIGHT_X * ax[0] + RM_MARK_LIGHT_Y * ax[1] + RM_MARK_LIGHT_Z * ax[2];
+				}
+
+				if ((fabsf(st[0]) < 1.0f) && (fabsf(st[1]) < 1.0f))
+				{
+					c = t_frag(rm_mark_tile(m->kind, m->origin), (int)((st[0] * 0.5f + 0.5f) * 127.0f + 0.5f),
+							(int)((0.5f - st[1] * 0.5f) * 127.0f + 0.5f), c, light, rm_mark_lighter(m->under),
+							powf(RM_MARK_WORN, m->worn));
+				}
+			}
+
+			*lo = (c / wall < *lo) ? c / wall : *lo;
+			*hi = (c / wall > *hi) ? c / wall : *hi;
+			patch[(int)((y - 35.0f) / 2.0f)][(int)((z - 35.0f) / 2.0f)] += c / wall / 256.0f;
+		}
+	}
+
+	for (i = 0; i < 15 * 15; i++)
+	{
+		*plo = (patch[i / 15][i % 15] < *plo) ? patch[i / 15][i % 15] : *plo;
+		*phi = (patch[i / 15][i % 15] > *phi) ? patch[i / 15][i % 15] : *phi;
+	}
+}
+
+/* TASK436: a burst of 30 in one place stays dented metal, on a dark wall and on a light one: no black patch, no white */
+TEST(rm_marks_a_burst_stays_dented_metal)
+{
+	static const float spreads[] = { 0.0f, 1.0f, 4.0f, 9.0f }, walls[] = { 0.12f, 0.6f };
+	static const rm_mark_hit_t at = { { 0, 0, 0 }, { 0, 0, 1 }, 1.0f, RM_MARK_BULLET }, rocket = { { 0, 0, 0 }, { 0, 0, 1 }, 1.0f, RM_MARK_ROCKET };
+	static rm_mark_t m[2];
+	float lo, hi, plo, phi;
+	size_t s, w;
+
+	rm_mark_texture(pic[0]);
+
+	for (s = 0; s < sizeof(spreads) / sizeof(spreads[0]); s++)
+	{
+		for (w = 0; w < sizeof(walls) / sizeof(walls[0]); w++)
+		{
+			t_burst(spreads[s], walls[w], &lo, &hi, &plo, &phi);
+			/* dented: a shadowed and a lit place. Metal: no patch of it is darker than 0.55 of the wall or lighter
+			   than 1.75, and no point, in a burnt edge's shadow or on a lip, than 0.2 and 2.5 */
+			T_CHECK(lo < 0.8f && hi > 1.15f);
+			T_CHECK(plo > 0.55f && phi < 1.75f && lo > 0.2f && hi < 2.5f);
+		}
+	}
+
+	/* a dent wears the ones it lies on by how near it is, a mark's entries as one, and no mark beside it or of a blast's */
+	rm_marks_clear(&ring);
+	memset(m, 0, sizeof(m));
+	m[0].nv = m[1].nv = 3;
+	m[0].half = m[1].half = 5.0f;
+	m[0].normal[2] = 1.0f;
+	T_REQUIRE(rm_marks_add(&ring, m, 2) == 2);
+	m[0].origin[0] = 2.75f;
+	T_REQUIRE(rm_marks_add(&ring, m, 1) == 1);
+	m[0].origin[0] = 5.6f;
+	T_REQUIRE(rm_marks_add(&ring, m, 1) == 1);
+	rm_marks_wear(&ring, &rocket, 5.0f);
+	T_CHECK(ring.m[0].worn == 0.0f);
+	rm_marks_wear(&ring, &at, 5.0f);
+	T_CHECK(ring.m[0].worn == 1.0f && ring.m[1].worn == 1.0f && fabsf(ring.m[2].worn - 0.5f) < 1e-6f && ring.m[3].worn == 0.0f);
+	T_REQUIRE(rm_marks_emit(&ring, 0.0f, NULL, verts, RM_MARK_VERTS) == 12);
+	T_CHECK(verts[0].dent == 0.25f && verts[3].dent == 0.25f && fabsf(verts[6].dent - 0.5f) < 1e-6f && verts[9].dent == 1.0f);
+	ring.m[3].kind = RM_MARK_ROCKET;
+	T_REQUIRE(rm_marks_emit(&ring, 0.0f, NULL, verts, RM_MARK_VERTS) == 12);
+	T_CHECK(verts[9].dent == 0.0f);
+}
+
+/* TASK436: a shot at a slant leaves a mark drawn out along the way it flew; a straight one is as wide as long */
+TEST(rm_marks_a_slanted_shot_is_drawn_out)
+{
+	static const float face[4][3] = { { 0, 0, 0 }, { 0, 100, 0 }, { 0, 100, 100 }, { 0, 0, 100 } }, nx[3] = { 1, 0, 0 };
+	rm_mark_hit_t h = { { 0, 50, 50 }, { 1, 0, 0 }, 1.0f, RM_MARK_BULLET, { -0.5f, 0.0f, 0.8660254f } };
+	float angle = 0.3f, right[3], upv[3], along = 0.0f, across = 0.0f, light[2];
+	long ahead = 0, behind = 0, wide = 0;
+	rm_mark_t m;
+	int i, k, x, y, tile;
+
+	/* 30 degrees to the wall: twice as long, and the picture's s lies along the way on the wall, here up */
+	T_CHECK(fabsf(rm_mark_slant(&h, &angle) - 2.0f) < 1e-5f);
+	rm_mark_basis(h.normal, angle, right, upv);
+	T_CHECK(fabsf(right[2] - 1.0f) < 1e-5f && fabsf(right[0]) < 1e-5f);
+	memset(&m, 0, sizeof(m));
+	m.kind = h.kind;
+	T_REQUIRE(rm_mark_clip(&h, 0.3f, &face[0][0], 3, 4, nx, &m, 1) == 6);
+
+	for (i = 0; i < m.nv; i++)
+	{
+		along = fmaxf(along, fabsf(m.xyz[i][2] - 50.0f));
+		across = fmaxf(across, fabsf(m.xyz[i][1] - 50.0f));
+	}
+
+	T_CHECK(fabsf(along - 2.0f * rm_mark_radius(h.kind)) < 1e-3f && fabsf(across - rm_mark_radius(h.kind)) < 1e-3f);
+	T_CHECK(m.stretch == 2.0f);
+	/* its picture is a graze's, and its form is lit as one that is twice as flat along its length */
+	tile = rm_mark_graze_tile(h.kind, h.origin);
+	T_CHECK(tile >= RM_MARK_TILES - 2 * RM_MARK_GRAZES && tile < RM_MARK_TILES - RM_MARK_GRAZES);
+	T_CHECK((int)(m.uv[0][0] * RM_MARK_TEX_W) / RM_MARK_TILE == tile % RM_MARK_COLS);
+	T_CHECK((int)(m.uv[0][1] * RM_MARK_TEX_H) / RM_MARK_TILE == tile / RM_MARK_COLS);
+	T_CHECK(rm_mark_graze_tile(RM_MARK_SHELL, h.origin) >= RM_MARK_TILES - RM_MARK_GRAZES);
+	T_CHECK(rm_mark_graze_tile(RM_MARK_RAIL, h.origin) == rm_mark_tile(RM_MARK_RAIL, h.origin));
+	rm_marks_clear(&ring);
+	T_REQUIRE(rm_marks_add(&ring, &m, 1) == 1);
+	T_REQUIRE(rm_marks_emit(&ring, 0.0f, NULL, verts, RM_MARK_VERTS) == 6);
+	T_CHECK(fabsf(verts[0].light[0] - RM_MARK_LIGHT_Z / 2.0f) < 1e-5f);
+
+	/* the most, along the wall; straight, from behind, with no way and for a blaster's bolt: as it was */
+	h.way[0] = -0.1f;
+	h.way[2] = 0.99498744f;
+	T_CHECK(rm_mark_slant(&h, &angle) == RM_MARK_STRETCH);
+
+	for (k = 0; k < 4; k++)
+	{
+		h.way[0] = (k == 0) ? -0.9f : (k == 1) ? 0.5f : (k == 2) ? 0.0f : -0.5f;
+		h.way[2] = (k == 0) ? 0.43588989f : (k == 2) ? 0.0f : 0.8660254f;
+		h.kind = (k == 3) ? RM_MARK_BLASTER : RM_MARK_BULLET;
+		angle = 0.3f;
+		T_CHECK(rm_mark_slant(&h, &angle) == 1.0f && angle == 0.3f);
+	}
+
+	/* the graze itself: longer than wide, and deeper and burnt ahead, where the bullet dug in, than behind */
+	rm_mark_texture(pic[0]);
+	t_wall_light(0.0f, light);
+
+	for (tile = RM_MARK_TILES - 2 * RM_MARK_GRAZES; tile < RM_MARK_TILES; tile++)
+	{
+		for (y = 0; y < RM_MARK_TILE; y++)
+		{
+			for (x = 0; x < RM_MARK_TILE; x++)
+			{
+				const unsigned char *r = t_texel(0, tile + RM_MARK_COLS * 4, x, y);
+
+				ahead += (x >= RM_MARK_TILE / 2) ? r[2] : 0;
+				behind += (x < RM_MARK_TILE / 2) ? r[2] : 0;
+				wide += (r[2] > 20) && (abs(y - RM_MARK_TILE / 2) > RM_MARK_TILE / 5);
+			}
+		}
+
+		T_CHECK(t_texel(0, tile + RM_MARK_COLS * 4, RM_MARK_TILE / 6, RM_MARK_TILE / 2)[2] > 4);
+	}
+
+	T_CHECK(ahead > 2 * behind && behind > 0 && wide == 0);
+}
+
 TEST(rm_marks_picture_is_drawn_here)
 {
 	int kind, other, i;
@@ -714,7 +1041,7 @@ TEST(rm_marks_picture_has_a_relief)
 
 	for (tile = 0; tile < RM_MARK_TILES; tile++)
 	{
-		long deep = 0, sloped = 0, dark = 0, covered = 0, light = 0;
+		long sloped = 0, dark = 0, covered = 0;
 
 		for (y = 0; y < RM_MARK_TILE; y++)
 		{
@@ -727,26 +1054,18 @@ TEST(rm_marks_picture_has_a_relief)
 					T_CHECK(r[0] == 128 && r[1] == 128 && r[2] == 0 && r[3] == 0);
 				}
 
-				deep += (r[2] > 200);
 				sloped += (abs((int)r[0] - 128) > 12) || (abs((int)r[1] - 128) > 12);
 				covered += (c[3] > 128);
 				dark += (c[3] > 128) && (c[0] < 40);
-				light += (c[3] > 128) && (c[0] > 110);
-				/* only a blaster's burn glows */
-				T_CHECK((tile == 2 * RM_MARK_VARIANTS) || (r[3] == 0));
+				/* only a blaster's burn glows; a dent's alpha is its burnt edge */
+				T_CHECK((tile == 2 * RM_MARK_VARIANTS) || t_dent(tile) || (r[3] == 0));
 			}
 		}
 
 		T_CHECK(sloped > 100);
 
-		if (tile < 2 * RM_MARK_VARIANTS)
-		{
-			/* a bullet's and a pellet's: a deep, dark middle that is less than a quarter of the mark, and more
-			   of lighter, broken material round it than of the dark */
-			T_CHECK(deep > 20);
-			T_CHECK(dark * 4 < covered);
-			T_CHECK(light > dark);
-		}
+		/* a bullet's and a pellet's dent has no dark place at all (rm_marks_a_dent_is_no_black_dot) */
+		T_CHECK(!t_dent(tile) || (covered > 0 && dark == 0));
 	}
 
 	/* the tiles no mark has are level */
@@ -774,6 +1093,7 @@ TEST(rm_marks_tile_by_the_place)
 			T_CHECK(tile == rm_mark_tile(kind, o));
 			T_CHECK((kind > RM_MARK_SHELL) ? (tile == 2 * RM_MARK_VARIANTS + kind - 2) : (tile / RM_MARK_VARIANTS == kind));
 			seen[tile]++;
+			seen[rm_mark_graze_tile(kind, o)] += (kind <= RM_MARK_SHELL);   /* a graze's tiles, by the place as well */
 		}
 	}
 
