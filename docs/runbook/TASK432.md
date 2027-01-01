@@ -115,6 +115,79 @@ from it, so none of them can take a bump for an edge. No attachment was added.
 In *Ray traced* the bumps are in the traced light, so its accumulation and its
 filter see them: the filter softens them in the first frames of a new place.
 
-## Not measured yet
+## What was measured
 
-The pictures, the speed and the flicker over demo1: the ticket has them open.
+On an M6, 2027-01-01. Nothing was timed; the frame rate is left to #1805.
+
+**Off is the picture of main.** 689 frames of `demo1` at 640x480 in *Stock*,
+*Retro*, *Enhanced* and *Ray traced*, with guns, models, lights and particles,
+main's engine against this one's, both in the math mode that ships: the same to
+the byte, but for a few pixels of the last frame, which two runs of one engine
+also have ([TASK420](TASK420.md)). The stock trace compiles to the same code as
+main's.
+
+**The mean colour from 300 units,** ten places before walls of `base1`, 339
+panels, by a ray for every 4th pixel each way. The picture's own mean is 34.1,
+29.5, 25.5 of 255; the change is given on that, as the walls are darker:
+
+| | red | green | blue |
+| --- | --- | --- | --- |
+| *Enhanced*, `r_detail_shine 0` | -0.4 | -0.7 | -0.9 |
+| *Ray traced*, `r_detail_shine 0` | -0.4 | -0.7 | -1.0 |
+| *Enhanced*, as it is by default | +2.9 | +2.5 | +1.9 |
+| *Ray traced*, as it is by default | +1.9 | +1.1 | +0.5 |
+
+So the wall itself keeps its colour within 1, and the highlights add to it: in
+the picture the wall is 8 % lighter in *Enhanced* and 2 to 6 % in *Ray traced*.
+Without them single panels are between 0.77 and 1.21 times as light as
+before, half of them between 0.95 and 1.03; with them up to 1.37 in *Enhanced*
+and 1.65 in *Ray traced*. That is the panels' difference that breaks the repeat.
+
+**From frame to frame,** the same 689 frames, the mean change between two
+neighbours (the score of `framediff`, as in [TASK419](TASK419.md)), and that of
+the wall's own pixels in the 74 or 75 pairs where the wall is at least 1 % of
+the picture, in 255ths:
+
+| | picture, off | on | wall, off | on |
+| --- | --- | --- | --- | --- |
+| *Enhanced* | 0.037464 | 0.037493 | 4.37 | 4.53 |
+| *Enhanced*, MetalFX from half size | 0.034922 | 0.034938 | 4.21 | 4.29 |
+| *Ray traced* | 0.038870 | 0.038863 | 4.88 | 4.84 |
+| *Ray traced*, MetalFX from half size | 0.035948 | 0.035947 | 4.57 | 4.56 |
+
+In *Ray traced* it is not larger. In *Enhanced* the wall changes by 2 to 4 % more
+as the player walks, since there is more to see on it. In the seven pairs in
+which it moves least the difference is 0.01 of 255 or less.
+
+**Memory.** Off: a copy of the one picture, 32 KB (16 times that for a picture of
+four times the size). On: four textures with their mips, 5.8 MB. **Load time.**
+Off: 0.03 ms to see whose picture it is. On: about 80 ms, once a level, at its
+first view (the material's two pictures 21 ms, once a session; the wall's two 48
+ms; a run of the same code by itself).
+
+## The pictures
+
+Pairs at 1280x720, off beside on, at 1:1, in `base1`, kept outside the
+repository. They are the trial's, which the owner liked; the repairs since do not
+show.
+
+| Place | *Enhanced* | *Ray traced* |
+| --- | --- | --- |
+| close, 40 units | the blur is bare metal with fine upright lines, rust with a clear border, round rivets, a seam; a streaky highlight where the lightmap is brightest | the same, lighter and without that one highlight; the plates mirror the room, as soft pale patches |
+| at an angle | rust's edges and the rivets catch the light on one side; two rivets are gone and left a hole; the detail ends softly at the third panel | the same under the red sky: metal and rivets take its colour |
+| 300 units | the wall everybody knows; panels differ in lightness and rust, one is bluer | the same, a little more |
+| a rocket bursting beside it | rivets and seams turn a bright side to the blast | the same |
+
+**Shot marks** ([TASK427](TASK427.md)) on it, a burst of the machine gun and a
+rocket's blast from 40 units: they hold together in both looks. The marks take
+the wall's colour under them, so rust, lines and seam go on through them. Three
+things for the ticket on the marks: the rivets in a blast stay whole and round;
+in *Enhanced* the highlight of the bare metal goes on through the soot; and the
+bullets are small dark dents that show less than the wall's own rivets.
+
+## What is left
+
+- #1805: the frame rate.
+- The rivets are still a little too even (the owner: later).
+- The other walls: TASK429. `e3u3/metal2_1` and `e2u3/bmetl2_1` are the same
+  picture, and `e1u1/metal2_4` nearly.
