@@ -49,6 +49,9 @@
 # cl_tempentities.c was measured again on 2027-01-01 (TASK427, each temporary
 # entity through CL_ParseTEnt): 75.63% of 1264 lines. Its floor is 74 for the same
 # reason: 75.63% is 8 lines above 75.
+# Measured again on 2027-01-01 (TASK432, a wall's detail): total 71.04% of 61331
+# lines, src/client 69.28% of 42887. The total's floor is 70 all the same: 71.04%
+# is 24 lines above 71, as with src/client on 2026-12-27.
 # gcov: NOT measured. TASK29 was written on a host without gcc, and the
 # Linux CI job was removed (record 0008), so this floor is now measured
 # only when scripts/coverage.sh is run by hand on a host with gcc. 25 is a
@@ -57,8 +60,8 @@
 # so any gain over it is only printed. A run on a host with gcc prints the
 # line to write here; with a measured floor, let the two-point rule of
 # scripts/coverage-check.sh hold for gcov too, and add directory floors.
-llvm-cov 69
-llvm-cov src/client 67
+llvm-cov 70
+llvm-cov src/client 69
 llvm-cov src/client/cl_download.c 95
 llvm-cov src/client/cl_parse.c 62
 llvm-cov src/client/cl_tempentities.c 74

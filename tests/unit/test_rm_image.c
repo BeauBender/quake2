@@ -54,6 +54,9 @@
 #define rm_inverse_intensity t_rmi_inverse_intensity
 #define Scrap_Init t_rmi_Scrap_Init
 #define GetPCXPalette t_rmi_GetPCXPalette
+#define RM_Detail_Its t_rmi_Detail_Its
+#define RM_Detail_Keep t_rmi_Detail_Keep
+#define RM_Detail_Free t_rmi_Detail_Free
 
 #include "../../src/client/refresh/metal/rm_image.c"
 
@@ -190,6 +193,27 @@ rmb_texture_upload(int texnum, const unsigned char *data, int w, int h, int mipm
 	return 1;
 }
 
+/* TASK432: a wall's detail; the first texel it was asked about and the one it was given */
+static int t_has_detail, t_asked, t_kept;
+
+int
+RM_Detail_Its(const image_t *image, const unsigned *data, int width, int height)
+{
+	(void)width;
+	(void)height;
+	t_asked = *(const byte *)data;
+	return t_has_detail && (image->type == it_wall);
+}
+
+void
+RM_Detail_Keep(image_t *image, const unsigned *data, int width, int height)
+{
+	T_CHECK((image->upload_width == width) && (image->upload_height == height));
+	t_kept = *(const byte *)data;
+}
+
+void RM_Detail_Free(image_t *image) { (void)image; }
+
 void rmb_upload_refused(void) {}
 void SmoothColorImage(unsigned *dst, size_t size, size_t rstep) { (void)dst; (void)size; (void)rstep; }
 void rm_rtsun_mean(const unsigned char *px, size_t n, float *mean) { (void)px; (void)n; (void)mean; }
@@ -297,5 +321,34 @@ TEST(rm_retro_leaves_the_gamma_to_its_pass)
 	T_CHECK((t_w == 260) && (t_h == 195) && (t_texel[0] == pic));
 
 	t_mode = RM_PRES_STOCK;
+	ri.Cvar_Get = NULL;
+}
+
+/* TASK432: whether a picture is the game's is asked before the intensity changes it, and its detail is made from what is drawn; Retro has none */
+TEST(rm_a_walls_detail_is_asked_before_the_intensity)
+{
+	static cvar_t zero, none = {.string = ""};
+
+	gl_anisotropic = &t_aniso;
+	r_2D_unfiltered = &zero;
+	gl_nolerp_list = r_lerp_list = &none;
+	ri.Cvar_Get = t_cvar_get;
+	t_vid_gamma.value = 1;
+	R_InitImages();
+	t_has_detail = 1;
+
+	t_asked = t_kept = -1;
+	t_upload(it_wall, 64, 128);
+	T_CHECK((t_asked == 40) && (t_kept == 80));
+
+	t_asked = t_kept = -1;
+	t_mode = RM_PRES_RETRO;
+	t_upload(it_wall, 64, 128);
+	T_CHECK((t_asked == -1) && (t_kept == -1));
+
+	t_mode = RM_PRES_STOCK;
+	t_has_detail = 0;
+	t_upload(it_wall, 64, 128);
+	T_CHECK(t_kept == -1);
 	ri.Cvar_Get = NULL;
 }

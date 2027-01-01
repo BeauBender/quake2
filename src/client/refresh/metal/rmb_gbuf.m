@@ -686,7 +686,7 @@ rmb_gbuf_detail_pipes(void)
 
 		if (detail_pipes_state < 0)
 		{
-			fprintf(stderr, "ref_metal: r_detail's pipelines cannot be made: %s\n",
+			fprintf(stderr, "ref_metal: r_detail is off: its pipelines were not built: %s\n",
 					e ? e.localizedDescription.UTF8String : "a function is missing");
 		}
 	}

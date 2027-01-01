@@ -1335,14 +1335,18 @@ every other line of the console is.
   fine scratches, crusted rust with a few pits, round rivets and clean seams,
   which take the light from the side it comes from. `0` (the
   default) is off, `1` on. Only the wall texture `e1u1/metal2_1` has it so
-  far, and only in the looks *Enhanced* and *Ray traced* of the Metal
-  renderer; the others read it as `0`. It is made by the game's own code and
-  fades out with the distance. Like the settings below it applies from
+  far, and only the original game's picture of it or one that
+  `upscale_textures` made from that: a mod's own picture of that name is drawn
+  as it is. Only the looks *Enhanced* and *Ray traced* of the Metal
+  renderer have it; the others read it as `0`. It is made by the game's own
+  code, when it is first on in a level. Each
+  panel of the wall and each rivet differs from the next. The detail fades with
+  the distance, but how rusty, light and warm a panel is does not. Like the settings below it applies from
   the next frame and is not saved.
 
 * **r_detail_color**: With `r_detail 1`, how strongly the material changes the
-  wall's colour, `0` (not at all) to `4`. The default is `1`. The wall's mean
-  colour stays.
+  wall's colour, `0` (not at all) to `4`. The default is `1`. The differences from
+  panel to panel are not part of it.
 
 * **r_detail_bump**: With `r_detail 1`, how deep the crust, the pits and the
   scratches look, `0` (flat) to `4`. The default is `1`.

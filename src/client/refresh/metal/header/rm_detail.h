@@ -38,6 +38,19 @@
 int rm_detail_material(const char *name);
 
 /*
+ * The rivets and the seams of a listed wall are those of one picture, so a
+ * mod's own picture of that name must not get them. rm_detail_listed: the .wal
+ * of that name, size bytes with the sum rm_md5_sum, is the original game's.
+ * rm_detail_same: the picture that is drawn (RGBA, w x h, before any change of
+ * its brightness) is the .wal's own or made from it, as upscale_textures does: averaged to the
+ * size of the .wal's (texels, in the colours of palette), it differs by
+ * no more than RM_DETAIL_APART of 255 in the mean. A picture that is smaller is none.
+ */
+#define RM_DETAIL_APART 5.0
+int rm_detail_listed(const char *name, long size, unsigned long long sum);
+int rm_detail_same(const char *name, const unsigned char *rgba, int w, int h, const unsigned char *texels, const unsigned *palette);
+
+/*
  * The picture of a material, MTL_DETAIL_SIZE a side, RGBA, which tiles: the
  * colour's change (128 none, its mean exactly), the slope of the height to
  * the right and down (128 level, their means exactly), the height. Rust is

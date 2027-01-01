@@ -16,8 +16,9 @@
  *
  * A wall's detail up close (TASK432), the view's part: the settings, the
  * pictures, made at the first view that shows them, and what each draw of a
- * wall is told. Only a view with a G-buffer has it, in Enhanced and Ray
- * traced; with r_detail 0 nothing is made and nothing is drawn differently.
+ * wall is told. Only a view with a G-buffer has it, in the looks of R_BloomLook;
+ * with r_detail 0 no texture and no pipeline is made and nothing is drawn
+ * differently: the image keeps a copy of its picture, 32 KB, and that is all.
  *
  * =======================================================================
  */
@@ -25,12 +26,13 @@
 #include "header/local.h"
 #include "header/rm_detail.h"
 #include "header/rm_gbuf.h"
+#include "header/rm_md5.h"
 #include "header/rm_rtdirscene.h"
-#include "header/rm_rtgate.h"
 
 static cvar_t *r_detail, *r_detail_color, *r_detail_bump, *r_detail_shape, *r_detail_scale, *r_detail_shine;
 static int picture;     /* the texture of rust; 0 not made, -1 refused */
 static int plate;       /* and of the metal under it */
+static int walls;       /* how many images of the level can have detail */
 static int on, packed;  /* this view's walls have detail; its tilt goes to the trace */
 
 void
@@ -80,18 +82,123 @@ RM_Detail_MakePictures(void)
 			rmb_texture_free(picture);
 		}
 
-		R_Printf(PRINT_ALL, "r_detail: no memory for the pictures\n");
+		R_Printf(PRINT_ALL, "ref_metal: r_detail is off: no memory for its pictures\n");
 		picture = -1;
+	}
+}
+
+int
+RM_Detail_Its(const image_t *image, const unsigned *data, int width, int height)
+{
+	char name[sizeof(image->name) + 4];
+	void *buf = NULL;
+	const char *dot;
+	int len, its = 0;
+
+	if ((image->type != it_wall) || !rm_detail_material(image->name))
+	{
+		return 0;
+	}
+
+	/* the picture can be another file's (r_retexturing): the .wal says what it is a picture of */
+	dot = strrchr(image->name, '.');
+	snprintf(name, sizeof(name), "%.*s.wal", dot ? (int)(dot - image->name) : (int)strlen(image->name), image->name);
+	len = ri.FS_LoadFile(name, &buf);
+
+	if (!buf)
+	{
+		return 0;
+	}
+
+	if ((len > 0) && rm_detail_listed(name, len, rm_md5_sum(RM_MD5_SUM, buf, len)))
+	{
+		/* the very file of the game, so its header is right */
+		its = rm_detail_same(name, (const unsigned char *)data, width, height,
+				(const unsigned char *)buf + LittleLong((int)((const miptex_t *)buf)->offsets[0]), d_8to24table);
+	}
+
+	ri.FS_FreeFile(buf);
+
+	if (!its)
+	{
+		R_Printf(PRINT_DEVELOPER, "r_detail: %s: not the original game's picture, drawn without detail\n", image->name);
+	}
+
+	return its;
+}
+
+void
+RM_Detail_Keep(image_t *image, const unsigned *data, int width, int height)
+{
+	const size_t bytes = (size_t)width * (size_t)height * 4;
+
+	image->detail_rgba = malloc(bytes);
+
+	if (image->detail_rgba)
+	{
+		memcpy(image->detail_rgba, data, bytes);
+		walls++;
+	}
+}
+
+void
+RM_Detail_Free(image_t *image)
+{
+	if (image->detail_rgba || image->detail)
+	{
+		walls--;
+	}
+
+	free(image->detail_rgba);
+	rmb_texture_free(image->detail);
+	rmb_texture_free(image->detail_plain);
+	image->detail_rgba = NULL;
+	image->detail = image->detail_plain = 0;
+}
+
+/* the two pictures of each wall that has not got them yet; one that they cannot be made for stays as it is without detail */
+static void
+RM_Detail_MakeWalls(void)
+{
+	int i;
+
+	for (i = 0; i < numgltextures; i++)
+	{
+		image_t *image = &gltextures[i];
+		rm_detail_wall_t own;
+
+		if (!image->detail_rgba)
+		{
+			continue;
+		}
+
+		if (rm_detail_wall(image->name, image->detail_rgba, image->upload_width, image->upload_height, &own))
+		{
+			image->detail = rmb_texture_upload(0, own.shapes, own.sw, own.sh, 1, 0);
+			image->detail_plain = rmb_texture_upload(0, own.plain, own.pw, own.ph, 1, 0);
+			memcpy(image->detail_tone, own.tone, sizeof(image->detail_tone));
+		}
+
+		free(own.shapes);
+		free(own.plain);
+
+		if (image->detail && image->detail_plain)
+		{
+			free(image->detail_rgba);
+			image->detail_rgba = NULL;
+		}
+		else
+		{
+			R_Printf(PRINT_ALL, "ref_metal: r_detail is off for %s: no memory\n", image->name);
+			RM_Detail_Free(image);
+		}
 	}
 }
 
 void
 RM_Detail_Begin(int gbuffer)
 {
-	const int mode = RM_PresentationMode();
-
-	on = gbuffer && r_detail->value && !r_fullbright->value &&
-		((mode == RM_PRES_ENHANCED) || (mode == RM_PRES_RTPRIMARY));
+	on = gbuffer && walls && (rm_detail_strength(r_detail->value, 1.0f) > 0.0f) && !r_fullbright->value && R_BloomLook();
 
 	if (on && !picture)
 	{
@@ -99,6 +206,12 @@ RM_Detail_Begin(int gbuffer)
 	}
 
 	on = on && (picture > 0);
+
+	if (on)
+	{
+		RM_Detail_MakeWalls();
+	}
+
 	packed = on && RM_RTDir_Active();
 	rmb_gbuf_set_detail(on ? picture : 0, plate, packed, rm_detail_strength(r_detail_shine->value, 4.0f));
 	RM_Detail_Lights(NULL);

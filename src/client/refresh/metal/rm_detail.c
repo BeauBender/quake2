@@ -14,7 +14,6 @@
  *
  * =======================================================================
  *
- * A wall's detail up close (TASK432): which textures have one, the
  * The pure part of a wall's detail up close (TASK432): header/rm_detail.h
  * says what each function does. The C library alone.
  *
@@ -27,6 +26,7 @@
 #include <strings.h>
 
 #include "header/rm_detail.h"
+#include "header/rm_md5.h"
 
 #define SIDE MTL_DETAIL_SIZE
 #define AT(x, y) ((((y) & (SIDE - 1)) * SIDE) + ((x) & (SIDE - 1)))   /* the picture repeats */
@@ -56,13 +56,16 @@ static const detail_at_t metal2_1_rivets[] = {
 static const struct
 {
 	const char *name;
+	long size;                /* the original game's .wal, its bytes and rm_md5_sum */
+	unsigned long long sum;
 	int material;
 	int w, h;
 	detail_at_t spare;    /* the middle of a strip across and of one down, 10 wide, whose picture covers the seams in the plain picture */
 	const detail_at_t *rivets;
 	int nrivets;
 } detail_textures[] = {
-	{ "e1u1/metal2_1", RM_DETAIL_RUST, 64, 128, { 26.0f, 44.0f }, metal2_1_rivets, sizeof(metal2_1_rivets) / sizeof(metal2_1_rivets[0]) },
+	{ "e1u1/metal2_1", 10980, 0x4a2408bd8bd51f16ull, RM_DETAIL_RUST, 64, 128, { 26.0f, 44.0f },
+		metal2_1_rivets, sizeof(metal2_1_rivets) / sizeof(metal2_1_rivets[0]) },
 };
 
 /* the texture's row, -1 without one */
@@ -98,6 +101,68 @@ rm_detail_material(const char *name)
 	const int row = detail_row(name);
 
 	return (row < 0) ? RM_DETAIL_NONE : detail_textures[row].material;
+}
+
+int
+rm_detail_listed(const char *name, long size, unsigned long long sum)
+{
+	const int row = detail_row(name);
+
+	return (row >= 0) && (detail_textures[row].size == size) && (detail_textures[row].sum == sum);
+}
+
+int
+rm_detail_same(const char *name, const unsigned char *rgba, int w, int h, const unsigned char *texels, const unsigned *palette)
+{
+	const int row = detail_row(name);
+	double apart = 0.0;
+	int tw, th, x, y, k;
+
+	if (row < 0)
+	{
+		return 0;
+	}
+
+	tw = detail_textures[row].w;
+	th = detail_textures[row].h;
+
+	if ((w < tw) || (h < th))
+	{
+		return 0;
+	}
+
+	for (y = 0; y < th; y++)
+	{
+		for (x = 0; x < tw; x++)
+		{
+			const unsigned char *own = (const unsigned char *)&palette[texels[y * tw + x]];
+			/* the picture's texels over this one */
+			const int x0 = (int)((long long)x * w / tw), x1 = (int)((long long)(x + 1) * w / tw);
+			const int y0 = (int)((long long)y * h / th), y1 = (int)((long long)(y + 1) * h / th);
+			double sum[3] = { 0.0, 0.0, 0.0 };
+			int px, py;
+
+			for (py = y0; py < y1; py++)
+			{
+				for (px = x0; px < x1; px++)
+				{
+					const unsigned char *t = &rgba[((size_t)py * (size_t)w + (size_t)px) * 4];
+
+					for (k = 0; k < 3; k++)
+					{
+						sum[k] += t[k];
+					}
+				}
+			}
+
+			for (k = 0; k < 3; k++)
+			{
+				apart += fabs(sum[k] / ((double)(x1 - x0) * (double)(y1 - y0)) - own[k]);
+			}
+		}
+	}
+
+	return apart / (3.0 * tw * th) <= RM_DETAIL_APART;
 }
 
 float

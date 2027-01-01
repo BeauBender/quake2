@@ -36,18 +36,25 @@
 #define MTL_DETAIL_REACH 64.0f
 #define MTL_DETAIL_SLANT 0.8f
 
+/*
+ * A note for all of it: (x * a + b) * c, with constants, is written out as
+ * x * (a * c) + b * c. Relaxed math joins the first by itself, and the Metal
+ * compiler then marks the result as never a NaN (tests/check-ref-metal.sh
+ * refuses that).
+ */
+
 /* a byte of the pictures (0 to 1 as the sampler gives it) as a number round 0: 128 is 0 */
 static inline float
 mtl_detail_signed(float v)
 {
-	return (v * 255.0f - 128.0f) / 127.0f;
+	return v * (255.0f / 127.0f) - 128.0f / 127.0f;
 }
 
 /* what the wall's colour is multiplied by: 1 where the picture is level, strength k */
 static inline float
 mtl_detail_color(float v, float k)
 {
-	const float f = 1.0f + 0.5f * mtl_detail_signed(v) * k;
+	const float f = 1.0f + (v * (127.5f / 127.0f) - 64.0f / 127.0f) * k;   /* half of mtl_detail_signed */
 
 	return (f > 0.0f) ? f : 0.0f;
 }
@@ -90,7 +97,7 @@ mtl_detail_panel(int u, int v, int nx, int ny, int nz, int dist)
 static inline float
 mtl_detail_rand(unsigned panel, unsigned i)
 {
-	return (float)(mtl_detail_hash(panel + i * 0x9e3779b9u) >> 16) / 65535.0f;
+	return (float)(mtl_detail_hash(panel + i * 0x9e3779b9u) >> 16) * (1.0f / 65535.0f);
 }
 
 /*
@@ -117,7 +124,7 @@ mtl_detail_rust(float f, float share, float wide)
 static inline float
 mtl_detail_fade(float texels)
 {
-	const float f = (4.0f - texels) / 3.0f;
+	const float f = 4.0f / 3.0f - texels * (1.0f / 3.0f);
 
 	return (f > 0.0f) ? ((f < 1.0f) ? f : 1.0f) : 0.0f;
 }

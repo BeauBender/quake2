@@ -1069,7 +1069,7 @@ rmb_rtdir_detail(void)
 			if (!detail_pipe)
 			{
 				detail_refused = 1;
-				fprintf(stderr, "ref_metal: r_detail: the light cannot read the walls' bumps: %s\n",
+				fprintf(stderr, "ref_metal: r_detail is off for the traced light: %s\n",
 						e ? e.localizedDescription.UTF8String : "the function is missing");
 			}
 		}
