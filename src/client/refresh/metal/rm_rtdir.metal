@@ -71,8 +71,12 @@ using namespace metal::raytracing;
 #ifdef RM_RTDIR_DETAIL_TU
 #include "common/mtl_detail_math.h"
 #define RM_RTDIR_BUMP(dir) * mtl_detail_ratio(dot(n, normalize(dir)), dot(t.bent, normalize(dir)))
+/* TASK430: the highlight of a light of dull light e (raw: in the lightmap's units) from dir, into the tally */
+#define RM_RTDIR_SHINE(sum, e, dir) \
+	t.sum += (e) * (t.gain * mtl_detail_gloss(dot(t.bent, normalize(normalize(dir) + normalize(v.eye.xyz - p))), t.polish));
 #else
 #define RM_RTDIR_BUMP(dir)
+#define RM_RTDIR_SHINE(sum, e, dir)
 #endif
 
 /* rm_rtdir.h's rm_rtdir_view_t */
@@ -241,6 +245,8 @@ struct rm_rtdir_tally
 	uint bounce_hits;
 #ifdef RM_RTDIR_DETAIL_TU
 	float3 bent;    /* the bump's direction, the face's without one */
+	float polish, gain;    /* TASK430: how it shines (mtl_detail_rough, mtl_detail_gain times r_detail_shine) */
+	float3 lamps, sun;     /* the highlights: of the lights, before the exposure, and of the sun, after it */
 #endif
 };
 
@@ -351,6 +357,7 @@ rm_rtdir_dyn(constant rm_rtdir_view &v, float3 p, float3 n, float3 o, instance_a
 		}
 
 		sum += a * d.color.rgb RM_RTDIR_BUMP(d.pos.xyz - p + n * 32.0f);
+		RM_RTDIR_SHINE(lamps, a * d.color.rgb, d.pos.xyz - p)
 	}
 
 	return sum;
@@ -454,6 +461,7 @@ rm_rtdir_direct(constant rm_rtdir_view &v, float3 p, float3 n, constant packed_f
 
 		seen++;
 		raw += k.s[j] * l.color.rgb * float3(styles[(uint)l.color.w & 255u]) RM_RTDIR_BUMP(l.pos.xyz - p);
+		RM_RTDIR_SHINE(lamps, k.s[j] * l.color.rgb * float3(styles[(uint)l.color.w & 255u]), l.pos.xyz - p)
 	}
 
 	t.capped = mtl_rtdir_capped(k.capped, seen);
@@ -563,6 +571,7 @@ rm_rtdir_open(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, instance_
 			t.sun_lit += (vis > 0.5f) ? 1u : 0u;
 			sum += float3(mtl_rtsky_term(v.sun.r, vis * nl), mtl_rtsky_term(v.sun.g, vis * nl),
 					mtl_rtsky_term(v.sun.b, vis * nl)) RM_RTDIR_BUMP(v.sun_dir.xyz);
+			RM_RTDIR_SHINE(sun, v.sun.rgb * (vis * nl), v.sun_dir.xyz)
 		}
 	}
 
@@ -785,6 +794,80 @@ rm_rtdir_bent(float3 n, float a, float b)
 
 	return normalize(n + mtl_detail_unpack(a) * x + mtl_detail_unpack(b) * cross(n, x));
 }
+
+/*
+ * TASK430: what a place mirrors, in the light attachment's units: one ray
+ * from the eye's mirror direction about the bump, spread by the roughness on
+ * the tile's numbers, and at its end the face as the bounce shades it (the
+ * lightmap times the face's mean colour), a lamp's own light, or the sky.
+ */
+static float3
+rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constant packed_float3 *styles,
+		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
+		device const uint *self, device const ushort *tile, texture2d_array<float> atlas, device const float4 *verts,
+		device const uint *idx, constant rm_rtdir_geom &g, device const uint *brec, float3 bent, float polish)
+{
+	intersector<triangle_data, instancing> isect;
+	const float a = mtl_detail_rough(polish);
+	const float u = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 2u)], v.frame, 2u);
+	const float w = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 3u)], v.frame, 3u);
+	const float r = a * a * sqrt(w), turn = 6.2831853f * u;
+	const float3 t0 = normalize(cross((abs(bent.z) < 0.9f) ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f), bent));
+	const float3 facet = normalize(bent + r * (cos(turn) * t0 + sin(turn) * cross(bent, t0)));
+	float3 dir = reflect(normalize(p - v.eye.xyz), facet);
+	const float in = dot(dir, n);
+
+	/* never into the wall */
+	dir = (in < 0.02f) ? normalize(dir + n * (0.02f - in)) : dir;
+	isect.assume_geometry_type(geometry_type::triangle);
+
+	ray way = ray(p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k), dir, 0.0f, MTL_RTSUN_RANGE);
+
+	for (int face = 0; face <= MTL_RTDIR_LAYERS; face++)
+	{
+		const intersection_result<triangle_data, instancing> hit = isect.intersect(way, ias, MTL_RTAO_MASK);
+
+		if ((hit.type == intersection_type::none) || (inst[2 * hit.instance_id] == 0xffffffffu))
+		{
+			return float3(0.0f);
+		}
+
+		const uint tri = inst[2 * hit.instance_id] + hit.primitive_id;
+		const uint m = (tri < ntris) ? (uint)tmat[tri] : (uint)MTL_GB_MAT_WORLD;
+		const uint at = mtl_rtsky_bounce_at(m, face);
+
+		if (at == MTL_RTSKY_BOUNCE_PASS)
+		{
+			way.min_distance = hit.distance + 0.01f;
+			continue;
+		}
+
+		if (mtl_rtsky_at(m, face) == MTL_RTSUN_AT_LIT)
+		{
+			return v.sky.rgb;
+		}
+
+		const mtl_rgba_t lamp = mtl_rtdir_self((tri < v.nself) ? self[tri] : 0u);
+		float3 c = float3(lamp.r, lamp.g, lamp.b) * float3(styles[0]) * (MTL_RTDIR_UNIT * v.exposure);
+		float2 st;
+
+		if ((at == MTL_RTSKY_BOUNCE_SHADE) && (tri < v.nbrec))
+		{
+			const uint rec = brec[tri], slice = mtl_rtsky_brec_slice(rec);
+
+			if ((slice != MTL_RTSKY_NOLM) && (slice < atlas.get_array_size()) &&
+				rm_rtdir_tri_lm(verts, idx, g, tri, hit.triangle_barycentric_coord, st))
+			{
+				c += atlas.sample(rm_rtdir_lmsmp, st, slice, level(0.0f)).rgb *
+					float3(mtl_rtsky_brec_albedo(rec, 0u), mtl_rtsky_brec_albedo(rec, 1u), mtl_rtsky_brec_albedo(rec, 2u));
+			}
+		}
+
+		return c;
+	}
+
+	return float3(0.0f);
+}
 #endif
 
 kernel void
@@ -814,6 +897,7 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 		device const uint *brec [[buffer(16)]],
 #ifdef RM_RTDIR_DETAIL_TU
 		texture2d<float, access::read> albedo [[texture(8)]],
+		constant float &shine [[buffer(17)]],
 #endif
 		uint2 px [[thread_position_in_grid]])
 {
@@ -836,7 +920,12 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 	}
 
 #ifdef RM_RTDIR_DETAIL_TU
-	t.bent = world ? rm_rtdir_bent(normalize(nn.xyz * 2.0f - 1.0f), albedo.read(px).a, lm.read(px).a) : float3(0.0f);
+	const float2 code = world ? float2(albedo.read(px).a, lm.read(px).a) : float2(0.0f);
+
+	t.bent = world ? rm_rtdir_bent(normalize(nn.xyz * 2.0f - 1.0f), code.x, code.y) : float3(0.0f);
+	t.polish = float(mtl_detail_bit(code.x) + 2 * mtl_detail_bit(code.y)) / 3.0f;
+	t.gain = (world && mtl_detail_packed(code.y)) ? shine * mtl_detail_gain(t.polish) : 0.0f;
+	t.lamps = t.sun = float3(0.0f);
 #endif
 
 	/* the traced light, from the lights alone (no texture reaches rm_rtdir_direct) */
@@ -860,7 +949,23 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 		/* a traced world pixel takes the traced light; any other pixel its light as it was, bit for bit */
 		if (world)
 		{
+#ifdef RM_RTDIR_DETAIL_TU
+			/* TASK430: the highlights and the mirror join the light, so they have the wall's colour, as metal has them; more of it at a slant */
+			float3 gloss = t.lamps * (MTL_RTDIR_UNIT * v.exposure) + t.sun;
+
+			if ((t.gain > 0.0f) && (t.polish > 0.0f) && (v.show == 0u))
+			{
+				const float3 p = rm_rtdir_position(v, px, d), n = normalize(nn.xyz * 2.0f - 1.0f);
+				const float slant = 1.0f - mtl_clamp01(dot(n, normalize(v.eye.xyz - p)));
+
+				gloss += rm_rtdir_mirror(v, px, p, n, styles, ias, inst, tmat, ntris, self, tile, atlas, verts, idx, g, brec,
+						t.bent, t.polish) * (t.gain * (1.0f + 2.0f * slant * slant * slant));
+			}
+
+			light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce + gloss, v.show, v.sun.w), px);
+#else
 			light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w), px);
+#endif
 			vis_out.write(rm_rtdir_vis(v.show, t), px);
 		}
 		else

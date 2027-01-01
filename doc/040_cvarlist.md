@@ -1306,6 +1306,11 @@ every other line of the console is.
   look, its rivets, its seams and the edges of the rust, `0` (as painted, and
   flat) to `4`. The default is `1`.
 
+* **r_detail_shine**: With `r_detail 1`, how strongly the bare metal shines,
+  `0` (not at all) to `4`. The default is `1`. In *Enhanced* lights leave
+  highlights on it that move with the view; in *Ray traced* it also mirrors the
+  room, blurred. Rust hardly shines.
+
 * **r_detail_scale**: With `r_detail 1`, how fine the material is: `1` (the
   default) has 8 of its texels for each of the wall's, `2` has 16. Above
   `4` it is `4`; `0` turns the detail off.

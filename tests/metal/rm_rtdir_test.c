@@ -826,7 +826,7 @@ read_file(const char *path, char *buf, size_t cap)
 /*
  * TASK432: rm_rtdir.metal as its own unit compiles it, in place: without
  * the lines under #ifdef RM_RTDIR_DETAIL_TU, and without the calls of
- * RM_RTDIR_BUMP, which is nothing there. So every pin below holds the stock
+ * RM_RTDIR_BUMP and RM_RTDIR_SHINE, which are nothing there. So every pin below holds the stock
  * kernel to what it was. What the detail's unit has more goes to detail
  * (NULL: nowhere), of 65536 bytes. 0 when the two are not told apart.
  */
@@ -859,6 +859,10 @@ stock_unit(char *src, char *detail)
 		{
 			mode = 2;
 		}
+		else if (!mode && !strncmp(in + strspn(in, "\t"), "RM_RTDIR_SHINE(", 15))
+		{
+			/* a whole line, nothing in the stock unit */
+		}
 		else if (mode == 1)
 		{
 			if (detail)
@@ -867,7 +871,7 @@ stock_unit(char *src, char *detail)
 				detail += n;
 			}
 		}
-		else if ((mode != 2) || strncmp(in, "#define RM_RTDIR_BUMP(dir)\n", n))
+		else if ((mode != 2) || (strncmp(in, "#define RM_RTDIR_BUMP(dir)\n", n) && strncmp(in, "#define RM_RTDIR_SHINE(sum, e, dir)\n", n)))
 		{
 			memmove(out, in, n);
 			out += n;
@@ -895,7 +899,7 @@ stock_unit(char *src, char *detail)
 		memmove(p, e + 1, strlen(e + 1) + 1);
 	}
 
-	return !mode && (blocks > 0) && !strstr(src, "RM_RTDIR_BUMP") && !strstr(src, "RM_RTDIR_DETAIL_TU");
+	return !mode && (blocks > 0) && !strstr(src, "RM_RTDIR_BUMP") && !strstr(src, "RM_RTDIR_SHINE") && !strstr(src, "RM_RTDIR_DETAIL_TU");
 }
 
 /* TASK432: the detail's unit reads the raster's light for its alpha alone, the tilt, and the lightmap's colour nowhere */

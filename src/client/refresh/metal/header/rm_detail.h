@@ -60,7 +60,7 @@ unsigned char *rm_detail_shapes(const char *name, const unsigned char *rgba, int
 /* a strength from a cvar: held to 0 to max, 0 for what is no number */
 float rm_detail_strength(float v, float max);
 
-/* rm_gbuf.metal's rm_detail, 32 bytes */
+/* rm_gbuf.metal's rm_detail, 36 bytes */
 typedef struct
 {
 	float color, bump, shape;   /* the strengths */
@@ -68,6 +68,7 @@ typedef struct
 	int on;                     /* this draw's wall has detail */
 	int pack;                   /* Ray traced: the tilt goes to the trace, no light is changed here */
 	int lit;                    /* the lightmap holds the moving lights already */
+	float shine;                /* TASK430: the strength of the highlights */
 } rm_detail_t;
 
 #endif

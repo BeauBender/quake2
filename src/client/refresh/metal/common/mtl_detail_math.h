@@ -105,16 +105,46 @@ mtl_detail_slant(float len)
 }
 
 /*
- * Ray traced: one axis of a bump's tilt (the tangent, -1 to 1) in the alpha
- * of a G-buffer attachment of 8 bits. 1 to 254 of 255, 128 level. 0 and 255
- * are what a wall without detail has there.
+ * TASK430: how a place shines, from its polish: 0 rust, 1 bare metal. A
+ * highlight's width (the spread of a mirror ray too), how bright its middle
+ * is against the dull light of the same lamp, and its fall from the middle:
+ * nh is the cosine of the bump and the half-way direction. At most 1.
  */
 static inline float
-mtl_detail_pack(float t)
+mtl_detail_rough(float polish)
+{
+	return 0.75f - 0.5f * mtl_clamp01(polish);
+}
+
+static inline float
+mtl_detail_gain(float polish)
+{
+	const float p = mtl_clamp01(polish);
+
+	return 0.15f + 5.0f * p * p;
+}
+
+static inline float
+mtl_detail_gloss(float nh, float polish)
+{
+	const float a = mtl_detail_rough(polish), a2 = a * a * a * a, c = mtl_clamp01(nh);
+	const float g = a2 / (c * c * (a2 - 1.0f) + 1.0f);
+
+	return g * g;
+}
+
+/*
+ * Ray traced: one axis of a bump's tilt (the tangent, -1 to 1) in the alpha
+ * of a G-buffer attachment of 8 bits, with one bit of the place's polish
+ * (TASK430), which has two of them in its two alphas. 4 to 253 of 255, 128
+ * and 129 level. 0 and 255 are what a wall without detail has there.
+ */
+static inline float
+mtl_detail_pack(float t, int bit)
 {
 	const float v = (t > -1.0f) ? ((t < 1.0f) ? t : 1.0f) : -1.0f;
 
-	return (128.0f + MTL_FLOOR(v * 126.0f + 0.5f)) / 255.0f;
+	return (128.0f + 2.0f * MTL_FLOOR(v * 62.0f + 0.5f) + (bit ? 1.0f : 0.0f)) / 255.0f;
 }
 
 static inline int
@@ -128,7 +158,16 @@ mtl_detail_packed(float a)
 static inline float
 mtl_detail_unpack(float a)
 {
-	return (MTL_FLOOR(a * 255.0f + 0.5f) - 128.0f) / 126.0f;
+	return MTL_FLOOR(a * 127.5f + 0.25f) / 62.0f - 64.0f / 62.0f;
+}
+
+/* the bit beside it */
+static inline int
+mtl_detail_bit(float a)
+{
+	const float c = MTL_FLOOR(a * 255.0f + 0.5f);
+
+	return c - 2.0f * MTL_FLOOR(c * 0.5f) > 0.5f;
 }
 
 #endif

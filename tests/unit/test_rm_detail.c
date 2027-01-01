@@ -235,22 +235,44 @@ TEST(rm_detail_fades_and_keeps_to_its_ranges)
 	T_CHECK(rm_detail_strength(NAN, 4.0f) == 0.0f);
 }
 
-TEST(rm_detail_tilt_goes_through_eight_bits)
+TEST(rm_detail_tilt_and_polish_go_through_eight_bits)
+{
+	int i, bit;
+
+	for (bit = 0; bit < 2; bit++)
+	{
+		for (i = -100; i <= 100; i++)
+		{
+			const float t = (float)i / 100.0f;
+			/* what the attachment keeps of it */
+			const float a = floorf(mtl_detail_pack(t, bit) * 255.0f + 0.5f) / 255.0f;
+
+			T_CHECK(mtl_detail_packed(a));
+			T_CHECK(mtl_detail_bit(a) == bit);
+			T_CHECK(fabsf(mtl_detail_unpack(a) - t) <= 0.5f / 62.0f + 1e-5f);
+		}
+
+		T_CHECK(fabsf(mtl_detail_unpack(mtl_detail_pack(0.0f, bit))) < 1e-6f);
+		T_CHECK(mtl_detail_packed(mtl_detail_pack(50.0f, bit)) && mtl_detail_packed(mtl_detail_pack(-50.0f, bit)));
+	}
+
+	T_CHECK(!mtl_detail_packed(0.0f));
+	T_CHECK(!mtl_detail_packed(1.0f));
+}
+
+TEST(rm_detail_shines_on_metal_and_hardly_on_rust)
 {
 	int i;
 
-	for (i = -100; i <= 100; i++)
+	for (i = 0; i < 100; i++)
 	{
-		const float t = (float)i / 100.0f;
-		/* what the attachment keeps of it */
-		const float a = floorf(mtl_detail_pack(t) * 255.0f + 0.5f) / 255.0f;
+		const float c = (float)i / 100.0f;
 
-		T_CHECK(mtl_detail_packed(a));
-		T_CHECK(fabsf(mtl_detail_unpack(a) - t) <= 0.5f / 126.0f + 1e-5f);
+		/* brightest in the middle, never more than 1, and a polished place has the narrower highlight */
+		T_CHECK(mtl_detail_gloss(c, 1.0f) < mtl_detail_gloss(c + 0.01f, 1.0f));
+		T_CHECK(mtl_detail_gloss(c, 1.0f) < mtl_detail_gloss(c, 0.0f));
 	}
 
-	T_CHECK(mtl_detail_unpack(mtl_detail_pack(0.0f)) == 0.0f);
-	T_CHECK(mtl_detail_packed(mtl_detail_pack(50.0f)) && mtl_detail_packed(mtl_detail_pack(-50.0f)));
-	T_CHECK(!mtl_detail_packed(0.0f));
-	T_CHECK(!mtl_detail_packed(1.0f));
+	T_CHECK(fabsf(mtl_detail_gloss(1.0f, 1.0f) - 1.0f) < 1e-4f);
+	T_CHECK(mtl_detail_gain(1.0f) > 20.0f * mtl_detail_gain(0.0f));
 }

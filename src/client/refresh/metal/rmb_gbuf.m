@@ -52,7 +52,7 @@
 
 _Static_assert(sizeof(rm_gb_avx_t) == 32, "rm_gbuf.metal's rm_gb_avx, 32 bytes");
 _Static_assert(sizeof(rm_gb_uniforms_t) == 208, "rm_gbuf.metal's rm_uniforms_mv, 208 bytes");
-_Static_assert(sizeof(rm_detail_t) == 32, "rm_gbuf.metal's rm_detail, 32 bytes");
+_Static_assert(sizeof(rm_detail_t) == 36, "rm_gbuf.metal's rm_detail, 36 bytes");
 _Static_assert(sizeof(rm_gb_resolve_t) == 16, "rm_uniforms_resolve's 16 bytes (rm_gbuf.metal, rm_rtshadow.metal)");
 
 /* rmb_device.m */
@@ -90,6 +90,7 @@ static id<MTLRenderPipelineState> gbd_pipes[2];  /* TASK432: the lightmapped wal
 static int detail_pipes_state;   /* as pipes_state, made at the first view with r_detail */
 static int detail_tex, detail_plate, detail_pack, detail_shapes, detail_bound, view_detail;
 static rm_detail_t detail_wall;
+static float detail_shine;     /* TASK430: r_detail_shine, for the trace */
 static rm_plights_t detail_lights;
 
 /* the view */
@@ -1301,8 +1302,9 @@ rmb_gbuf_set_surface(int on)
 }
 
 void
-rmb_gbuf_set_detail(int picture, int plate, int pack)
+rmb_gbuf_set_detail(int picture, int plate, int pack, float shine)
 {
+	detail_shine = shine;
 	detail_tex = picture;
 	detail_plate = plate;
 	detail_pack = pack;
@@ -1322,6 +1324,12 @@ rmb_gbuf_set_detail_wall(const rm_detail_t *d, int shapes)
 {
 	detail_wall = *d;
 	detail_shapes = shapes;
+}
+
+float
+rmb_gbuf_detail_shine(void)
+{
+	return detail_shine;
 }
 
 int

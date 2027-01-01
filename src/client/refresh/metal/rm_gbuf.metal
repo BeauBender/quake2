@@ -287,9 +287,10 @@ struct rm_detail
 	int on;
 	int pack;
 	int lit;
+	float shine;
 };
 
-static_assert(sizeof(rm_detail) == 32, "rm_detail_t's 32 bytes");
+static_assert(sizeof(rm_detail) == 36, "rm_detail_t's 36 bytes");
 
 constexpr sampler rm_gb_dsmp(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
 
@@ -357,6 +358,9 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	const float3 bent = normalize(n - s * rm_gb_unit(rm_gb_along(in.uv.x, r1, r2, area)) -
 			v * rm_gb_unit(rm_gb_along(in.uv.y, r1, r2, area)));
 
+	/* TASK430: bare metal is polished, less where it is stained, and rust is not; the far wall's texels are too fine to shine one by one */
+	const float polish = mtl_clamp01((1.0f - shape.b) * (0.9f + mtl_detail_signed(d.r))) * mtl_detail_fade(texels * 0.25f);
+
 	t.rgb *= mtl_detail_color(d.r, dt.color * fade) * mtl_detail_shape(shape.a, ks);
 
 	if (dt.pack)
@@ -365,8 +369,10 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 		const float3 a = normalize(cross((abs(wn.z) < 0.9f) ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f), wn));
 		const float up = max(dot(wb, wn), 0.1f);
 
-		t.a = mtl_detail_pack(dot(wb, a) / up);
-		light.a = mtl_detail_pack(dot(wb, cross(wn, a)) / up);
+		const int level = int(polish * 3.0f + 0.5f);
+
+		t.a = mtl_detail_pack(dot(wb, a) / up, level & 1);
+		light.a = mtl_detail_pack(dot(wb, cross(wn, a)) / up, level >> 1);
 		return;
 	}
 
@@ -389,6 +395,9 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 		from = normalize(n + rm_gb_unit(g) * mtl_detail_slant(length(g)));
 	}
 
+	/* the highlights: what each light adds to its dull light, in the wall's own colour, as metal has them */
+	const float3 eye = normalize(-p);
+	const float gain = dt.shine * mtl_detail_gain(polish);
 	float moving = 0.0f, bright = 0.0f;
 
 	for (int i = 0; i < int(pl.count); i++)
@@ -399,7 +408,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 		const float3 dir = normalize(to + n * 32.0f);
 
 		moving += add;
-		bright += add * mtl_detail_ratio(dot(n, dir), dot(bent, dir));
+		bright += add * (mtl_detail_ratio(dot(n, dir), dot(bent, dir)) + gain * mtl_detail_gloss(dot(bent, normalize(normalize(to) + eye)), polish));
 	}
 
 	const float still = dt.lit ? max(base - moving, 0.0f) : base;
@@ -407,7 +416,8 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 
 	if (all > 0.0f)
 	{
-		t.rgb *= (still * mtl_detail_ratio(dot(n, from), dot(bent, from)) + bright) / all;
+		t.rgb *= (still * (mtl_detail_ratio(dot(n, from), dot(bent, from)) + gain * mtl_detail_gloss(dot(bent, normalize(from + eye)), polish)) +
+				bright) / all;
 	}
 }
 

@@ -387,10 +387,11 @@ float rmb_gbuf_flatlight(void);
  * draws' wall, with its large shapes' texture. rmb_gbuf_detail_packed: the
  * view that is open packs it, so the trace has to read it.
  */
-void rmb_gbuf_set_detail(int picture, int plate, int pack);
+void rmb_gbuf_set_detail(int picture, int plate, int pack, float shine);
 void rmb_gbuf_set_detail_lights(const rm_plights_t *l);
 void rmb_gbuf_set_detail_wall(const rm_detail_t *d, int shapes);
 int rmb_gbuf_detail_packed(void);
+float rmb_gbuf_detail_shine(void);   /* TASK430: the strength of the shine there */
 
 /* RMB_GB_PASS_* */
 int rmb_gbuf_pass_kind(void);

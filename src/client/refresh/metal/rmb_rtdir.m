@@ -859,7 +859,10 @@ rmb_rtdir_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 		if (rmb_gbuf_detail_packed() && rmb_rtdir_detail())
 		{
 			[ce setComputePipelineState:detail_pipe];
+			const float shine = rmb_gbuf_detail_shine();
+
 			[ce setTexture:albedo atIndex:8];
+			[ce setBytes:&shine length:sizeof(shine) atIndex:17];
 		}
 		else
 		{

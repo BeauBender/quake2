@@ -28,7 +28,7 @@
 #include "header/rm_rtdirscene.h"
 #include "header/rm_rtgate.h"
 
-static cvar_t *r_detail, *r_detail_color, *r_detail_bump, *r_detail_shape, *r_detail_scale;
+static cvar_t *r_detail, *r_detail_color, *r_detail_bump, *r_detail_shape, *r_detail_scale, *r_detail_shine;
 static int picture;     /* the texture of rust; 0 not made, -1 refused */
 static int plate;       /* and of the metal under it */
 static int on, packed;  /* this view's walls have detail; its tilt goes to the trace */
@@ -40,6 +40,7 @@ RM_Detail_Init(void)
 	r_detail_color = ri.Cvar_Get("r_detail_color", "1", 0);
 	r_detail_bump = ri.Cvar_Get("r_detail_bump", "1", 0);
 	r_detail_shape = ri.Cvar_Get("r_detail_shape", "1", 0);
+	r_detail_shine = ri.Cvar_Get("r_detail_shine", "1", 0);
 	r_detail_scale = ri.Cvar_Get("r_detail_scale", "1", 0);
 }
 
@@ -99,7 +100,7 @@ RM_Detail_Begin(int gbuffer)
 
 	on = on && (picture > 0);
 	packed = on && RM_RTDir_Active();
-	rmb_gbuf_set_detail(on ? picture : 0, plate, packed);
+	rmb_gbuf_set_detail(on ? picture : 0, plate, packed, rm_detail_strength(r_detail_shine->value, 4.0f));
 	RM_Detail_Lights(NULL);
 }
 
@@ -145,6 +146,7 @@ RM_Detail_Wall(const image_t *image)
 		d.color = rm_detail_strength(r_detail_color->value, 4.0f);
 		d.bump = rm_detail_strength(r_detail_bump->value, 4.0f);
 		d.shape = rm_detail_strength(r_detail_shape->value, 4.0f);
+		d.shine = rm_detail_strength(r_detail_shine->value, 4.0f);
 		d.tile[0] = (float)image->width * density;
 		d.tile[1] = (float)image->height * density;
 		d.lit = r_dlight_term;

@@ -39,10 +39,26 @@ The raster of the G-buffer does the work, in pipelines of its own
   lightmap is even, the light counts as coming from straight ahead, and a bump
   hardly shows.
 - *Ray traced*: the raster packs the bump's tilt into the alpha of the albedo
-  and of the light, 8 bits each, which nothing else reads there. The trace's
+  and of the light, which nothing else reads there. The trace's
   second version, `rm_rtdir_trace_detail` (`rm_rtdir_detail.metal`), takes each
   light and the sun times the same ratio. The sky's light and the bounce stay as
   on a flat wall. The stock trace is compiled apart and is the code it was.
+
+## The shine (TASK430, first trial)
+
+`r_detail_shine` makes the bare metal of the same wall shine. How polished a
+place is comes from the third picture (rust or metal) and the plate's stains.
+
+- *Enhanced*: a highlight for the lightmap's light, from the side it is taken to
+  come from, and one for each moving light. The view moves them.
+- *Ray traced*: a highlight for each light the trace lets through and for the
+  sun, and one mirror ray from the bump, spread by the roughness. At its end it
+  takes the lightmap times the face's mean colour, a lamp's own light, or the
+  sky's colour. Models are not in the mirror. The polish goes with the tilt, one
+  bit in each of the two alphas, so the tilt has 7 bits.
+
+The highlight multiplies the wall's own colour, as metal does, so it needs no
+attachment of its own. Without HDR the light stops at 1, and so does it.
 
 ## The face's own direction
 
