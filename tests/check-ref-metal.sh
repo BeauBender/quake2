@@ -4531,7 +4531,7 @@ fxh_mutants=0
 if [ -n "$rtfx" ]; then
 	mkdir "${tmp:?}/fxm"
 	if [ "$mskip" != 1 ]; then
-	for fxm in order tablesw gatesw surf forward aoswap wframe dirwill postempty resolvego wantedgo drawnempty wdrawn; do
+	for fxm in order tablesw gatesw surf forward aoswap wframe dirwill postempty resolvego wantedgo wantedbut drawnempty wdrawn; do
 		cp "$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtgate.c" "${tmp:?}/fxm/"
 		case $fxm in
 			order) sed 's/RM_RTFX_DIRECT, RM_RTFX_MODELS, RM_RTFX_SHADOWS, RM_RTFX_AO, RM_RTFX_SUN, RM_RTFX_WATER/RM_RTFX_DIRECT, RM_RTFX_MODELS, RM_RTFX_SHADOWS, RM_RTFX_SUN, RM_RTFX_AO, RM_RTFX_WATER/' \
@@ -4553,6 +4553,7 @@ if [ -n "$rtfx" ]; then
 			wdrawn) sed 's/FX(RM_RTW_Drawn)/NULL/' "$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
 			resolvego) awk '/^rm_rtfx_resolve\(/ { f = 1 } f && /return 1;/ { sub(/return 1;/, "continue;"); f = 0 } { print }' \
 				"$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
+			wantedbut) sed 's/(rm_rtfx_order\[k\] != id)/(k != id)/' "$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
 			wantedgo) awk '/^rm_rtfx_wanted\(/ { f = 1 } f && /^\tint k;$/ { $0 = "\tint k, r = 0;" }
 				f && /return 1;/ { sub(/return 1;/, "r = 1;") } f && /return 0;/ { sub(/return 0;/, "return r;") }
 				/^}/ { f = 0 } { print }' "$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
@@ -4571,6 +4572,48 @@ if [ -n "$rtfx" ]; then
 	fi
 fi
 seg 12 ", $fxh_mutants table mutants refused, no effect outside it in rm_main.c or rmb_gbuf.m"
+
+# who has the light in the air (TASK426): tests/metal/rm_rtairscene_test.c over the scene's file, the map's data, and
+# the effect table with the host's stubs for the other effects. The first mutant's walk asks itself and never ends.
+airwho_from="rm_rtairscene.c rm_rtdata.c rm_rtfx.c"
+airwho_test() { # <dir>: the test over its copies of those files, run; 99: it does not compile
+	# shellcheck disable=SC2086 # flags, san and fxhost are word lists
+	cco $flags $san $fxhost -I"$rm_dir" -o "${tmp:?}/rm_rtairscene_test" tests/metal/rm_rtairscene_test.c \
+		"$1/rm_rtairscene.c" "$1/rm_rtdata.c" "$1/rm_rtfx.c" "$rm_dir/rm_rtgate.c" "$rm_dir/rm_rtlights.c" src/common/shared/shared.c \
+		-lm > "${tmp:?}/out" 2>&1 || return 99
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rm_rtairscene_test" > "${tmp:?}/out" 2>&1
+}
+airwho="" airwho_mut=0
+mkdir "${tmp:?}/airwho"
+if ! airwho_test "$rm_dir"; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_rtairscene_test.c failed or does not compile"
+else
+	airwho=$(sed -n 's/^rm_rtairscene_test: //p' "${tmp:?}/out" | tail -n 1)
+	case $airwho in *", 0 failed") ;; *) bad "tests/metal/rm_rtairscene_test.c printed no result line"; airwho="";; esac
+	if [ "$mskip" != 1 ]; then
+	while IFS='@' read -r airwho_f airwho_m; do
+		for f in $airwho_from; do cp "$rm_dir/$f" "${tmp:?}/airwho/"; done
+		sed "$airwho_m" "$rm_dir/$airwho_f.c" > "${tmp:?}/airwho/$airwho_f.c"
+		rc=0
+		airwho_test "${tmp:?}/airwho" || rc=$?
+		if cmp -s "$rm_dir/$airwho_f.c" "${tmp:?}/airwho/$airwho_f.c" || [ "$rc" = 99 ]; then
+			bad "the mutant of who has the air ($airwho_m) changes nothing or does not compile"
+		elif [ "$rc" = 0 ]; then
+			bad "tests/metal/rm_rtairscene_test.c passes a mutant ($airwho_m)"
+		else
+			airwho_mut=$((airwho_mut + 1))
+		fi
+	done <<'EOT'
+rm_rtairscene@s/rm_rtfx_wanted_but(RM_RTFX_AIR))/rm_rtfx_wanted())/
+rm_rtairscene@s/rm_rtfx_wanted_but(RM_RTFX_AIR))/0)/
+rm_rtairscene@s/mode == RM_PRES_RETRO,/0,/
+rm_rtdata@s/(RM_PresentationMode() == RM_PRES_RETRO)/(RM_PresentationMode() != RM_PRES_RTPRIMARY)/
+rm_rtdata@s/if (!rtd_say && (RM_PresentationMode/if (0 \&\& (RM_PresentationMode/
+EOT
+	fi
+fi
+seg 12.1 "; who has the air ${airwho:-host test}, $airwho_mut mutants refused"
 
 # the preset to table script (TASK195, slice 2): the rows it prints for a fixture preset, compiled
 # into rm_rtgate.c as the enhanced overlay, must make rm_pres_value return the preset's values; a

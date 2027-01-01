@@ -1,8 +1,15 @@
 # TASK426: light is seen in the air
 
-`r_rt_air 1`, a trial, off by default: lamps glow in the air about them and
+Card #1800. `r_rt_air 1`, off by default and in no preset: lamps glow in the air about them and
 shafts of light fall through openings, in *Ray traced* and *Enhanced*. Its
 settings are in `doc/040_cvarlist.md`.
+
+*Enhanced* is `r_presentation 1`, and also what the menu and the presets write
+for it: `0` with one or more of the ray-traced layers on. It is the bloom's rule
+(`mtl_bloom_look`). A first version asked for `1` by name, so a player who chose
+*Enhanced* in the menu got no haze at all. `RM_RTAir_Wanted` asks
+`rm_rtfx_wanted_but` whether another effect is wanted, and not `R_BloomLook`: the
+air stands in the same table, and would ask itself without end.
 
 ## How the picture is made
 
@@ -26,8 +33,10 @@ settings are in `doc/040_cvarlist.md`.
   and sun (`rmb_rtdir_frame`). *Enhanced* does not trace that pass, so there it
   lends them (`RM_RTDir_Lend`): the map's lights are uploaded and nothing of the
   direct light is traced. The lights are read from the map's file at its load
-  (`rm_rtdata.c`), in Enhanced whether or not `r_rt_air` is on, so that it can be
-  turned on in the middle of a map.
+  (`rm_rtdata.c`), in every look but *Retro* and whether or not `r_rt_air` is on, so
+  that it, or *Enhanced* in the menu, can be turned on in the middle of a map. That
+  reads the map's texture files once more at each load. No picture changes by it: no
+  pass asks for the lights while neither the air nor the direct light is on.
 - A glowing face and a light entity are not the same in the air
   (`MTL_RTA_FACE`, `MTL_RTA_POINT`). A player sees the lamp of the first. The
   second is often a helper of the map's author with no lamp there, so a glow
@@ -43,10 +52,37 @@ settings are in `doc/040_cvarlist.md`.
   which is what keeps a monster in a dark room visible.
 - The lights of shots and explosions are left out: the picture is kept over the
   frames, so a flash would leave a trail.
+- While the brightness follows the room (`r_rt_adapt`, TASK433) the view's light is
+  kept at a sixteenth. The air takes that out again, so its light has the brightness
+  the rest of the picture has.
+- A lamp that fills the eye's own place would give a light without end: what one
+  ray brings is held to `MTL_RTA_STORE`, and a value that is no number is stored as 0.
 - The history starts anew after a view that was left out, a new size, and a jump
   of the eye of 128 units or more.
 
-## Open
+## What holds it
 
-The cost, the place in the presets, the pairs over demo1 and demo2, and whether
-the strengths are the owner's: this is the first look.
+- `tests/metal/rm_rtair_test.c`, on the host: the places along the ray, the choice
+  of a light and its odds, what a face and a point give, the sun's part, the two
+  ends of the strength, what is behind the haze, the history's rule. Thirteen
+  mutants of `common/mtl_rtair_math.h` are refused.
+- `tests/metal/rm_rtairscene_test.c`, on the host: in which looks the air is wanted,
+  with each layer alone, that the walk over the table ends, and after a load in which
+  look the lights are there. Five mutants are refused.
+- `air()` in `tests/metal/rmb_light_probe.m`, on the GPU: a lamp over a half that a
+  roof covers, the sun through an opening, a light switched off, a jump of the eye,
+  and the two switches that must show nothing. Six mutants are refused.
+
+## The owner's word
+
+2027-01-01: "Leave the haze as is". It stays off by default.
+
+## Pictures
+
+@@PICS426@@
+
+## Not looked at, and open
+
+@@OPEN426@@
+- The cost at 5120x2880 in demo1 and demo2 and the frame rate it leaves are not
+  measured here; they are with the plan's last ticket.

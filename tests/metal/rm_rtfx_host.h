@@ -38,6 +38,7 @@
 
 char rm_rtfx_host_log[1024];
 const char *rm_rtfx_host_yes = "";
+int (*rm_rtfx_host_air_wanted)(void);   /* TASK426: when set, what the air's wanted entry answers */
 
 /* logs what, and says whether it is in rm_rtfx_host_yes */
 static int
@@ -47,6 +48,11 @@ rm_rtfx_host_call(const char *what)
 	const char *p = rm_rtfx_host_yes;
 
 	snprintf(rm_rtfx_host_log + n, sizeof(rm_rtfx_host_log) - n, "%s%s", n ? " " : "", what);
+
+	if (rm_rtfx_host_air_wanted && !strcmp(what, "air:wanted"))
+	{
+		return rm_rtfx_host_air_wanted();
+	}
 
 	while (p && (p = strstr(p, what)) != NULL)
 	{

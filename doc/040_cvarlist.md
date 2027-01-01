@@ -1810,10 +1810,14 @@ switches `r_rt_gbuffer` and `r_rt_motion` and the settings beside them
 choose how a view is drawn, on any Metal GPU, and leave the picture as it
 is.
 
-* **r_rt_air**: A trial: light is seen in the air. Lamps glow in the air
+* **r_rt_air**: Light is seen in the air. Lamps glow in the air
   about them, and shafts of light fall through openings, cut by their
-  edges. `0` (the default) is off, `1` on. Only in the looks *Enhanced*
-  and *Ray traced* of the Metal renderer, on a device with ray tracing.
+  edges. `0` (the default) is off, `1` on. Only in the looks *Ray traced*
+  (`r_presentation 3`) and *Enhanced* of the Metal renderer, on a device
+  with ray tracing. *Enhanced* is `r_presentation 1`, and also `0` with one
+  or more of `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` on,
+  which is how the menu and the presets write it. `0` with none of them,
+  *Stock*, and *Retro* never have it.
   The lights are the map's own and its sun, each with a ray that asks
   whether it is seen; the light of shots and explosions is not in it. Like
   the three settings below it applies from the next frame and is not

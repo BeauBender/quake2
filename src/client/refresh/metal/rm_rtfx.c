@@ -357,6 +357,22 @@ rm_rtfx_wanted(void)
 }
 
 int
+rm_rtfx_wanted_but(int id)
+{
+	int k;
+
+	for (k = 0; k < RM_RTFX_COUNT; k++)
+	{
+		if ((rm_rtfx_order[k] != id) && ROW(k)->wanted && ROW(k)->wanted())
+		{
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
+int
 rm_rtfx_will(const refdef_t *fd)
 {
 	int k;

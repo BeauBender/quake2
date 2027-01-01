@@ -36,10 +36,10 @@
  *   texture's texels, so it is the mean of the faces' means as uploaded
  *   (image_t.mean, TASK56).
  *
- * None of it runs while r_rt_stats is 0 and the presentation is neither
- * RT-primary (TASK188, whose direct light reads the lights through
- * RM_RTD_Lights and RM_RTD_Emitters) nor Enhanced (TASK426, the light in
- * the air): the stock path is untouched.
+ * None of it runs in Retro while r_rt_stats is 0. RT-primary's direct
+ * light reads the lights (TASK188, RM_RTD_Lights and RM_RTD_Emitters), and
+ * so does the light in the air (TASK426), which the stock look has as soon
+ * as a ray-traced layer is on. A view without the two reads none of it.
  *
  * =======================================================================
  */
@@ -84,8 +84,11 @@ RM_RTD_BrushLoaded(const char *name, const byte *mod_base, const dheader_t *head
 	rtd_pending = rtd_have = 0;
 	rtd_say = stats && stats->value;
 
-	/* Enhanced too: r_rt_air (TASK426) may be turned on in the middle of a map, and the file is read only here */
-	if (!rtd_say && (RM_PresentationMode() != RM_PRES_RTPRIMARY) && (RM_PresentationMode() != RM_PRES_ENHANCED))
+	/*
+	 * the stock look too: r_rt_air (TASK426), and the layers that make Enhanced of it, may be turned on in the middle
+	 * of a map, and the file is read only here. Nothing else asks for the lights, so no picture changes by it
+	 */
+	if (!rtd_say && (RM_PresentationMode() == RM_PRES_RETRO))
 	{
 		return;
 	}

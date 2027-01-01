@@ -278,6 +278,8 @@ asks(const char *entry, int (*walk)(void))
 static void
 test_walks(void)
 {
+	int i;
+
 	/* the backend's */
 	said("");
 	rm_rtfx_mark(NULL);
@@ -356,6 +358,22 @@ test_walks(void)
 	CALLED("direct:will shadows:will");
 
 	asks("wanted", rm_rtfx_wanted);
+
+	/* TASK426: whether another effect is: every row but that one is asked, and its own yes does not count */
+	for (i = 0; i < RM_RTFX_COUNT; i++)
+	{
+		char yes[32];
+		int j;
+
+		for (j = 0; j < RM_RTFX_COUNT; j++)
+		{
+			snprintf(yes, sizeof(yes), "%s:wanted", rm_rtfx_name(j));
+			said(yes);
+			CHECK(rm_rtfx_wanted_but(i) == (i != j));
+			CHECK((strstr(rm_rtfx_host_log, yes) != NULL) == (i != j));
+		}
+	}
+
 	asks("active", rm_rtfx_active);
 	asks("show_only", rm_rtfx_show_only);
 	asks("show_asked", rm_rtfx_show_asked);

@@ -29,8 +29,11 @@
 #include "header/rm_rt.h"
 #include "header/rm_rtgate.h"
 #include "header/rm_gbufscene.h"
+#include "header/rm_gbuf.h"
+#include "header/rm_rtfx.h"
 #include "header/rm_rtdirscene.h"
 #include "header/rm_rtair.h"
+#include "common/mtl_bloom_math.h"
 
 static cvar_t *r_rt_air;
 static cvar_t *r_rt_air_density;
@@ -63,12 +66,21 @@ RM_RTAir_Shutdown(void)
 	air_opened = air_active = 0;
 }
 
+/*
+ * The looks of the bloom (mtl_bloom_look): Ray traced, and Enhanced however
+ * it is written. The presets and the menu write it as r_presentation 0 with
+ * the ray-traced layers' switches on, so the stock look has the air when
+ * another effect is wanted. The walk leaves the air out: it stands in that
+ * table, so rm_rtfx_wanted, and R_BloomLook with it, would ask this
+ * function again and never end.
+ */
 int
 RM_RTAir_Wanted(void)
 {
 	const int mode = RM_PresentationMode();
 
-	return r_rt_air && ((mode == RM_PRES_ENHANCED) || (mode == RM_PRES_RTPRIMARY)) &&
+	return r_rt_air && mtl_bloom_look(mode == RM_PRES_ENHANCED, mode == RM_PRES_RTPRIMARY, mode == RM_PRES_RETRO,
+			rm_rtfx_wanted_but(RM_RTFX_AIR)) &&
 		rm_rt_wanted(RM_Effect(r_rt_air), air_device) && !air_refused;
 }
 
