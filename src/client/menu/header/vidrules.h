@@ -549,19 +549,22 @@ void VID_MenuSetWritten(const char *cvar);
  * to hold the target on this GPU at this output size. A look is given by its
  * index in the list, 0 the best.
  *
- * VidRules_GfxFit: the look for preset p on a GPU of that speed
- * (VidRules_GfxSpeed's for r_gpu, "<Apple family> <name>"; 1 is an Apple
- * M6; a Ray traced look has traced times that, VidRules_GfxTraced's for
- * r_gpu), at an output of w x h pixels (the size the times were measured at
+ * VidRules_GfxFit: the look for preset p on gpu, r_gpu's "<Apple family>
+ * <name>", with measured the speed that was measured on this device
+ * (VidRules_GfxSpeedKept; 1 is an Apple M6), or 0 for the table's own speed
+ * of that GPU, at an output of w x h pixels (the size the times were measured at
  * when it is not known), on this device (available, r_rt_available;
  * modemask, VidRules_ModeMask's, 0 when not published yet). It never fails:
  * the last look, Stock at full size, is the last answer. Quality's look has
  * the time for HDR too, on every display: the preset turns HDR on where it
  * shows, and so keeps its look when the display changes. VidRules_GfxTime is
- * the time expected of a look's frame, in ms, with HDR's cost for hdr 1.
- * A speed below 0 is a guess (VidRules_GfxSpeed's, for a GPU that is not
- * measured): that of the number without its sign, with a larger part of the
- * time that a smaller output does not take off.
+ * the time expected of a look's frame, in ms, with HDR's cost for hdr 1. A
+ * measured speed is a share of the M6's times now; the table's is one of its
+ * times when that GPU was timed (TASK434), and a guess has a larger part that
+ * a smaller output does not take off. On a GPU that slows down as it warms up
+ * (TASK404) a measurement, which takes seconds, is the cool device's: the
+ * longer of the two times counts there, so it makes no look faster than the
+ * table has it.
  *
  * VidRules_GfxValue: what a look writes to row i, NULL where it leaves the
  * cvar alone; hdr is what r_hdr is to be, 0, 1 or VIDGFX_HDR_ANY. A look
@@ -635,12 +638,19 @@ typedef struct
 
 typedef struct
 {
+	double ms;              /* a frame at VIDGFX_REF_W x VIDGFX_REF_H on an Apple M6 */
+	double fixed;           /* the part of ms that does not shrink with the output */
+	double hdr;             /* what r_hdr 1 adds to ms */
+} vidgfx_time_t;
+
+typedef struct
+{
 	const char *presentation;       /* its light, by r_presentation's values; what is written: VidRules_GfxValue */
 	int metalfx;            /* the scaler asked for; 0 at full size */
 	const char *scale;
-	double ms;              /* a frame at VIDGFX_REF_W x VIDGFX_REF_H on an Apple M6 */
-	double fixed, guess;    /* the part of ms that does not shrink with the output; and where the speed is a guess */
-	double hdr;             /* what r_hdr 1 adds to ms */
+	vidgfx_time_t now;      /* for the M6, and for a speed that was measured on the device */
+	vidgfx_time_t old;      /* for the table's speeds of the other GPUs: shares of what the M6 had then */
+	double guess;           /* in place of old.fixed where the speed is a guess */
 } vidgfx_look_t;
 
 int VidRules_GfxNum(void);
@@ -651,10 +661,8 @@ const char *VidRules_GfxName(int p);
 int VidRules_GfxTarget(int p);
 /* NULL past the last */
 const vidgfx_look_t *VidRules_GfxLook(int look);
-float VidRules_GfxSpeed(const char *gpu);
-float VidRules_GfxTraced(const char *gpu);
-double VidRules_GfxTime(int look, float speed, int w, int h, int hdr);
-int VidRules_GfxFit(int p, float speed, float traced, int w, int h, int available, int modemask);
+double VidRules_GfxTime(int look, const char *gpu, float measured, int w, int h, int hdr);
+int VidRules_GfxFit(int p, const char *gpu, float measured, int w, int h, int available, int modemask);
 int VidRules_GfxHdr(int p, int on, int display);
 const char *VidRules_GfxValue(int look, int i, int modemask, int hdr);
 const char *VidRules_GfxHeld(int look, int i, int modemask, int hdr, const char *pres);
@@ -682,21 +690,20 @@ int VidRules_GfxSavedValue(const char *saved, int i, char *out, size_t len);
  * time at w x h, 0 for no result: under VIDGFX_SPEED_FRAMES of them, or a
  * speed outside 1/VIDGFX_SPEED_MOST to VIDGFX_SPEED_MOST.
  * VidRules_GfxSpeedText and VidRules_GfxSpeedKept: the text of
- * VIDGFX_SPEED_CVAR, "<speed> v2 <r_gpu>", written (0 where it cannot be
+ * VIDGFX_SPEED_CVAR, "<speed> v3 <r_gpu>", written (0 where it cannot be
  * kept) and read: 0 for a text that is broken, absurd or another GPU's, or
  * that has another mark. The mark, VIDGFX_SPEED_MARK, names the times that
  * the speed was worked out from: a text of before FIX536 has none, and its
- * speed is up to 2.5 times too high at a small output. It has no size in
- * it, so it cannot be worked out anew. Count the mark up whenever ms or
- * fixed of VIDGFX_SPEED_LOOK changes. GfxSpeedKept gives no more than the
- * table's own speed for a GPU that slows down as it warms up (TASK404): the
- * measurement takes seconds, and would be the cool device's.
- * VidRules_GfxGuessed: 1 when VidRules_GfxSpeed has no measured time for gpu.
+ * speed is up to 2.5 times too high at a small output; one with v2 is a share
+ * of the times before TASK434, and was drawn by a slower engine. It has no
+ * size in it, so it cannot be worked out anew. Count the mark up whenever
+ * now.ms or now.fixed of VIDGFX_SPEED_LOOK changes.
+ * VidRules_GfxGuessed: 1 when the table has no measured speed for gpu.
  * VidRules_GfxTwin: another preset that has preset p's look, -1 for none;
  * looks holds the look of each.
  */
 #define VIDGFX_SPEED_CVAR "vid_gpu_speed"
-#define VIDGFX_SPEED_MARK "v2"
+#define VIDGFX_SPEED_MARK "v3"
 #define VIDGFX_SPEED_LOOK 7     /* Enhanced at 1/2: per pixel work, all four traced effects and the scaler */
 #define VIDGFX_SPEED_FRAMES 20
 #define VIDGFX_SPEED_MOST 64

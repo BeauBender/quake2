@@ -21,8 +21,9 @@
  * engine's filesystem and parsed by files/md5.c, when both parse, pair,
  * have at least the MD2's frames and fit one alias draw, and the md5
  * directory holds an image for the MD2's first skin. The re-release's own
- * MD5 is taken for the original game's MD2 alone, told by its bytes, and
- * so not for a mod's or a player's of the same name (FIX575). Otherwise
+ * MD5 is taken for the original game's MD2 with the original game's skins
+ * alone, told by their bytes, and so not for a mod's or a player's of the
+ * same name (FIX575, FIX577). Otherwise
  * the model draws its MD2, with one console line saying why. The MD2 stays loaded
  * either way: its frames give the cull box, the place of each pose and the
  * frame count, so the server's frame numbers mean the same. An
@@ -194,6 +195,66 @@ RM_MD5_File(const char *name, rm_md5_why_t none, int *len, rm_md5_why_t *why)
 	return buf;
 }
 
+/* whether an image file is the original game's or the re-release's (0) or somebody's own (1); -1: no such file */
+static int
+RM_MD5_OwnImage(const char *name)
+{
+	void *buf = NULL;
+	const int len = ri.FS_LoadFile(name, &buf);
+	int own;
+
+	if (!buf)
+	{
+		return -1;
+	}
+
+	own = !rm_md5_listed(rm_md5_images, name, len, rm_md5_sum(RM_MD5_SUM, buf, len));
+	ri.FS_FreeFile(buf);
+	return own;
+}
+
+/*
+ * Whether the image skin, an MD2's or an MD5's, is drawn with somebody's
+ * own paint (FIX577): the file itself, or one that r_retexturing takes in
+ * its place, in LoadHiColorImage's order. A .png there says nothing:
+ * upscale_textures writes the player's copies of the game's own skins so.
+ */
+static int
+RM_MD5_OwnPaint(const char *skin)
+{
+	const char *dot = strrchr(skin, '.');
+	const int stem = dot ? (int)(dot - skin) : (int)strlen(skin);
+	char name[MAX_QPATH + 4];
+	int own;
+
+	if (RM_MD5_OwnImage(skin) > 0)
+	{
+		return 1;
+	}
+
+	if (!r_retexturing->value)
+	{
+		return 0;
+	}
+
+	snprintf(name, sizeof(name), "%.*s.tga", stem, skin);
+
+	if ((own = RM_MD5_OwnImage(name)) >= 0)
+	{
+		return own;
+	}
+
+	snprintf(name, sizeof(name), "%.*s.png", stem, skin);
+
+	if (RM_MD5_HasFile(name))
+	{
+		return 0;
+	}
+
+	snprintf(name, sizeof(name), "%.*s.jpg", stem, skin);
+	return RM_MD5_HasFile(name);
+}
+
 /* the positions and MD5_SkinMesh's normals of every mesh at s_joints, one after another */
 static md5_status_t
 RM_MD5_SkinJoints(const struct rm_md5_s *md5, float *pos, float *nrm, md5_error_t *err)
@@ -311,7 +372,8 @@ void
 RM_MD5_Load(model_t *mod, const void *file, int filelen)
 {
 	const dmdl_t *h = (const dmdl_t *)mod->extradata;
-	char meshname[MAX_QPATH], animname[MAX_QPATH], scalename[MAX_QPATH];
+	char name[MAX_QPATH], meshname[MAX_QPATH], animname[MAX_QPATH], scalename[MAX_QPATH];
+	const char *paint = NULL;
 	struct rm_md5_s *md5;
 	md5_error_t err;
 	md5_status_t st;
@@ -326,7 +388,10 @@ RM_MD5_Load(model_t *mod, const void *file, int filelen)
 		return;
 	}
 
-	if (!rm_md5_paths(mod->name, meshname, animname, scalename, sizeof(meshname)))
+	/* a map or a mod may spell it with "./" or "//": the lists go by the name of the file */
+	rm_md5_clean(mod->name, name, sizeof(name));
+
+	if (!rm_md5_paths(name, meshname, animname, scalename, sizeof(meshname)))
 	{
 		RM_MD5_Fallback(mod, RM_MD5_NAME, NULL, NULL);
 		return;
@@ -351,9 +416,26 @@ RM_MD5_Load(model_t *mod, const void *file, int filelen)
 	}
 
 	/* not a file of the original game: a mod's or the player's, which the re-release's MD5 does not stand for (FIX575) */
-	own = !rm_md5_listed(rm_md5_stock, mod->name, filelen, rm_md5_sum(RM_MD5_SUM, file, filelen));
+	own = !rm_md5_listed(rm_md5_stock, name, filelen, rm_md5_sum(RM_MD5_SUM, file, filelen));
+
+	/* each MD2 skin's image in the md5 directory (rm_md2_check holds the names terminated), png then tga */
+	md5->num_skins = (h->num_skins < MAX_MD2SKINS) ? h->num_skins : MAX_MD2SKINS;
+
+	for (i = 0; i < md5->num_skins; i++)
+	{
+		const char *skin = (const char *)h + h->ofs_skins + (size_t)i * MAX_SKINNAME;
+
+		rm_md5_skin_file(name, skin, RM_MD5_HasFile, md5->skinnames[i], sizeof(md5->skinnames[i]));
+
+		/* the game's model, but repainted: the re-release's does not stand for that either (FIX577) */
+		if (!own && !paint && RM_MD5_OwnPaint(skin))
+		{
+			paint = skin;
+		}
+	}
+
 	size = len;
-	sum = own ? rm_md5_sum(RM_MD5_SUM, buf, len) : 0;
+	sum = (own || paint) ? rm_md5_sum(RM_MD5_SUM, buf, len) : 0;
 	st = MD5_ParseMesh(buf, (size_t)len, &md5->model, &err);
 	ri.FS_FreeFile(buf);
 
@@ -369,11 +451,19 @@ RM_MD5_Load(model_t *mod, const void *file, int filelen)
 		return;
 	}
 
-	if (own && rm_md5_listed(rm_md5_rerelease, mod->name, size + len, rm_md5_sum(sum, buf, len)))
+	if ((own || paint) && rm_md5_listed(rm_md5_rerelease, name, size + len, rm_md5_sum(sum, buf, len)))
 	{
-		ri.FS_FreeFile(buf);
-		RM_MD5_Fallback(mod, RM_MD5_OWN, NULL, NULL);
-		return;
+		/* the re-release's shape, but it may have somebody's own paint, which is there to be seen */
+		for (i = 0; (i < md5->num_skins) && (!md5->skinnames[i][0] || !RM_MD5_OwnPaint(md5->skinnames[i])); i++)
+		{
+		}
+
+		if (i == md5->num_skins)
+		{
+			ri.FS_FreeFile(buf);
+			RM_MD5_Fallback(mod, own ? RM_MD5_OWN : RM_MD5_PAINT, NULL, paint);
+			return;
+		}
 	}
 
 	st = MD5_ParseAnim(buf, (size_t)len, &md5->anim, &err);
@@ -451,20 +541,10 @@ RM_MD5_Load(model_t *mod, const void *file, int filelen)
 		return;
 	}
 
-	if ((why = RM_MD5_Place(md5, mod->name, h, &err)) != RM_MD5_OK)
+	if ((why = RM_MD5_Place(md5, name, h, &err)) != RM_MD5_OK)
 	{
 		RM_MD5_Fallback(mod, why, &err, (why == RM_MD5_PARSE) ? animname : NULL);
 		return;
-	}
-
-	/* each MD2 skin's image in the md5 directory (rm_md2_check holds the names terminated), png then tga */
-	md5->num_skins = (h->num_skins < MAX_MD2SKINS) ? h->num_skins : MAX_MD2SKINS;
-
-	for (i = 0; i < md5->num_skins; i++)
-	{
-		const char *skin = (const char *)h + h->ofs_skins + (size_t)i * MAX_SKINNAME;
-
-		rm_md5_skin_file(mod->name, skin, RM_MD5_HasFile, md5->skinnames[i], sizeof(md5->skinnames[i]));
 	}
 
 	if ((md5->num_skins < 1) || !md5->skinnames[0][0])
@@ -486,7 +566,7 @@ RM_MD5_Load(model_t *mod, const void *file, int filelen)
 			h->num_frames);
 
 	/* here, for a model that is drawn from its MD5 */
-	if (!md5->scale.scale && rm_md5_has_scale(mod->name) && !s_toldscale)
+	if (!md5->scale.scale && rm_md5_has_scale(name) && !s_toldscale)
 	{
 		s_toldscale = 1;
 		R_Printf(PRINT_ALL, "r_md5: %s: no %s: parts its MD2 hides are drawn; run import_md5 again to get the "
