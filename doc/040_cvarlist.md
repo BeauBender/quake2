@@ -1470,14 +1470,17 @@ again on its way to the screen, and the line does not say so.
   are `cskin` and `cpain` there. A `tris.md5scale` beside them
   hides the parts the MD2 hides in some frames (the flyer's blades, the
   heads and arms shot off); a broken one keeps the MD2.
-  The re-release's MD5 is taken only for an MD2 of the original game, its
-  demo, its patch and the three official packs, told by the file's size and
-  checksum: a mod's or a player's own MD2 of the same name is drawn itself,
-  unless the MD5 beside it is not the re-release's
-  ([Which models](020_installation.md#the-models-of-the-re-release)).
   Otherwise the model is drawn from its MD2, and the console says why in
   one line per model; a model whose MD5 loads also gets a line, and one
-  more when it is first drawn from it. A
+  more when it is first drawn from it.
+  The re-release's MD5 is taken only for an MD2 of the original game, its
+  demo, its patch and the three official packs with the skins they have
+  there, told by the files' sizes and checksums: a mod's or a player's own
+  MD2 of the same name is drawn itself, and so is the game's MD2 with a skin
+  of somebody's own, a `.pcx` or, with `r_retexturing 1`, a `.tga` or `.jpg`
+  in its place. An MD5 that is not the re-release's, by its mesh, its
+  animation or an image, is taken for any MD2
+  ([Which models](020_installation.md#the-models-of-the-re-release)). A
   player's own skin keeps the MD2 model. The MD2 still gives the model's
   bounding box. The ray-traced effects see the shape that is drawn: an MD5
   casts its own shadow. In a frame with no room for another MD5 (many
