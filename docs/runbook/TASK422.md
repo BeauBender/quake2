@@ -23,7 +23,8 @@ It prints one line when it copied, one when it left a model out, and one when it
   `1`, and only where the pak is.
 - **Once, over a saved `0`.** Version 1.0.0 saves `r_md5 "0"` in the `config.cfg` of each player who switched "fine models" on neither
   by itself nor with a preset. A rule that spares a saved `0` would reach none of them, and nothing in the file tells that `0` from a choice. **So a player who had switched "fine models" off
-  before this version gets them switched on once**; the guide says so. When they switch them off again, `cl_md5_given` keeps every
+  before a start found the re-release gets them switched on once**, be it in 1.0.0 or in this version, which saves the same `0` as long
+  as it has found none; the guide says so. When they switch them off again, `cl_md5_given` keeps every
   later start away from it. This was decided in the rework after the first review.
 - **Not over the command line.** `+set r_md5 0` is somebody's word in this version, and is told from the file's `0`
   (`Cvar_LoadWrote`). The mark is set all the same, so the `0` that this start saves stands too.
@@ -93,7 +94,8 @@ folder with the pak, and without it.
 Measured on the M6 on 2026-12-31 with the build of 163eaae5b, in a quiet window. The difference has a standard deviation of 8.9 ms
 over the 20 pairs, more than its median. Both rows are of this card's build.
 
-Against the build before the card (main at c9ce581cc), the same evening, 30 rounds of three starts in turn, the same player:
+Against the build before the card (8f5694ff1 of main; this card's own build had not merged that commit's change
+of the renderer yet), the same evening, 30 rounds of three starts in turn, the same player:
 
 | Start | Median | From, to |
 | --- | --- | --- |
@@ -102,7 +104,7 @@ Against the build before the card (main at c9ce581cc), the same evening, 30 roun
 | this card, without it | 166.3 ms | 143.8 to 189.1 ms |
 
 Round by round this card takes 5.8 ms more than main (the median; the mean is 8.2 with a standard error of 2.0). **So a later start with
-the models there is longer by about 5 ms in 170**, the look at the 614 files, and one without the re-release is not.
+the models there is longer by about 5 to 8 ms in 170**, the look at the 614 files, and one without the re-release is not.
 
 ## Tests
 
@@ -145,7 +147,7 @@ seconds, and a first round that deleted the object alone ran two changes with th
 with a home directory of its own, and says for each whether it left what it has to. On the M6 on 2026-12-31, with the build of
 163eaae5b, all eleven did:
 
-| Start | Files | `r_md5` | Models drawn from their MD5 |
+| Start | Files | `r_md5` | Models loaded from their MD5 |
 | --- | --- | --- | --- |
 | first, untouched | 614, in 0.18 s | 1 | 25 |
 | later | 614 | 1 | 21 |
