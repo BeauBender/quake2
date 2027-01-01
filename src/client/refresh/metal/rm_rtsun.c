@@ -204,6 +204,29 @@ rm_rtsun_dir(float pitch, float yaw, float *out)
 	out[2] = (float)sin(p);
 }
 
+void
+rm_rtsun_span(const float *minmaxs, const float *a, float *lo, float *hi)
+{
+	float c = 0.0f, r = 0.0f;
+	int k;
+
+	for (k = 0; k < 3; k++)
+	{
+		c += 0.5f * (minmaxs[k] + minmaxs[3 + k]) * a[k];
+		r += 0.5f * (minmaxs[3 + k] - minmaxs[k]) * (float)fabs(a[k]);
+	}
+
+	*lo = c - r;
+	*hi = c + r;
+}
+
+int
+rm_rtsun_swept(const float *lo, const float *hi, const float *f, float room)
+{
+	return (f[5] + room >= lo[2]) && (f[0] - room <= hi[0]) && (lo[0] - room <= f[1]) && (f[2] - room <= hi[1]) &&
+		(lo[1] - room <= f[3]);
+}
+
 static int
 rm_rtsun_namechar(char c)
 {
