@@ -132,7 +132,7 @@ Cvar_VariableString(const char *n)
 		{ "r_metalfx_modes", "15" }, { "r_rt_available", "1" }, { "r_gpu", "11 Apple M6" },
 		{ "vid_preset_saved", "preset=1:1:0.5" }, { "r_presentation", "1" },
 		/* so slow that Performance is Stock in the small frames here (FIX536) */
-		{ "vid_gpu_speed", "0.02 v2 11 Apple M6" }
+		{ "vid_gpu_speed", "0.02 v3 11 Apple M6" }
 	};
 
 	for (int i = num_video_set - 1; video_real && i >= 0; i--)
@@ -174,7 +174,7 @@ Cvar_VariableString(const char *n)
 		if (!strcmp(n, VidRules_GfxRow(i)->cvar))
 		{
 			const int mask = (VidRules_Platform() == VIDPLAT_VISIONOS) ? VIDMFX_OFF | VIDMFX_SPATIAL : VIDMFX_ALL;
-			const char *v = VidRules_GfxValue(VidRules_GfxFit(VIDGFX_BALANCED, 1, 1, 0, 0, 1, mask), i, mask, 0);
+			const char *v = VidRules_GfxValue(VidRules_GfxFit(VIDGFX_BALANCED, "11 Apple M6", 0, 0, 0, 1, mask), i, mask, 0);
 
 			if (v)
 			{

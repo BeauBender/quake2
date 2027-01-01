@@ -265,7 +265,7 @@ SpeedUnchanged(void)
 
 TEST(optimize_speed_measures_the_known_look)
 {
-	const double expected = VidRules_GfxTime(VIDGFX_SPEED_LOOK, 1, 2622, 1206, 0);
+	const double expected = VidRules_GfxTime(VIDGFX_SPEED_LOOK, "11 Apple M6", 1, 2622, 1206, 0);
 	double speed;
 
 	/* over the demo loop: no game ends and no restart, and the loop goes on after it */
@@ -877,7 +877,7 @@ TEST(optimize_speed_error_in_play_ends_it)
    are none of the demo's: the warm-up starts with the demo's first (TASK207) */
 TEST(optimize_speed_old_game_frames_not_counted)
 {
-	const double expected = VidRules_GfxTime(VIDGFX_SPEED_LOOK, 1, 2622, 1206, 0);
+	const double expected = VidRules_GfxTime(VIDGFX_SPEED_LOOK, "11 Apple M6", 1, 2622, 1206, 0);
 
 	SpeedFresh("0", ca_active, false);
 	frame_in_play = drop_in_play = 1;   /* and the old game's own end, inside the play, is not the demo's */
@@ -896,7 +896,7 @@ TEST(optimize_speed_old_game_frames_not_counted)
 /* a demo that goes on in another level: what was timed before it counts, and nothing of the level's load */
 TEST(optimize_speed_ends_with_the_demos_first_level)
 {
-	const double expected = VidRules_GfxTime(VIDGFX_SPEED_LOOK, 1, 2622, 1206, 0);
+	const double expected = VidRules_GfxTime(VIDGFX_SPEED_LOOK, "11 Apple M6", 1, 2622, 1206, 0);
 
 	SpeedFresh("0", ca_active, false);
 	Cmd_ExecuteString("optimize speed");

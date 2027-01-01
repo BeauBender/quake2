@@ -2666,12 +2666,10 @@ GfxSizeKnown(void)
 static int
 GfxLookFor(int p)
 {
-	const char *gpu = Cvar_VariableString("r_gpu");
-	const float measured = GfxMeasured();
 	const qboolean fits = GfxSizeKnown() ||
 		(double)viddef.width * viddef.height > (double)VIDGFX_REF_W * VIDGFX_REF_H;
 
-	return VidRules_GfxFit(p, (measured > 0) ? measured : VidRules_GfxSpeed(gpu), VidRules_GfxTraced(gpu),
+	return VidRules_GfxFit(p, Cvar_VariableString("r_gpu"), GfxMeasured(),
 		fits ? viddef.width : 0, fits ? viddef.height : 0, GfxAvailable(), MetalModeMask());
 }
 

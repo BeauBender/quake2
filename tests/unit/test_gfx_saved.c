@@ -364,7 +364,7 @@ gs_row(const char *cvar)
 static const char *
 gs_value(int p, int i)
 {
-	return VidRules_GfxValue(VidRules_GfxFit(p, GS_SPEED, 1, GS_W, GS_H, 1, VIDMFX_ALL), i, VIDMFX_ALL, 0);
+	return VidRules_GfxValue(VidRules_GfxFit(p, GS_GPU, GS_SPEED, GS_W, GS_H, 1, VIDMFX_ALL), i, VIDMFX_ALL, 0);
 }
 
 /* the first word of the save for it */
@@ -373,7 +373,7 @@ gs_word(int p)
 {
 	static char word[VIDGFX_WORDLEN];
 
-	T_REQUIRE(VidRules_GfxWord(p, VidRules_GfxFit(p, GS_SPEED, 1, GS_W, GS_H, 1, VIDMFX_ALL), 0, word, sizeof(word)));
+	T_REQUIRE(VidRules_GfxWord(p, VidRules_GfxFit(p, GS_GPU, GS_SPEED, GS_W, GS_H, 1, VIDMFX_ALL), 0, word, sizeof(word)));
 	return word;
 }
 
@@ -1426,7 +1426,7 @@ TEST(vidapply_preset_shown_after_all_light)
 		Cvar_Set("r_metalfx_modes", va("%d", mask));
 		for (int i = 0; i < VidRules_GfxNum(); i++)
 		{
-			const char *v = VidRules_GfxValue(VidRules_GfxFit(VIDGFX_BALANCED, GS_SPEED, 1, GS_W, GS_H, 1, mask), i, mask, 0);
+			const char *v = VidRules_GfxValue(VidRules_GfxFit(VIDGFX_BALANCED, GS_GPU, GS_SPEED, GS_W, GS_H, 1, mask), i, mask, 0);
 
 			Cvar_Get(VidRules_GfxRow(i)->cvar, "0", CVAR_ARCHIVE);
 			Cvar_Set(VidRules_GfxRow(i)->cvar, v ? v : "0");
@@ -6735,7 +6735,7 @@ TEST(gfxleave_a_server_does_not_choose_the_size)
 		gs_leave();
 		gs_in_force(VIDGFX_PERFORMANCE);
 		T_CHECK(strstr(Cvar_VariableString(VIDGFX_SAVED_CVAR), gs_word(VIDGFX_PERFORMANCE)) != NULL);
-		T_CHECK(VidRules_GfxTime(VidRules_GfxFit(VIDGFX_PERFORMANCE, GS_SPEED, 1, 320, 240, 1, VIDMFX_ALL), GS_SPEED, GS_W, GS_H, 0) >
+		T_CHECK(VidRules_GfxTime(VidRules_GfxFit(VIDGFX_PERFORMANCE, GS_GPU, GS_SPEED, 320, 240, 1, VIDMFX_ALL), GS_GPU, GS_SPEED, GS_W, GS_H, 0) >
 			1000.0 / 30);	/* what the server's size would have given */
 
 		if (!(n & 1))	/* else the preset's restart was at the player's size */
