@@ -11,7 +11,10 @@
  * TASK427: the client's side of the shot marks, src/client/cl_marks.c:
  * which hit gives a mark and where, on a line through a map that the
  * test answers itself, and the text the renderer's command r_mark gets,
- * read back by the renderer's own rm_mark_parse.
+ * read back by the renderer's own rm_mark_parse. Then the whole way: each
+ * temp entity through the real CL_ParseTEnt (the object of test_cl_time.c,
+ * which has it as fx_CL_ParseTEnt) in a small map made here, with a door,
+ * and the marks that reach r_mark.
  *
  * =======================================================================
  */
@@ -20,8 +23,15 @@
 #include <string.h>
 
 #include "test.h"
+#include "../../src/client/header/client.h"
 #include "../../src/client/header/marks.h"
 #include "../../src/client/refresh/metal/header/rm_marks.h"
+#include "stub_client.h"
+
+/* test_cl_time.c */
+void fx_CL_ParseTEnt(void);
+void fx_CL_ClearEffects(void);
+void fx_CL_ClearTEnts(void);
 
 /* the map of the lines below: a floor at z = 0, solid under it, with what the test says of its face */
 static csurface_t t_surf;
@@ -228,4 +238,301 @@ TEST(cl_marks_no_command_no_mark)
 	CL_MarkShot(RM_MARK_BULLET, pos, upw);
 	CL_MarkBlast(RM_MARK_ROCKET, pos);
 	T_CHECK(t_argc == -1);
+}
+
+/*
+ * A map of a room with no end to three sides: a floor at z = 0, a ceiling at z = 128 and a wall at x = 26. Its model *1 is a
+ * door, all that is between x = 20 and x = 24.
+ */
+#define T_UP(D) { { 0, 0, 1 }, (D), PLANE_Z }
+#define T_DOWN(D) { { 0, 0, -1 }, -(D), PLANE_Z }
+#define T_EAST(D) { { 1, 0, 0 }, (D), PLANE_X }
+#define T_WEST(D) { { -1, 0, 0 }, -(D), PLANE_X }
+
+static const dplane_t t_planes[] = { T_UP(0), T_EAST(26), T_UP(128), T_EAST(24), T_EAST(20), T_WEST(26), T_DOWN(128), T_WEST(20) };
+static const dnode_t t_nodes[] = {
+	{ 0, { 1, -1 }, { 0 }, { 0 }, 0, 0 },     /* the world: above the floor, or in it */
+	{ 1, { -3, 2 }, { 0 }, { 0 }, 0, 0 },     /* in the wall, or not */
+	{ 2, { -4, -2 }, { 0 }, { 0 }, 0, 0 },    /* in the ceiling, or in the room */
+	{ 3, { -5, 4 }, { 0 }, { 0 }, 0, 0 },     /* the door: past it */
+	{ 4, { -6, -7 }, { 0 }, { 0 }, 0, 0 } };  /* in it, or in front */
+static const dleaf_t t_leafs[] = {
+	{ .contents = CONTENTS_SOLID, .cluster = -1, .firstleafbrush = 0, .numleafbrushes = 1 },
+	{ .contents = 0 },
+	{ .contents = CONTENTS_SOLID, .cluster = -1, .firstleafbrush = 1, .numleafbrushes = 1 },
+	{ .contents = CONTENTS_SOLID, .cluster = -1, .firstleafbrush = 2, .numleafbrushes = 1 },
+	{ .contents = 0 },
+	{ .contents = CONTENTS_SOLID, .cluster = -1, .firstleafbrush = 3, .numleafbrushes = 1 },
+	{ .contents = 0 } };
+static const unsigned short t_leafbrushes[] = { 0, 1, 2, 3 };
+static const dbrush_t t_brushes[] = { { 0, 1, CONTENTS_SOLID }, { 1, 1, CONTENTS_SOLID }, { 2, 1, CONTENTS_SOLID }, { 3, 2, CONTENTS_SOLID } };
+static const dbrushside_t t_sides[] = { { 0, 0 }, { 5, 0 }, { 6, 0 }, { 3, 0 }, { 7, 0 } };
+static const texinfo_t t_texinfo[] = { { .texture = "t/wall", .nexttexinfo = -1 } };
+static const dmodel_t t_models[] = {
+	{ { -512, -512, -512 }, { 512, 512, 512 }, { 0, 0, 0 }, 0, 0, 0 },
+	{ { 20, -512, -512 }, { 24, 512, 512 }, { 0, 0, 0 }, 3, 0, 0 } };
+static const darea_t t_areas[] = { { 0, 0 } };
+static const char t_ents[] = "{\n\"classname\" \"worldspawn\"\n}\n";
+
+#define T_DOOR 5   /* the door's model index */
+#define T_MANY 16
+
+static rm_mark_hit_t t_hits[T_MANY];
+static int t_nhits;
+
+/* r_mark, as the renderer reads it */
+static void
+t_r_mark_hit(void)
+{
+	const char *argv[RM_MARK_ARGS];
+	int i;
+
+	for (i = 0; i < RM_MARK_ARGS; i++)
+	{
+		argv[i] = Cmd_Argv(i + 1);
+	}
+
+	T_REQUIRE(t_nhits < T_MANY);
+	T_REQUIRE(rm_mark_parse(Cmd_Argc() - 1, argv, &t_hits[t_nhits]));
+	t_nhits++;
+}
+
+/* the client in the map, with the door where it is closed or, with open, 400 units to the side */
+static void
+t_enter(int door, int open)
+{
+	static const struct { int lump; const void *data; size_t len; } lumps[] = {
+		{ LUMP_ENTITIES, t_ents, sizeof(t_ents) }, { LUMP_PLANES, t_planes, sizeof(t_planes) },
+		{ LUMP_NODES, t_nodes, sizeof(t_nodes) }, { LUMP_TEXINFO, t_texinfo, sizeof(t_texinfo) },
+		{ LUMP_LEAFS, t_leafs, sizeof(t_leafs) }, { LUMP_LEAFBRUSHES, t_leafbrushes, sizeof(t_leafbrushes) },
+		{ LUMP_MODELS, t_models, sizeof(t_models) }, { LUMP_BRUSHES, t_brushes, sizeof(t_brushes) },
+		{ LUMP_BRUSHSIDES, t_sides, sizeof(t_sides) }, { LUMP_AREAS, t_areas, sizeof(t_areas) } };
+	static union { dheader_t h; byte b[4096]; } map;
+	entity_state_t *ent;
+	unsigned sum;
+	size_t i, at = sizeof(dheader_t);
+
+	memset(&map, 0, sizeof(map));
+	map.h.ident = IDBSPHEADER;
+	map.h.version = BSPVERSION;
+
+	for (i = 0; i < sizeof(lumps) / sizeof(lumps[0]); i++)
+	{
+		T_REQUIRE(at + lumps[i].len <= sizeof(map));
+		map.h.lumps[lumps[i].lump].fileofs = (int)at;
+		map.h.lumps[lumps[i].lump].filelen = (int)lumps[i].len;
+		memcpy(map.b + at, lumps[i].data, lumps[i].len);
+		at += (lumps[i].len + 3) & ~(size_t)3;
+	}
+
+	t_write_file("data/baseq2/maps/t_marks.bsp", map.b, at);
+	T_REQUIRE(CM_LoadMap("maps/t_marks.bsp", true, &sum) != NULL);
+
+	stub_client_cvars();
+	memset(&cl, 0, sizeof(cl));
+	fx_CL_ClearEffects();
+	fx_CL_ClearTEnts();
+	cl.model_clip[T_DOOR] = CM_InlineModel("*1");
+
+	/* the door is the second of the frame's two entities, and they lie over the end of the list */
+	cl.frame.parse_entities = MAX_PARSE_ENTITIES - 1;
+	cl.frame.num_entities = door ? 2 : 0;
+	memset(&cl_parse_entities[MAX_PARSE_ENTITIES - 1], 0, sizeof(cl_parse_entities[0]));
+	ent = &cl_parse_entities[0];
+	memset(ent, 0, sizeof(*ent));
+	ent->number = 7;
+	ent->modelindex = T_DOOR;
+	ent->solid = 31;
+	ent->origin[0] = open ? 400.0f : 0.0f;
+	t_nhits = 0;
+}
+
+/* a temp entity as the server writes it: fields has p (at), q (to), d (dir), b (a byte), e (an entity's
+   number) and s (a short of -1). It is read to
+   its last byte, so at was read as a place */
+static void
+t_tent(int type, const char *fields, const vec3_t at, const vec3_t to, const vec3_t dir)
+{
+	static byte buf[256];
+	vec3_t v;
+
+	SZ_Init(&net_message, buf, sizeof(buf));
+	MSG_WriteByte(&net_message, type);
+
+	for (; *fields; fields++)
+	{
+		switch (*fields)
+		{
+			case 'p': VectorCopy(at, v); MSG_WritePos(&net_message, v); break;
+			case 'q': VectorCopy(to, v); MSG_WritePos(&net_message, v); break;
+			case 'd': VectorCopy(dir, v); MSG_WriteDir(&net_message, v); break;
+			case 'b': MSG_WriteByte(&net_message, 1); break;
+			case 'e': MSG_WriteShort(&net_message, 3); break;
+			case 's': MSG_WriteShort(&net_message, -1); break;
+		}
+	}
+
+	MSG_BeginReading(&net_message);
+	t_nhits = 0;
+	Cmd_AddCommand("r_mark", t_r_mark_hit);
+	fx_CL_ParseTEnt();
+	Cmd_RemoveCommand("r_mark");
+
+	if (net_message.readcount != net_message.cursize)
+	{
+		t_fail(__FILE__, __LINE__, "temp entity %d: %d of %d bytes read", type, net_message.readcount, net_message.cursize);
+	}
+}
+
+/* mark i of the last temp entity is of kind, at x y z, with the normal nx ny nz */
+static void
+t_is(int type, int i, int kind, float x, float y, float z, float nx, float ny, float nz)
+{
+	const rm_mark_hit_t *h = &t_hits[i];
+
+	if ((i >= t_nhits) || (h->kind != kind) || (fabsf(h->origin[0] - x) > 0.05f) || (fabsf(h->origin[1] - y) > 0.05f) ||
+		(fabsf(h->origin[2] - z) > 0.05f) || (h->normal[0] != nx) || (h->normal[1] != ny) || (h->normal[2] != nz))
+	{
+		t_fail(__FILE__, __LINE__, "temp entity %d, mark %d of %d: kind %d at %g %g %g, normal %g %g %g", type, i, t_nhits,
+				h->kind, (double)h->origin[0], (double)h->origin[1], (double)h->origin[2], (double)h->normal[0],
+				(double)h->normal[1], (double)h->normal[2]);
+	}
+}
+
+static const struct { int type; const char *fields; int kind; } t_marking[] = {
+	{ TE_GUNSHOT, "pd", RM_MARK_BULLET }, { TE_SHOTGUN, "pd", RM_MARK_SHELL }, { TE_BLASTER, "pd", RM_MARK_BLASTER },
+	{ TE_BLASTER2, "pd", RM_MARK_BLASTER }, { TE_FLECHETTE, "pd", RM_MARK_BLASTER }, { TE_RAILTRAIL, "qp", RM_MARK_RAIL },
+	{ TE_ROCKET_EXPLOSION, "p", RM_MARK_ROCKET }, { TE_ROCKET_EXPLOSION_WATER, "p", RM_MARK_ROCKET },
+	{ TE_EXPLOSION1, "p", RM_MARK_ROCKET }, { TE_EXPLOSION1_BIG, "p", RM_MARK_ROCKET }, { TE_EXPLOSION1_NP, "p", RM_MARK_ROCKET },
+	{ TE_GRENADE_EXPLOSION, "p", RM_MARK_GRENADE }, { TE_GRENADE_EXPLOSION_WATER, "p", RM_MARK_GRENADE },
+	{ TE_EXPLOSION2, "p", RM_MARK_GRENADE } };
+
+static const struct { int type; const char *fields; } t_bare[] = {
+	{ TE_BLOOD, "pd" }, { TE_SPARKS, "pd" }, { TE_BULLET_SPARKS, "pd" }, { TE_SCREEN_SPARKS, "pd" }, { TE_SHIELD_SPARKS, "pd" },
+	{ TE_SPLASH, "bpdb" }, { TE_LASER_SPARKS, "bpdb" }, { TE_WELDING_SPARKS, "bpdb" }, { TE_TUNNEL_SPARKS, "bpdb" },
+	{ TE_BLUEHYPERBLASTER, "pp" }, { TE_BUBBLETRAIL, "qp" }, { TE_PARASITE_ATTACK, "eqp" }, { TE_MEDIC_CABLE_ATTACK, "eqp" },
+	{ TE_BFG_EXPLOSION, "p" }, { TE_BFG_BIGEXPLOSION, "p" }, { TE_BFG_LASER, "qp" }, { TE_BOSSTPORT, "p" },
+	{ TE_GRAPPLE_CABLE, "eqpp" }, { TE_GREENBLOOD, "pd" }, { TE_PLASMA_EXPLOSION, "p" }, { TE_LIGHTNING, "eeqp" },
+	{ TE_DEBUGTRAIL, "qp" }, { TE_PLAIN_EXPLOSION, "p" }, { TE_FLASHLIGHT, "pe" }, { TE_FORCEWALL, "qpb" },
+	{ TE_HEATBEAM, "eqp" }, { TE_MONSTER_HEATBEAM, "eqp" }, { TE_STEAM, "sbpdbs" }, { TE_BUBBLETRAIL2, "qp" },
+	{ TE_MOREBLOOD, "pd" }, { TE_HEATBEAM_SPARKS, "pd" }, { TE_HEATBEAM_STEAM, "pd" }, { TE_CHAINFIST_SMOKE, "p" },
+	{ TE_ELECTRIC_SPARKS, "pd" }, { TE_TRACKER_EXPLOSION, "p" }, { TE_TELEPORT_EFFECT, "p" }, { TE_DBALL_GOAL, "p" },
+	{ TE_WIDOWBEAMOUT, "sp" }, { TE_NUKEBLAST, "p" }, { TE_WIDOWSPLASH, "p" } };
+
+#define T_LEN(A) ((int)(sizeof(A) / sizeof((A)[0])))
+
+/* each temp entity of a weapon that marks gives its own kind, on a floor, a ceiling and a wall, at the face with its normal */
+TEST(cl_marks_each_temp_entity_its_kind)
+{
+	static const struct { vec3_t at, to, dir; float on[3]; } shots[] = {
+		{ { 8, 4, 2 }, { 8, 4, 60 }, { 0, 0, 1 }, { 8, 4, 0 } },
+		{ { 8, 4, 127 }, { 8, 4, 60 }, { 0, 0, -1 }, { 8, 4, 128 } },
+		{ { 25, 4, 60 }, { -60, 4, 60 }, { -1, 0, 0 }, { 26, 4, 60 } } };
+	int i, j;
+
+	for (i = 0; i < T_LEN(t_marking); i++)
+	{
+		const int type = t_marking[i].type, kind = t_marking[i].kind;
+
+		for (j = 0; j < 3; j++)
+		{
+			t_enter(0, 0);
+			t_tent(type, t_marking[i].fields, shots[j].at, shots[j].to, shots[j].dir);
+
+			if (kind < RM_MARK_ROCKET)
+			{
+				T_EQ_INT(t_nhits, 1);
+			}
+			else
+			{
+				/* a blast marks the wall 18 units from the first two places too, and only it from the third */
+				T_EQ_INT(t_nhits, (j < 2) ? 2 : 1);
+
+				if (j < 2)
+				{
+					t_is(type, 0, kind, 26, 4, shots[j].at[2], -1, 0, 0);
+				}
+			}
+
+			t_is(type, (t_nhits == 2) ? 1 : 0, kind, shots[j].on[0], shots[j].on[1], shots[j].on[2], shots[j].dir[0],
+					shots[j].dir[1], shots[j].dir[2]);
+		}
+	}
+}
+
+/* and every other temp entity at the same place gives none; the two tables have every one the client knows */
+TEST(cl_marks_no_other_temp_entity)
+{
+	const vec3_t at = { 8, 4, 2 }, to = { 8, 4, 60 }, dir = { 0, 0, 1 };
+	int i, type;
+
+	for (i = 0; i < T_LEN(t_bare); i++)
+	{
+		t_enter(0, 0);
+		t_tent(t_bare[i].type, t_bare[i].fields, at, to, dir);
+
+		if (t_nhits)
+		{
+			t_fail(__FILE__, __LINE__, "temp entity %d left %d marks", t_bare[i].type, t_nhits);
+		}
+	}
+
+	for (type = 0; type <= TE_FLECHETTE; type++)
+	{
+		int n = (type == TE_RAILTRAIL2) || (type == TE_FLAME);   /* CL_ParseTEnt ends the game on these two */
+
+		for (i = 0; i < T_LEN(t_marking); i++)
+		{
+			n += (t_marking[i].type == type);
+		}
+
+		for (i = 0; i < T_LEN(t_bare); i++)
+		{
+			n += (t_bare[i].type == type);
+		}
+
+		if (n != 1)
+		{
+			t_fail(__FILE__, __LINE__, "temp entity %d is in the tables %d times", type, n);
+		}
+	}
+}
+
+/* the wall is 2 units behind a closed door: no weapon that hits the door marks it. With the door away, each does */
+TEST(cl_marks_a_door_keeps_what_is_behind_it)
+{
+	const vec3_t at = { 19, 4, 60 }, to = { -60, 4, 60 }, dir = { -1, 0, 0 }, low = { 10, 4, 2 };
+	int i, open;
+
+	for (i = 0; i < T_LEN(t_marking); i++)
+	{
+		for (open = 0; open < 2; open++)
+		{
+			t_enter(1, open);
+			t_tent(t_marking[i].type, t_marking[i].fields, at, to, dir);
+			T_EQ_INT(t_nhits, open);
+
+			if (open)
+			{
+				t_is(t_marking[i].type, 0, t_marking[i].kind, 26, 4, 60, -1, 0, 0);
+			}
+		}
+	}
+
+	/* the floor in front of the door is marked all the same */
+	t_enter(1, 0);
+	t_tent(TE_ROCKET_EXPLOSION, "p", low, to, dir);
+	T_EQ_INT(t_nhits, 1);
+	t_is(TE_ROCKET_EXPLOSION, 0, RM_MARK_ROCKET, 10, 4, 0, 0, 0, 1);
+
+	/* one that is not solid, or of a model the client does not have, is not there */
+	t_enter(1, 0);
+	cl_parse_entities[0].solid = 0;
+	t_tent(TE_GUNSHOT, "pd", at, to, dir);
+	T_EQ_INT(t_nhits, 1);
+	t_enter(1, 0);
+	cl.model_clip[T_DOOR] = NULL;
+	t_tent(TE_GUNSHOT, "pd", at, to, dir);
+	T_EQ_INT(t_nhits, 1);
+	memset(&cl, 0, sizeof(cl));
 }
