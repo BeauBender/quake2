@@ -306,7 +306,7 @@ TEST(cl_marks_text_is_what_the_renderer_reads)
 TEST(cl_marks_own_shot_way_and_size)
 {
 	const vec3_t eye = { 0, 0, 40 }, fwd = { 1, 0, 0 }, mid = { 200, 0, 40 }, pellet = { 200, 52, 40 }, aside = { 200, 70, 40 };
-	const vec3_t behind = { -200, 0, 40 }, slant = { 30, 0, 0 };
+	const vec3_t behind = { -200, 0, 40 }, slant = { 30, 0, 0 }, down = { 0.6f, 0, -0.8f };
 	vec3_t way;
 
 	T_CHECK(CL_MarkOwn(eye, fwd, mid, way) && way[0] == 1.0f && way[1] == 0.0f && way[2] == 0.0f);
@@ -315,7 +315,8 @@ TEST(cl_marks_own_shot_way_and_size)
 	T_CHECK(!CL_MarkOwn(eye, fwd, aside, way) && way[0] == 0.0f && way[1] == 0.0f && way[2] == 0.0f);
 	T_CHECK(!CL_MarkOwn(eye, fwd, behind, way) && !CL_MarkOwn(eye, fwd, eye, way));
 	T_CHECK(!CL_MarkOwn(eye, vec3_origin, mid, way));   /* no view yet */
-	T_CHECK(CL_MarkOwn(eye, fwd, slant, way) && fabsf(way[0] - 0.6f) < 1e-6f && fabsf(way[2] + 0.8f) < 1e-6f);
+	T_CHECK(CL_MarkOwn(eye, down, slant, way) && fabsf(way[0] - 0.6f) < 1e-6f && fabsf(way[2] + 0.8f) < 1e-6f);
+	T_CHECK(!CL_MarkOwn(eye, fwd, slant, way));   /* at the player's feet while they look ahead */
 
 	/* the machine gun, the chaingun, a pellet (its kind is the smaller, rm_mark_radius) and a soldier's gun: four sizes */
 	T_CHECK(CL_MarkSize(CL_MARK_BULLET, 1, "models/weapons/v_machn/tris.md2") == 1.0f && CL_MarkSize(CL_MARK_BULLET, 1, NULL) == 1.0f);

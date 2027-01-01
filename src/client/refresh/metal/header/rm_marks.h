@@ -125,26 +125,15 @@ typedef struct
 /* how many marks of the ring lie under one of hit with half its side: on the same plane, middle near middle */
 int rm_marks_under(const rm_marks_t *r, const rm_mark_hit_t *hit, float half);
 
-/*
- * A new dent (a bullet's or a pellet's mark) of hit with half its side
- * wears the dents of the ring it lies on, as a new dent flattens the lip
- * and the side of an old one: each by how near the two middles are, 1
- * for the same place and nothing from RM_MARK_WEAR times both halves on.
- * A dent that is worn by w shows RM_MARK_WORN of its relief and of its
- * burnt edge for each 1 of w (rm_marks_emit), so a burst in one place is a few fresh
- * dents in worn, bare metal and its shades do not pile up. The bare
- * metal stays. Call it before the new mark is added.
- */
+/* a new dent (a bullet's or a pellet's mark) of hit with half its side wears the dents of the ring it lies on: each
+   by how near the two middles are, 1 for the same place, nothing from RM_MARK_WEAR times both halves on. A dent worn
+   by w shows RM_MARK_WORN to the power of w of its relief and burnt edge (rm_marks_emit); its bare metal stays. So the
+   shades of a burst do not pile up. Call it before the new mark is added */
 void rm_marks_wear(rm_marks_t *r, const rm_mark_hit_t *hit, float half);
 
-/*
- * How far a slanted shot's mark is drawn out along the way it flew: 1
- * over the sine of the angle between the way and the wall, held to
- * RM_MARK_STRETCH; *angle becomes the turn (rm_mark_basis) that lays the
- * picture's s along the way on the wall. 1, with *angle as it was, for a
- * hit with no way, one that came straight or from behind, and a kind
- * that is neither bullet nor pellet.
- */
+/* how far a slanted shot's mark is drawn out along the way it flew: 1 over the sine of the angle between way and
+   wall, at most RM_MARK_STRETCH; *angle becomes the turn (rm_mark_basis) that lays the picture's s along the way. 1,
+   with *angle as it was, for no way, a straight shot, one from behind, and a kind that is neither bullet nor pellet */
 float rm_mark_slant(const rm_mark_hit_t *hit, float *angle);
 
 /* how much lighter than what is under it a mark over that many others may be: only the first mark of a place
