@@ -349,8 +349,8 @@ gs_row(const char *cvar)
 	return i;
 }
 
-/* the frame, the GPU and its measured speed, of these tests: there the three presets are three looks, Stock and two sizes
-   of Enhanced below the full one (at a speed of 1 Quality is Enhanced at full size, FIX536) */
+/* the frame, the GPU and its measured speed, of these tests: there the three presets are three looks, Stock, Enhanced
+   at 1/2 and Enhanced at full size (at a speed of 1 Balanced is Enhanced at 2/3, TASK434) */
 #define GS_W VIDGFX_REF_W
 #define GS_H VIDGFX_REF_H
 #define GS_GPU "11 Apple M6"
@@ -1873,7 +1873,7 @@ TEST(vidapply_an_item_over_a_servers_value_and_back)
 	gs_choose(VIDGFX_QUALITY);
 	gs_named = "metal";
 	gs_fails_with = "r_metalfx_scale";
-	gs_fails_at = 0.75;
+	gs_fails_at = 1;
 	gs_restarts = 0;
 	gs_leave();
 	T_EQ_INT(gs_restarts, 2);
@@ -5086,7 +5086,7 @@ TEST(gfxleave_an_item_moved_after_it_stands)
 			gs_steps(item, "Qi");
 			gs_named = "metal";
 			gs_fails_with = "r_metalfx_scale";
-			gs_fails_at = 0.75;
+			gs_fails_at = 1;
 			gs_out(0);
 			T_CHECK(strstr(gs_said, "did not start") && strstr(gs_said, "\ngraphics preset"));
 			T_EQ_INT(strstr(gs_said, "\nray tracing...") != NULL, !o);
@@ -5139,7 +5139,7 @@ TEST(gfxleave_an_item_moved_after_it_stands)
 	T_CHECK(Menu_SlideItem(gs_menu, 1) && (gs_menu->draw(gs_menu), Menu_SlideItem(gs_menu, -1)));
 	gs_named = "metal";
 	gs_fails_with = "r_metalfx_scale";
-	gs_fails_at = 0.75;
+	gs_fails_at = 1;
 	gs_pop();
 	gs_frame();
 	T_CHECK(strstr(gs_said, "\ngraphics preset") != NULL);
@@ -5362,7 +5362,7 @@ TEST(gfxleave_a_preset_that_another_library_runs_after_is_put_back_and_said)
 	gs_step("ray tracing...", 1);
 	gs_named = "metal";
 	gs_fails_with = "r_metalfx_scale";
-	gs_fails_at = 0.75;
+	gs_fails_at = 1;
 	gs_leave();
 	T_EQ_INT(gs_restarts, 2);
 	T_EQ_STR(vid_loaded_renderer, "metal");
@@ -6540,7 +6540,8 @@ TEST(gfxleave_a_preset_without_the_temporal_scaler)
 	for (int n = 0; n < VIDGFX_COUNT * 4; n++)
 	{
 		const int p = n / 4, rt = n & 1, mask = (n & 2) ? VIDMFX_OFF : (VIDMFX_OFF | VIDMFX_SPATIAL);
-		const qboolean enhanced = p != VIDGFX_PERFORMANCE && rt && !(n & 2);	/* below full size; else Stock */
+		const qboolean scaled = p == VIDGFX_BALANCED && rt && !(n & 2);	/* else Stock */
+		const qboolean enhanced = scaled || (p == VIDGFX_QUALITY && rt);	/* at full size, which needs no scaler */
 		const char *text;
 
 		gs_custom(0);
@@ -6559,13 +6560,13 @@ TEST(gfxleave_a_preset_without_the_temporal_scaler)
 		T_EQ_INT(gs_restarts, 0);	/* the effects are switches */
 		T_EQ_STR(gs_saved("r_presentation"), "0");
 		T_EQ_STR(gs_saved("r_rt_sun"), enhanced ? "1" : "0");
-		T_EQ_STR(gs_saved("r_metalfx"), enhanced ? "1" : "0");
-		T_EQ_INT(rm_fx_fallback(rm_fx_read(Cvar_VariableValue("r_metalfx")), mask), enhanced);
+		T_EQ_STR(gs_saved("r_metalfx"), scaled ? "1" : "0");
+		T_EQ_INT(rm_fx_fallback(rm_fx_read(Cvar_VariableValue("r_metalfx")), mask), scaled);
 		M_Menu_Video_f();
 		T_EQ_INT(s_gfx_list.curvalue, p);
-		gs_set(true, "r_metalfx", enhanced ? "1.0" : "0.0");
+		gs_set(true, "r_metalfx", scaled ? "1.0" : "0.0");
 		gs_item("apply", true);
-		T_EQ_STR(gs_saved("r_metalfx"), enhanced ? "1" : "0");
+		T_EQ_STR(gs_saved("r_metalfx"), scaled ? "1" : "0");
 	}
 	Cvar_Set("r_rt_available", "1");
 	Cvar_Set("r_metalfx_modes", "15");
@@ -6582,11 +6583,11 @@ TEST(gfxleave_an_update_leaves_a_preset_as_it_was)
 	Cvar_Set(VIDGFX_SPEED_CVAR, "1.020000 v2 " GS_GPU);
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
-		const char *v = VidRules_GfxValue(7, i, VIDMFX_ALL, 0);
+		const char *cv = VidRules_GfxRow(i)->cvar, *v = VidRules_GfxValue(7, i, VIDMFX_ALL, 0);
 
 		if (v)
 		{
-			Cvar_Set(VidRules_GfxRow(i)->cvar, v);
+			gs_line(false, va("set %s 9\nset %s %s\n", cv, cv, v));	/* the player's, as in gs_custom */
 		}
 	}
 	Cvar_Set(VIDGFX_SAVED_CVAR, saved);
@@ -6709,7 +6710,7 @@ TEST(gfxleave_a_server_does_not_say_what_the_gpu_has)
 		}
 		else
 		{
-			gs_choose(VIDGFX_QUALITY);
+			gs_choose(VIDGFX_BALANCED);
 			gs_line(true, text);
 		}
 		gs_pop();
@@ -6722,19 +6723,19 @@ TEST(gfxleave_a_server_does_not_say_what_the_gpu_has)
 		}
 		for (int i = 0; i < VidRules_GfxNum(); i++)
 		{
-			const char *v = VidRules_GfxValue(GfxLookFor(VIDGFX_QUALITY), i, MetalModeMask(), 0);
+			const char *v = VidRules_GfxValue(GfxLookFor(VIDGFX_BALANCED), i, MetalModeMask(), 0);
 
 			if (v)
 			{
 				T_EQ_STR(gs_saved(VidRules_GfxRow(i)->cvar), v);
 			}
 		}
-		/* Quality is Enhanced: with the spatial scaler where there is no other, Stock without ray tracing */
+		/* Balanced is Enhanced at 1/2: with the spatial scaler where there is no other, Stock without ray tracing */
 		T_EQ_STR(gs_saved("r_presentation"), "0");
 		T_EQ_STR(gs_saved("r_rt_sun"), strcmp(own, "0") ? "1" : "0");
 		T_EQ_STR(gs_saved("r_metalfx"), !strcmp(own, "0") ? "0" : !strcmp(own, "3") ? "1" : "2");
 		M_Menu_Video_f();
-		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_QUALITY);
+		T_EQ_INT(s_gfx_list.curvalue, VIDGFX_BALANCED);
 	}
 	Cvar_Set("r_rt_available", "1");
 	Cvar_Set("r_metalfx_modes", "15");

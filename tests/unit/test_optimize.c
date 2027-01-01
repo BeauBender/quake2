@@ -407,7 +407,7 @@ TEST(optimize_speed_is_bounded_by_the_clock)
 	/* a slow device: cut by the clock, with a result out of what it drew */
 	SpeedFresh("0", ca_active, false);
 	Cmd_ExecuteString("optimize speed");
-	SpeedFrames(1000, 200000, 200);
+	SpeedFrames(1000, 150000, 150);	/* a speed of 0.018; under 1/64 is no result */
 	T_EQ_INT(Optimize_Running(), 0);
 	T_CHECK(VidRules_GfxSpeedKept(Cvar_VariableString(VIDGFX_SPEED_CVAR), SPEED_GPU) > 0);
 	SpeedRestore();
