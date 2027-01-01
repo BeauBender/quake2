@@ -274,10 +274,11 @@ mtl_detail_rivet_head(mtl_detail_rivet_t r, unsigned own, float x, float y, floa
 	ux = (d > 1.0e-6f) ? x * k : 1.0f;
 	uy = y * k;
 	rad = d / mtl_detail_rivet_edge(r, ux, uy);
-	/* the break is a straight line: beyond it (over above 0) the piece is gone */
+	/* the break is a ragged line across the head: beyond it (over above 0) the piece is gone */
 	bx = MTL_SIN(r.chip_turn + 1.5707963f);
 	by = MTL_SIN(r.chip_turn);
-	over = x * bx + y * by - r.chip;
+	over = y * bx - x * by;
+	over = x * bx + y * by - r.chip + 0.06f * MTL_SIN(5.0f * over + r.turn) + 0.04f * MTL_SIN(11.0f * over + r.turn3);
 	h.way = (rad > 1.0f + over) ? rad : 1.0f + over;
 	h.in = 1.0f - mtl_detail_step(1.0f - e, 1.0f + e, h.way);
 	h.crown = 1.0f - mtl_detail_step(0.6f * r.crown, r.crown + 0.3f * (1.0f - r.crown), rad);
