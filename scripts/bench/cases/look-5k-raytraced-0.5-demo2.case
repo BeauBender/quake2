@@ -1,0 +1,16 @@
+# TASK435 (#1823, docs/runbook/TASK435.md): preset-5k-raytraced-0.5.case on demo2.dm2, where the look is slowest (TASK419:
+# 15.9 frames a second for 27.3 in demo1). Otherwise the same settings. Enhanced's twin there is look-5k-enhanced-1-demo2.case.
+adapter=quake2
+description=TASK435: Ray traced at 0.5 of the size, demo2, 5120x2880 pixels
+targets=client game ref_metal macos-app
+settings=renderer=metal size=2560x1440 fullscreen=1 bundle=1 game_mode=1 hidpi=1 vsync=0 maxfps=999 pace=timedemo demo=demo2.dm2 frames=617 seconds=600 cvar.metal_stats=1 cvar.metal_rate_start=0.1 cvar.cl_maxfps=1000 cvar.cl_async=0 cvar.nextdemo=quit cvar.vid_pauseonfocuslost=0 cvar.r_presentation=3 cvar.r_metalfx=2 cvar.r_metalfx_scale=0.5 cvar.r_rt_denoiser=1 cvar.r_anisotropic=16 cvar.r_retexturing=1 cvar.r_md5=1 cvar.r_hdr=0
+requires=physical-gpu raytracing metalfx
+runs=3
+warmup=0
+prewarm=60
+wall=640
+metric=fps
+better=higher
+abs_tol=1
+rel_tol=0.05
+accept=0

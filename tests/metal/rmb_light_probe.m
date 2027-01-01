@@ -45,12 +45,21 @@
  * and from a second one, the same shaders with the tiles' skips taken out
  * of common/mtl_rtd_math.h: every byte of every view's light is the same.
  *
- * Usage: rmb_light_probe <ref_metal.metallib> <the one without skips>.
- * Run by tests/check-ref-metal.sh, with mutants of the back ends it must fail. It
- * skips, saying so, without a Metal device or ray tracing.
+ * Then the work that is left out (counts, TASK435), which no picture can
+ * show: counted in the numbers the kernels write, in the threads each
+ * kernel is given, and in those of a third library, whose kernels count
+ * what the shipped ones do not.
+ *
+ * Usage: rmb_light_probe [-counts] <ref_metal.metallib> <the one without
+ * skips> [<the one that counts>]; without the third the work is not
+ * counted, and -counts runs that part alone. Run by tests/check-ref-metal.sh,
+ * with mutants of the back ends it must fail. It skips, saying so, without
+ * a Metal device or ray tracing.
  *
  * =======================================================================
  */
+
+#import <objc/runtime.h>
 
 #include "rmb_gbuf.m"
 
@@ -495,7 +504,7 @@ view_draw(int lit, int stage, unsigned div, int acc, float px[4])
 			ready_check(rmb_rtao_set_stage(stage, stage && fx_rts && (dlight > 0)), stage);
 			refuse = was;
 		}
-		CHECK(rmb_rtao_temporal(acc ? &tv : NULL, SIDE, SIDE) == !!acc);
+		CHECK(rmb_rtao_temporal(acc ? &tv : NULL, (SIDE + div - 1) / div, (SIDE + div - 1) / div) == !!acc);
 	}
 
 	if (fx_sun)
@@ -965,77 +974,14 @@ tiles_texture(MTLPixelFormat f, unsigned side, const void *px, NSUInteger bpp)
 	return t;
 }
 
-/* one step's view: its light in out; every view of both runs has the same parts */
+/* the frame's end: the light (side x side) copied out, 8 bytes a pixel, once the GPU is done */
 static void
-tiles_view(unsigned k, int off, unsigned *rnd, unsigned char *out)
+light_read(id<MTLTexture> light, unsigned side, unsigned char *out)
 {
-	static const float inv[16] = { 8, 0, 0, 0, 0, 8, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 };
-	static unsigned char n[TILES_LONG * TILES_LONG][4], m[TILES_LONG * TILES_LONG], l[TILES_LONG * TILES_LONG][4];
-	const unsigned div = tiles_steps[k].div, side = TILES_SIDE * div;
-	const float s = tiles_steps[k].slant, len = sqrtf(1 + s * s);
-	unsigned tile[(TILES_LONG / 8) * (TILES_LONG / 8)], x, y;
-	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
-	rm_rt_frame_stats_t fs;
-	rm_rtt_view_t tv;
-	rm_rtsun_view_t v;
 	id<MTLBuffer> buf = [rmb_device newBufferWithLength:TILES_LONG * 512 options:MTLResourceStorageModeShared];
-	id<MTLTexture> tn, tm, tl, light;
 	id<MTLBlitCommandEncoder> be;
+	unsigned y;
 
-	for (x = 0; x < sizeof(tile) / sizeof(tile[0]); x++)
-	{
-		*rnd = *rnd * 1103515245u + 12345u;
-		tile[x] = (*rnd >> 16) % 4;
-	}
-
-	for (y = 0; y < side; y++)
-	{
-		for (x = 0; x < side; x++)
-		{
-			const unsigned i = y * side + x;
-			unsigned kind = tile[(y / 8) * (side / 8) + x / 8];   /* 0, 1 traced; 2 not; 3 by pixel */
-
-			*rnd = *rnd * 1103515245u + 12345u;
-			kind = (kind == 3) ? ((*rnd >> 16) & 2) : kind;
-			kind = (tiles_steps[k].part == 'a') ? 0 : (tiles_steps[k].part == 'n') ? 2 : kind;
-			n[i][0] = n[i][1] = 128;
-			n[i][2] = ((kind == 2) && (x & 1)) ? 0 : 255;   /* facing away */
-			n[i][3] = 255;
-			m[i] = MTL_GB_MAT_WORLD;
-			l[i][0] = l[i][1] = l[i][2] = (kind == 2) ? 200 : 64;   /* at the floor and above: too bright */
-			l[i][3] = 255;
-		}
-	}
-
-	memset(&fs, 0, sizeof(fs));
-	memset(&tv, 0, sizeof(tv));
-	tv.seq = k + 1;
-	tv.alpha = 0.25f;
-	frame_no++;
-	ring_at = 0;
-	cmdbuf = [rmb_queue commandBuffer];
-	CHECK(rmb_gbuf_textures(RM_GB_PATH_GBUFFER, (int)side, (int)side, 0, 0, 0));
-	CHECK(rmb_rt_frame(&world, 1, NULL, 0, 1, &fs) == 1);
-
-	memset(&v, 0, sizeof(v));
-	memcpy(v.inv, inv, sizeof(inv));
-	v.vp[2] = v.vp[3] = (float)side;
-	v.dir[0] = (s == TILES_NONE) ? 0.99f : s / len;
-	v.dir[2] = (s == TILES_NONE) ? 0.141f : 1 / len;
-	v.dir[3] = ((s == TILES_NONE) && !off) ? 1 : 0;
-	v.sun[0] = v.sun[1] = v.sun[2] = 0.5f;
-	v.floor_ = 0.5f;
-	v.div = div;
-	CHECK(rmb_rtsun_prepare(side, side, div));
-	rmb_rtsun_set_view(&v);
-	CHECK(rmb_rtsun_temporal(&tv, TILES_SIDE, TILES_SIDE) == 1);
-	(void)rmb_rtsun_set_stage(0);
-	gbuffer(0.5, 0.5);
-
-	tn = tiles_texture(MTLPixelFormatRGBA8Unorm, side, n, 4);
-	tm = tiles_texture(MTLPixelFormatR8Uint, side, m, 1);
-	tl = tiles_texture(MTLPixelFormatRGBA8Unorm, side, l, 4);
-	light = rmb_rtsun_trace(t_depth, tn, tm, tl, tl);
 	CHECK(light != nil);
 
 	if (!light)
@@ -1054,6 +1000,77 @@ tiles_view(unsigned k, int off, unsigned *rnd, unsigned char *out)
 	{
 		memcpy(out + y * side * 8, (const char *)buf.contents + y * 512, side * 8);
 	}
+}
+
+/* a view of the sun at slant s, its parts as tiles_steps', seq its number in the history, nosky 1: told to cast no ray */
+static void
+tiles_view(char part, unsigned div, float s, unsigned seq, int nosky, unsigned *rnd, unsigned char *out)
+{
+	static const float inv[16] = { 8, 0, 0, 0, 0, 8, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 };
+	static unsigned char n[TILES_LONG * TILES_LONG][4], m[TILES_LONG * TILES_LONG], l[TILES_LONG * TILES_LONG][4];
+	const unsigned side = TILES_SIDE * div;
+	const float len = sqrtf(1 + s * s);
+	unsigned tile[(TILES_LONG / 8) * (TILES_LONG / 8)], x, y;
+	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
+	rm_rt_frame_stats_t fs;
+	rm_rtt_view_t tv;
+	rm_rtsun_view_t v;
+	id<MTLTexture> tn, tm, tl;
+
+	for (x = 0; x < sizeof(tile) / sizeof(tile[0]); x++)
+	{
+		*rnd = *rnd * 1103515245u + 12345u;
+		tile[x] = (*rnd >> 16) % 4;
+	}
+
+	for (y = 0; y < side; y++)
+	{
+		for (x = 0; x < side; x++)
+		{
+			const unsigned i = y * side + x;
+			unsigned kind = tile[(y / 8) * (side / 8) + x / 8];   /* 0, 1 traced; 2 not; 3 by pixel */
+
+			*rnd = *rnd * 1103515245u + 12345u;
+			kind = (kind == 3) ? ((*rnd >> 16) & 2) : kind;
+			kind = (part == 'a') ? 0 : (part == 'n') ? 2 : kind;
+			n[i][0] = n[i][1] = 128;
+			n[i][2] = ((kind == 2) && (x & 1)) ? 0 : 255;   /* facing away */
+			n[i][3] = 255;
+			m[i] = MTL_GB_MAT_WORLD;
+			l[i][0] = l[i][1] = l[i][2] = (kind == 2) ? 200 : 64;   /* at the floor and above: too bright */
+			l[i][3] = 255;
+		}
+	}
+
+	memset(&fs, 0, sizeof(fs));
+	memset(&tv, 0, sizeof(tv));
+	tv.seq = seq;
+	tv.alpha = 0.25f;
+	frame_no++;
+	ring_at = 0;
+	cmdbuf = [rmb_queue commandBuffer];
+	CHECK(rmb_gbuf_textures(RM_GB_PATH_GBUFFER, (int)side, (int)side, 0, 0, 0));
+	CHECK(rmb_rt_frame(&world, 1, NULL, 0, 1, &fs) == 1);
+
+	memset(&v, 0, sizeof(v));
+	memcpy(v.inv, inv, sizeof(inv));
+	v.vp[2] = v.vp[3] = (float)side;
+	v.dir[0] = (s == TILES_NONE) ? 0.99f : s / len;
+	v.dir[2] = (s == TILES_NONE) ? 0.141f : 1 / len;
+	v.dir[3] = nosky ? 1 : 0;
+	v.sun[0] = v.sun[1] = v.sun[2] = 0.5f;
+	v.floor_ = 0.5f;
+	v.div = div;
+	CHECK(rmb_rtsun_prepare(side, side, div));
+	rmb_rtsun_set_view(&v);
+	CHECK(rmb_rtsun_temporal(&tv, TILES_SIDE, TILES_SIDE) == 1);
+	(void)rmb_rtsun_set_stage(0);
+	gbuffer(0.5, 0.5);
+
+	tn = tiles_texture(MTLPixelFormatRGBA8Unorm, side, n, 4);
+	tm = tiles_texture(MTLPixelFormatR8Uint, side, m, 1);
+	tl = tiles_texture(MTLPixelFormatRGBA8Unorm, side, l, 4);
+	light_read(rmb_rtsun_trace(t_depth, tn, tm, tl, tl), side, out);
 }
 
 static void
@@ -1088,7 +1105,8 @@ tiles(const char *off_path)
 
 			@autoreleasepool
 			{
-				tiles_view(k, run, &rnd, tiles_light[run][k]);
+				tiles_view(tiles_steps[k].part, tiles_steps[k].div, tiles_steps[k].slant, k + 1,
+						!run && (tiles_steps[k].slant == TILES_NONE), &rnd, tiles_light[run][k]);
 			}
 		}
 	}
@@ -1129,6 +1147,342 @@ tiles(const char *off_path)
 			(unsigned)TILES_STEPS, differ, lit, part);
 }
 
+/*
+ * TASK435: the work that TASK414, 417, 419 and 420 taught the looks to
+ * leave out. Done again it gives the same picture, so it is counted:
+ * where the kernels count it, their numbers (r_rt_stats'); where a
+ * dispatch is left out or smaller, the threads each kernel is given;
+ * and else the numbers of the library made with its counts
+ * (check-ref-metal.sh's hl_count). what names the saving that is lost.
+ */
+static NSMapTable *kernels;             /* a compute pipeline's kernel */
+static NSString *bound;                 /* the kernel of the pipeline set last */
+static NSMutableDictionary<NSString *, NSNumber *> *threads;   /* the threads dispatched to each kernel */
+
+typedef id (*new_pipe_t)(id, SEL, id, NSError *__autoreleasing *) NS_RETURNS_RETAINED;
+typedef void (*set_pipe_t)(id, SEL, id);
+typedef void (*dispatch_t)(id, SEL, MTLSize, MTLSize);
+static new_pipe_t new_pipe_was;
+static set_pipe_t set_pipe_was;
+static dispatch_t dispatch_was;
+
+static id NS_RETURNS_RETAINED
+new_pipe(id self, SEL sel, id<MTLFunction> f, NSError *__autoreleasing *e)
+{
+	id ps = new_pipe_was(self, sel, f, e);
+
+	if (ps)
+	{
+		[kernels setObject:f.name forKey:ps];
+	}
+
+	return ps;
+}
+
+static void
+set_pipe(id self, SEL sel, id ps)
+{
+	bound = [kernels objectForKey:ps];
+	set_pipe_was(self, sel, ps);
+}
+
+static void
+dispatch(id self, SEL sel, MTLSize n, MTLSize group)
+{
+	NSString *k = bound ? bound : @"?";
+
+	threads[k] = @(threads[k].unsignedLongValue + n.width * n.height * n.depth);
+	dispatch_was(self, sel, n, group);
+}
+
+/* the three methods of the device and of its compute encoder that say what runs, passed through the functions above */
+static void
+threads_open(void)
+{
+	id<MTLCommandBuffer> cmd = [rmb_queue commandBuffer];
+	id<MTLComputeCommandEncoder> ce = [cmd computeCommandEncoder];
+	Method m;
+
+	kernels = [NSMapTable weakToStrongObjectsMapTable];
+	threads = [NSMutableDictionary new];
+	m = class_getInstanceMethod(object_getClass(rmb_device), @selector(newComputePipelineStateWithFunction:error:));
+	new_pipe_was = (new_pipe_t)method_setImplementation(m, (IMP)new_pipe);
+	m = class_getInstanceMethod(object_getClass(ce), @selector(setComputePipelineState:));
+	set_pipe_was = (set_pipe_t)method_setImplementation(m, (IMP)set_pipe);
+	m = class_getInstanceMethod(object_getClass(ce), @selector(dispatchThreads:threadsPerThreadgroup:));
+	dispatch_was = (dispatch_t)method_setImplementation(m, (IMP)dispatch);
+	[ce endEncoding];
+}
+
+static unsigned long
+threads_of(NSString *kernel)
+{
+	return threads[kernel].unsignedLongValue;
+}
+
+/*
+ * One sun view, and in n what the library that counts says of it: the
+ * histories written, the pixels whose history the denoiser read, and
+ * those it filtered (the fields of r_rt_stats it counts them in).
+ */
+static void
+sun_view(char part, float slant, unsigned seq, unsigned long n[3])
+{
+	static unsigned char out[TILES_SIDE * TILES_SIDE * 8];
+	rm_rtsun_stats_t st[8] = { { 0 } };
+	unsigned rnd = 435;
+
+	@autoreleasepool
+	{
+		tiles_view(part, 1, slant, seq, 0, &rnd, out);
+	}
+
+	CHECK(rmb_rtsun_stats(st, 8) == 1);
+	n[0] = st[0].fallbacks;
+	n[1] = st[0].facing;
+	n[2] = st[0].bright;
+	printf("rmb_light_probe: counts: the sun, view %u of %d pixels: %lu histories written, %lu read by the denoiser, %lu filtered\n",
+			seq, TILES_SIDE * TILES_SIDE, n[0], n[1], n[2]);
+}
+
+static void
+counts_sun(void)
+{
+	static unsigned char out[TILES_SIDE * TILES_SIDE * 8];
+	const unsigned long px = TILES_SIDE * TILES_SIDE;
+	unsigned long n[5][3];
+	unsigned rnd = 435, i, lit[2];
+	char err[256] = "";
+	int k;
+
+	hdr = 0;
+	what = "the sun's views";
+	CHECK(reopen(NULL, 2, err, sizeof(err)));
+	rmb_rtt_set_denoise(1);
+
+	/* in shadow; the sun on columns 0 to 15, which are two tiles; then three views with no pixel to trace */
+	sun_view('a', TILES_NONE, 1, n[0]);
+	sun_view('a', -0.55f, 2, n[1]);
+	sun_view('n', 0.1f, 3, n[2]);
+	sun_view('n', 0.1f, 4, n[3]);
+	sun_view('n', 0.1f, 5, n[4]);
+
+	/* the counts are there: each pixel of the first two views, and the filter on the lit tiles and the two columns beside them */
+	CHECK((n[0][0] == px) && (n[1][0] == px) && (n[0][1] == px) && (n[1][1] == px) && (n[2][0] == px) && (n[3][0] == px));
+	CHECK(n[1][2] >= 18 * TILES_SIDE);
+	what = "the sun's tiles with nothing to filter";
+	CHECK((n[2][1] == 0) && (n[3][1] == 0) && (n[4][1] == 0));
+	what = "the sun's tiles of one value";
+	CHECK((n[0][2] == 0) && (n[1][2] <= 18 * TILES_SIDE));
+	what = "the sun's tiles without a sample";
+	CHECK(n[4][0] == 0);
+
+	/* the sun in reach of the sky, and a view that is told that it is not: a ray would find it */
+	what = "the sun's rays";
+	CHECK(reopen(NULL, 2, err, sizeof(err)));
+	[threads removeAllObjects];
+
+	for (k = 0; k < 2; k++)
+	{
+		@autoreleasepool
+		{
+			tiles_view('a', 1, 0.1f, 1, !k, &rnd, out);
+		}
+
+		for (i = 0, lit[k] = 0; i < px; i++)
+		{
+			lit[k] += ((const unsigned short *)out)[4 * i] > 17000;
+		}
+	}
+
+	CHECK((lit[1] > 0) && (lit[0] == 0));
+	what = "the sun's one pass";
+	CHECK(threads_of(@"rm_rtsun_temporal") == 2 * px);
+	CHECK(threads_of(@"rm_rtsun_trace") == 0);
+}
+
+/* the threads of the water's search and blur over views that may show water and that can show none, and the AO's steps at half the size */
+static void
+counts_threads(void)
+{
+	static const int none[5] = { 0, 1, 1, 1, 0 };
+	const unsigned long px = SIDE * SIDE;
+	unsigned long search[5], blur[5], lo[3];
+	char err[256] = "";
+	float p[4];
+	int i;
+
+	what = "the water's views";
+	hdr = ceiling = fx_dir = fx_ao = fx_sun = fx_rts = 0;
+	CHECK(reopen(NULL, 2, err, sizeof(err)));
+	rmb_rtt_set_denoise(1);
+	rmb_rtw_set_blur(1);
+	fx_water = 1;
+
+	for (i = 0; i < 5; i++)
+	{
+		[threads removeAllObjects];
+		rmb_rtw_set_nowater(none[i]);
+
+		@autoreleasepool
+		{
+			view_draw(1, 0, 1, 1, p);
+		}
+
+		search[i] = threads_of(@"rm_rtw_compact");
+		blur[i] = threads_of(@"rm_rtw_denoise");
+	}
+
+	fx_water = 0;
+	rmb_rtw_set_nowater(0);
+	rmb_rtw_set_blur(0);
+
+	/* a view that may show water does both, and so does the first that cannot, for its zeros */
+	CHECK((search[0] == px) && (search[1] == px) && (search[4] == px) && (blur[0] == px) && (blur[1] == px) && (blur[4] == px));
+	what = "the water's search";
+	CHECK((search[2] == 0) && (search[3] == 0));
+	what = "the water's blur";
+	CHECK((blur[2] == 0) && (blur[3] == 0));
+
+	what = "the AO at its traced size";
+	[threads removeAllObjects];
+	fx_ao = 1;
+
+	@autoreleasepool
+	{
+		view_draw(1, 0, 2, 1, p);
+	}
+
+	fx_ao = 0;
+	lo[0] = threads_of(@"rm_rtao_trace_lo");
+	lo[1] = threads_of(@"rm_rtao_temporal");
+	lo[2] = threads_of(@"rm_rtao_denoise_lo");
+	CHECK((lo[0] == px / 4) && (lo[1] == px / 4) && (lo[2] == px / 4) && (threads_of(@"rm_rtao_denoise") == 0));
+	printf("rmb_light_probe: counts: of %lu pixels, the water's search %lu %lu %lu %lu %lu and blur %lu %lu %lu %lu %lu; the AO's trace, "
+			"accumulation and denoiser %lu %lu %lu\n", px, search[0], search[1], search[2], search[3], search[4], blur[0], blur[1],
+			blur[2], blur[3], blur[4], lo[0], lo[1], lo[2]);
+}
+
+#define LIGHTS 48
+#define LIGHTS_READ 480ull          /* the lights that the 64 pixels read from their cells' lists, at most: 462 on an M6, of 3072 */
+#define LIGHTS_RAYS 64ull           /* their shadow rays, at most: 58 on an M6, of 360 lights in range */
+
+/*
+ * The small map: a floor of 1024 units, lights 30 units above it, 12
+ * bright and 36 too dim to show beside them, points, spots and emissive
+ * faces among both. One view from library l, its light in out.
+ */
+static void
+lights_view(id<MTLLibrary> l, unsigned show, unsigned char *out, rm_rtdir_stats_t *s)
+{
+	static const float inv[16] = { 512, 0, 0, 0, 0, 512, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 };
+	static const float styles[3 * STYLES] = { 1, 1, 1 };
+	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
+	rm_rtdir_light_t a[LIGHTS] = { { { 0 }, { 0 }, { 0 } } };
+	rm_rt_frame_stats_t fs = { 0 };
+	rm_rtdir_stats_t st[8] = { { 0 } };
+	rmb_rtfx_io_t io = { 0 };
+	rm_rtdir_view_t v = { .vp = { 0, 0, SIDE, SIDE }, .exposure = 1, .nlights = LIGHTS, .show = show };
+	char err[256] = "";
+	int i;
+
+	for (i = 0; i < LIGHTS; i++)
+	{
+		const int dim = (i % 4) != 0, face = (i % 3) == 2;
+
+		a[i].pos[0] = (float)(i % 8) * 110 - 385;
+		a[i].pos[1] = (float)(i / 8) * 140 - 350;
+		a[i].pos[2] = 30;
+		a[i].pos[3] = face ? 40000 : 200;   /* an emissive face reaches to the root of it */
+		a[i].color[0] = a[i].color[1] = a[i].color[2] = dim ? 0.002f : 1.0f;
+		a[i].spot[2] = -1;
+		a[i].spot[3] = face ? MTL_RTDIR_EMITTER : ((i % 3) == 1) ? 0.1f : MTL_RTDIR_NOSPOT;
+	}
+
+	lib = l;
+	rmb_rtdir_close();
+	CHECK(reopen(NULL, 2, err, sizeof(err)) && rmb_rtdir_open(err, sizeof(err)) && rmb_rtdir_set_lights(a, LIGHTS));
+	frame_no++;
+	ring_at = 0;
+	cmdbuf = [rmb_queue commandBuffer];
+	CHECK(rmb_gbuf_textures(RM_GB_PATH_GBUFFER, SIDE, SIDE, 0, 0, 0));
+	CHECK(rmb_rt_frame(&world, 1, NULL, 0, 1, &fs) == 1);
+	memcpy(v.inv, inv, sizeof(inv));
+	CHECK(rmb_rtdir_prepare(SIDE, SIDE));
+	rmb_rtdir_set_dlights(NULL, 0);
+	rmb_rtdir_set_view(&v, styles);
+	(void)rmb_rtdir_temporal(NULL, SIDE, SIDE);
+	gbuffer(0.5, 0.5);
+	io.depth = t_depth;
+	io.normal = t_normal;
+	io.material = t_material;
+	io.lightmap = io.light = t_light;
+	rmb_rtdir_fx_trace(&io);
+	light_read((io.light != io.lightmap) ? io.light : nil, SIDE, out);
+	CHECK((rmb_rtdir_stats(st, 8) == 1) && (st[0].world == SIDE * SIDE));
+	*s = st[0];
+}
+
+static void
+counts_lights(id<MTLLibrary> with, id<MTLLibrary> without, id<MTLLibrary> counting)
+{
+	static unsigned char cell[3][SIDE * SIDE * 8], all[3][SIDE * SIDE * 8], out[SIDE * SIDE * 8];
+	rm_rtdir_stats_t sc[3], sa[3], read;
+	unsigned show, i, lit = 0;
+
+	hdr = 0;
+
+	for (show = 0; show < 3; show += 2)
+	{
+		what = "the lights of a cell";
+		step = (int)show;
+		lights_view(with, show, cell[show], &sc[show]);
+		lights_view(without, show, all[show], &sa[show]);
+		CHECK(!memcmp(cell[show], all[show], sizeof(cell[show])));
+		CHECK((sc[show].inrange == sa[show].inrange) && (sc[show].rays == sa[show].rays));
+	}
+
+	for (i = 0; i < SIDE * SIDE; i++)
+	{
+		lit += ((const unsigned short *)cell[0])[4 * i] > 655;   /* a hundredth */
+	}
+
+	CHECK(lit > SIDE * SIDE / 2);
+	step = 0;
+	what = "the lights a pixel reads";
+	lights_view(counting, 0, out, &read);
+	CHECK(read.inrange >= sc[0].inrange);
+	CHECK(read.inrange <= LIGHTS_READ);
+	what = "the shadow rays of light that cannot show";
+	CHECK(sc[2].rays > LIGHTS_RAYS * 2);
+	CHECK((read.rays > 0) && (read.rays <= LIGHTS_RAYS));
+	printf("rmb_light_probe: counts: %d lights, %d pixels, %u of them lit: %llu lights read, %llu in range, %llu shadow rays, "
+			"%llu with every light whole; the light is that of a walk over all lights\n", LIGHTS, SIDE * SIDE, lit, read.inrange,
+			sc[0].inrange, read.rays, sc[2].rays);
+}
+
+static void
+counts(const char *off_path, const char *count_path)
+{
+	id<MTLLibrary> with = lib, without = off_path ? RMB_PROBE_LIBRARY(off_path) : nil;
+	id<MTLLibrary> counting = count_path ? RMB_PROBE_LIBRARY(count_path) : nil;
+
+	what = "the counts";
+	step = 0;
+	CHECK(without && counting);
+
+	if (without && counting)
+	{
+		lib = counting;
+		counts_sun();
+		lib = with;
+		counts_threads();
+		counts_lights(with, without, counting);
+	}
+
+	lib = with;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1141,8 +1495,10 @@ main(int argc, char **argv)
 		const rm_rtdir_light_t none = { 0 };
 		float v[6][RM_WVERT_STRIDE / sizeof(float)];
 		char err[256] = "";
-		int i, ok;
+		int i, ok, alone = (argc > 1) && !strcmp(argv[1], "-counts");
 
+		argc -= alone;
+		argv += alone;
 		setvbuf(stdout, NULL, _IOLBF, 0);   /* whole lines, between the back ends' on stderr */
 		rmb_device = MTLCreateSystemDefaultDevice();
 
@@ -1161,6 +1517,7 @@ main(int argc, char **argv)
 
 		rmb_queue = [rmb_device newCommandQueue];
 		descs = [NSMapTable weakToStrongObjectsMapTable];
+		threads_open();
 		verts = [rmb_device newBufferWithBytes:v length:sizeof(v) options:MTLResourceStorageModeShared];
 		tris = [rmb_device newBufferWithBytes:idx length:sizeof(idx) options:MTLResourceStorageModeShared];
 		ring = [rmb_device newBufferWithLength:1 << 16 options:MTLResourceStorageModeShared];
@@ -1169,7 +1526,11 @@ main(int argc, char **argv)
 		ok = resolve_pipe && reopen(NULL, 1, err, sizeof(err)) && rmb_rtdir_open(err, sizeof(err)) && rmb_rtdir_set_lights(&none, 1);
 		CHECK(ok);
 
-		if (ok)
+		if (ok && alone)
+		{
+			counts((argc > 2) ? argv[2] : NULL, (argc > 3) ? argv[3] : NULL);
+		}
+		else if (ok)
 		{
 			sequence("no effect", 0, 0, 0, 0, 1, 0, 1.0f);   /* the raster's own light keeps the forward pass's clamp */
 			sequence("the sun", 0, 0, 1, 0, 1, 0, 3.0f);
@@ -1219,6 +1580,13 @@ main(int argc, char **argv)
 			{
 				printf("rmb_light_probe: the render stage skipped, with its fallback for the shadows, the AO, the sun and the water: "
 						"no supportsRaytracingFromRender\n");
+			}
+
+			/* the check holds that the counts ran; it leaves them out for the mutants that the views above refuse */
+			if ((argc > 3) && argv[3][0])
+			{
+				fx_rts = dlight = 0;
+				counts(argv[2], argv[3]);
 			}
 		}
 		else
