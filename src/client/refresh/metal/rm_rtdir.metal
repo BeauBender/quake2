@@ -815,15 +815,6 @@ rm_rtdir_add64(device atomic_uint *lo, device atomic_uint *hi, uint n)
 #ifdef RM_RTDIR_DETAIL_TU
 #define rm_rtdir_trace rm_rtdir_trace_detail
 
-/* the direction of the bump at a pixel: n tilted by the two alphas that rm_gb_detail_px packed */
-static float3
-rm_rtdir_bent(float3 n, float a, float b)
-{
-	const mtl_detail_dir_t d = mtl_detail_untilt(n.x, n.y, n.z, a, b);
-
-	return float3(d.x, d.y, d.z);
-}
-
 /*
  * TASK430: what a place mirrors, in the light attachment's units: one ray
  * from the eye's mirror direction about the bump, spread by the roughness on
@@ -951,7 +942,8 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 #ifdef RM_RTDIR_DETAIL_TU
 	const float2 code = world ? float2(albedo.read(px).a, lm.read(px).a) : float2(0.0f);
 
-	t.bent = world ? rm_rtdir_bent(normalize(nn.xyz * 2.0f - 1.0f), code.x, code.y) : float3(0.0f);
+	/* the face tilted by the two alphas that rm_gb_detail_px packed */
+	t.bent = world ? mtl_detail_untilt(normalize(nn.xyz * 2.0f - 1.0f), code.x, code.y) : float3(0.0f);
 	t.polish = float(mtl_detail_bit(code.x) + 2 * mtl_detail_bit(code.y)) / 3.0f;
 	t.gain = (world && mtl_detail_packed(code.y)) ? shine * mtl_detail_gain(t.polish) : 0.0f;
 	t.lamps = t.sun = float3(0.0f);

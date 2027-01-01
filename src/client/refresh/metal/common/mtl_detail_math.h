@@ -247,67 +247,87 @@ mtl_detail_unpack(float a)
 	return MTL_FLOOR(a * 127.5f + 0.25f) / 62.0f - 64.0f / 62.0f;
 }
 
-/*
- * The two axes along a wall of direction n (a unit) for which a tilt is
- * packed: the first across the way up, or across x where the wall itself
- * looks up or down, and the second n cross the first. The raster packs along
- * them and the trace reads along them, in the world.
- */
+/* a direction: Metal's own with its own arithmetic, so that the tilt is the same there to the last bit as written out */
+#ifdef __METAL_VERSION__
+typedef float3 mtl_detail_v3;
+
+#define MTL_DETAIL_V3(x, y, z) float3((x), (y), (z))
+#define MTL_DETAIL_DOT(a, b) dot((a), (b))
+#define MTL_DETAIL_CROSS(a, b) cross((a), (b))
+#define MTL_DETAIL_UNIT(a) normalize(a)
+#define MTL_DETAIL_LEAN(n, s, a, t, b) ((n) + (s) * (a) + (t) * (b))
+#else
 typedef struct
 {
 	float x, y, z;
-} mtl_detail_dir_t;
+} mtl_detail_v3;
 
-static inline mtl_detail_dir_t
-mtl_detail_axis(float nx, float ny, float nz, int second)
+static inline mtl_detail_v3
+mtl_detail_v3_of(float x, float y, float z)
 {
-	const int level = (nz < 0.9f) && (nz > -0.9f);
-	const float ax = level ? -ny : 0.0f, ay = level ? nx : -nz, az = level ? 0.0f : ny;
-	const float k = 1.0f / MTL_SQRT(ax * ax + ay * ay + az * az);
-	mtl_detail_dir_t a;
+	mtl_detail_v3 v;
 
-	a.x = second ? (ny * az - nz * ay) * k : ax * k;
-	a.y = second ? (nz * ax - nx * az) * k : ay * k;
-	a.z = second ? (nx * ay - ny * ax) * k : az * k;
-	return a;
+	v.x = x;
+	v.y = y;
+	v.z = z;
+	return v;
+}
+
+static inline float
+mtl_detail_dot_of(mtl_detail_v3 a, mtl_detail_v3 b)
+{
+	return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+static inline mtl_detail_v3
+mtl_detail_unit_of(mtl_detail_v3 a)
+{
+	const float k = 1.0f / MTL_SQRT(mtl_detail_dot_of(a, a));
+
+	return mtl_detail_v3_of(a.x * k, a.y * k, a.z * k);
+}
+
+#define MTL_DETAIL_V3(x, y, z) mtl_detail_v3_of((x), (y), (z))
+#define MTL_DETAIL_DOT(a, b) mtl_detail_dot_of((a), (b))
+#define MTL_DETAIL_CROSS(a, b) \
+	mtl_detail_v3_of((a).y * (b).z - (a).z * (b).y, (a).z * (b).x - (a).x * (b).z, (a).x * (b).y - (a).y * (b).x)
+#define MTL_DETAIL_UNIT(a) mtl_detail_unit_of(a)
+#define MTL_DETAIL_LEAN(n, s, a, t, b) mtl_detail_v3_of((n).x + (s) * (a).x + (t) * (b).x, \
+	(n).y + (s) * (a).y + (t) * (b).y, (n).z + (s) * (a).z + (t) * (b).z)
+#endif
+
+/*
+ * The first of the two axes along a wall of direction n (a unit) for which a
+ * tilt is packed: across the way up, or across x where the wall itself looks
+ * up or down. The second is n cross the first. The raster packs along them
+ * and the trace reads along them, in the world.
+ */
+static inline mtl_detail_v3
+mtl_detail_axis(mtl_detail_v3 n)
+{
+	const mtl_detail_v3 up = ((n.z < 0.9f) && (n.z > -0.9f)) ? MTL_DETAIL_V3(0.0f, 0.0f, 1.0f) : MTL_DETAIL_V3(1.0f, 0.0f, 0.0f);
+
+	return MTL_DETAIL_UNIT(MTL_DETAIL_CROSS(up, n));
 }
 
 /* the tilt of the bump b (a unit) on the wall n along one of its axes: what mtl_detail_pack takes */
 static inline float
-mtl_detail_tilt(float nx, float ny, float nz, float bx, float by, float bz, int second)
+mtl_detail_tilt(mtl_detail_v3 n, mtl_detail_v3 b, int second)
 {
-	const mtl_detail_dir_t a = mtl_detail_axis(nx, ny, nz, second);
-	const float up = bx * nx + by * ny + bz * nz;
+	const mtl_detail_v3 first = mtl_detail_axis(n), a = second ? MTL_DETAIL_CROSS(n, first) : first;
+	const float up = MTL_DETAIL_DOT(b, n);
 
-	return (bx * a.x + by * a.y + bz * a.z) / ((up > 0.1f) ? up : 0.1f);
+	return MTL_DETAIL_DOT(b, a) / ((up > 0.1f) ? up : 0.1f);
 }
 
 /* and back: the bump on the wall n from the two alphas, n itself where there is none */
-static inline mtl_detail_dir_t
-mtl_detail_untilt(float nx, float ny, float nz, float first, float second)
+static inline mtl_detail_v3
+mtl_detail_untilt(mtl_detail_v3 n, float first, float second)
 {
-	const mtl_detail_dir_t a = mtl_detail_axis(nx, ny, nz, 0), b = mtl_detail_axis(nx, ny, nz, 1);
-	const float s = mtl_detail_unpack(first), t = mtl_detail_unpack(second);
-	mtl_detail_dir_t o;
-	float k;
+	const mtl_detail_v3 a = mtl_detail_axis(n), b = MTL_DETAIL_CROSS(n, a);
 
-	o.x = nx;
-	o.y = ny;
-	o.z = nz;
-
-	if (!mtl_detail_packed(second))
-	{
-		return o;
-	}
-
-	o.x = nx + s * a.x + t * b.x;
-	o.y = ny + s * a.y + t * b.y;
-	o.z = nz + s * a.z + t * b.z;
-	k = 1.0f / MTL_SQRT(o.x * o.x + o.y * o.y + o.z * o.z);
-	o.x *= k;
-	o.y *= k;
-	o.z *= k;
-	return o;
+	return mtl_detail_packed(second) ?
+		MTL_DETAIL_UNIT(MTL_DETAIL_LEAN(n, mtl_detail_unpack(first), a, mtl_detail_unpack(second), b)) : n;
 }
 
 /* the bit beside it */

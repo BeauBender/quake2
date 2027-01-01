@@ -952,13 +952,15 @@ test_detail_tilt(void)
 		const float z = 1.0f - 2.0f * ((float)(i % 394) + 0.5f) / 394.0f, r = sqrtf(1.0f - z * z), turn = 2.3999632f * (float)i;
 		float n[3] = { r * cosf(turn), r * sinf(turn), z };
 		float side[3], up[3], len;
-		mtl_detail_dir_t o;
+		mtl_detail_v3 w, o;
 
 		if (i >= 394)
 		{
 			n[0] = n[1] = n[2] = 0.0f;
 			n[(i - 394) % 3] = (i < 397) ? 1.0f : -1.0f;
 		}
+
+		w = MTL_DETAIL_V3(n[0], n[1], n[2]);
 
 		/* two directions along the wall, of this test's own */
 		k = (fabsf(n[0]) < 0.5f) ? 0 : 1;
@@ -1000,18 +1002,18 @@ test_detail_tilt(void)
 			for (j = 0; j < 2; j++)
 			{
 				/* what the attachment keeps of it, with the place's polish, 0 to 3 */
-				a[j] = floorf(mtl_detail_pack(mtl_detail_tilt(n[0], n[1], n[2], b[0], b[1], b[2], j), ((k / 4) >> j) & 1) * 255.0f +
+				a[j] = floorf(mtl_detail_pack(mtl_detail_tilt(w, MTL_DETAIL_V3(b[0], b[1], b[2]), j), ((k / 4) >> j) & 1) * 255.0f +
 						0.5f) / 255.0f;
 			}
 
 			/* a step of the tilt is 1/62 on each axis: within three quarters of a degree */
-			o = mtl_detail_untilt(n[0], n[1], n[2], a[0], a[1]);
+			o = mtl_detail_untilt(w, a[0], a[1]);
 			good = good && (o.x * b[0] + o.y * b[1] + o.z * b[2] > 0.99992f);
 			bits_good = bits_good && (mtl_detail_bit(a[0]) + 2 * mtl_detail_bit(a[1]) == ((k / 4) & 3));
 		}
 
 		/* where the raster packed none, the wall's own */
-		o = mtl_detail_untilt(n[0], n[1], n[2], 1.0f, 0.0f);
+		o = mtl_detail_untilt(w, 1.0f, 0.0f);
 		flat_good = flat_good && (o.x == n[0]) && (o.y == n[1]) && (o.z == n[2]);
 	}
 
@@ -1028,11 +1030,11 @@ test_detail_tilt(void)
 /* rm_gbuf.metal's and rm_rtdir.metal's lines that make the bump take the light, and the panel the model's: n times each */
 #define DETAIL_RATIO "t.rgb *= (still * (mtl_detail_ratio(dot(n, from), dot(bent, from)) + gain * mtl_detail_gloss(dot(bent, normalize(from + eye)), polish)) +\n\t\t\t\tbright) / all;"
 #define DETAIL_MOVING "bright += add * (mtl_detail_ratio(dot(n, dir), dot(bent, dir)) + gain * mtl_detail_gloss(dot(bent, normalize(normalize(to) + eye)), polish));"
-#define DETAIL_PACK0 "t.a = mtl_detail_pack(mtl_detail_tilt(wn.x, wn.y, wn.z, wb.x, wb.y, wb.z, 0), level & 1);"
-#define DETAIL_PACK1 "light.a = mtl_detail_pack(mtl_detail_tilt(wn.x, wn.y, wn.z, wb.x, wb.y, wb.z, 1), level >> 1);"
+#define DETAIL_PACK0 "t.a = mtl_detail_pack(mtl_detail_tilt(wn, wb, 0), level & 1);"
+#define DETAIL_PACK1 "light.a = mtl_detail_pack(mtl_detail_tilt(wn, wb, 1), level >> 1);"
 #define DETAIL_BUMP "#define RM_RTDIR_BUMP(dir) * mtl_detail_ratio(dot(n, normalize(dir)), dot(t.bent, normalize(dir)))\n"
 #define DETAIL_SHINE "#define RM_RTDIR_SHINE(sum, e, dir) \\\n\tt.sum += (e) * (t.gain * mtl_detail_gloss(dot(t.bent, normalize(normalize(dir) + normalize(v.eye.xyz - p))), t.polish));\n"
-#define DETAIL_BENT "t.bent = world ? rm_rtdir_bent(normalize(nn.xyz * 2.0f - 1.0f), code.x, code.y) : float3(0.0f);"
+#define DETAIL_BENT "t.bent = world ? mtl_detail_untilt(normalize(nn.xyz * 2.0f - 1.0f), code.x, code.y) : float3(0.0f);"
 
 static const struct
 {
@@ -1046,7 +1048,6 @@ static const struct
 	{ 1, "RM_RTDIR_BUMP(v.sun_dir.xyz);\n\t\t\tRM_RTDIR_SHINE(sun, v.sun.rgb * (vis * nl), v.sun_dir.xyz)", "the sun is without the bump" },
 	{ 1, "const float2 code = world ? float2(albedo.read(px).a, lm.read(px).a) : float2(0.0f);", "the two alphas are not read as they were packed" },
 	{ 1, DETAIL_BENT, "the two alphas are not read as they were packed" },
-	{ 1, "const mtl_detail_dir_t d = mtl_detail_untilt(n.x, n.y, n.z, a, b);\n\n\treturn float3(d.x, d.y, d.z);", "the two alphas are not read as they were packed" },
 	{ 0, "const float3 wb = (m.nrm * float4(bent, 0.0f)).xyz;", "the tilt is not packed in the world's space" },
 	{ 0, DETAIL_PACK0, "the tilt is not packed on its two axes" },
 	{ 0, DETAIL_PACK1, "the tilt is not packed on its two axes" },
@@ -1108,9 +1109,9 @@ test_detail_unit(void)
 		{ "moving-flat", 1, " RM_RTDIR_BUMP(d.pos.xyz - p + n * 32.0f);", ";", "a moving light is without the bump" },
 		{ "sun-flat", 1, " RM_RTDIR_BUMP(v.sun_dir.xyz);", ";", "the sun is without the bump" },
 		{ "alphas-swapped", 1, ", code.x, code.y)", ", code.y, code.x)", "the two alphas are not read as they were packed" },
-		{ "side-wrong", 1, "return float3(d.x, d.y, d.z);", "return 2.0f * n - float3(d.x, d.y, d.z);", "the two alphas are not read as they were packed" },
+		{ "bump-left-out", 1, "mtl_detail_untilt(normalize(nn.xyz * 2.0f - 1.0f), code.x, code.y)", "normalize(nn.xyz * 2.0f - 1.0f)", "the two alphas are not read as they were packed" },
 		{ "pack-in-model", 0, "(m.nrm * float4(bent, 0.0f)).xyz;", "bent;", "the tilt is not packed in the world's space" },
-		{ "pack-one-axis", 0, "wb.x, wb.y, wb.z, 1), level >> 1)", "wb.x, wb.y, wb.z, 0), level >> 1)", "the tilt is not packed on its two axes" },
+		{ "pack-one-axis", 0, "(wn, wb, 1), level >> 1)", "(wn, wb, 0), level >> 1)", "the tilt is not packed on its two axes" },
 		{ "ratio-one", 0, "t.rgb *= (still * (mtl_detail_ratio(dot(n, from), dot(bent, from))", "t.rgb *= (still * (1.0f", "the raster's light does not take the bump" },
 		{ "moving-ratio-one", 0, "bright += add * (mtl_detail_ratio(dot(n, dir), dot(bent, dir))", "bright += add * (1.0f", "the raster's moving lights do not take the bump" },
 		{ "panel-in-world", 0, "wall.x, wall.y, wall.z, dot(", "wn.x, wn.y, wn.z, dot(", "a turning door does not keep its panels" },

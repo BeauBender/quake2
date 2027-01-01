@@ -1241,15 +1241,15 @@ if [ -n "$rtdir" ]; then
 fi
 # TASK432: the tilt of a bump packed on one pair of axes and read on another, by the round trip's own line:
 # the two swapped and one turned about, one turned about in the packing, the second left out, and the
-# second taken for another wall
+# trace's pair taken for another wall
 if [ -n "$rtdir" ] && [ "$mskip" != 1 ]; then
 	mkdir -p "${tmp:?}/dirm/inc/common"
 	for dm in axes-swapped axis-turned axis-dropped axes-apart; do
 		case $dm in
-			axes-swapped) sed 's/ + s \* a\.\([xyz]\) + t \* b\./ + t * a.\1 - s * b./' ;;
-			axis-turned) sed 's/return (bx \* a\.x + by \* a\.y + bz \* a\.z) /return (second ? -1.0f : 1.0f) * (bx * a.x + by * a.y + bz * a.z) /' ;;
-			axis-dropped) sed 's/ + t \* b\.\([xyz]\);/ + 0.0f * t * b.\1;/' ;;
-			axes-apart) sed 's/^\(	const mtl_detail_dir_t a = mtl_detail_axis(nx, ny, nz, 0), b = mtl_detail_axis(\)nx, ny, nz, 1);/\1-nx, ny, nz, 1);/' ;;
+			axes-swapped) sed 's/LEAN(n, mtl_detail_unpack(first), a, mtl_detail_unpack(second), b))/LEAN(n, mtl_detail_unpack(second), a, -mtl_detail_unpack(first), b))/' ;;
+			axis-turned) sed 's/a = second ? MTL_DETAIL_CROSS(n, first) : first;/a = second ? MTL_DETAIL_CROSS(first, n) : first;/' ;;
+			axis-dropped) sed 's/a, mtl_detail_unpack(second), b))/a, 0.0f * mtl_detail_unpack(second), b))/' ;;
+			axes-apart) sed 's/a = mtl_detail_axis(n), b = MTL_DETAIL_CROSS(n, a);/a = mtl_detail_axis(MTL_DETAIL_V3(-n.x, n.y, n.z)), b = MTL_DETAIL_CROSS(n, a);/' ;;
 		esac < "$rm_dir/common/mtl_detail_math.h" > "${tmp:?}/dirm/inc/common/mtl_detail_math.h"
 		if cmp -s "$rm_dir/common/mtl_detail_math.h" "${tmp:?}/dirm/inc/common/mtl_detail_math.h"; then
 			bad "the detail's tilt mutant ($dm) changed nothing"

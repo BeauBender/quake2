@@ -624,8 +624,8 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 		const float scatter = fract(52.9829189f * fract(dot(floor(in.position.xy), float2(0.06711056f, 0.00583715f))));
 		const int level = int(polish * 3.0f + mix(scatter, 0.5f, apart));
 
-		t.a = mtl_detail_pack(mtl_detail_tilt(wn.x, wn.y, wn.z, wb.x, wb.y, wb.z, 0), level & 1);
-		light.a = mtl_detail_pack(mtl_detail_tilt(wn.x, wn.y, wn.z, wb.x, wb.y, wb.z, 1), level >> 1);
+		t.a = mtl_detail_pack(mtl_detail_tilt(wn, wb, 0), level & 1);
+		light.a = mtl_detail_pack(mtl_detail_tilt(wn, wb, 1), level >> 1);
 		return;
 	}
 
