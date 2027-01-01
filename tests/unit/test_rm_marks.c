@@ -147,7 +147,7 @@ TEST(rm_marks_clip_whole_on_a_face)
 	int i;
 
 	memset(&m, 0, sizeof(m));
-	T_CHECK(rm_mark_clip(&h, 0.7f, &floor_face[0][0], 3, 4, up, &m) == 6);
+	T_CHECK(rm_mark_clip(&h, 0.7f, &floor_face[0][0], 3, 4, up, &m, 1) == 6);
 	T_REQUIRE(m.nv == 6);
 
 	for (i = 0; i < m.nv; i++)
@@ -183,7 +183,7 @@ TEST(rm_marks_clip_never_over_an_edge)
 					int n;
 
 					memset(&m, 0, sizeof(m));
-					n = rm_mark_clip(&h, angle, &floor_face[0][0], 3, 4, up, &m);
+					n = rm_mark_clip(&h, angle, &floor_face[0][0], 3, 4, up, &m, 1);
 					T_REQUIRE(n == m.nv && n >= 0 && n <= RM_MARK_VERTS && (n % 3) == 0);
 
 					for (i = 0; i < n; i++)
@@ -206,6 +206,158 @@ TEST(rm_marks_clip_never_over_an_edge)
 
 	/* the walk met all three: a mark off the face, one whole on it, one cut by an edge */
 	T_CHECK(none > 0 && whole > 0 && cut > 0);
+}
+
+/* the area of the triangles of a mark's entries */
+static double
+t_area(const rm_mark_t *m, int parts)
+{
+	double sum = 0.0;
+	int i, j;
+
+	for (i = 0; i < parts; i++)
+	{
+		for (j = 0; j + 2 < m[i].nv; j += 3)
+		{
+			const double ax = (double)m[i].xyz[j + 1][0] - (double)m[i].xyz[j][0];
+			const double ay = (double)m[i].xyz[j + 1][1] - (double)m[i].xyz[j][1];
+			const double bx = (double)m[i].xyz[j + 2][0] - (double)m[i].xyz[j][0];
+			const double by = (double)m[i].xyz[j + 2][1] - (double)m[i].xyz[j][1];
+
+			sum += 0.5 * fabs(ax * by - ay * bx);
+		}
+	}
+
+	return sum;
+}
+
+/* a blast on a floor of small faces: 16 and 32 are squares of that side, 64 and 80 are laid as bricks, each row half a face
+   aside, so that each long side has the corner of two neighbours in its middle. Wherever it is and however it is turned,
+   every face under the mark has its part: the areas add up to the square's */
+TEST(rm_marks_blast_over_small_faces_is_whole)
+{
+	static const int sides[] = { 16, 32, 64, 80 };
+	int s, kind, ix, iy, ia, most = 0;
+
+	for (s = 0; s < 4; s++)
+	{
+		const float a = (float)sides[s];
+		const int brick = sides[s] >= 64;
+
+		for (kind = RM_MARK_ROCKET; kind <= RM_MARK_GRENADE; kind++)
+		{
+			for (ix = 0; ix < 9; ix++)
+			{
+				for (iy = 0; iy < 9; iy++)
+				{
+					for (ia = 0; ia < 18; ia++)
+					{
+						/* a brick's pattern comes again after two rows */
+						const rm_mark_hit_t h = t_hit(kind, a * (float)ix / 8.0f, a * (float)(brick ? 2 : 1) * (float)iy / 8.0f, 0);
+						const double want = 4.0 * (double)rm_mark_radius(kind) * (double)rm_mark_radius(kind);
+						const float angle = 6.2831853f * (float)ia / 18.0f;
+						const int span = (int)(rm_mark_radius(kind) * 1.4143f / a) + 3;
+						rm_mark_t m[RM_MARK_PARTS];
+						int x, y, n = 0;
+						double got;
+
+						memset(m, 0, sizeof(m));
+
+						for (y = -span; y <= span; y++)
+						{
+							for (x = -span; x <= span; x++)
+							{
+								const float l = (float)x * a + ((brick && (y & 1)) ? a * 0.5f : 0.0f), b = (float)y * a;
+								const float four[4][3] = { { l, b, 0 }, { l + a, b, 0 }, { l + a, b + a, 0 }, { l, b + a, 0 } };
+								const float six[6][3] = { { l, b, 0 }, { l + a * 0.5f, b, 0 }, { l + a, b, 0 },
+									{ l + a, b + a, 0 }, { l + a * 0.5f, b + a, 0 }, { l, b + a, 0 } };
+
+								rm_mark_clip(&h, angle, brick ? &six[0][0] : &four[0][0], 3, brick ? 6 : 4, up, m, RM_MARK_PARTS);
+							}
+						}
+
+						while ((n < RM_MARK_PARTS) && m[n].nv)
+						{
+							n++;
+						}
+
+						most = (n > most) ? n : most;
+						got = t_area(m, RM_MARK_PARTS);
+
+						if (fabs(got - want) > want * 1e-4)
+						{
+							t_fail(__FILE__, __LINE__, "faces of %d, kind %d at %g %g, turn %d: the mark has %g of %g", sides[s], kind,
+									(double)h.origin[0], (double)h.origin[1], ia, got, want);
+							return;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	/* the walk used more than one entry, and it did not come to the last */
+	T_CHECK(most > 1 && most < RM_MARK_PARTS);
+}
+
+/* a face of a map file can have a dent: a fan of it would cover what is not of the face, so it takes no mark at all */
+TEST(rm_marks_clip_refuses_a_dent)
+{
+	const rm_mark_hit_t h = t_hit(RM_MARK_ROCKET, 50, 50, 0);
+	float ell[6][3] = { { 0, 0, 0 }, { 100, 0, 0 }, { 100, 40, 0 }, { 40, 40, 0 }, { 40, 100, 0 }, { 0, 100, 0 } };
+	float side[5][3] = { { 0, 0, 0 }, { 50, 0, 0 }, { 100, 0, 0 }, { 100, 100, 0 }, { 0, 100, 0 } };
+	float back[6][3];
+	rm_mark_t m[RM_MARK_PARTS];
+	int i;
+
+	for (i = 0; i < 6; i++)
+	{
+		memcpy(back[i], ell[5 - i], sizeof(back[i]));
+	}
+
+	memset(m, 0, sizeof(m));
+	T_CHECK(rm_mark_clip(&h, 0.3f, &ell[0][0], 3, 6, up, m, RM_MARK_PARTS) == 0);
+	T_CHECK(rm_mark_clip(&h, 0.3f, &back[0][0], 3, 6, up, m, RM_MARK_PARTS) == 0);   /* the other way round */
+	T_CHECK(m[0].nv == 0);
+
+	/* a corner in the middle of a side, on it, or off it by what a map's compiler rounds: no dent */
+	for (i = -1; i <= 1; i++)
+	{
+		side[1][1] = 0.1f * (float)i;
+		memset(m, 0, sizeof(m));
+		T_CHECK(rm_mark_clip(&h, 0.3f, &side[0][0], 3, 5, up, m, RM_MARK_PARTS) > 0);
+	}
+
+	side[1][1] = 1.0f;
+	memset(m, 0, sizeof(m));
+	T_CHECK(rm_mark_clip(&h, 0.3f, &side[0][0], 3, 5, up, m, RM_MARK_PARTS) == 0);
+}
+
+/* a star whose sides cross each other turns one way at every corner, so it has no dent, and each side of the mark crosses
+   nearly all of its sides: the cut ends before its buffer does (ASAN=1 names a write past it) */
+TEST(rm_marks_clip_of_a_star_stays_in_its_buffers)
+{
+	const rm_mark_hit_t h = t_hit(RM_MARK_ROCKET, 0, 0, 0);
+	float face[63][3];
+	rm_mark_t m[RM_MARK_PARTS];
+	int i, j, refused = 0;
+
+	for (j = 0; j < 16; j++)
+	{
+		for (i = 0; i < 63; i++)
+		{
+			const float at = 6.2831853f * (float)((i * 31) % 63) / 63.0f;
+
+			face[i][0] = 300.0f * cosf(at) + 12.0f * (float)(j % 4);
+			face[i][1] = 300.0f * sinf(at) + 12.0f * (float)(j / 4);
+			face[i][2] = 0.0f;
+		}
+
+		memset(m, 0, sizeof(m));
+		refused += (rm_mark_clip(&h, 0.3f, &face[0][0], 3, 63, up, m, RM_MARK_PARTS) == 0) && !m[0].nv;
+	}
+
+	T_EQ_INT(refused, 16);
 }
 
 /* a map file can hold a face that is not convex: its corners cross a side of the mark by turns, and a cut makes up to
@@ -239,7 +391,7 @@ TEST(rm_marks_clip_of_a_zigzag_stays_in_its_buffers)
 
 			memset(&m, 0, sizeof(m));
 			was = m;
-			T_CHECK(rm_mark_clip(&h, 0.3f, &face[0][0], 3, n, up, &m) == 0);
+			T_CHECK(rm_mark_clip(&h, 0.3f, &face[0][0], 3, n, up, &m, 1) == 0);
 			T_CHECK(!memcmp(&m, &was, sizeof(m)));
 		}
 	}
@@ -248,25 +400,32 @@ TEST(rm_marks_clip_of_a_zigzag_stays_in_its_buffers)
 TEST(rm_marks_clip_refusals)
 {
 	const rm_mark_hit_t h = t_hit(RM_MARK_ROCKET, 50, 50, 0), far = t_hit(RM_MARK_BULLET, 500, 50, 0);
-	rm_mark_t m, was;
+	rm_mark_t m, was, two[2];
 
 	memset(&m, 0, sizeof(m));
-	T_CHECK(rm_mark_clip(&far, 0.0f, &floor_face[0][0], 3, 4, up, &m) == 0);
-	T_CHECK(rm_mark_clip(&h, 0.0f, &floor_face[0][0], 3, 2, up, &m) == 0);
-	T_CHECK(rm_mark_clip(&h, 0.0f, &floor_face[0][0], 3, 65, up, &m) == 0);
-	T_CHECK(rm_mark_clip(&h, 0.0f, NULL, 3, 4, up, &m) == 0);
+	T_CHECK(rm_mark_clip(&far, 0.0f, &floor_face[0][0], 3, 4, up, &m, 1) == 0);
+	T_CHECK(rm_mark_clip(&h, 0.0f, &floor_face[0][0], 3, 2, up, &m, 1) == 0);
+	T_CHECK(rm_mark_clip(&h, 0.0f, &floor_face[0][0], 3, 65, up, &m, 1) == 0);
+	T_CHECK(rm_mark_clip(&h, 0.0f, NULL, 3, 4, up, &m, 1) == 0);
 	T_CHECK(m.nv == 0);
 
 	/* no room for all of it: none of it */
 	m.nv = RM_MARK_VERTS - 3;
 	was = m;
-	T_CHECK(rm_mark_clip(&h, 0.0f, &floor_face[0][0], 3, 4, up, &m) == 0);
+	T_CHECK(rm_mark_clip(&h, 0.0f, &floor_face[0][0], 3, 4, up, &m, 1) == 0);
 	T_CHECK(!memcmp(&m, &was, sizeof(m)));
 
 	/* a second face's triangles come after the first's */
 	m.nv = 6;
-	T_CHECK(rm_mark_clip(&h, 0.0f, &floor_face[0][0], 3, 4, up, &m) == 6);
+	T_CHECK(rm_mark_clip(&h, 0.0f, &floor_face[0][0], 3, 4, up, &m, 1) == 6);
 	T_CHECK(m.nv == 12);
+
+	/* the next entry takes what the first has no room for, with the same axes */
+	memset(two, 0, sizeof(two));
+	two[0].nv = RM_MARK_VERTS - 3;
+	T_CHECK(rm_mark_clip(&h, 0.0f, &floor_face[0][0], 3, 4, up, two, 2) == 6);
+	T_CHECK(two[0].nv == RM_MARK_VERTS && two[1].nv == 3);
+	T_CHECK(!memcmp(two[0].right, two[1].right, sizeof(float) * 9) && two[1].normal[2] == 1.0f);
 }
 
 static void
@@ -283,7 +442,7 @@ t_fill(int n, float t0, float dt)
 		m.time = t0 + dt * (float)i;
 		m.kind = i % RM_MARK_KINDS;
 		m.xyz[0][0] = (float)i;   /* its name */
-		T_REQUIRE(rm_marks_add(&ring, &m));
+		T_REQUIRE(rm_marks_add(&ring, &m, 1));
 	}
 }
 
@@ -293,7 +452,7 @@ TEST(rm_marks_ring_holds_the_newest)
 
 	rm_marks_clear(&ring);
 	memset(&none, 0, sizeof(none));
-	T_CHECK(!rm_marks_add(&ring, &none));
+	T_CHECK(!rm_marks_add(&ring, &none, 1));
 	T_CHECK(ring.count == 0);
 
 	t_fill(RM_MARK_MAX + 10, 0.0f, 0.001f);
@@ -305,6 +464,94 @@ TEST(rm_marks_ring_holds_the_newest)
 	T_CHECK(ring.count == 0);
 }
 
+/* a mark of several entries comes, fades and goes as one */
+TEST(rm_marks_a_mark_of_several_entries_is_one)
+{
+	static rm_mark_t m[RM_MARK_PARTS + 1];
+	int i, n, last;
+
+	memset(m, 0, sizeof(m));
+
+	for (i = 0; i <= RM_MARK_PARTS; i++)
+	{
+		m[i].nv = 3;
+		m[i].time = 10.0f;
+		m[i].xyz[0][0] = 1000.0f + (float)i;
+	}
+
+	/* up to the first entry without a triangle, and never more than RM_MARK_PARTS */
+	rm_marks_clear(&ring);
+	T_CHECK(rm_marks_add(&ring, m, RM_MARK_PARTS + 1) == RM_MARK_PARTS);
+	m[5].nv = 0;
+	rm_marks_clear(&ring);
+	T_REQUIRE(rm_marks_add(&ring, m, RM_MARK_PARTS) == 5);
+
+	/* every length of it in front of a ring that fills: at each count its entries show the same, and less than before */
+	for (n = 1; n <= RM_MARK_PARTS; n++)
+	{
+		float prev = 1.0f;
+
+		for (i = 0; i < RM_MARK_PARTS; i++)
+		{
+			m[i].nv = (i < n) ? 3 : 0;
+		}
+
+		rm_marks_clear(&ring);
+		T_REQUIRE(rm_marks_add(&ring, m, RM_MARK_PARTS) == n);
+
+		while (ring.count < RM_MARK_MAX)
+		{
+			const float f = rm_marks_fade(&ring, 0, 10.0f);
+
+			T_CHECK(f <= prev);
+			prev = f;
+
+			for (i = 1; i < n; i++)
+			{
+				T_CHECK(rm_marks_fade(&ring, i, 10.0f) == f);
+			}
+
+			t_fill(1, 10.0f, 0.0f);
+		}
+
+		/* full: it shows nothing, and the next shot takes all of it away */
+		T_CHECK(rm_marks_fade(&ring, n - 1, 10.0f) == 0.0f);
+		t_fill(1, 10.0f, 0.0f);
+		T_CHECK(ring.count == RM_MARK_MAX - n + 1);
+		T_CHECK(ring.m[ring.first].part == 0 && ring.m[ring.first].xyz[0][0] < 1000.0f);
+	}
+
+	/* blasts of five entries alone: the ring holds whole ones, within its bound, and what a blast of any length takes away
+	   showed nothing before */
+	m[5].nv = 0;
+	m[4].nv = 3;
+	rm_marks_clear(&ring);
+
+	for (n = 0; n < 300; n++)
+	{
+		T_REQUIRE(rm_marks_add(&ring, m, RM_MARK_PARTS) == 5);
+		T_CHECK(ring.count <= RM_MARK_MAX && (ring.count % 5) == 0);
+
+		for (i = 0; i < ring.count; i++)
+		{
+			T_CHECK(ring.m[(ring.first + i) % RM_MARK_MAX].part == i % 5);
+		}
+	}
+
+	for (i = 0; i < ring.count; i++)
+	{
+		if (i - i % 5 + RM_MARK_MAX - ring.count < RM_MARK_PARTS)   /* a mark of RM_MARK_PARTS entries takes its place */
+		{
+			T_CHECK(rm_marks_fade(&ring, i, 10.0f) == 0.0f);
+		}
+	}
+
+	/* its time is over for all of it at once */
+	last = ring.count;
+	T_CHECK(rm_marks_expire(&ring, 10.0f + RM_MARK_LIFE - 0.5f) == last);
+	T_CHECK(rm_marks_expire(&ring, 10.0f + RM_MARK_LIFE) == 0);
+}
+
 TEST(rm_marks_oldest_fade_first)
 {
 	int i;
@@ -313,7 +560,8 @@ TEST(rm_marks_oldest_fade_first)
 	/* a full ring, all made in the same second: the rank alone fades */
 	rm_marks_clear(&ring);
 	t_fill(RM_MARK_MAX, 10.0f, 0.0f);
-	T_CHECK(rm_marks_fade(&ring, 0, 10.0f) > 0.0f && rm_marks_fade(&ring, 0, 10.0f) < 0.05f);
+	T_CHECK(rm_marks_fade(&ring, RM_MARK_PARTS - 1, 10.0f) == 0.0f);   /* what the next mark can replace */
+	T_CHECK(rm_marks_fade(&ring, RM_MARK_PARTS, 10.0f) > 0.0f && rm_marks_fade(&ring, RM_MARK_PARTS, 10.0f) < 0.05f);
 
 	for (i = 0; i < RM_MARK_MAX; i++)
 	{
@@ -361,14 +609,14 @@ TEST(rm_marks_emit_a_frame)
 	T_CHECK(rm_marks_emit(&ring, 0.0f, NULL, verts, RM_MARK_MAX * RM_MARK_VERTS) == 0);
 	t_fill(RM_MARK_MAX, 10.0f, 0.0f);
 	n = rm_marks_emit(&ring, 10.0f, NULL, verts, RM_MARK_MAX * RM_MARK_VERTS);
-	T_REQUIRE(n == RM_MARK_MAX * 3);
+	T_REQUIRE(n == (RM_MARK_MAX - RM_MARK_PARTS) * 3);   /* the oldest show nothing: the next mark can take their place */
 
 	/* the oldest first, each vertex with its mark's share */
-	for (i = 0; i < RM_MARK_MAX; i++)
+	for (i = 0; i < RM_MARK_MAX - RM_MARK_PARTS; i++)
 	{
-		T_CHECK(verts[i * 3].pos[0] == ring.m[(ring.first + i) % RM_MARK_MAX].xyz[0][0]);
+		T_CHECK(verts[i * 3].pos[0] == ring.m[(ring.first + RM_MARK_PARTS + i) % RM_MARK_MAX].xyz[0][0]);
 		T_CHECK(verts[i * 3].view[0] == 0.0f && verts[i * 3].view[1] == 0.0f && verts[i * 3].view[2] == 1.0f);
-		T_CHECK(verts[i * 3 + 2].fade == rm_marks_fade(&ring, i, 10.0f));
+		T_CHECK(verts[i * 3 + 2].fade == rm_marks_fade(&ring, RM_MARK_PARTS + i, 10.0f));
 	}
 
 	/* no room for a mark: it and the later ones are left out, none is cut */
@@ -627,9 +875,9 @@ TEST(rm_marks_emit_light_view_glow)
 		memset(&m, 0, sizeof(m));
 		m.time = 10.0f;
 		m.kind = h.kind;
-		T_REQUIRE(rm_mark_clip(&h, angle, &floor_face[0][0], 3, 4, up, &m) > 0);
+		T_REQUIRE(rm_mark_clip(&h, angle, &floor_face[0][0], 3, 4, up, &m, 1) > 0);
 		rm_marks_clear(&ring);
-		T_REQUIRE(rm_marks_add(&ring, &m));
+		T_REQUIRE(rm_marks_add(&ring, &m, 1));
 		rm_mark_basis(h.normal, angle, right, upv);
 		T_REQUIRE(rm_marks_emit(&ring, 10.0f + RM_MARK_GLOW / 4.0f, eye, verts, RM_MARK_VERTS) == m.nv);
 		/* the light of the map along the mark's axes, whatever its turn */
