@@ -32,7 +32,13 @@
 #define ROUND_FIT 4             /* passes that move the file's points out before the first cut */
 #define ROUND_STEP 0.8f         /* of each pass: under 1, so a point of three neighbours settles too */
 
-/* what is being cut: keep has a flag for each side of each triangle, side k from corner k to the next */
+/*
+ * What is being cut. keep says of each side of each triangle, side k from
+ * corner k to the next, that it is not cut: ROUND_HARD, or ROUND_EDGE where
+ * a round part ends
+ */
+enum { ROUND_CUT = 0, ROUND_HARD, ROUND_EDGE };
+
 typedef struct
 {
 	long nv, nt;
@@ -129,30 +135,25 @@ round_edge_cmp(const void *a, const void *b)
 	return (e->at < f->at) ? -1 : (e->at > f->at);
 }
 
-/* the sides of the triangles by their two points, in one order for one mesh; without the kept ones when cut */
+/* the nt * 3 sides of the triangles by their two points, in one order for one mesh */
 static round_edge_t *
-round_edges(const round_mesh_t *m, int cut, long *n)
+round_edges(const round_mesh_t *m)
 {
 	round_edge_t *e = malloc((size_t)m->nt * 3 * sizeof(*e));
 	long i;
-
-	*n = 0;
 
 	for (i = 0; e && (i < m->nt * 3); i++)
 	{
 		const unsigned short a = m->pt[m->idx[i]], b = m->pt[m->idx[i - i % 3 + (i + 1) % 3]];
 
-		if (!cut || !m->keep[i])
-		{
-			e[*n].lo = (a < b) ? a : b;
-			e[*n].hi = (a < b) ? b : a;
-			e[(*n)++].at = i;
-		}
+		e[i].lo = (a < b) ? a : b;
+		e[i].hi = (a < b) ? b : a;
+		e[i].at = i;
 	}
 
 	if (e)
 	{
-		qsort(e, (size_t)*n, sizeof(*e), round_edge_cmp);
+		qsort(e, (size_t)m->nt * 3, sizeof(*e), round_edge_cmp);
 	}
 
 	return e;
@@ -169,12 +170,12 @@ round_normal(const float *pos, const unsigned short *tri, float *n)
 	n[2] = u[0] * v[1] - u[1] * v[0];
 }
 
-/* the sides that are cut (keep 0): 0 when there is none, or no memory */
+/* which sides are cut and which are kept, and why: 0 when none is cut, or no memory */
 static int
 round_keep(const md5_model_t *model, const float *pos, round_mesh_t *m)
 {
 	unsigned char *part = malloc((size_t)m->nv);
-	round_edge_t *e = round_edges(m, 0, &(long){ 0 });
+	round_edge_t *e = round_edges(m);
 	long n = m->nt * 3, i, j, v = 0, cut = 0;
 	int k, w, x;
 
@@ -208,7 +209,7 @@ round_keep(const md5_model_t *model, const float *pos, round_mesh_t *m)
 		}
 	}
 
-	memset(m->keep, 1, (size_t)n);
+	memset(m->keep, ROUND_HARD, (size_t)n);
 
 	for (i = 0; part && e && (i < n); i = j)
 	{
@@ -222,9 +223,14 @@ round_keep(const md5_model_t *model, const float *pos, round_mesh_t *m)
 		s = m->idx + e[i].at - e[i].at % 3;
 		t = m->idx + e[i + (j - i == 2)].at - e[i + (j - i == 2)].at % 3;
 
-		if ((j - i != 2) || (e[i].lo == e[i].hi) || !part[s[0]] || !part[s[1]] || !part[s[2]] || !part[t[0]] ||
-			!part[t[1]] || !part[t[2]])
+		if ((j - i != 2) || (e[i].lo == e[i].hi))
 		{
+			continue;
+		}
+
+		if (!part[s[0]] || !part[s[1]] || !part[s[2]] || !part[t[0]] || !part[t[1]] || !part[t[2]])
+		{
+			m->keep[e[i].at] = m->keep[e[i + 1].at] = ROUND_EDGE;
 			continue;
 		}
 
@@ -235,7 +241,7 @@ round_keep(const md5_model_t *model, const float *pos, round_mesh_t *m)
 
 		if ((len > 0.0f) && (d > RM_MD5_ROUND_HARD * len))
 		{
-			m->keep[e[i].at] = m->keep[e[i + 1].at] = 0;
+			m->keep[e[i].at] = m->keep[e[i + 1].at] = ROUND_CUT;
 			cut++;
 		}
 	}
@@ -270,28 +276,41 @@ round_tri(round_mesh_t *o, long a, long b, long c, int keep)
 	o->keep[3 * o->nt++ + 2] = (unsigned char)keep;   /* only the side from c to a can be a whole side of m */
 }
 
-/* one cut of m into o, and what a frame does for it into lv; 0, with o freed, when it does not fit or memory ends */
+/*
+ * One cut of m into o, and what a frame does for it into lv; 0, with o
+ * freed, when it does not fit or memory ends. At the first cut (fit) the
+ * points where a round part ends are listed behind those that move: a
+ * frame moves them out with the others before the cut, so that the part
+ * is round up to its end, and puts them back where the file has them.
+ */
 static int
-round_level(const round_mesh_t *m, round_mesh_t *o, rm_md5_round_level_t *lv, long vcap, long icap)
+round_level(const round_mesh_t *m, round_mesh_t *o, rm_md5_round_level_t *lv, long vcap, long icap, int fit)
 {
-	long n, i, k, ok = 0;
-	round_edge_t *e = round_edges(m, 1, &n);
-	long *mid = malloc((size_t)m->nt * 3 * sizeof(*mid)), *slot = calloc((size_t)m->nv, sizeof(*slot));
+	const long n = m->nt * 3;
+	long i, j, k, cuts = 0, ok = 0;
+	round_edge_t *e = round_edges(m);
+	long *mid = malloc((size_t)n * sizeof(*mid)), *deg = calloc((size_t)m->nv, 2 * sizeof(*deg));
 	unsigned char *fixed = calloc((size_t)m->nv, 1);
 
 	memset(lv, 0, sizeof(*lv));
+	memset(o, 0, sizeof(*o));
 	lv->nin = m->nv;
 
-	if (!round_mesh_alloc(o, m->nv + n, m->nt + n) || !e || !mid || !slot || !fixed || (n < 2) || (n % 2) ||
-		(3 * (m->nt + n) > icap))
+	for (i = 0; i < n; i++)
+	{
+		cuts += m->keep[i] == ROUND_CUT;
+	}
+
+	if (!e || !mid || !deg || !fixed || (cuts < 2) || (3 * (m->nt + cuts) > icap) || !round_mesh_alloc(o, m->nv + cuts,
+			m->nt + cuts))
 	{
 		goto done;
 	}
 
-	lv->mid = malloc((size_t)n * sizeof(lv->mid[0]));
+	lv->mid = malloc((size_t)cuts * sizeof(lv->mid[0]));
 	lv->at = malloc((size_t)m->nv * sizeof(lv->at[0]));
 	lv->first = malloc((size_t)(m->nv + 1) * sizeof(lv->first[0]));
-	lv->nb = malloc((size_t)n * sizeof(lv->nb[0]));
+	lv->nb = malloc((size_t)n * 2 * sizeof(lv->nb[0]));
 	lv->copy = malloc((size_t)m->nv * sizeof(lv->copy[0]));
 
 	if (!lv->mid || !lv->at || !lv->first || !lv->nb || !lv->copy)
@@ -303,29 +322,35 @@ round_level(const round_mesh_t *m, round_mesh_t *o, rm_md5_round_level_t *lv, lo
 	memcpy(o->same, m->same, (size_t)m->nv * sizeof(o->same[0]));
 	memcpy(o->uv, m->uv, (size_t)m->nv * sizeof(o->uv[0]));
 	o->nv = m->nv;
-	o->nt = 0;
 
-	/* a point at the end of a kept side stays where it is */
-	for (i = 0; i < m->nt * 3; i++)
+	/*
+	 * Each cut side is the side of two triangles: one new vertex, or two at
+	 * one place where the texture has a seam. A point at the end of a kept
+	 * side stays where it is.
+	 */
+	for (i = 0; i < n; i = j)
 	{
-		mid[i] = -1;
-
-		if (m->keep[i])
-		{
-			fixed[m->pt[m->idx[i]]] = fixed[m->pt[m->idx[i - i % 3 + (i + 1) % 3]]] = 1;
-		}
-	}
-
-	/* each cut side is the side of two triangles: one new vertex, or two at one place where the texture has a seam */
-	for (i = 0; i < n; i += 2)
-	{
-		const long s = e[i].at, t = e[i + 1].at;
+		const long s = e[i].at, t = e[(i + 1 < n) ? i + 1 : i].at;
 		const unsigned short s0 = m->idx[s], s1 = m->idx[s - s % 3 + (s + 1) % 3];
 		const unsigned short t0 = m->idx[t], t1 = m->idx[t - t % 3 + (t + 1) % 3];
 		const int same = ((s0 == t0) && (s1 == t1)) || ((s0 == t1) && (s1 == t0));
 
-		if ((e[i].lo != e[i + 1].lo) || (e[i].hi != e[i + 1].hi) || ((i + 2 < n) && (e[i + 2].lo == e[i].lo) &&
-			(e[i + 2].hi == e[i].hi)) || (o->nv + 1 + !same > vcap))
+		for (j = i; (j < n) && (e[j].lo == e[i].lo) && (e[j].hi == e[i].hi); j++)
+		{
+			mid[e[j].at] = -1;
+			fixed[e[i].lo] |= m->keep[e[j].at];
+			fixed[e[i].hi] |= m->keep[e[j].at];
+		}
+
+		deg[2 * e[i].lo]++;
+		deg[2 * e[i].hi]++;
+
+		if (m->keep[s] != ROUND_CUT)
+		{
+			continue;
+		}
+
+		if ((j - i != 2) || (m->keep[t] != ROUND_CUT) || (o->nv + 1 + !same > vcap))
 		{
 			goto done;
 		}
@@ -343,48 +368,55 @@ round_level(const round_mesh_t *m, round_mesh_t *o, rm_md5_round_level_t *lv, lo
 			q[3] = m->pt[m->idx[t - t % 3 + (t + 2) % 3]];
 		}
 
-		slot[e[i].lo]++;
-		slot[e[i].hi]++;
+		deg[2 * e[i].lo + 1]++;
+		deg[2 * e[i].hi + 1]++;
 	}
 
-	/* the points that move: no kept side, and three neighbours or more */
-	for (i = 0; i < m->nv; i++)
+	/* the points that move have no kept side and three neighbours or more; then those where a round part ends */
+	for (k = 0; k < (fit ? 2 : 1); k++)
 	{
-		const long deg = slot[i];
-
-		slot[i] = -1;
-
-		if (!fixed[i] && (deg >= 3))
+		for (i = 0; i < m->nv; i++)
 		{
-			slot[i] = lv->nfree;
-			lv->at[lv->nfree] = (unsigned short)i;
-			lv->first[lv->nfree++] = deg;
+			if ((deg[2 * i] >= 3) && (k ? ((fixed[i] == ROUND_EDGE) && deg[2 * i + 1]) : !fixed[i]))
+			{
+				lv->at[lv->nfit] = (unsigned short)i;
+				lv->first[lv->nfit++] = deg[2 * i];
+				deg[2 * i + 1] = -lv->nfit;   /* its place in the list, and below zero */
+			}
 		}
+
+		lv->nfree = k ? lv->nfree : lv->nfit;
 	}
 
-	for (i = 0, k = 0; i <= lv->nfree; i++)
+	for (i = 0, k = 0; i <= lv->nfit; i++)
 	{
-		const long deg = (i < lv->nfree) ? lv->first[i] : 0;
+		const long d = (i < lv->nfit) ? lv->first[i] : 0;
 
 		lv->first[i] = k;
-		k += deg;
+		k += d;
 	}
 
-	for (i = 0; i < n; i += 2)
+	for (i = 0; i < n; i = j)
 	{
-		if (slot[e[i].lo] >= 0)
+		const long lo = -deg[2 * e[i].lo + 1] - 1, hi = -deg[2 * e[i].hi + 1] - 1;
+
+		for (j = i; (j < n) && (e[j].lo == e[i].lo) && (e[j].hi == e[i].hi); j++)
 		{
-			lv->nb[lv->first[slot[e[i].lo]]++] = e[i].hi;
 		}
 
-		if (slot[e[i].hi] >= 0)
+		if (lo >= 0)
 		{
-			lv->nb[lv->first[slot[e[i].hi]]++] = e[i].lo;
+			lv->nb[lv->first[lo]++] = e[i].hi;
+		}
+
+		if (hi >= 0)
+		{
+			lv->nb[lv->first[hi]++] = e[i].lo;
 		}
 	}
 
 	/* each first is now the next one's start: back by one */
-	for (i = lv->nfree; i > 0; i--)
+	for (i = lv->nfit; i > 0; i--)
 	{
 		lv->first[i] = lv->first[i - 1];
 	}
@@ -393,7 +425,7 @@ round_level(const round_mesh_t *m, round_mesh_t *o, rm_md5_round_level_t *lv, lo
 
 	for (i = 0; i < m->nv; i++)
 	{
-		if ((m->pt[i] != i) && (slot[m->pt[i]] >= 0))
+		if ((m->pt[i] != i) && (deg[2 * m->pt[i] + 1] < 0) && (-deg[2 * m->pt[i] + 1] <= lv->nfree))
 		{
 			lv->copy[lv->ncopy][0] = (unsigned short)i;
 			lv->copy[lv->ncopy++][1] = m->pt[i];
@@ -406,27 +438,27 @@ round_level(const round_mesh_t *m, round_mesh_t *o, rm_md5_round_level_t *lv, lo
 		const unsigned short *v = m->idx + 3 * i;
 		const long *c = mid + 3 * i;
 		const unsigned char *kp = m->keep + 3 * i;
-		const int cuts = (c[0] >= 0) + (c[1] >= 0) + (c[2] >= 0);
+		const int cut = (c[0] >= 0) + (c[1] >= 0) + (c[2] >= 0);
 
-		/* r: the corner before the one uncut side, or after the one cut side */
-		for (k = 0; (k < 2) && !(((cuts == 2) && (c[(k + 2) % 3] < 0)) || ((cuts == 1) && (c[k] >= 0))); k++)
+		/* k: the corner after the one uncut side, or before the one cut side */
+		for (k = 0; (k < 2) && !(((cut == 2) && (c[(k + 2) % 3] < 0)) || ((cut == 1) && (c[k] >= 0))); k++)
 		{
 		}
 
-		if (cuts == 3)
+		if (cut == 3)
 		{
 			round_tri(o, v[0], c[0], c[2], 0);
 			round_tri(o, c[0], v[1], c[1], 0);
 			round_tri(o, c[2], c[1], v[2], 0);
 			round_tri(o, c[0], c[1], c[2], 0);
 		}
-		else if (cuts == 2)
+		else if (cut == 2)
 		{
 			round_tri(o, c[k], v[(k + 1) % 3], c[(k + 1) % 3], 0);
 			round_tri(o, v[k], c[k], c[(k + 1) % 3], 0);
 			round_tri(o, v[k], c[(k + 1) % 3], v[(k + 2) % 3], kp[(k + 2) % 3]);
 		}
-		else if (cuts == 1)
+		else if (cut == 1)
 		{
 			round_tri(o, v[k], c[k], v[(k + 2) % 3], kp[(k + 2) % 3]);
 			round_tri(o, c[k], v[(k + 1) % 3], v[(k + 2) % 3], 0);
@@ -446,7 +478,7 @@ round_level(const round_mesh_t *m, round_mesh_t *o, rm_md5_round_level_t *lv, lo
 done:
 	free(e);
 	free(mid);
-	free(slot);
+	free(deg);
 	free(fixed);
 
 	if (!ok)
@@ -501,7 +533,7 @@ rm_md5_round(const md5_model_t *model, const float *pos, const unsigned short *i
 
 	for (i = 0; ok && (i < RM_MD5_ROUND_LEVELS); i++)
 	{
-		ok = round_level(&m, &o, &r->level[i], (vcap < 65535) ? vcap : 65535, icap);
+		ok = round_level(&m, &o, &r->level[i], (vcap < 65535) ? vcap : 65535, icap, i == 0);
 		round_mesh_free(&m);
 		m = o;
 	}
@@ -568,7 +600,7 @@ rm_md5_round_frame(const rm_md5_round_t *r, const float *in, float *out, float *
 	/* out from the file's place by what the cut would take: after a few passes the cut brings each point back */
 	for (l = 0; l < ROUND_FIT; l++)
 	{
-		for (k = 0; k < lv->nfree; k++)
+		for (k = 0; k < lv->nfit; k++)
 		{
 			round_point(lv, k, out, tmp + 3 * k, &own);
 
@@ -578,7 +610,7 @@ rm_md5_round_frame(const rm_md5_round_t *r, const float *in, float *out, float *
 			}
 		}
 
-		for (k = 0; k < lv->nfree; k++)
+		for (k = 0; k < lv->nfit; k++)
 		{
 			memcpy(out + 3 * lv->at[k], tmp + 3 * k, 3 * sizeof(float));
 		}
@@ -607,6 +639,12 @@ rm_md5_round_frame(const rm_md5_round_t *r, const float *in, float *out, float *
 		for (k = 0; k < lv->nfree; k++)
 		{
 			memcpy(out + 3 * lv->at[k], tmp + 3 * k, 3 * sizeof(float));
+		}
+
+		/* where a round part ends, the file's place again */
+		for (k = lv->nfree; k < lv->nfit; k++)
+		{
+			memcpy(out + 3 * lv->at[k], in + 3 * lv->at[k], 3 * sizeof(float));
 		}
 
 		for (k = 0; k < lv->ncopy; k++)

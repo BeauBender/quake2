@@ -284,7 +284,9 @@ void rm_md5_normal_lerp(const float *n, const float *on, float backlerp, float *
  * texture opens; a new vertex has the texture coordinate halfway between
  * its edge's ends. Before the first cut the file's points are moved out,
  * so that the cut brings them back to where the file has them: a round
- * part does not shrink.
+ * part does not shrink. The points where a round part ends are moved out
+ * with them and put back exactly, so the part is round up to its end and
+ * meets there what it met.
  */
 #define RM_MD5_ROUND_LEVELS 2
 #define RM_MD5_ROUND_HARD 0.5f          /* the cosine of the hard angle, 60 degrees */
@@ -300,9 +302,9 @@ typedef struct
 {
 	long nin, nout;             /* the vertices before the cut and after it */
 	unsigned short (*mid)[4];   /* of each new one: its edge's two ends and the two points across */
-	long nfree;                 /* the points that move, */
-	unsigned short *at;         /* their first vertices, */
-	long *first;                /* and where each one's neighbours start in nb, nfree + 1 entries */
+	long nfree, nfit;           /* the points that move, and with those that a frame moves out and puts back */
+	unsigned short *at;         /* their first vertices, nfit, */
+	long *first;                /* and where each one's neighbours start in nb, nfit + 1 entries */
 	unsigned short *nb;
 	long ncopy;
 	unsigned short (*copy)[2];  /* a further vertex of a point that moves, and the point's first */
