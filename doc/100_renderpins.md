@@ -967,9 +967,10 @@ one (TASK354). A window as large as the case's size passes both; only
 `game_mode=1` refuses that.
 
 The `preset-5k-*` cases (9, TASK354 and TASK374, `docs/runbook/TASK374.md`)
-time the looks that the three graphics presets have on an M6 (`performance`,
-`balanced` and, for Quality, `enhanced-1`), the stock look with nothing on,
-Enhanced at 3/4 (`quality`, which was Quality until FIX536) and Ray traced at
+time two of the looks that the graphics presets have on an M6 (`performance` and,
+for Quality, `enhanced-1`), the stock look with nothing on, Enhanced at 1/2
+(`balanced`, which was Balanced until TASK434) and at 3/4 (`quality`, which was Quality
+until FIX536), and Ray traced at
 1/2, 2/3, 3/4 and full size, at 5120x2880 with Game Mode on. One command runs
 them all and prints a table of the frame rates, the frames presented a second,
 the size drawn and the GPU's clock:

@@ -1910,8 +1910,7 @@ GfxMask(void)
 static const char *
 GfxWant(int p, int i, int avail)
 {
-	return VidRules_GfxValue(VidRules_GfxFit(p, VidRules_GfxSpeed(Str("r_gpu")), VidRules_GfxTraced(Str("r_gpu")),
-			viddef.width, viddef.height, avail, GfxMask()), i, GfxMask(), 0);
+	return VidRules_GfxValue(VidRules_GfxFit(p, Str("r_gpu"), 0, viddef.width, viddef.height, avail, GfxMask()), i, GfxMask(), 0);
 }
 
 /* TASK354: the cvars of the presets' table, set by the test, not written by the menu */
@@ -2094,7 +2093,7 @@ test_graphics_speed(void)
 	CHECK(!strcmp(cbuf_last, "optimize speed\n") && speed_from_menu == 1, "it queued %s", cbuf_last);
 
 	/* its end: the page again, on the item; the preset offers the new look, and only a pick writes it */
-	SetCv(VIDGFX_SPEED_CVAR, "1.010000 v2 10 Apple M9");
+	SetCv(VIDGFX_SPEED_CVAR, "1.010000 v3 10 Apple M9");
 	memset(writes, 0, sizeof(writes));
 	M_Menu_GfxSpeed_f();
 	page = menu;
@@ -2135,8 +2134,8 @@ test_graphics_speed(void)
 	/* another device's, no number, or an older build's, worked out by another table (FIX536): the guess */
 	for (int i = 0; i < 5; i++)
 	{
-		static const char *const bad[] = { "1.0100 v2 10 Apple M8", "nan v2 10 Apple M9", "9999 v2 10 Apple M9",
-			"v2 10 Apple M9", "1.0100 10 Apple M9" };
+		static const char *const bad[] = { "1.0100 v3 10 Apple M8", "nan v3 10 Apple M9", "9999 v3 10 Apple M9",
+			"v3 10 Apple M9", "1.0100 10 Apple M9" };
 
 		SetCv(VIDGFX_SPEED_CVAR, bad[i]);
 		Open("metal", "15");
@@ -2161,7 +2160,7 @@ test_graphics_speed(void)
 	viddef.height = 1080;
 	for (int i = 0; i < 2; i++)
 	{
-		SetCv(VIDGFX_SPEED_CVAR, i ? "0.656000 v2 7 Apple M1 Max" : "");
+		SetCv(VIDGFX_SPEED_CVAR, i ? "0.656000 v3 7 Apple M1 Max" : "");
 		SetCv(VIDGFX_SAVED_CVAR, "");
 		Open("metal", "15");
 		GfxChoose(VIDGFX_QUALITY);
@@ -2171,14 +2170,14 @@ test_graphics_speed(void)
 			Str("r_metalfx_scale"));
 	}
 	/* TASK404: an iPhone 15 Pro Max, whose display shows HDR: Quality is Stock with HDR on, by the table and by a speed that
-	   was measured while the phone was cool, which counts for what it has warm */
+	   was measured while the phone was cool, which the item shows and which makes no look faster (TASK434) */
 	viddef.width = 2442;
 	viddef.height = 1230;
 	SetCv("r_gpu", "9 Apple A17 Pro GPU");
 	SetCv("r_hdr_headroom", "4");
 	for (int i = 0; i < 2; i++)
 	{
-		SetCv(VIDGFX_SPEED_CVAR, i ? "0.185000 v2 9 Apple A17 Pro GPU" : "");
+		SetCv(VIDGFX_SPEED_CVAR, i ? "0.185000 v3 9 Apple A17 Pro GPU" : "");
 		SetCv(VIDGFX_SAVED_CVAR, "");
 		SetCv("r_hdr", "0");
 		Open("metal", "15");
@@ -2188,7 +2187,7 @@ test_graphics_speed(void)
 			!strcmp(Str("r_hdr"), "1"), "A17 Pro, speed \"%s\": %s, sun %s, at %s, HDR %s", Str(VIDGFX_SPEED_CVAR),
 			Str("r_presentation"), Str("r_rt_sun"), Str("r_metalfx_scale"), Str("r_hdr"));
 		page = GfxPage();
-		CHECK(!strncmp(GfxItem(page, "measure speed")->statusbar, i ? "0.10 of an M6; " : "speed known; ", i ? 15 : 13), "%s",
+		CHECK(!strncmp(GfxItem(page, "measure speed")->statusbar, i ? "0.19 of an M6; " : "speed known; ", i ? 15 : 13), "%s",
 			GfxItem(page, "measure speed")->statusbar);
 	}
 	SetCv("r_hdr_headroom", "-1");
@@ -2215,7 +2214,7 @@ test_graphics_speed(void)
 	/* every line that a preset can have, on every device, fits the screen */
 	for (int n = 0; n < 32 * 2 * 3 * VIDGFX_COUNT * 2; n++)
 	{
-		static const char *const speeds[] = { "", "0.6000 v2 10 Apple M9", "2.0000 v2 10 Apple M9" };
+		static const char *const speeds[] = { "", "0.6000 v3 10 Apple M9", "2.0000 v3 10 Apple M9" };
 		char modes[8];
 
 		snprintf(modes, sizeof(modes), "%d", (n % 32) | VIDMFX_OFF);
