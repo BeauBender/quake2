@@ -47,6 +47,7 @@
 #define R_BeginImageRegistration t_rm_BeginImageRegistration
 #define RM_MD5_Map t_rm_MD5_Map
 #define rmb_keep_drop t_rm_keep_drop
+#define RM_Marks_NewMap t_rm_Marks_NewMap
 #define ri t_rm_ri
 
 #include "../../src/client/refresh/metal/rm_model.c"
@@ -115,6 +116,7 @@ R_FindImage(const char *name, imagetype_t type)
 void R_BeginImageRegistration(void) {}
 void RM_MD5_Map(void) {}
 void rmb_keep_drop(void) {}
+void RM_Marks_NewMap(void) {}
 
 void R_FreeUnusedImages(void) {}
 qboolean R_ImageHasFreeSpace(void) { return false; }
