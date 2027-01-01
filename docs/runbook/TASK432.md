@@ -12,20 +12,33 @@ default.
   tile: the colour's change, two slopes and the height. The bytes of the first
   three have a mean of exactly 128, so the smaller mips go to "no change". They
   take about 25 ms, once, at the first view with `r_detail 1`.
-- A third picture, 512x1024, is the wall's own and made when the texture loads,
-  whatever `r_detail` is (about 55 ms and 2.7 MB for this one wall). It says
-  where the wall is rust, by the colour of its own picture with a frayed border,
-  and has the slopes of that border, of the rivets and of the seam, and what the
-  colour is multiplied by there.
+- Two more pictures are the wall's own and made when its texture loads, whatever
+  `r_detail` is: its picture without rivets and seams (128x256), and how rusty
+  each place is, by that picture's colour with a frayed border (512x1024).
 - The rivets are a table in `rm_detail.c`, beside the texture's row: their
-  middles in the wall's texels. The first version read all shapes from the light
-  and dark of the wall's picture (Sobel). They were so low that the pits and the
-  crust on top of them hid the painted rivets; the paint is two texels, and no
-  slope read from it is a round head. So a wall that is added needs its row: its
-  size, and its rivets if it has any.
+  middles in the wall's texels. The shader draws them, and the seams, near the
+  eye; far away the wall's own painted ones come back. A wall that is added needs
+  its row: its size, its rivets, and a place without any.
 - The same picture, read about five times larger, makes the detail stronger and
   weaker from place to place, so that its repeat each 64 units shows less.
 - A detail texel smaller than a pixel fades, and is gone at a quarter of a pixel.
+
+## Each panel its own
+
+A panel is one repeat of the wall's picture, and its edges are its seams. Its
+number is a hash of which repeat it is, the face's direction and, on a wall along
+an axis, where that stands. From it come:
+
+- which part of the plain picture it shows, and whether mirrored;
+- its share of rust, from nearly clean to mostly rust;
+- how light and how warm it is, and slow changes over it;
+- streaks down from the upper seam and from some rivets, a dent, a deep scratch;
+- for each rivet its height, size, lean and place, and whether it is rusted over,
+  worn bright or gone.
+
+The part of the picture, the share of rust, the lightness and the streaks do not
+fade with distance: they break the repeat of a long wall. The rest fades with the
+size of a texel on the screen.
 
 ## Where the light comes from
 
@@ -47,7 +60,7 @@ The raster of the G-buffer does the work, in pipelines of its own
 ## The shine (TASK430, first trial)
 
 `r_detail_shine` makes the bare metal of the same wall shine. How polished a
-place is comes from the third picture (rust or metal) and the plate's stains.
+place is comes from its rust and the plate's stains.
 
 - *Enhanced*: a highlight for the lightmap's light, from the side it is taken to
   come from, and one for each moving light. The view moves them.

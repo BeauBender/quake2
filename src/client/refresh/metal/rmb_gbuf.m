@@ -52,7 +52,7 @@
 
 _Static_assert(sizeof(rm_gb_avx_t) == 32, "rm_gbuf.metal's rm_gb_avx, 32 bytes");
 _Static_assert(sizeof(rm_gb_uniforms_t) == 208, "rm_gbuf.metal's rm_uniforms_mv, 208 bytes");
-_Static_assert(sizeof(rm_detail_t) == 36, "rm_gbuf.metal's rm_detail, 36 bytes");
+_Static_assert(sizeof(rm_detail_t) == 328, "rm_gbuf.metal's rm_detail, 328 bytes");
 _Static_assert(sizeof(rm_gb_resolve_t) == 16, "rm_uniforms_resolve's 16 bytes (rm_gbuf.metal, rm_rtshadow.metal)");
 
 /* rmb_device.m */
@@ -88,7 +88,7 @@ static id<MTLRenderPipelineState> gbs_pipes[RM_PIPE_3D_COUNT];  /* the raster's 
 static int surf_pipes_state;   /* as pipes_state, made at the first view with the attachment */
 static id<MTLRenderPipelineState> gbd_pipes[2];  /* TASK432: the lightmapped walls' with r_detail, without and with that attachment */
 static int detail_pipes_state;   /* as pipes_state, made at the first view with r_detail */
-static int detail_tex, detail_plate, detail_pack, detail_shapes, detail_bound, view_detail;
+static int detail_tex, detail_plate, detail_pack, detail_shapes, detail_plain, detail_bound, view_detail;
 static rm_detail_t detail_wall;
 static float detail_shine;     /* TASK430: r_detail_shine, for the trace */
 static rm_plights_t detail_lights;
@@ -1310,7 +1310,7 @@ rmb_gbuf_set_detail(int picture, int plate, int pack, float shine)
 	detail_pack = pack;
 	memset(&detail_wall, 0, sizeof(detail_wall));
 	detail_wall.pack = pack;
-	detail_shapes = 0;
+	detail_shapes = detail_plain = 0;
 }
 
 void
@@ -1320,10 +1320,11 @@ rmb_gbuf_set_detail_lights(const rm_plights_t *l)
 }
 
 void
-rmb_gbuf_set_detail_wall(const rm_detail_t *d, int shapes)
+rmb_gbuf_set_detail_wall(const rm_detail_t *d, int shapes, int plain)
 {
 	detail_wall = *d;
 	detail_shapes = shapes;
+	detail_plain = plain;
 }
 
 float
@@ -1418,8 +1419,9 @@ rmb_gbuf_bind_world(id<MTLRenderCommandEncoder> enc, int dynamic, unsigned nv)
 		id<MTLTexture> dt = rmb_texture_for_draw(detail_tex);
 		id<MTLTexture> pt = rmb_texture_for_draw(detail_plate);
 		id<MTLTexture> st = detail_shapes ? rmb_texture_for_draw(detail_shapes) : dt;
+		id<MTLTexture> wt = detail_plain ? rmb_texture_for_draw(detail_plain) : dt;
 
-		if (!dt || !st || !pt)
+		if (!dt || !st || !pt || !wt)
 		{
 			return 0;
 		}
@@ -1430,6 +1432,7 @@ rmb_gbuf_bind_world(id<MTLRenderCommandEncoder> enc, int dynamic, unsigned nv)
 		[enc setFragmentTexture:dt atIndex:2];
 		[enc setFragmentTexture:st atIndex:3];
 		[enc setFragmentTexture:pt atIndex:4];
+		[enc setFragmentTexture:wt atIndex:5];
 	}
 
 	/*

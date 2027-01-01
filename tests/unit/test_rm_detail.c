@@ -133,60 +133,111 @@ TEST(rm_detail_picture_tiles_without_a_seam)
 	t_tiles(RM_DETAIL_METAL);
 }
 
-TEST(rm_detail_shapes_keep_the_rivets_the_seams_and_the_rust)
+TEST(rm_detail_wall_has_its_rust_and_no_rivets_or_seams)
 {
 	static unsigned char in[64 * 128 * 4];
-	unsigned char *out;
+	rm_detail_wall_t o;
+	rm_detail_t d;
 	const char *name = "textures/e1u1/metal2_1.wal";
 	long sum[2] = { 0, 0 };
-	int x, y, w = 0, h = 0;
+	int x, y, k, i;
 
-	/* bare grey metal, and a square of rust in it */
+	memset(&d, 0, sizeof(d));
+	rm_detail_plate(name, &d);
+	T_CHECK((d.size[0] == 64.0f) && (d.size[1] == 128.0f) && (d.nrivets > 20) && (d.nrivets <= RM_DETAIL_RIVETS));
+
+	/* grey metal with white seams and black rivets, and a square of rust in it */
 	for (y = 0; y < 128; y++)
 	{
 		for (x = 0; x < 64; x++)
 		{
-			const int rusty = (x >= 24) && (x < 40) && (y >= 50) && (y < 70);
+			const int rusty = (x >= 24) && (x < 40) && (y >= 60) && (y < 80);
 			unsigned char *t = &in[(y * 64 + x) * 4];
+			int grey = ((x < 2) || (x > 61) || (y < 2) || (y > 125)) ? 255 : 70;
 
-			t[0] = 70;
-			t[1] = rusty ? 40 : 70;
-			t[2] = rusty ? 15 : 70;
+			for (i = 0; i < d.nrivets; i++)
+			{
+				if (hypot(x + 0.5 - d.rivets[i][0], y + 0.5 - d.rivets[i][1]) < 1.8)
+				{
+					grey = 0;
+				}
+			}
+
+			t[0] = grey;
+			t[1] = rusty ? 40 : grey;
+			t[2] = rusty ? 15 : grey;
 			t[3] = 255;
 		}
 	}
 
-	out = rm_detail_shapes(name, in, 64, 128, &w, &h);
-	T_REQUIRE(out != NULL);
-	T_EQ_INT(w, 512);
-	T_EQ_INT(h, 1024);
+	T_REQUIRE(rm_detail_wall(name, in, 64, 128, &o));
+	T_EQ_INT(o.pw, 128);
+	T_EQ_INT(o.ph, 256);
+	T_EQ_INT(o.sw, 512);
+	T_EQ_INT(o.sh, 1024);
 
-#define S(u, v, k) out[((int)((v) * 8) * 512 + (int)((u) * 8)) * 4 + (k)]
-	/* the rivet at 5.5, 26.4 is a round head: up towards its middle from each side, brighter than the plate, a dark ring round it */
-	T_CHECK((S(4.5f, 26.4f, 0) > 170) && (S(6.5f, 26.4f, 0) < 86));
-	T_CHECK((S(5.5f, 25.4f, 1) > 170) && (S(5.5f, 27.4f, 1) < 86));
-	T_CHECK((S(5.5f, 26.4f, 3) > 128) && (S(5.5f, 28.2f, 3) < 110));
-	/* the seam at the edge goes down and up again, dark in the middle, with a bright lip */
-	T_CHECK((S(63.6f, 64, 0) < 100) && (S(0.4f, 64, 0) > 156));
-	T_CHECK((S(0, 64, 3) < 110) && (S(1, 64, 3) > 140));
-	/* rust where the colour is, and a step down to it; level between */
-	T_CHECK((S(32, 60, 2) == 128) && (S(15, 60, 2) == 0) && (S(5.5f, 26.4f, 2) == 255));
-	T_CHECK((mtl_detail_rust(0.5f) == 1.0f) && (mtl_detail_rust(0.0f) == 0.0f) && (mtl_detail_rust(1.0f) == 0.0f));
-	T_CHECK((mtl_detail_head(0.5f) == 0.0f) && (mtl_detail_head(1.0f) == 1.0f));
-	T_CHECK((S(32, 60, 0) == 128) && (S(15, 60, 0) == 128) && (S(15, 60, 3) == 128));
+	/* the plain picture is the metal and the rust alone, so any part of it can lie anywhere */
+	for (i = 0; i < o.pw * o.ph; i++)
+	{
+		T_CHECK(abs(o.plain[i * 4] - 70) <= 1);
+	}
+
+	for (k = 0; k < 3; k++)
+	{
+		T_CHECK(fabsf(o.tone[k] - 70.0f / 255.0f) < 0.02f);
+	}
+
+	T_CHECK((o.tone[3] > 0.95f) && (o.tone[3] < 1.05f) && (o.tone[5] < 0.35f));
+
+#define S(u, v, k) o.shapes[((int)((v) * 8) * 512 + (int)((u) * 8)) * 4 + (k)]
+#define RUST(u, v, share) mtl_detail_rust(MTL_DETAIL_FIELD_BACK(S(u, v, 2) / 255.0f), share, 0.08f)
+	/* rust where the colour is, whatever the share of a panel; its border has a slope */
+	T_CHECK((RUST(32, 70, 0.0f) == 1.0f) && (RUST(15, 70, 0.0f) == 0.0f));
+	T_CHECK(mtl_detail_rust(0.5f, -0.3f, 0.08f) > mtl_detail_rust(0.5f, 0.3f, 0.08f));
+	/* where the wall's own picture has its seams and rivets */
+	T_CHECK((S(0.2f, 64, 3) == 255) && (S(30, 0.2f, 3) == 255) && (S(5.5f, 26.4f, 3) == 255) && (S(32, 70, 3) == 0));
+#undef RUST
 #undef S
 
-	for (x = 0; x < w * h; x++)
+	for (x = 0; x < o.sw * o.sh; x++)
 	{
-		sum[0] += out[x * 4] - 128;
-		sum[1] += out[x * 4 + 1] - 128;
+		sum[0] += o.shapes[x * 4] - 128;
+		sum[1] += o.shapes[x * 4 + 1] - 128;
 	}
 
 	/* level on the whole: what goes up comes down */
-	T_CHECK((labs(sum[0]) < (long)w * h / 50) && (labs(sum[1]) < (long)w * h / 50));
-	free(out);
-	T_CHECK(rm_detail_shapes(name, in, 0, 128, &w, &h) == NULL);
-	T_CHECK(rm_detail_shapes("textures/e1u1/metal1_1.wal", in, 64, 128, &w, &h) == NULL);
+	T_CHECK((labs(sum[0]) < (long)o.sw * o.sh / 20) && (labs(sum[1]) < (long)o.sw * o.sh / 20));
+	free(o.plain);
+	free(o.shapes);
+	T_CHECK(!rm_detail_wall(name, in, 0, 128, &o) && !o.plain && !o.shapes);
+	T_CHECK(!rm_detail_wall("textures/e1u1/metal1_1.wal", in, 64, 128, &o) && !o.plain && !o.shapes);
+}
+
+TEST(rm_detail_panels_are_each_their_own)
+{
+	double sum = 0, differ = 0;
+	int u, v;
+
+	for (v = -20; v < 20; v++)
+	{
+		for (u = -20; u < 20; u++)
+		{
+			const unsigned p = mtl_detail_panel(u, v, 8, 0, 0, 512);
+			const float r = mtl_detail_rand(p, 3);
+
+			T_CHECK((r >= 0.0f) && (r <= 1.0f));
+			T_CHECK(p == mtl_detail_panel(u, v, 8, 0, 0, 512));
+			/* beside, below, on the wall across and on the one behind it */
+			T_CHECK((p != mtl_detail_panel(u + 1, v, 8, 0, 0, 512)) && (p != mtl_detail_panel(u, v + 1, 8, 0, 0, 512)));
+			T_CHECK((p != mtl_detail_panel(u, v, -8, 0, 0, 512)) && (p != mtl_detail_panel(u, v, 8, 0, 0, 520)));
+			sum += r;
+			differ += fabs(r - mtl_detail_rand(mtl_detail_panel(u + 1, v, 8, 0, 0, 512), 3));
+		}
+	}
+
+	/* spread over the range, and no kin to the next: two such numbers are a third apart */
+	T_CHECK(fabs(sum / 1600 - 0.5) < 0.04);
+	T_CHECK(fabs(differ / 1600 - 1.0 / 3.0) < 0.04);
 }
 
 TEST(rm_detail_light_ratio_is_one_on_a_flat_place_and_held)
@@ -224,8 +275,6 @@ TEST(rm_detail_fades_and_keeps_to_its_ranges)
 
 	T_CHECK(fabsf(mtl_detail_color(128.0f / 255.0f, 4.0f) - 1.0f) < 1e-6f);
 	T_CHECK(mtl_detail_color(0.0f, 4.0f) == 0.0f);
-	T_CHECK(fabsf(mtl_detail_shape(128.0f / 255.0f, 1.0f) - 1.0f) < 1e-6f);
-	T_CHECK((mtl_detail_shape(0.0f, 0.0f) == 1.0f) && (mtl_detail_shape(1.0f, 9.0f) <= 4.0f + 1e-6f));
 
 	T_CHECK(mtl_detail_slant(0.0f) == 0.0f);
 	T_CHECK(mtl_detail_slant(100.0f) == MTL_DETAIL_SLANT);

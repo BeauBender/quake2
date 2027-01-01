@@ -49,18 +49,36 @@ int rm_detail_picture(int material, unsigned char *rgba);
 
 /*
  * What a listed wall has of its own, from its picture (RGBA, w x h texels,
- * repeated) and its row in the table, MTL_DETAIL_DENSITY texels a unit: the
- * slopes of its rivets, its seams and the border of rust and metal (red and
- * green, as above), where it is metal, rust or a rivet (blue: 0, 128, 255), and what
- * its colour is multiplied by, mtl_detail_shape's byte (alpha). The caller
- * frees it. NULL without memory, or for a wall that is not listed.
+ * repeated) and its row in the table. Two pictures, which the caller frees:
+ *
+ * plain: the wall's picture without its rivets and seams, 2 texels a unit, so
+ * that a panel can have any part of it anywhere, and how rusty it is there
+ * (alpha).
+ *
+ * shapes, MTL_DETAIL_DENSITY texels a unit, which goes with plain: how rusty,
+ * with a frayed border (blue, MTL_DETAIL_FIELD) and that one's slope right
+ * and down (red and green, 128 level); and in alpha, which goes with the
+ * wall's picture itself, where that has its rivets and seams.
+ *
+ * tone: the mean colour of the bare metal, and the rust's over it. 0 without
+ * memory, or for a wall that is not listed.
  */
-unsigned char *rm_detail_shapes(const char *name, const unsigned char *rgba, int w, int h, int *ow, int *oh);
+typedef struct
+{
+	unsigned char *plain, *shapes;
+	int pw, ph, sw, sh;
+	float tone[6];
+} rm_detail_wall_t;
+
+int rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm_detail_wall_t *out);
+
+/* the most rivets of a wall's plate */
+#define RM_DETAIL_RIVETS 32
 
 /* a strength from a cvar: held to 0 to max, 0 for what is no number */
 float rm_detail_strength(float v, float max);
 
-/* rm_gbuf.metal's rm_detail, 36 bytes */
+/* rm_gbuf.metal's rm_detail, 328 bytes */
 typedef struct
 {
 	float color, bump, shape;   /* the strengths */
@@ -69,6 +87,14 @@ typedef struct
 	int pack;                   /* Ray traced: the tilt goes to the trace, no light is changed here */
 	int lit;                    /* the lightmap holds the moving lights already */
 	float shine;                /* TASK430: the strength of the highlights */
+	float size[2];              /* the wall's plate in units */
+	float metal[3];             /* its bare metal's mean colour */
+	float ratio[3];             /* its rust's over that */
+	int nrivets;
+	float rivets[RM_DETAIL_RIVETS][2];
 } rm_detail_t;
+
+/* the plate's size and rivets of a listed wall, by its path; nothing for another */
+void rm_detail_plate(const char *name, rm_detail_t *d);
 
 #endif
