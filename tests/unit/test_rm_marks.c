@@ -1339,11 +1339,11 @@ TEST(rm_marks_a_dent_on_a_wall_with_detail_is_its_plate)
 					for (w = 0; w < sizeof(walls) / sizeof(walls[0]); w++)
 					{
 						const float c = t_frag_plate(tile, x, y, walls[w], metal, light);
-						const float most = (walls[w] > metal * 1.3f) ? walls[w] : metal * 1.3f;
+						const float most = (walls[w] > metal * 1.7f) ? walls[w] : metal * 1.7f;
 
 						lo = (c < lo) ? c : lo;
 						hi = (c > hi) ? c : hi;
-						/* no white patch: the plate or the wall, by the form's 1.5 at the most */
+						/* no white patch: 1.7 times the plate, or the wall, by the form's 1.5 at the most */
 						T_CHECK(c <= most * 1.5f + 1e-6f);
 					}
 

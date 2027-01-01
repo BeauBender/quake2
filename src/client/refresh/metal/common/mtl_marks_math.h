@@ -229,11 +229,12 @@ mtl_mark_dented(float wall, float bare, float a, float form, float solid)
  * light of its bumps and its highlights; a dent that takes its bare metal
  * from the pixel (mtl_mark_bare) keeps all of them and is lost among them.
  * So there the bare metal is the wall's own, one colour for the whole dent
- * (rm_detail's tone for the plate), MTL_MARK_FRESH times it for being fresh,
+ * (rm_detail's tone for the plate), MTL_MARK_FRESH times it for being fresh
+ * (the wall's own clean edges have 1.65, its deep scratches 1.9),
  * with the picture's grit: mark is the picture's grey, MTL_MARK_GREY where
  * no layer of it covers, metal one channel of the plate's colour.
  */
-#define MTL_MARK_FRESH 1.2f
+#define MTL_MARK_FRESH 1.5f
 #define MTL_MARK_GREY (100.0f / 255.0f)
 
 static inline float
