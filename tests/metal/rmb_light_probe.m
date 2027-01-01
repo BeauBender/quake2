@@ -51,7 +51,8 @@
  * what the shipped ones do not.
  *
  * Usage: rmb_light_probe [-counts] <ref_metal.metallib> <the one without
- * skips> <the one that counts>; -counts runs that part alone. Run by tests/check-ref-metal.sh, with mutants of the back ends it must fail. It
+ * skips> [<the one that counts>]; without the third the work is not
+ * counted, and -counts runs that part alone. Run by tests/check-ref-metal.sh, with mutants of the back ends it must fail. It
  * skips, saying so, without a Metal device or ray tracing.
  *
  * =======================================================================
@@ -502,7 +503,7 @@ view_draw(int lit, int stage, unsigned div, int acc, float px[4])
 			ready_check(rmb_rtao_set_stage(stage, stage && fx_rts && (dlight > 0)), stage);
 			refuse = was;
 		}
-		CHECK(rmb_rtao_temporal(acc ? &tv : NULL, SIDE, SIDE) == !!acc);
+		CHECK(rmb_rtao_temporal(acc ? &tv : NULL, (SIDE + div - 1) / div, (SIDE + div - 1) / div) == !!acc);
 	}
 
 	if (fx_sun)
@@ -1240,7 +1241,7 @@ sun_view(char part, float slant, unsigned seq, unsigned long *written, unsigned 
 }
 
 static void
-counts_sun(id<MTLLibrary> with, id<MTLLibrary> counting)
+counts_sun(id<MTLLibrary> counting)
 {
 	static unsigned char out[TILES_SIDE * TILES_SIDE * 8];
 	const unsigned long px = TILES_SIDE * TILES_SIDE;
@@ -1273,7 +1274,6 @@ counts_sun(id<MTLLibrary> with, id<MTLLibrary> counting)
 	CHECK(w[4] == 0);
 
 	/* the sun in reach of the sky, and a view that is told that it is not: a ray would find it */
-	lib = with;
 	what = "the sun's rays";
 	CHECK(reopen(NULL, 2, err, sizeof(err)));
 	[threads removeAllObjects];
@@ -1364,8 +1364,8 @@ counts_threads(void)
 }
 
 #define LIGHTS 48
-#define LIGHTS_READ 9999ull         /* the lights that the 64 pixels read from their cells' lists, of 3072 */
-#define LIGHTS_RAYS 9999ull         /* their shadow rays */
+#define LIGHTS_READ 480ull          /* the lights that the 64 pixels read from their cells' lists, at most: 462 on an M6, of 3072 */
+#define LIGHTS_RAYS 64ull           /* their shadow rays, at most: 58 on an M6, of 360 lights in range */
 
 /*
  * The small map: a floor of 1024 units, lights 30 units above it, 12
@@ -1381,6 +1381,7 @@ lights_view(id<MTLLibrary> l, unsigned show, unsigned char *out, rm_rtdir_stats_
 	rm_rtdir_light_t a[LIGHTS];
 	rm_rt_frame_stats_t fs;
 	rm_rtdir_stats_t st[8];
+	rmb_rtfx_io_t io = { 0 };
 	rm_rtdir_view_t v;
 	char err[256] = "";
 	int i, n;
@@ -1426,7 +1427,12 @@ lights_view(id<MTLLibrary> l, unsigned show, unsigned char *out, rm_rtdir_stats_
 	rmb_rtdir_set_view(&v, styles);
 	(void)rmb_rtdir_temporal(NULL, SIDE, SIDE);
 	gbuffer(0.5, 0.5);
-	light_read(rmb_rtdir_trace(t_depth, t_normal, t_material, t_light, t_light), SIDE, out);
+	io.depth = t_depth;
+	io.normal = t_normal;
+	io.material = t_material;
+	io.lightmap = io.light = t_light;
+	rmb_rtdir_fx_trace(&io);
+	light_read((io.light != io.lightmap) ? io.light : nil, SIDE, out);
 	n = rmb_rtdir_stats(st, 8);
 	CHECK((n == 1) && (st[0].world == SIDE * SIDE));
 
@@ -1468,10 +1474,10 @@ counts_lights(id<MTLLibrary> with, id<MTLLibrary> without, id<MTLLibrary> counti
 	CHECK(read.inrange <= LIGHTS_READ);
 	what = "the shadow rays of light that cannot show";
 	CHECK(sc[2].rays > LIGHTS_RAYS * 2);
-	CHECK(sc[0].rays <= LIGHTS_RAYS);
+	CHECK((read.rays > 0) && (read.rays <= LIGHTS_RAYS));
 	printf("rmb_light_probe: counts: %d lights, %d pixels, %u of them lit: %llu lights read, %llu in range, %llu shadow rays, "
 			"%llu with every light whole; the light is that of a walk over all lights\n", LIGHTS, SIDE * SIDE, lit, read.inrange,
-			sc[0].inrange, sc[0].rays, sc[2].rays);
+			sc[0].inrange, read.rays, sc[2].rays);
 }
 
 static void
@@ -1486,7 +1492,8 @@ counts(const char *off_path, const char *count_path)
 
 	if (without && counting)
 	{
-		counts_sun(with, counting);
+		counts_sun(counting);
+		lib = with;
 		counts_threads();
 		counts_lights(with, without, counting);
 	}
@@ -1593,8 +1600,12 @@ main(int argc, char **argv)
 						"no supportsRaytracingFromRender\n");
 			}
 
-			fx_rts = dlight = 0;
-			counts((argc > 2) ? argv[2] : NULL, (argc > 3) ? argv[3] : NULL);
+			/* the check holds that the counts ran; it leaves them out for the mutants that the views above refuse */
+			if ((argc > 3) && argv[3][0])
+			{
+				fx_rts = dlight = 0;
+				counts(argv[2], argv[3]);
+			}
 		}
 		else
 		{

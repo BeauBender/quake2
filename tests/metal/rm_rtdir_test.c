@@ -4836,9 +4836,113 @@ test_rest(void)
 	CHECK((b.rays == 0) && (b.light[0] == 0.0f) && b.cut);
 }
 
-int
-main(void)
+/* ---- TASK435: the work that TASK414 and TASK419 leave out, counted -------------------------- */
+
+/* a count held to its bound: a line that names what is done again, and a failure */
+static void
+count_held(const char *name, unsigned long n, unsigned long most)
 {
+	checks++;
+	printf("rm_rtdir_test: counts: %s: %lu, at most %lu\n", name, n, most);
+
+	if (n > most)
+	{
+		failures++;
+		printf("FAIL %s:%d: %lu > %lu (%s, step 0, host)\n", __FILE__, __LINE__, n, most, name);
+	}
+}
+
+static void
+test_counts(void)
+{
+	static rm_rtdir_light_t l[300];
+	rest_light_t p[40];
+	unsigned long words = 0, cells, tries = 0, listed = 0, rays = 0, all = 0;
+	unsigned *g, i, round;
+
+	grid_rng = 435u;
+
+	/*
+	 * Lights far outside the bound, whose boxes of reach cover the grid (AR-5): the sphere of four of them meets its
+	 * corner and that of four does not. One of the first is tried against every cell in both passes, and one of the
+	 * others against none. That cost a light is as it is: nothing bounds the tries of all of them together.
+	 */
+	memset(l, 0, sizeof(l));
+
+	for (i = 0; i < 8; i++)
+	{
+		l[i].pos[0] = l[i].pos[1] = l[i].pos[2] = (i % 2) ? 18192.0f : RM_RTDIR_GRID_BOUND + 0.995f * RM_RTDIR_MAX_INTENSITY / sqrtf(3.0f);
+		l[i].pos[3] = RM_RTDIR_MAX_INTENSITY;
+		l[i].spot[3] = MTL_RTDIR_NOSPOT;
+	}
+
+	g = rm_rtdir_grid_build(l, 8, &words);
+	CHECK(g != NULL);
+
+	if (!g)
+	{
+		return;
+	}
+
+	cells = (unsigned long)g[4] * g[5] * g[6];
+	listed = words - (MTL_RTDIR_GRID_HEAD + cells + 2 + 8);
+	CHECK((cells > 10000) && (listed >= 4) && (listed % 4 == 0) && (rm_rtdir_grid_tested > 0));
+	count_held("cells tried for far lights", rm_rtdir_grid_tested, 2 * 4 * cells);
+	free(g);
+
+	/* a map's lights: each is tried against the cells of its own box alone, and listed in those its sphere meets */
+	for (i = 0; i < 300; i++)
+	{
+		l[i].pos[0] = grid_rand(-2000, 2000);
+		l[i].pos[1] = grid_rand(-1500, 1500);
+		l[i].pos[2] = grid_rand(-300, 500);
+		l[i].pos[3] = grid_rand(100, 500);
+		tries += 2 * (unsigned long)powf(floorf(2.0f * (l[i].pos[3] * 1.001f + 0.25f) / (float)RM_RTDIR_GRID_CELL) + 2.0f, 3.0f);
+	}
+
+	g = rm_rtdir_grid_build(l, 300, &words);
+	CHECK(g != NULL);
+
+	if (!g)
+	{
+		return;
+	}
+
+	cells = (unsigned long)g[4] * g[5] * g[6];
+	listed = words - (MTL_RTDIR_GRID_HEAD + cells + 2 + 300);
+	count_held("cells tried for a map's lights", rm_rtdir_grid_tested, tries);
+	count_held("lights listed in the cells", listed, tries / 3);
+	free(g);
+
+	/* most lights weak, a few strong, three of ten lit: the rays of 2,000 pixels, and those with every light whole */
+	for (round = 0; round < 2000; round++)
+	{
+		for (i = 0; i < 40; i++)
+		{
+			const float u = grid_rand(0.0f, 1.0f);
+
+			rest_white(&p[i], 0.01f + 200.0f * powf(u, 8.0f), 1.0f);
+			p[i].lit = grid_rand(0.0f, 1.0f) < 0.3f;
+		}
+
+		rays += rest_pixel(p, 40, 1.0f, 1).rays;
+		all += rest_pixel(p, 40, 1.0f, 0).rays;
+	}
+
+	printf("rm_rtdir_test: counts: %lu shadow rays with every light whole\n", all);
+	count_held("shadow rays", rays, 41000);
+}
+
+int
+main(int argc, char **argv)
+{
+	if ((argc > 1) && !strcmp(argv[1], "-counts"))
+	{
+		test_counts();
+		printf("rm_rtdir_test: %d checks, %d failed\n", checks, failures);
+		return failures ? 1 : 0;
+	}
+
 	test_on();
 	test_scale();
 	test_at();
@@ -4879,6 +4983,7 @@ main(void)
 	test_grid();
 	test_weight();
 	test_rest();
+	test_counts();
 	printf("rm_rtdir_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

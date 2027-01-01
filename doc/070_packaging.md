@@ -126,6 +126,17 @@ before step 8. From then on the tag is public, and from step 11 on the download.
    row in the table `harmless` of the script. That is a new commit, which needs a
    nightly run of its own. So if you can, do this step before the day of the
    release too, with an app of `make macos-app`.
+
+   Then, on a real Mac, once: `scripts/bench/presets.sh --take-screen SHA`, which
+   times the graphics presets on `demo1`. It takes the whole screen for about 55
+   minutes, and `BENCH_Q2_BASEDIR` names the game data. A person reads the table.
+   On an M6 they compare it with the one in *docs/runbook/TASK434.md* (*Enhanced*
+   at full size: 60.5 frames a second, 3/4: 55.8, 1/2: 84.2), on another Mac with
+   the table of the release before. For `demo2`, where *Ray traced* is slowest,
+   `scripts/bench/bench.sh baseline put CASE SHA` does the same for the cases
+   `look-5k-enhanced-1-demo2` (58.7 there) and `look-5k-raytraced-0.5-demo2`. No
+   number stops the release by itself (*docs/decisions/0014-no-performance-gating.md*):
+   one that is clearly lower gets a ticket, and a person decides.
 7. `scripts/release-tag.sh --create TAG SHA` makes the annotated tag in your
    clone.
 8. `git push origin refs/tags/TAG` publishes it. The script never pushes.
