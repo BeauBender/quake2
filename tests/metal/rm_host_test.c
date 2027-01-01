@@ -9000,6 +9000,183 @@ test_present_drain(void)
 	CHECK(!rmb_present_new_group(a, spent));
 }
 
+/*
+ * FIX570: the frames, the layer's drawables and a 60 Hz display in time
+ * steps of 0.1 ms, with display sync off, on the rules rmb_device.m runs:
+ * when a frame takes the drawable acquired ahead (rmb_present_takes, asked
+ * when the frame ends on the CPU and when it is through the GPU), when the
+ * next is asked for (rmb_ahead_wants) and how many present slots there are
+ * (RMB_PRESENTS). cpu and gpu are a frame's times and copy its present's;
+ * the display shows the newest picture it was given at each refresh and
+ * lets go of the one before late refreshes after that.
+ */
+typedef struct
+{
+	double drawn, shown;   /* a second */
+	int held, waited;      /* frames that found every present slot held; the longest wait for a frame slot, in steps */
+} pace_t;
+
+#define PACE_FRAMES 1000
+#define PACE_REFRESH 166
+
+static pace_t
+pace_run(int cpu, int gpu, int copy, int late)
+{
+	enum { D_FREE, D_AHEAD, D_TAKEN, D_GIVEN, D_SHOWN, D_GONE };
+	static struct { int slot, drawable, ends, done; } f[PACE_FRAMES];
+	struct { int state, at; } d[RMB_FRAMES_IN_FLIGHT];   /* maximumDrawableCount */
+	int slots[RMB_PRESENTS], frames = RMB_FRAMES_IN_FLIGHT, begun = 0, ended = 0, through = 0, ahead = -1, t, i, k;
+	int given[RMB_FRAMES_IN_FLIGHT], since = 0, gpu_free = 0, shown = 0;
+	pace_t r;
+
+	memset(&r, 0, sizeof(r));
+	memset(d, 0, sizeof(d));
+	memset(slots, 0, sizeof(slots));   /* the time a slot is free from, -1 while a frame holds it */
+
+	for (t = 1; through < PACE_FRAMES; t++)
+	{
+		if (t % PACE_REFRESH == 0)
+		{
+			int newest = -1;
+
+			for (i = 0; i < RMB_FRAMES_IN_FLIGHT; i++)
+			{
+				if ((d[i].state == D_GIVEN) && (d[i].at <= t) && ((newest < 0) || (given[i] > given[newest])))
+				{
+					newest = i;
+				}
+			}
+
+			for (i = 0; (newest >= 0) && (i < RMB_FRAMES_IN_FLIGHT); i++)
+			{
+				if ((i != newest) && ((d[i].state == D_SHOWN) || ((d[i].state == D_GIVEN) && (d[i].at <= t))))
+				{
+					d[i].at = t + ((d[i].state == D_SHOWN) ? late * PACE_REFRESH : 0);
+					d[i].state = D_GONE;
+				}
+			}
+
+			if (newest >= 0)
+			{
+				d[newest].state = D_SHOWN;
+				shown++;
+			}
+		}
+
+		for (i = 0; i < RMB_FRAMES_IN_FLIGHT; i++)
+		{
+			if ((d[i].state == D_GONE) && (d[i].at <= t))
+			{
+				d[i].state = D_FREE;
+			}
+
+			if ((d[i].state == D_FREE) && rmb_ahead_wants(1, 0, ahead >= 0))
+			{
+				d[i].state = D_AHEAD;
+				ahead = i;
+			}
+		}
+
+		/* the two places where a frame may take the drawable: k is the frame, its end or its GPU time over */
+		for (i = 0; i < 2; i++)
+		{
+			const int done = (i == 1);
+
+			k = done ? through : ended;
+
+			if ((done && ((k >= ended) || (f[k].done > t))) || (!done && ((k >= begun) || (f[k].ends > t))))
+			{
+				continue;
+			}
+
+			if (!done)
+			{
+				f[k].done = ((gpu_free > t) ? gpu_free : t) + gpu;
+				gpu_free = f[k].done;
+				ended++;
+			}
+
+			if ((f[k].slot >= 0) && (f[k].drawable < 0) && rmb_present_takes(done))
+			{
+				if (ahead >= 0)
+				{
+					f[k].drawable = ahead;
+					d[ahead].state = D_TAKEN;
+					ahead = -1;
+				}
+				else
+				{
+					slots[f[k].slot] = t;   /* not presented: the slot comes back */
+					f[k].slot = -1;
+				}
+			}
+
+			if (done)
+			{
+				if (f[k].slot >= 0)
+				{
+					d[f[k].drawable].state = D_GIVEN;
+					d[f[k].drawable].at = t + copy;
+					given[f[k].drawable] = k;
+					slots[f[k].slot] = t + copy;
+				}
+
+				frames++;
+				through++;
+			}
+		}
+
+		if ((begun == ended) && (begun < PACE_FRAMES))
+		{
+			if (!frames)
+			{
+				since++;
+				continue;
+			}
+
+			r.waited = (since > r.waited) ? since : r.waited;
+			since = 0;
+			frames--;
+			f[begun].slot = f[begun].drawable = -1;
+			f[begun].ends = t + cpu;
+
+			for (i = 0; (i < RMB_PRESENTS) && (f[begun].slot < 0); i++)
+			{
+				if ((slots[i] >= 0) && (slots[i] <= t))
+				{
+					f[begun].slot = i;
+					slots[i] = -1;
+				}
+			}
+
+			r.held += (f[begun].slot < 0);
+			begun++;
+		}
+	}
+
+	r.drawn = PACE_FRAMES * 10000.0 / t;
+	r.shown = shown * 10000.0 / t;
+	return r;
+}
+
+static void
+test_present_pace(void)
+{
+	static const struct { int cpu, gpu, copy, late; } c[] = {
+		{ 20, 312, 10, 0 }, { 20, 312, 10, 1 }, { 20, 154, 10, 0 }, { 20, 154, 10, 1 }, { 20, 1060, 10, 0 },
+		{ 200, 20, 10, 0 }, { 170, 20, 10, 0 }, { 200, 170, 10, 0 }, { 5, 20, 10, 0 }, { 5, 5, 10, 0 }, {20,312,150,0},{20,154,100,0},
+	};
+	int i;
+
+	for (i = 0; i < (int)(sizeof(c) / sizeof(c[0])); i++)
+	{
+		const pace_t r = pace_run(c[i].cpu, c[i].gpu, c[i].copy, c[i].late);
+
+		printf("pace: cpu %d gpu %d copy %d late %d: drawn %.1f shown %.1f (%.0f%%) held %d waited %d\n", c[i].cpu, c[i].gpu,
+				c[i].copy, c[i].late, r.drawn, r.shown, 100.0 * r.shown / r.drawn, r.held, r.waited);
+	}
+}
+
 /* metal_colorspace: 1 tags the layer sRGB; 0 and every other value leave it untagged */
 static void
 test_colorspace_mode(void)
@@ -9585,6 +9762,7 @@ main(void)
 	test_hdr_headroom();
 	test_frames_drain();
 	test_present_drain();
+	test_present_pace();
 	test_readback();
 	test_floor();
 	test_family_list();

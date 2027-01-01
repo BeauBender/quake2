@@ -162,6 +162,26 @@ rmb_present_drain_marks(int result, int late)
 	return (result == RMB_DRAIN_LATE) || (late && (result != RMB_DRAIN_SPENT));
 }
 
+/* ---- the drawable of a present, display sync off (rmb_present_commit, FIX570) ---- */
+
+/* the present slots (rmb_device.m) */
+#define RMB_PRESENTS (RMB_FRAMES_IN_FLIGHT + 1)
+
+/* 1: a frame that is through the GPU (done) takes the drawable acquired ahead. */
+static inline int
+rmb_present_takes(int done)
+{
+	(void)done;
+	return 1;
+}
+
+/* 1: the next drawable is asked for: display sync is off (open), none was asked for (busy) and none is held. */
+static inline int
+rmb_ahead_wants(int open, int busy, int held)
+{
+	return open && !busy && !held;
+}
+
 /* 1: a present starts a new group (rmb_present_commit): live was given up on and keeps only the presents it gave up on. */
 static inline int
 rmb_present_new_group(const void *live, const void *spent)
