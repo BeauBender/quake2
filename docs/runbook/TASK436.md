@@ -40,8 +40,8 @@ Lighter piled up to white; when only the first mark of a place might lighten, th
 
 ## What it costs
 
-Nothing was timed. Counted: the fragment reads the picture three times, as before; its LLVM text has FRAG_NEW
-instructions, was FRAG_OLD, and only a bullet's pixel runs the new branch. A vertex is 56 bytes, was 52; the picture
+Nothing was timed. Counted: the fragment reads the picture three times, as before; its LLVM text has 263
+instructions, was 179 (relaxed math, as built), and only a bullet's pixel runs the new branch. A vertex is 56 bytes, was 52; the picture
 has four more tiles in the room it had; no pass, texture or buffer was added.
 
 ## Tried and dropped
@@ -53,7 +53,7 @@ has four more tiles in the room it had; no pass, texture or buffer was added.
 
 ## What is left
 
-- The time at 5120x2880 on an M6, and the owner's word on the pictures (PICTURES).
+- The time at 5120x2880 on an M6, and the owner's word on the pictures.
 - A soldier's shot, and the player's when the hit is more than 16 degrees off the middle of the view, leaves a round
   dent at any angle; a monster's shot that lands in the middle of the view is taken for the player's.
 - Wear goes by the distance of two marks' middles, not by the pixel.
