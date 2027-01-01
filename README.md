@@ -88,8 +88,6 @@ See the
 * **HDR**, on a display that can show it.
 * **Sharper textures and models**: textures enlarged on your Mac, and the
   models of the 2023 re-release from your own copy of it.
-* **An experimental optimizer** (`optimize run`), which tries settings to
-  reach a target that you set. It often does not finish.
 
 All of these are off until you turn them on. The levels, the rules, saved
 games and network play are those of the original. The

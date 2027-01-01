@@ -24,9 +24,9 @@
 #            "#call <file> | <symbol> | <reason>". The one M_ call the
 #            screen code makes, M_UpscalePageShown (cl_screen.c), is
 #            declared in header/client.h as the client-side query of TASK331,
-#            and M_OptimizeText is the same for the optimizer's text.
+#            and M_OptimizeText is the same for the text of "optimize speed".
 #            This rule covers calls from src/client/cl_*.c to M_* names and
-#            nothing else: other menu-layer names (OptSearch_*, Optimize_*)
+#            nothing else: other menu-layer names (Optimize_*)
 #            and other core files are out of its reach, and a follow-up card
 #            covers them.
 #
@@ -59,9 +59,9 @@ root=${1:-.}
 #allow src/client/cl_keyboard.c | src/client/input/header/padmap.h | the input layer's API, called by the client's frame and key code
 #allow src/client/cl_keyboard.c | src/client/input/header/touch.h | the input layer's API, called by the client's frame and key code
 #allow src/client/cl_main.c | src/client/input/header/input.h | the input layer's API, called by the client's frame and key code
-#allow src/client/cl_main.c | src/client/menu/header/optsearch.h | the job seam (AR-08) calls Optimize_Tick and Optimize_Shutdown (defined in menu/optimize.c)
+#allow src/client/cl_main.c | src/client/menu/header/optimize.h | the job seam (AR-08) calls Optimize_Tick and Optimize_Shutdown (defined in menu/optimize.c)
 #allow src/client/cl_network.c | src/client/sound/header/local.h | the S_* calls of the sound layer, whose one header the client files share
-#allow src/client/cl_network.c | src/client/menu/header/optsearch.h | calls Optimize_DemoEnd, the settings optimizer's demo-end hook (defined in menu/optimize.c)
+#allow src/client/cl_network.c | src/client/menu/header/optimize.h | calls Optimize_DemoEnd, the demo-end hook of "optimize speed" (defined in menu/optimize.c)
 #allow src/client/cl_parse.c | src/client/input/header/input.h | the input layer's API, called by the client's frame and key code
 #allow src/client/cl_screen.c | src/client/input/header/input.h | the input layer's API, called by the client's frame and key code
 #allow src/client/cl_tempentities.c | src/client/sound/header/local.h | the S_* calls of the sound layer, whose one header the client files share
@@ -69,7 +69,7 @@ root=${1:-.}
 #allow src/client/cl_upscale_cmd.c | src/client/refresh/files/imgdecode.h | the shared image loaders (decision 0010), pure code any client file may call
 #allow src/client/cl_upscale_cmd.c | src/client/refresh/files/skyorder.h | the size in a sky's .tga header as the loader of the skies reads it (FIX562), pure code with no engine header
 #allow src/client/cl_view.c | src/client/input/header/input.h | the input layer's API, called by the client's frame and key code
-#allow src/client/cl_view.c | src/client/menu/header/optsearch.h | calls Optimize_Frame, the settings optimizer's frame hook (defined in menu/optimize.c)
+#allow src/client/cl_view.c | src/client/menu/header/optimize.h | calls Optimize_Frame, the frame hook of "optimize speed" (defined in menu/optimize.c)
 #allow src/client/header/client.h | src/client/sound/header/sound.h | the sound layer's public API, which the client's one header re-exports
 #allow src/client/header/client.h | src/client/sound/header/vorbis.h | the sound layer's public API, which the client's one header re-exports
 #allow src/client/header/client.h | src/client/vid/header/ref.h | the renderer API and the video layer's API that the client's one header re-exports
@@ -93,12 +93,7 @@ root=${1:-.}
 #allow src/client/menu/menu.c | src/client/header/upscale.h | the texture upscaler's API, which the menu's progress page and options call
 #allow src/client/menu/menu.c | src/client/header/upscale_metalfx.h | the texture upscaler's API, which the menu's progress page and options call
 #allow src/client/menu/menu.c | src/client/header/upscale_vt.h | the texture upscaler's API, which the menu's progress page and options call
-#allow src/client/menu/optdisplay.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/optimize.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
-#allow src/client/menu/optsearch.c | src/client/refresh/metal/common/rm_fx_fallback.h | the Metal renderer's own fallback to a scaler the GPU has, so that a candidate counts the mode that runs (FIX490, FIX439)
-#allow src/client/menu/optsearch.c | src/client/refresh/metal/common/rm_fx_reader.h | the Metal renderer's pure value readers, so that the menu reads a cvar as the renderer does (FIX247 parity)
-#allow src/client/menu/optsearch.c | src/client/refresh/metal/common/rm_gun_reader.h | the Metal renderer's rule for the view weapon in the ray-traced scene, so that the optimizer tries no r_rt_gunshadow the renderer ignores (FIX474)
-#allow src/client/menu/optsearch.c | src/client/refresh/metal/common/rm_pres_table.h | the Metal renderer's table of what a presentation decides, so that the optimizer tries no setting the renderer overrides (FIX449)
 #allow src/client/menu/qmenu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/videomenu.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/menu/videomenu.c | src/client/header/upscale.h | the texture upscaler's API, as menu.c has it: whether a copy is there and whether a run is on (TASK387)

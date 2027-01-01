@@ -45,7 +45,6 @@ static const cvar_report_t cvar_reports[] = {
 	{ "metal_view_size", 0, 1 },
 	{ "metal_presented", 0, 1 },
 	{ "metal_gpu_busy", 0, 1 },
-	{ "metal_rt_cost", 0, 1 },
 };
 
 #endif /* CO_CVAR_REPORTS_H */

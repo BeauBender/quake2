@@ -256,7 +256,8 @@ mtl_rtw_warp_index(float c, float time)
 	const float x = (c * 0.125f + time) * MTL_RTW_TURBSCALE;
 	float t;
 
-	if (!(x - x == 0.0f))
+	/* an integer test of the pattern: relaxed math folds x - x == 0.0f to true (FIX571) */
+	if (!mtl_rtt_finite(x))
 	{
 		return 0;
 	}
