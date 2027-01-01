@@ -1532,6 +1532,10 @@ skin_build() { # <dir with the two files>: 0 when the test builds against them
 	cco $flags -I"$1" -I"$rm_dir" -o "$1/t" tests/metal/rm_skin_test.c "$1/rm_skinpure.c" "$rm_dir/rm_md5pure.c" -lm > "${tmp:?}/cc.out" 2>&1
 }
 skint="" skin_mut=0
+# the detail is drawn in the looks that R_BloomLook names, as the glow pictures are: a look asked by name misses the menu's Enhanced
+if [ "$(grep -c '!R_BloomLook()' "$rm_dir/rm_skin.c")" != 1 ] || grep -q 'RM_PRES_\|rm_presentation\|RM_PresentationMode' "$rm_dir/rm_skin.c"; then
+	bad "rm_skin.c does not ask R_BloomLook() for the look of a skin's detail, or asks for a look by name"
+fi
 mkdir -p "${tmp:?}/skin/common" "${tmp:?}/skinm/common"
 cp "$rm_dir/rm_skinpure.c" "${tmp:?}/skin/" && cp "$rm_dir/common/mtl_skin_math.h" "${tmp:?}/skin/common/"
 if ! skin_build "${tmp:?}/skin"; then

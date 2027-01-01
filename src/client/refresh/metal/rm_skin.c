@@ -135,7 +135,8 @@ RM_Skin_Draw(const image_t *skin, const entity_t *e, const float (*axes)[3], rmb
 
 	d->skin_lo = d->skin_hi = 0;
 
-	if (!(k > 0.0f) || !skin->detail[0] || !skin->detail[1])
+	/* the looks that R_BloomLook names: the menu's Enhanced is Stock with the ray-traced effects, so no look is asked by name */
+	if (!(k > 0.0f) || !R_BloomLook() || !skin->detail[0] || !skin->detail[1])
 	{
 		return;
 	}
