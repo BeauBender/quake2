@@ -32,6 +32,7 @@
 #define MTL_RTAIR_MATH_H
 
 #include "mtl_shader_math.h"   /* MTL_SQRT */
+#include "mtl_rts_math.h"      /* what mtl_rtdir_math.h takes from it */
 #include "mtl_rtdir_math.h"
 
 /* the air is traced at one pixel of this many on each axis */
