@@ -1,20 +1,28 @@
 # TASK432: a wall's detail up close, tried on one texture
 
-`r_detail 1` gives the wall texture `e1u1/metal2_1` grain, pits and scratches
-near the eye, with bumps that take the light. This is the trial: the strengths
-are settings (`doc/040_cvarlist.md`), to be tuned before other walls follow.
-It is off by default.
+`r_detail 1` gives the wall texture `e1u1/metal2_1` bare metal with fine
+scratches, crusted rust, round rivets and clean seams near the eye, with bumps
+that take the light. This is the trial: the strengths are settings
+(`doc/040_cvarlist.md`), to be tuned before other walls follow. It is off by
+default.
 
 ## How it is made
 
-- `rm_detail.c` makes one picture of rusted metal, 512x512, that tiles: the
-  colour's change, two slopes and the height. The bytes of the first three have
-  a mean of exactly 128, so the smaller mips go to "no change". It takes about
-  25 ms, once, at the first view with `r_detail 1`.
-- The large shapes come from the wall's own picture, softened, then Sobel. They
-  are made when the texture loads, whatever `r_detail` is. A finer picture of
-  the same wall (`r_retexturing`) has gentler slopes, as its texels are smaller.
-- The list of textures is `detail_textures` in `rm_detail.c`.
+- `rm_detail.c` makes two pictures, rust and the plate under it, 512x512, that
+  tile: the colour's change, two slopes and the height. The bytes of the first
+  three have a mean of exactly 128, so the smaller mips go to "no change". They
+  take about 25 ms, once, at the first view with `r_detail 1`.
+- A third picture, 512x1024, is the wall's own and made when the texture loads,
+  whatever `r_detail` is (about 55 ms and 2.7 MB for this one wall). It says
+  where the wall is rust, by the colour of its own picture with a frayed border,
+  and has the slopes of that border, of the rivets and of the seam, and what the
+  colour is multiplied by there.
+- The rivets are a table in `rm_detail.c`, beside the texture's row: their
+  middles in the wall's texels. The first version read all shapes from the light
+  and dark of the wall's picture (Sobel). They were so low that the pits and the
+  crust on top of them hid the painted rivets; the paint is two texels, and no
+  slope read from it is a round head. So a wall that is added needs its row: its
+  size, and its rivets if it has any.
 - The same picture, read about five times larger, makes the detail stronger and
   weaker from place to place, so that its repeat each 64 units shows less.
 - A detail texel smaller than a pixel fades, and is gone at a quarter of a pixel.

@@ -88,7 +88,7 @@ static id<MTLRenderPipelineState> gbs_pipes[RM_PIPE_3D_COUNT];  /* the raster's 
 static int surf_pipes_state;   /* as pipes_state, made at the first view with the attachment */
 static id<MTLRenderPipelineState> gbd_pipes[2];  /* TASK432: the lightmapped walls' with r_detail, without and with that attachment */
 static int detail_pipes_state;   /* as pipes_state, made at the first view with r_detail */
-static int detail_tex, detail_pack, detail_shapes, detail_bound, view_detail;
+static int detail_tex, detail_plate, detail_pack, detail_shapes, detail_bound, view_detail;
 static rm_detail_t detail_wall;
 static rm_plights_t detail_lights;
 
@@ -1301,9 +1301,10 @@ rmb_gbuf_set_surface(int on)
 }
 
 void
-rmb_gbuf_set_detail(int picture, int pack)
+rmb_gbuf_set_detail(int picture, int plate, int pack)
 {
 	detail_tex = picture;
+	detail_plate = plate;
 	detail_pack = pack;
 	memset(&detail_wall, 0, sizeof(detail_wall));
 	detail_wall.pack = pack;
@@ -1407,9 +1408,10 @@ rmb_gbuf_bind_world(id<MTLRenderCommandEncoder> enc, int dynamic, unsigned nv)
 	if (detail_bound)
 	{
 		id<MTLTexture> dt = rmb_texture_for_draw(detail_tex);
+		id<MTLTexture> pt = rmb_texture_for_draw(detail_plate);
 		id<MTLTexture> st = detail_shapes ? rmb_texture_for_draw(detail_shapes) : dt;
 
-		if (!dt || !st)
+		if (!dt || !st || !pt)
 		{
 			return 0;
 		}
@@ -1419,6 +1421,7 @@ rmb_gbuf_bind_world(id<MTLRenderCommandEncoder> enc, int dynamic, unsigned nv)
 		[enc setFragmentBytes:&detail_wall length:sizeof(detail_wall) atIndex:6];
 		[enc setFragmentTexture:dt atIndex:2];
 		[enc setFragmentTexture:st atIndex:3];
+		[enc setFragmentTexture:pt atIndex:4];
 	}
 
 	/*

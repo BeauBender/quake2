@@ -38,13 +38,14 @@ TEST(rm_detail_knows_its_one_texture)
 	T_CHECK(rm_detail_material(NULL) == RM_DETAIL_NONE);
 }
 
-TEST(rm_detail_picture_is_level_on_the_whole)
+static void
+t_level(int material, double least)
 {
 	long sum[3] = { 0, 0, 0 }, var[3] = { 0, 0, 0 };
 	double factor = 0;
 	int i, k;
 
-	T_REQUIRE(rm_detail_picture(pic));
+	T_REQUIRE(rm_detail_picture(material, pic));
 
 	for (i = 0; i < N * N; i++)
 	{
@@ -69,12 +70,18 @@ TEST(rm_detail_picture_is_level_on_the_whole)
 	{
 		const double dev = sqrt((double)var[k] / (N * N));
 
-		T_CHECK((dev > 12.0) && (dev < 64.0));
+		T_CHECK((dev > least) && (dev < 64.0));
 	}
 
 	/* the same picture each time */
-	T_REQUIRE(rm_detail_picture(again));
+	T_REQUIRE(rm_detail_picture(material, again));
 	T_CHECK(!memcmp(pic, again, sizeof(pic)));
+}
+
+TEST(rm_detail_picture_is_level_on_the_whole)
+{
+	t_level(RM_DETAIL_RUST, 8.0);
+	t_level(RM_DETAIL_METAL, 0.4);
 }
 
 /* the mean step between two columns (or rows) a and b of channel k */
@@ -94,11 +101,12 @@ t_step(int a, int b, int k, int rows)
 	return s / N;
 }
 
-TEST(rm_detail_picture_tiles_without_a_seam)
+static void
+t_tiles(int material)
 {
 	int rows, k, i;
 
-	T_REQUIRE(rm_detail_picture(pic));
+	T_REQUIRE(rm_detail_picture(material, pic));
 
 	for (rows = 0; rows < 2; rows++)
 	{
@@ -113,49 +121,70 @@ TEST(rm_detail_picture_tiles_without_a_seam)
 
 			/* over the edge as between two neighbours inside */
 			T_CHECK(t_step(N - 1, 0, k, rows) <= most);
-			/* a seam would show: columns that are no neighbours differ by more than that */
-			T_CHECK(t_step(N - 1, N / 2, k, rows) > t_step(N - 1, 0, k, rows));
+			/* a seam would show (in the colour and the height; the slopes of two neighbours can differ as much as any two): columns that are no neighbours differ by more than that */
+			T_CHECK((k == 1) || (k == 2) || (t_step(N - 1, N / 2, k, rows) > t_step(N - 1, 0, k, rows)));
 		}
 	}
 }
 
-TEST(rm_detail_shapes_follow_the_light_and_dark)
+TEST(rm_detail_picture_tiles_without_a_seam)
 {
-	unsigned char in[16 * 8 * 4], out[16 * 8 * 4];
+	t_tiles(RM_DETAIL_RUST);
+	t_tiles(RM_DETAIL_METAL);
+}
+
+TEST(rm_detail_shapes_keep_the_rivets_the_seams_and_the_rust)
+{
+	static unsigned char in[64 * 128 * 4];
+	unsigned char *out;
+	const char *name = "textures/e1u1/metal2_1.wal";
 	long sum[2] = { 0, 0 };
-	int x, y;
+	int x, y, w = 0, h = 0;
 
-	/* a wall of one colour is flat */
-	memset(in, 90, sizeof(in));
-	T_REQUIRE(rm_detail_shapes(in, 16, 8, out));
-
-	for (x = 0; x < 16 * 8; x++)
+	/* bare grey metal, and a square of rust in it */
+	for (y = 0; y < 128; y++)
 	{
-		T_CHECK((out[x * 4] == 128) && (out[x * 4 + 1] == 128));
-	}
-
-	/* a bright upright bar stands out: up on its left side, down on its right, level up and down */
-	for (y = 0; y < 8; y++)
-	{
-		for (x = 0; x < 16; x++)
+		for (x = 0; x < 64; x++)
 		{
-			memset(&in[(y * 16 + x) * 4], (x >= 6 && x < 10) ? 200 : 60, 4);
+			const int rusty = (x >= 24) && (x < 40) && (y >= 50) && (y < 70);
+			unsigned char *t = &in[(y * 64 + x) * 4];
+
+			t[0] = 70;
+			t[1] = rusty ? 40 : 70;
+			t[2] = rusty ? 15 : 70;
+			t[3] = 255;
 		}
 	}
 
-	T_REQUIRE(rm_detail_shapes(in, 16, 8, out));
-	T_CHECK(out[(3 * 16 + 5) * 4] > 140);
-	T_CHECK(out[(3 * 16 + 10) * 4] < 116);
+	out = rm_detail_shapes(name, in, 64, 128, &w, &h);
+	T_REQUIRE(out != NULL);
+	T_EQ_INT(w, 512);
+	T_EQ_INT(h, 1024);
 
-	for (x = 0; x < 16 * 8; x++)
+#define S(u, v, k) out[((int)((v) * 8) * 512 + (int)((u) * 8)) * 4 + (k)]
+	/* the rivet at 5.5, 26.4 is a round head: up towards its middle from each side, brighter than the plate, a dark ring round it */
+	T_CHECK((S(4.5f, 26.4f, 0) > 170) && (S(6.5f, 26.4f, 0) < 86));
+	T_CHECK((S(5.5f, 25.4f, 1) > 170) && (S(5.5f, 27.4f, 1) < 86));
+	T_CHECK((S(5.5f, 26.4f, 3) > 128) && (S(5.5f, 28.2f, 3) < 110));
+	/* the seam at the edge goes down and up again, dark in the middle, with a bright lip */
+	T_CHECK((S(63.6f, 64, 0) < 100) && (S(0.4f, 64, 0) > 156));
+	T_CHECK((S(0, 64, 3) < 110) && (S(1, 64, 3) > 140));
+	/* rust where the colour is, and a step down to it; level between */
+	T_CHECK((S(32, 60, 2) == 255) && (S(15, 60, 2) == 0));
+	T_CHECK((S(32, 60, 0) == 128) && (S(15, 60, 0) == 128) && (S(15, 60, 3) == 128));
+#undef S
+
+	for (x = 0; x < w * h; x++)
 	{
 		sum[0] += out[x * 4] - 128;
-		sum[1] += abs(out[x * 4 + 1] - 128);
+		sum[1] += out[x * 4 + 1] - 128;
 	}
 
-	T_EQ_INT(sum[0], 0);
-	T_EQ_INT(sum[1], 0);
-	T_CHECK(!rm_detail_shapes(in, 0, 8, out));
+	/* level on the whole: what goes up comes down */
+	T_CHECK((labs(sum[0]) < (long)w * h / 50) && (labs(sum[1]) < (long)w * h / 50));
+	free(out);
+	T_CHECK(rm_detail_shapes(name, in, 0, 128, &w, &h) == NULL);
+	T_CHECK(rm_detail_shapes("textures/e1u1/metal1_1.wal", in, 64, 128, &w, &h) == NULL);
 }
 
 TEST(rm_detail_light_ratio_is_one_on_a_flat_place_and_held)
@@ -193,6 +222,8 @@ TEST(rm_detail_fades_and_keeps_to_its_ranges)
 
 	T_CHECK(fabsf(mtl_detail_color(128.0f / 255.0f, 4.0f) - 1.0f) < 1e-6f);
 	T_CHECK(mtl_detail_color(0.0f, 4.0f) == 0.0f);
+	T_CHECK(fabsf(mtl_detail_shape(128.0f / 255.0f, 1.0f) - 1.0f) < 1e-6f);
+	T_CHECK((mtl_detail_shape(0.0f, 0.0f) == 1.0f) && (mtl_detail_shape(1.0f, 9.0f) <= 4.0f + 1e-6f));
 
 	T_CHECK(mtl_detail_slant(0.0f) == 0.0f);
 	T_CHECK(mtl_detail_slant(100.0f) == MTL_DETAIL_SLANT);

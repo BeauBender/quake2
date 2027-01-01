@@ -155,7 +155,7 @@ typedef struct image_s
 	qboolean scrap;                     /* part of an atlas (rm_scrap.c), sl, tl, sh, th inside it */
 	int scrapnum;                       /* the atlas index of a scrap image, its texture looked up at each draw */
 	qboolean has_alpha;
-	int detail;                         /* TASK432: the texture of its large shapes (rm_detail_shapes), 0 for an image without detail */
+	int detail;                         /* TASK432: the texture of its rivets, seams and rust (rm_detail_shapes), 0 for an image without detail */
 	float mean[3];                      /* TASK56: a sky image's mean colour as uploaded, 0 to 1 a channel (rm_rtsun_mean); 0 for the rest */
 } image_t;
 

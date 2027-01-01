@@ -325,7 +325,7 @@ rm_gb_unit(float3 v)
  */
 static void
 rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &pl, constant rm_uniforms_mv &m,
-		texture2d<float> det, texture2d<float> shapes, texture2d_array<float> lm, sampler lsmp, uint slice,
+		texture2d<float> det, texture2d<float> shapes, texture2d<float> plate, texture2d_array<float> lm, sampler lsmp, uint slice,
 		thread float4 &t, thread float4 &light)
 {
 	const float3 p = in.pt.xyz, dx = dfdx(p), dy = dfdy(p), n = normalize(cross(dy, dx));
@@ -344,19 +344,20 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 		return;
 	}
 
-	const float4 d = det.sample(rm_gb_dsmp, uv);
+	/* what the wall has of its own: the slopes of rivets, seams and flakes, where it is rust, its colour's change */
+	const float4 shape = shapes.sample(rm_gb_dsmp, in.uv);
+	const float4 d = mix(plate.sample(rm_gb_dsmp, uv), det.sample(rm_gb_dsmp, uv), shape.b);
 	/* read far larger, by a factor that never lines up with the tiles */
 	const float patch = mtl_detail_patch(det.sample(rm_gb_dsmp, uv * 0.2137f + 0.37f).a);
 	const float fade = mtl_detail_fade(texels) * patch;
-	/* the large shapes, which are as coarse as the wall's own texels, last twice as far */
-	const float2 shape = shapes.sample(rm_gb_dsmp, in.uv).rg;
+	/* the large shapes last twice as far */
 	const float ks = dt.shape * mtl_detail_fade(texels * 0.5f), kb = dt.bump * fade;
 	const float s = mtl_detail_signed(d.g) * kb + mtl_detail_signed(shape.r) * ks;
 	const float v = mtl_detail_signed(d.b) * kb + mtl_detail_signed(shape.g) * ks;
 	const float3 bent = normalize(n - s * rm_gb_unit(rm_gb_along(in.uv.x, r1, r2, area)) -
 			v * rm_gb_unit(rm_gb_along(in.uv.y, r1, r2, area)));
 
-	t.rgb *= mtl_detail_color(d.r, dt.color * fade);
+	t.rgb *= mtl_detail_color(d.r, dt.color * fade) * mtl_detail_shape(shape.a, ks);
 
 	if (dt.pack)
 	{
@@ -421,7 +422,8 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 		constant rm_plights &pl [[buffer(5), function_constant(rm_gb_detail)]],
 		constant rm_detail &dt [[buffer(6), function_constant(rm_gb_detail)]],
 		texture2d<float> det [[texture(2), function_constant(rm_gb_detail)]],
-		texture2d<float> shapes [[texture(3), function_constant(rm_gb_detail)]])
+		texture2d<float> shapes [[texture(3), function_constant(rm_gb_detail)]],
+		texture2d<float> plate [[texture(4), function_constant(rm_gb_detail)]])
 {
 	rm_gb_out out;
 	float4 t = tex.sample(smp, in.uv);
@@ -441,7 +443,7 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 
 	if (rm_gb_detail)
 	{
-		rm_gb_detail_px(in, dt, pl, m, det, shapes, lm, lsmp, l.slice, t, light);
+		rm_gb_detail_px(in, dt, pl, m, det, shapes, plate, lm, lsmp, l.slice, t, light);
 	}
 
 	out.albedo = t;

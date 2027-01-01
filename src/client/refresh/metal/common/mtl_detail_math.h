@@ -52,6 +52,15 @@ mtl_detail_color(float v, float k)
 	return (f > 0.0f) ? f : 0.0f;
 }
 
+/* the same for the large shapes, 0 to 4: a rivet's head is brighter than its dark paint by more than twice */
+static inline float
+mtl_detail_shape(float v, float k)
+{
+	const float f = 1.0f + mtl_detail_signed(v) * mtl_clamp01(k);
+
+	return f * f;
+}
+
 /* how much is left of a detail whose texel is 1 / texels of a pixel: all up to 1, nothing from 4 on */
 static inline float
 mtl_detail_fade(float texels)

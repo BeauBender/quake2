@@ -331,14 +331,15 @@ R_Upload32(image_t *image, unsigned *data, int width, int height, qboolean mipma
 	image->upload_width = width;
 	image->upload_height = height;
 
-	/* TASK432: a wall with detail up close gets its large shapes too, whatever r_detail is, so that the setting needs no new load */
+	/* TASK432: a wall with detail up close gets its rivets, seams and rust too, whatever r_detail is, so that the setting needs no new load */
 	if (image->texnum && !retro && (image->type == it_wall) && rm_detail_material(image->name))
 	{
-		unsigned char *shapes = malloc(c * 4);
+		int w, h;
+		unsigned char *shapes = rm_detail_shapes(image->name, (const unsigned char *)data, width, height, &w, &h);
 
-		if (shapes && rm_detail_shapes((const unsigned char *)data, width, height, shapes))
+		if (shapes)
 		{
-			image->detail = rmb_texture_upload(image->detail, shapes, width, height, 1, 1);
+			image->detail = rmb_texture_upload(image->detail, shapes, w, h, 1, 0);
 		}
 
 		free(shapes);

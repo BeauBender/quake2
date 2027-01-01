@@ -381,13 +381,13 @@ float rmb_gbuf_flatlight(void);
 
 /*
  * TASK432, a wall's detail up close, in the raster's lightmapped draws
- * alone: the next view's picture (a texture id, 0 for none: then no draw
- * and no pipeline changes) and whether the tilt is packed for Ray traced's
+ * alone: the next view's pictures of rust and of the plate (texture ids, 0 for
+ * none: then no draw and no pipeline changes) and whether the tilt is packed for Ray traced's
  * trace; the eye and the lights in the next draws' space; and the next
  * draws' wall, with its large shapes' texture. rmb_gbuf_detail_packed: the
  * view that is open packs it, so the trace has to read it.
  */
-void rmb_gbuf_set_detail(int picture, int pack);
+void rmb_gbuf_set_detail(int picture, int plate, int pack);
 void rmb_gbuf_set_detail_lights(const rm_plights_t *l);
 void rmb_gbuf_set_detail_wall(const rm_detail_t *d, int shapes);
 int rmb_gbuf_detail_packed(void);

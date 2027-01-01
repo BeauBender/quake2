@@ -15,7 +15,7 @@
  * =======================================================================
  *
  * A wall's detail up close (TASK432), the view's part: the settings, the
- * picture, made at the first view that shows it, and what each draw of a
+ * pictures, made at the first view that shows them, and what each draw of a
  * wall is told. Only a view with a G-buffer has it, in Enhanced and Ray
  * traced; with r_detail 0 nothing is made and nothing is drawn differently.
  *
@@ -29,7 +29,8 @@
 #include "header/rm_rtgate.h"
 
 static cvar_t *r_detail, *r_detail_color, *r_detail_bump, *r_detail_shape, *r_detail_scale;
-static int picture;     /* its texture; 0 not made, -1 refused */
+static int picture;     /* the texture of rust; 0 not made, -1 refused */
+static int plate;       /* and of the metal under it */
 static int on, packed;  /* this view's walls have detail; its tilt goes to the trace */
 
 void
@@ -48,23 +49,37 @@ RM_Detail_Shutdown(void)
 	if (picture > 0)
 	{
 		rmb_texture_free(picture);
+		rmb_texture_free(plate);
 	}
 
-	picture = on = packed = 0;
+	picture = plate = on = packed = 0;
 }
 
 static void
-RM_Detail_MakePicture(void)
+RM_Detail_MakePictures(void)
 {
 	unsigned char *rgba = malloc(MTL_DETAIL_SIZE * MTL_DETAIL_SIZE * 4);
 
-	picture = (rgba && rm_detail_picture(rgba)) ?
-		rmb_texture_upload(0, rgba, MTL_DETAIL_SIZE, MTL_DETAIL_SIZE, 1, 0) : 0;
+	if (rgba && rm_detail_picture(RM_DETAIL_RUST, rgba))
+	{
+		picture = rmb_texture_upload(0, rgba, MTL_DETAIL_SIZE, MTL_DETAIL_SIZE, 1, 0);
+	}
+
+	if (rgba && picture && rm_detail_picture(RM_DETAIL_METAL, rgba))
+	{
+		plate = rmb_texture_upload(0, rgba, MTL_DETAIL_SIZE, MTL_DETAIL_SIZE, 1, 0);
+	}
+
 	free(rgba);
 
-	if (!picture)
+	if (!plate)
 	{
-		R_Printf(PRINT_ALL, "r_detail: no memory for the picture\n");
+		if (picture)
+		{
+			rmb_texture_free(picture);
+		}
+
+		R_Printf(PRINT_ALL, "r_detail: no memory for the pictures\n");
 		picture = -1;
 	}
 }
@@ -79,12 +94,12 @@ RM_Detail_Begin(int gbuffer)
 
 	if (on && !picture)
 	{
-		RM_Detail_MakePicture();
+		RM_Detail_MakePictures();
 	}
 
 	on = on && (picture > 0);
 	packed = on && RM_RTDir_Active();
-	rmb_gbuf_set_detail(on ? picture : 0, packed);
+	rmb_gbuf_set_detail(on ? picture : 0, plate, packed);
 	RM_Detail_Lights(NULL);
 }
 
