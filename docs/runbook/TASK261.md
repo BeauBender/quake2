@@ -69,11 +69,12 @@ The last row is not a scenario of the repository: every pin runs with `r_water_r
 frames: the two under water differ from `skywater`'s in 14 % and 5 % of the pixels, the two above it in none.
 
 Then all 76 scenarios of the repository, TASK414's head (239171366, safe math) against this change merged onto it
-(466027b2b, relaxed math), on 2026-12-31 on an Apple M6, `PINS_SEED=12345`, each at its own size: all pass at their
-present tolerances. 75 with `demo1.dm2`, 23 frames each, those with `md5` in their name with data that has the detailed
-models, and `cinematic` with `idlog.cin`, 12 frames. 19 have no difference that the comparator counts, `cinematic` among
-them. The largest mean difference is 0.000519 against the limit of 0.02 (`iq-mask-depth`), the largest share of bad pixels
-0.000879 against 0.005 (`rtprimary-vis`). Not compared: a GPU other than the Apple M6.
+(466027b2b, relaxed math), on 2026-12-31 on an Apple M6, `PINS_SEED=12345`, 640x480: all pass at their present
+tolerances. 75 with `demo1.dm2`, 23 frames each, those with `md5` in their name with data that has the detailed models,
+and `cinematic` with `idlog.cin` and `PINS_EVERY=7`, 12 frames. 19 have no difference that the comparator counts,
+`cinematic` among them. The largest mean difference is 0.000519 against the limit of 0.02 (`iq-mask-depth`), the largest
+share of bad pixels 0.000879 against 0.005 (`rtprimary-vis`). Not compared: a size other than 640x480, a GPU other than
+the Apple M6.
 
 ## A guard made with arithmetic (FIX571)
 
