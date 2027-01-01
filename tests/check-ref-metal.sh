@@ -236,14 +236,17 @@
 # (n) On Darwin: the shaders' math mode (TASK261). The dry run of every build that makes a
 #     ref_metal.metallib (macOS release, debug, app bundle and static; "make ios" for each
 #     IOS_SDK the Makefile names, without that SDK) compiles every .metal file under src/ with
-#     -fmetal-math-mode=safe and no option but those of an allow list (mode_why), and the
+#     -fmetal-math-mode=relaxed and no option but those of an allow list (mode_why), and the
 #     Makefile has one recipe that compiles a shader. No file of the renderer holds a pragma
 #     but a clang diagnostic's, or another float control: a pragma beats the command line. Then
-#     the library that (b) built, disassembled: no instruction of it carries a fast-math flag.
+#     the library that (b) built, disassembled: no instruction of it assumes away a NaN or an infinity.
 #     And the clamp that gives its low bound for a NaN (mtl_clamp_range) compiles to two
 #     compares and calls no function: the library's max and min are the fast ones in every math
-#     mode, and the host's give that bound too, so the host test cannot tell. Sixteen mutants,
-#     each refused by the very lines it earns.
+#     mode, and the host's give that bound too, so the host test cannot tell. And every shader,
+#     compiled to LLVM text in safe math and in the build's, holds as many tests for a NaN or an
+#     infinity in both, but for a listed set (guard_known): relaxed math folds a guard made with
+#     arithmetic, x - x == 0.0f, and marks nothing (FIX571). Eighteen mutants, each refused by
+#     the very lines it earns.
 # (o) Always: how many lines with PRINT_ALL each .c file of the renderer has (FIX558). The console
 #     draws such a line over the game; what nobody asked for is PRINT_REPORT. A new line in each
 #     file, one at a time, must be refused. One line in the place of another is not seen.
@@ -417,7 +420,7 @@ cco $flags -o "${tmp:?}/obj/k" "${tmp:?}/obj/k.c" && "${tmp:?}/obj/k" || co_st=$
 jobs=$(sysctl -n hw.ncpu 2>/dev/null || echo 4)
 [ "$jobs" -le 4 ] || jobs=4
 # the math mode the Makefile gives every shader ((n) below), for the compiles of this file
-mtl_math=-fmetal-math-mode=safe
+mtl_math=-fmetal-math-mode=relaxed
 ml_n=0 ml_text=0 ml_ok=0
 # the compile functions, as they stand in this file
 sed -n '/^[a-z]*_compile() {/,/^}/p' "tests/${0##*/}" > "${tmp:?}/ml.sh"
@@ -5721,9 +5724,10 @@ else
 fi
 seg 24 "; $build"
 
-# (n) TASK261: fast math is off in every build of ref_metal.metallib, so a float compare written so that a NaN fails
-# means it, and a new kernel has no list or helper to keep to (docs/runbook/TASK261.md). Fast is what the compiler
-# does without an option, so a command that lost its option is as red as one that asks for fast math.
+# (n) TASK261: no build of ref_metal.metallib uses fast math, so a float compare written so that a NaN fails means it,
+# and a new kernel has no list or helper to keep to (docs/runbook/TASK261.md). The mode is relaxed (FIX571): as fast,
+# and it keeps NaNs and infinities. Fast is what the compiler does without an option, so a command that lost its option
+# is as red as one that asks for fast math; the safe mode is refused as well, since it costs up to a sixth of a frame.
 mode="math mode skipped"
 if [ "$(uname -s)" != Darwin ] || ! command -v make >/dev/null 2>&1; then
 	echo "check-ref-metal: the shaders' math mode skipped: not macOS, or no make"
@@ -5771,7 +5775,7 @@ else
 		done
 		(unset MAKEFLAGS GNUMAKEFLAGS MFLAGS MAKEFILES; make -C "$mt" -k -j"$jobs" -f runs.mk all) > "$mt/runs.out" 2>&1 || :
 	}
-	# an allow list: -ffp-model=fast, -fno-signed-zeros and others flag the instructions beside the safe mode, and a
+	# an allow list: -ffp-model=fast, -fno-signed-zeros and others flag the instructions beside the relaxed mode, and a
 	# response file (@file) hides what it holds, so whatever is not known here is left over and refused
 	mode_why() { # <build>...: one line per shader that a build compiles with other options, or not at all
 		for f in "$@"; do
@@ -5791,7 +5795,7 @@ else
 					}
 					if (f !~ /[.]metal$/) next
 					seen[f] = 1
-					if (o != " -fmetal-math-mode=safe")
+					if (o != " -fmetal-math-mode=relaxed")
 						print "mode: " b ": " f " is compiled with" (o == "" ? " no math option, which is fast" : o)
 				}
 				END { for (f in want) if (!(f in seen)) print "mode: " b ": " f " is not compiled" }' "$mt/files" "$mt/$f.n" 2>&1
@@ -5813,7 +5817,7 @@ else
 	if [ -s "$mt/why" ]; then
 		cat "$mt/why"
 		tail -n 3 "$mt"/*.err
-		bad "a build of ref_metal.metallib does not compile every shader with fast math off (METAL_FAST_MATH=no, the Makefile's default)"
+		bad "a build of ref_metal.metallib does not compile every shader with relaxed math (METAL_FAST_MATH=relaxed, the Makefile's default)"
 	fi
 	# a pragma may leave no trace in the library (a guard that folds to a constant), or be under an #if of a platform whose library is not read
 	mode_text "$rm_dir" > "$mt/why"
@@ -5821,7 +5825,7 @@ else
 		cat "$mt/why"
 		bad "a file under $rm_dir sets how its floats are computed, or holds a pragma that is not known here"
 	fi
-	mode_mut=0 mode_due=13
+	mode_mut=0 mode_due=14
 	mode_refused() { # <mutant>: the check says of it what $mt/want holds, and nothing else
 		if [ -s "$mt/want" ] && cmp -s "$mt/why" "$mt/want"; then
 			mode_mut=$((mode_mut + 1))
@@ -5835,7 +5839,9 @@ else
 	}
 	if [ "$mskip" != 1 ]; then
 		# the default put back
-		sed 's/^METAL_FAST_MATH:=no$/METAL_FAST_MATH:=yes/' Makefile > "$mt/Makefile.default"
+		sed 's/^METAL_FAST_MATH:=relaxed$/METAL_FAST_MATH:=yes/' Makefile > "$mt/Makefile.default"
+		# the slow one
+		sed 's/^METAL_FAST_MATH:=relaxed$/METAL_FAST_MATH:=no/' Makefile > "$mt/Makefile.safe"
 		# one build: the bundle's shaders lose the mode as they get their system version
 		sed 's/^REFMETAL_MATH_FLAGS += \$(MACOS_MIN_FLAGS)$/REFMETAL_MATH_FLAGS := $(MACOS_MIN_FLAGS)/' Makefile > "$mt/Makefile.app"
 		# the iOS builds: flags of their own
@@ -5847,29 +5853,30 @@ else
 		# a recipe that no build above runs
 		{ cat Makefile; printf 'other.air:\n\txcrun -sdk macosx metal -c x.metal -o $@\n'; } > "$mt/Makefile.recipe"
 		{ cat Makefile; printf 'other.air:\n\txcrun metal -c x.metal -o $@\n'; } > "$mt/Makefile.bare"
-		# an option beside the safe mode that is no math option by its name: the bundle's shaders, and the iOS builds'
+		# an option beside the relaxed mode that is no math option by its name: the bundle's shaders, and the iOS builds'
 		sed 's/^REFMETAL_MATH_FLAGS += \$(MACOS_MIN_FLAGS)$/& -ffp-model=fast/' Makefile > "$mt/Makefile.model-app"
-		awk '{ print } $0 == "METAL_SDK := $(IOS_SDK)" { print "override REFMETAL_MATH_FLAGS := -fmetal-math-mode=safe -ffp-model=fast" }' \
+		awk '{ print } $0 == "METAL_SDK := $(IOS_SDK)" { print "override REFMETAL_MATH_FLAGS := -fmetal-math-mode=relaxed -ffp-model=fast" }' \
 			Makefile > "$mt/Makefile.model-ios"
 		# options in a file
 		{ cat Makefile; echo "REFMETAL_MATH_FLAGS += @flags"; } > "$mt/Makefile.response"
 		# a fifth SDK, its condition without the space, with flags of its own
 		awk '$0 == "else ifeq ($(IOS_SDK), xrsimulator)" { print "else ifeq ($(IOS_SDK),watchsimulator)\noverride REFMETAL_MATH_FLAGS :=" } { print }' \
 			Makefile > "$mt/Makefile.fifth"
-		for m in default app ios file unlisted recipe bare model-app model-ios response fifth; do
+		for m in default safe app ios file unlisted recipe bare model-app model-ios response fifth; do
 			! cmp -s Makefile "$mt/Makefile.$m" || bad "the math mode mutant ($m) changed nothing"
 			case $m in
 				default) set -- release; mode_all release ;;
+				safe) set -- release; mode_all release "-fmetal-math-mode=safe" ;;
 				app) set -- app release; mode_all app ;;
 				ios) set -- ios-iphoneos release; mode_all ios-iphoneos ;;
-				file) set -- static; echo "mode: static: $rm_dir/rm_rtsun.metal is compiled with -fmetal-math-mode=safe -ffast-math" ;;
+				file) set -- static; echo "mode: static: $rm_dir/rm_rtsun.metal is compiled with -fmetal-math-mode=relaxed -ffast-math" ;;
 				unlisted) set -- debug; echo "mode: debug: $rm_dir/rm_rtdir.metal is not compiled" ;;
 				recipe | bare) set --; echo "mode: 2 recipe lines compile a shader, not the 1 whose options this check reads" ;;
-				model-app) set -- app release; mode_all app "-fmetal-math-mode=safe -ffp-model=fast" ;;
+				model-app) set -- app release; mode_all app "-fmetal-math-mode=relaxed -ffp-model=fast" ;;
 				model-ios)
 					set --
-					for f in $mode_sdks; do set -- "$@" "ios-$f"; mode_all "ios-$f" "-fmetal-math-mode=safe -ffp-model=fast"; done ;;
-				response) set -- release; mode_all release "-fmetal-math-mode=safe @flags" ;;
+					for f in $mode_sdks; do set -- "$@" "ios-$f"; mode_all "ios-$f" "-fmetal-math-mode=relaxed -ffp-model=fast"; done ;;
+				response) set -- release; mode_all release "-fmetal-math-mode=relaxed @flags" ;;
 				fifth)
 					set --
 					for f in $(mode_sdk_names "$mt/Makefile.fifth"); do set -- "$@" "ios-$f"; done
@@ -5897,15 +5904,15 @@ static int rtao_nan(float f) {\
 			mode_refused "$m, by its text"
 		done
 	fi
-	mode="no pragma sets the math mode, fast math off in $mode_files shaders of $mode_n builds"
+	mode="no pragma sets the math mode, relaxed math in $mode_files shaders of $mode_n builds"
 
-	lib_why() { # <library>: one line per function that holds an instruction with a fast-math flag
+	lib_why() { # <library>: one line per function that holds an instruction that assumes no NaN or no infinity
 		if ! xcrun -sdk macosx metal-objdump -d "$1" > "$mt/dis" 2>&1; then
 			echo "mode: metal-objdump cannot read ${1##*/}"
 			return
 		fi
 		awk '/^define / { n++; f = $0; sub(/[(].*/, "", f); sub(/.*@/, "", f); next }
-			/^[[:space:]]/ && / (fast|nnan|ninf|nsz|arcp|contract|afn|reassoc) / && !(f in hit) { hit[f] = 1; print "mode: " f " holds fast-math instructions" }
+			/^[[:space:]]/ && / (fast|nnan|ninf) / && !(f in hit) { hit[f] = 1; print "mode: " f " holds instructions that assume no NaN or no infinity" }
 			END { if (!n) print "mode: the library holds no function" }' "$mt/dis" | sort
 	}
 	mode_lib=${tmp:?}/tree/release/ref_metal.metallib
@@ -5917,7 +5924,7 @@ static int rtao_nan(float f) {\
 		mode="$mode and in the $(grep -c '^define ' "$mt/dis") functions of the built library"
 		if [ -s "$mt/why" ]; then
 			cat "$mt/why"
-			bad "ref_metal.metallib, as built, holds fast-math instructions"
+			bad "ref_metal.metallib, as built, holds instructions that assume no NaN or no infinity"
 		fi
 		clamp_why() { # <the directory that holds common/>: what mtl_clamp_range compiles to, when it is not two compares and no call
 			printf '%s\n' '#include <metal_stdlib>' 'using namespace metal;' '#include "common/mtl_shader_math.h"' \
@@ -5937,9 +5944,60 @@ static int rtao_nan(float f) {\
 			bad "mtl_clamp_range counts on more than compares for a NaN"
 		fi
 		mode="$mode, mtl_clamp_range two compares"
+		# FIX571: a test for a NaN or an infinity that relaxed math folds away. x - x == 0.0f is one: the compiler may take
+		# x - x for 0 (reassoc, nsz), so the folded code carries no flag that lib_why looks for. Each shader is compiled to
+		# LLVM text in safe math, which folds nothing, and in the build's mode, and its NaN tests are counted in both: an
+		# integer test of the exponent bits (isfinite, isnan, the MTL_RTT_BITS helpers), an ordered or unordered compare,
+		# a compare of a value with itself and of x - x with 0. Fewer in the build's mode is a folded guard, but for
+		# guard_known: a test both of whose outcomes relaxed math made one value, so that nothing is left to guard.
+		#   rm_rtwdenoise, rm_rtwater_lo: mtl_rtd_rresult asks mtl_rtd_result at the strength 1, where
+		#   v + 1 * (mean - v) is the mean itself once it may be reassociated, the value that "v is not finite" returns too
+		guard_known="rm_rtwater_lo.metal 3
+rm_rtwdenoise.metal 3"
+		guard_count() { # <LLVM text>: how many NaN tests it holds
+			awk '/^define / { split("", self) }
+				/ = fsub / { a = $(NF - 1); sub(/,$/, "", a); if (a == $NF) self[$1] = 1 }
+				/ = icmp .* -?213909504[01]$/ { n++; next }
+				/ = fcmp / { a = $(NF - 1); sub(/,$/, "", a); if (/ (ord|uno) float / || (a == $NF) || (a in self)) n++ }
+				END { print n + 0 }' "$1"
+		}
+		guard_why() { # <the directory that holds the shaders and common/> <shader>...: a line per shader with a folded NaN test
+			guard_d=$1
+			shift
+			rm -rf "${mt:?}/guard"
+			mkdir "$mt/guard"
+			for f in "$@"; do
+				printf '%s\n' "safe ${f##*/}" "${mtl_math#-fmetal-math-mode=} ${f##*/}"
+			done | (cd "$guard_d" && xargs -P "$jobs" -L 1 sh -c '
+				xcrun -sdk macosx metal "-fmetal-math-mode=$2" -S -emit-llvm -I. "$3" -o "$1/$3.$2.ll" > "$1/$3.$2.out" 2>&1 || : > "$1/$3.$2.failed"' sh "$mt/guard") > "$mt/guard/xargs.out" 2>&1 ||
+				echo "mode: the shaders were not all compiled to count their NaN tests"
+			for f in "$@"; do
+				f=${f##*/}
+				set_m=${mtl_math#-fmetal-math-mode=}
+				if [ -e "$mt/guard/$f.safe.failed" ] || [ -e "$mt/guard/$f.$set_m.failed" ] || [ ! -s "$mt/guard/$f.safe.ll" ] || [ ! -s "$mt/guard/$f.$set_m.ll" ]; then
+					echo "mode: $f does not compile to LLVM text in safe and in $set_m math"
+					continue
+				fi
+				guard_s=$(guard_count "$mt/guard/$f.safe.ll")
+				guard_r=$(guard_count "$mt/guard/$f.$set_m.ll")
+				guard_k=$(printf '%s\n' "$guard_known" | awk -v f="$f" '$1 == f { print $2 }')
+				[ "$((guard_s - guard_r))" = "${guard_k:-0}" ] ||
+					echo "mode: $f holds $guard_s NaN tests in safe math and $guard_r in $set_m, $((guard_s - guard_r)) fewer, not the ${guard_k:-0} that are known"
+				guard_tests=$((guard_tests + guard_r))
+			done
+		}
+		guard_tests=0
+		# shellcheck disable=SC2046 # a word list: the shaders of the renderer
+		guard_why "$rm_dir" $(find "$rm_dir" -maxdepth 1 -name '*.metal' | sort) > "$mt/why"
+		if [ -s "$mt/why" ]; then
+			cat "$mt/why"
+			bad "a shader's test for a NaN or an infinity is folded away by the math mode: write it as mtl_rtt_finite or isfinite, not with arithmetic"
+		fi
+		[ "$guard_tests" -gt 0 ] || bad "the shaders hold no NaN test in the build's math mode, so the count reads nothing"
+		mode="$mode, $guard_tests NaN tests as many as in safe math but $(printf '%s\n' "$guard_known" | awk '{ n += $2 } END { print n + 0 }') known"
 		# the library again with one file fast: by a pragma in a header it reaches, which no command line shows, and by its option
 		if [ "$mskip" != 1 ]; then
-		mode_due=16
+		mode_due=18
 		for m in pragma option; do
 			cp "$rm_dir/rm_rtwdenoise.metal" "$mt/one.metal"
 			cp -R "$rm_dir/common" "$mt/"
@@ -5969,6 +6027,19 @@ static int rtao_nan(float f) {\
 		printf 'mode: mtl_clamp_range %s\n' "calls air.fast_fmax.f32" "calls air.fast_fmin.f32" "holds 0 float compares, not 2" > "$mt/want"
 		clamp_why "$mt" > "$mt/why"
 		mode_refused fmax
+		# the guard of the warp index written with arithmetic again (FIX571, review B1): four tests folded in the two kernels
+		rm -rf "${mt:?}/selfsub"
+		mkdir "$mt/selfsub"
+		cp -R "$rm_dir/common" "$mt/selfsub/"
+		cp "$rm_dir/rm_rtwater.metal" "$mt/selfsub/"
+		sed 's/^	if (!mtl_rtt_finite(x))$/	if (!(x - x == 0.0f))/' "$rm_dir/common/mtl_rtw_math.h" > "$mt/selfsub/common/mtl_rtw_math.h"
+		! cmp -s "$rm_dir/common/mtl_rtw_math.h" "$mt/selfsub/common/mtl_rtw_math.h" || bad "the math mode mutant (selfsub) changed nothing"
+		guard_why "$rm_dir" "$rm_dir/rm_rtwater.metal" > "$mt/why"
+		[ ! -s "$mt/why" ] || bad "the math mode mutant (selfsub) has a control that is red without it"
+		guard_s=$(guard_count "$mt/guard/rm_rtwater.metal.safe.ll")
+		echo "mode: rm_rtwater.metal holds $guard_s NaN tests in safe math and $((guard_s - 4)) in ${mtl_math#-fmetal-math-mode=}, 4 fewer, not the 0 that are known" > "$mt/want"
+		guard_why "$mt/selfsub" "$mt/selfsub/rm_rtwater.metal" > "$mt/why"
+		mode_refused selfsub
 		fi
 	fi
 	[ "$mskip" = 1 ] || [ "$mode_mut" = "$mode_due" ] || bad "the math mode check refused $mode_mut of its $mode_due mutants by their own lines"
