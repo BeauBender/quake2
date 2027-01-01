@@ -54,6 +54,7 @@
 #define RM_MARK_ARGS 8          /* the arguments of r_mark after its name */
 #define RM_MARK_ARGS_WAY 11     /* with the way the shot flew after them (TASK436) */
 #define RM_MARK_WEAR 0.55f      /* two dents wear each other when their middles are nearer than this times both halves */
+#define RM_MARK_WALLS 8         /* the pictures with detail (r_detail) that one map's marks can lie on (TASK436) */
 #define RM_MARK_WORN 0.25f      /* what a dent keeps of its form for each 1 it is worn by */
 #define RM_MARK_GRAZE 1.25f     /* a bullet's mark drawn out by this or more is a graze, with a picture of its own */
 #define RM_MARK_STRETCH 2.5f    /* the most a slanted shot's mark is drawn out */
@@ -74,7 +75,8 @@
 #define RM_MARK_GLOW 1.2f       /* the seconds a blaster's burn glows */
 
 /* a hit: where, the normal of what was hit (unit length), the kind, its size (1: the kind's own) and the way the
-   shot flew (unit length; all 0 when nobody knows, and the mark is a straight shot's) */
+   shot flew (unit length; all 0 when nobody knows, and the mark is a straight shot's). wall is the caller's, set
+   before each rm_mark_clip: which of the RM_MARK_WALLS pictures with detail the face has, 1 the first, 0 for none */
 typedef struct
 {
 	float origin[3];
@@ -82,6 +84,7 @@ typedef struct
 	float scale;
 	int kind;
 	float way[3];
+	int wall;
 } rm_mark_hit_t;
 
 /* one entry: a mark, or a part of one whose triangles need several. When the mark was made, and triangles cut to the
@@ -99,16 +102,19 @@ typedef struct
 	float right[3], up[3], normal[3];   /* the picture's axes on the wall, and the hit's normal */
 	float xyz[RM_MARK_VERTS][3];
 	float uv[RM_MARK_VERTS][2];
+	unsigned char wall[RM_MARK_VERTS];  /* the hit's wall when the vertex's face was cut (rm_mark_clip) */
 } rm_mark_t;
 
-/* the ring: m[(first + i) % RM_MARK_MAX] for i below count, the oldest first */
+/* the ring: m[(first + i) % RM_MARK_MAX] for i below count, the oldest first. metal is the caller's, set before
+   rm_marks_emit: the bare metal of each wall in the view to be drawn, all 0 for one that is drawn without detail */
 typedef struct
 {
 	int first, count;
+	float metal[RM_MARK_WALLS][3];
 	rm_mark_t m[RM_MARK_MAX];
 } rm_marks_t;
 
-/* one vertex of a frame's draw (rm_marks.metal's rm_mark_vert, 56 bytes). light and view are in the picture's
+/* one vertex of a frame's draw (rm_marks.metal's rm_mark_vert, 68 bytes). light and view are in the picture's
    axes (right, up, and for view's third the normal): the way to the light, and from the vertex to the eye */
 typedef struct
 {
@@ -120,6 +126,7 @@ typedef struct
 	float glow;   /* 1 to 0 in a blaster burn's first RM_MARK_GLOW seconds, 0 for every other mark */
 	float lighter;   /* the brightest the mark makes what is under it, times that (rm_mark_lighter) */
 	float dent;      /* how much of a bullet's or a pellet's dent is left, 1 to 0 (rm_marks_wear); 0 for every other kind */
+	float metal[3];  /* the bare metal of the vertex's wall (the ring's metal), all 0 on a wall without detail */
 } rm_mark_vert_t;
 
 /* how many marks of the ring lie under one of hit with half its side: on the same plane, middle near middle */

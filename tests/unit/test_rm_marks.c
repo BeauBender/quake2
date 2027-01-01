@@ -23,6 +23,7 @@
 #include "../../src/client/refresh/metal/header/rm_marks.h"
 #include "../../src/client/refresh/metal/common/mtl_shader_math.h"
 #include "../../src/client/refresh/metal/common/mtl_marks_math.h"
+#include "../../src/client/refresh/metal/common/mtl_detail_math.h"
 
 static rm_marks_t ring;
 static rm_mark_vert_t verts[RM_MARK_MAX * RM_MARK_VERTS];
@@ -1281,4 +1282,147 @@ TEST(rm_marks_fragment_blend)
 	/* the wall's colour under a mark: what the blend leaves */
 	T_CHECK(fabsf(mtl_mark_under(0.6f, 0.1f, 0.5f) - 0.35f) < 1e-6f);
 	T_CHECK(mtl_mark_under(0.6f, 0.1f, 0.0f) == 0.6f);
+}
+
+/* as t_frag, on a wall that shows its material (r_detail): wall is what its albedo holds at the place, metal its plate */
+static float
+t_frag_plate(int tile, int x, int y, float wall, float metal, const float *light)
+{
+	const unsigned char *t = t_texel(0, tile, x, y), *r = t_texel(0, tile + RM_MARK_COLS * 4, x, y);
+	const float lit = mtl_mark_lit(((float)r[0] / 255.0f - MTL_MARK_LEVEL) * MTL_MARK_RELIEF,
+			((float)r[1] / 255.0f - MTL_MARK_LEVEL) * MTL_MARK_RELIEF, light[0], light[1]);
+
+	return mtl_mark_dented(wall, mtl_mark_metal((float)(t[0] + t[1] + t[2]) / 765.0f, metal), (float)t[3] / 255.0f,
+			mtl_mark_dent(lit, (float)r[3] / 255.0f, 1.0f), 1.0f);
+}
+
+/*
+ * TASK436: on a wall that shows its material the albedo holds rust, scratches and, in Enhanced, the light of the
+ * bumps and the highlights. A dent's bare metal is the plate's there, not the pixel's: in the bowl a thirtieth of
+ * what the wall holds is left, it is never a black dot where the wall is dark, and never a white patch.
+ */
+TEST(rm_marks_a_dent_on_a_wall_with_detail_is_its_plate)
+{
+	/* one place of such a wall: rust in a bump's shadow, rust, the plate, a scratch, a highlight at full white */
+	static const float walls[] = { 0.03f, 0.12f, 0.3f, 0.57f, 1.0f };
+	const float metal = 0.3f;
+	float light[2];
+	int tile, x, y, a;
+	size_t w;
+
+	rm_mark_texture(pic[0]);
+	T_CHECK(fabsf(mtl_mark_metal(MTL_MARK_GREY, metal) - metal * MTL_MARK_FRESH) < 1e-6f);
+	/* the picture's grit goes on in it; a wall without a plate gives none; white is the most */
+	T_CHECK(fabsf(mtl_mark_metal(0.34f, metal) / mtl_mark_metal(0.42f, metal) - 0.34f / 0.42f) < 1e-5f);
+	T_CHECK(mtl_mark_metal(0.4f, 0.0f) == 0.0f && mtl_mark_metal(1.0f, 0.9f) == 1.0f);
+
+	for (tile = 0; tile < RM_MARK_TILES; tile++)
+	{
+		long bowl = 0;
+
+		if (!t_dent(tile))
+		{
+			continue;
+		}
+
+		for (a = 0; a < 8; a += 3)
+		{
+			t_wall_light((float)a * 0.785f, light);
+
+			for (y = 0; y < RM_MARK_TILE; y++)
+			{
+				for (x = 0; x < RM_MARK_TILE; x++)
+				{
+					const unsigned char *t = t_texel(0, tile, x, y), *r = t_texel(0, tile + RM_MARK_COLS * 4, x, y);
+					float lo = 9.0f, hi = 0.0f;
+
+					for (w = 0; w < sizeof(walls) / sizeof(walls[0]); w++)
+					{
+						const float c = t_frag_plate(tile, x, y, walls[w], metal, light);
+						const float most = (walls[w] > metal * 1.3f) ? walls[w] : metal * 1.3f;
+
+						lo = (c < lo) ? c : lo;
+						hi = (c > hi) ? c : hi;
+						/* no white patch: the plate or the wall, by the form's 1.5 at the most */
+						T_CHECK(c <= most * 1.5f + 1e-6f);
+					}
+
+					if (t[3] < 247)
+					{
+						continue;
+					}
+
+					/* the bowl: whatever the wall holds there, one colour but for a thirtieth of it */
+					bowl += !a;
+					T_CHECK(hi - lo <= (1.0f - 247.0f / 255.0f) * (1.0f - 0.03f) * 1.5f + 1e-6f);
+					/* no black dot: half the plate or more where nothing is burnt, and 0.275 of it there */
+					T_CHECK(lo >= (r[3] ? 0.27f : 0.5f) * 0.96f * metal);
+				}
+			}
+		}
+
+		T_CHECK(bowl > 400);
+	}
+}
+
+/* Ray traced: where a dent's bare metal covers more than half of a place on such a wall, the tilt and the polish the
+   trace reads there become level and dull, and nowhere else */
+TEST(rm_marks_a_dent_levels_the_bumps_under_it)
+{
+	const float level = mtl_detail_pack(0.0f, 0);
+	const mtl_detail_v3 n = MTL_DETAIL_V3(0.6f, 0.0f, 0.8f), b = mtl_detail_untilt(n, level, level);
+
+	T_CHECK(mtl_mark_levels(0.51f, 1.0f, 0.9f) && mtl_mark_levels(1.0f, 0.02f, 0.01f));
+	T_CHECK(!mtl_mark_levels(0.5f, 1.0f, 0.9f) && !mtl_mark_levels(0.0f, 1.0f, 0.9f));   /* the wall beside the bare metal */
+	T_CHECK(!mtl_mark_levels(1.0f, 0.0f, 0.9f));   /* a blast is no dent */
+	T_CHECK(!mtl_mark_levels(1.0f, 1.0f, 0.0f));   /* a wall without detail: its alphas are not the trace's */
+	/* what is written: a wall with detail (the trace reads it as one), no tilt, the least polish */
+	T_CHECK(mtl_detail_packed(level) && !mtl_detail_bit(level));
+	T_CHECK(fabsf(b.x - n.x) < 1e-6f && fabsf(b.y - n.y) < 1e-6f && fabsf(b.z - n.z) < 1e-6f);
+}
+
+/* a vertex has the plate of the wall its face was cut on, as the view to be drawn has it: the hit's wall at the cut,
+   the ring's metal at the draw */
+TEST(rm_marks_a_vertex_has_its_walls_plate)
+{
+	static const float other_face[4][3] = { { 100, 0, 0 }, { 200, 0, 0 }, { 200, 100, 0 }, { 100, 100, 0 } };
+	rm_mark_hit_t h = t_hit(RM_MARK_BULLET, 100, 50, 0);   /* on the edge of two faces */
+	rm_mark_t m;
+	long n, i;
+	int first;
+
+	memset(&m, 0, sizeof(m));
+	h.wall = 2;
+	first = rm_mark_clip(&h, 0.0f, &floor_face[0][0], 3, 4, up, &m, 1);
+	h.wall = 0;
+	T_REQUIRE((first >= 3) && (rm_mark_clip(&h, 0.0f, &other_face[0][0], 3, 4, up, &m, 1) >= 3));
+	h.wall = RM_MARK_WALLS + 1;   /* no such wall: none */
+	T_REQUIRE(rm_mark_clip(&h, 0.0f, &other_face[0][0], 3, 4, up, &m, 1) >= 3);
+
+	for (i = 0; i < m.nv; i++)
+	{
+		T_CHECK(m.wall[i] == ((i < first) ? 2 : 0));
+	}
+
+	rm_marks_clear(&ring);
+	memset(ring.metal, 0, sizeof(ring.metal));
+	ring.metal[1][0] = 0.3f;
+	ring.metal[1][1] = 0.31f;
+	ring.metal[1][2] = 0.33f;
+	ring.metal[0][0] = 0.9f;   /* another wall's */
+	m.time = 1.0f;
+	T_REQUIRE(rm_marks_add(&ring, &m, 1));
+	n = rm_marks_emit(&ring, 1.0f, NULL, verts, RM_MARK_MAX * RM_MARK_VERTS);
+	T_REQUIRE(n == m.nv);
+
+	for (i = 0; i < n; i++)
+	{
+		T_CHECK(verts[i].metal[0] == ((i < first) ? 0.3f : 0.0f) && verts[i].metal[1] == ((i < first) ? 0.31f : 0.0f) &&
+			verts[i].metal[2] == ((i < first) ? 0.33f : 0.0f));
+	}
+
+	/* the next view draws the wall without detail: the same vertices, no plate */
+	memset(ring.metal, 0, sizeof(ring.metal));
+	T_REQUIRE(rm_marks_emit(&ring, 1.0f, NULL, verts, RM_MARK_MAX * RM_MARK_VERTS) == n);
+	T_CHECK(verts[0].metal[0] == 0.0f && verts[0].metal[1] == 0.0f && verts[0].metal[2] == 0.0f);
 }

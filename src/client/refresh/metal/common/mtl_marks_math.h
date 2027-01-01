@@ -223,6 +223,42 @@ mtl_mark_dented(float wall, float bare, float a, float form, float solid)
 	return (wall + (bare - wall) * a * solid) * (1.0f + (form - 1.0f) * solid);
 }
 
+/*
+ * TASK436, a dent on a wall that shows its material (r_detail, TASK432).
+ * Such a wall's albedo holds its rust, its scratches and, in Enhanced, the
+ * light of its bumps and its highlights; a dent that takes its bare metal
+ * from the pixel (mtl_mark_bare) keeps all of them and is lost among them.
+ * So there the bare metal is the wall's own, one colour for the whole dent
+ * (rm_detail's tone for the plate), MTL_MARK_FRESH times it for being fresh,
+ * with the picture's grit: mark is the picture's grey, MTL_MARK_GREY where
+ * no layer of it covers, metal one channel of the plate's colour.
+ */
+#define MTL_MARK_FRESH 1.2f
+#define MTL_MARK_GREY (100.0f / 255.0f)
+
+static inline float
+mtl_mark_metal(float mark, float metal)
+{
+	const float c = metal * MTL_MARK_FRESH * mark / MTL_MARK_GREY;
+
+	return (c < 1.0f) ? c : 1.0f;
+}
+
+/*
+ * Ray traced keeps the tilt of such a wall's bumps and its polish in two
+ * alphas, which the trace lights it by (mtl_detail_pack). 1 where a dent
+ * makes them level and dull, so that the wall's bumps and its highlight end
+ * at the dent: a is how much of the place is the dent's bare metal (the
+ * picture's alpha, times mtl_mark_inside and the mark's fade), dent what
+ * mtl_mark_dent takes, metal the sum of the plate's three channels, 0 for a
+ * wall without detail.
+ */
+static inline int
+mtl_mark_levels(float a, float dent, float metal)
+{
+	return (dent > 0.0f) && (metal > 0.0f) && (a > 0.5f);
+}
+
 /* how much of a dent shows at a place of its tile, fx and fy 0 to 1 across it: nothing in the outer sixteenth, all
    from an eighth on. A dent's fragment writes its whole square, and at its border a coarser level mixes the next tile in */
 static inline float

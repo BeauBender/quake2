@@ -114,6 +114,8 @@ rm_mark_parse(int argc, const char *const *argv, rm_mark_hit_t *hit)
 		h.way[i] = ((len >= 0.5f) && (len <= 2.0f)) ? v[8 + i] / len : 0.0f;
 	}
 
+	h.wall = 0;
+
 	*hit = h;
 	return 1;
 }
@@ -439,6 +441,7 @@ rm_mark_clip(const rm_mark_hit_t *hit, float angle, const float *poly, int strid
 			}
 
 			rm_mark_uv(tile, tri[j]->st[0], tri[j]->st[1], m->uv[m->nv]);
+			m->wall[m->nv] = (unsigned char)(((hit->wall >= 1) && (hit->wall <= RM_MARK_WALLS)) ? hit->wall : 0);
 			m->nv++;
 		}
 	}
@@ -637,6 +640,11 @@ rm_marks_emit(const rm_marks_t *r, float now, const float *eye, rm_mark_vert_t *
 
 		for (j = 0; j < m->nv; j++, n++)
 		{
+			const int wall = ((m->wall[j] >= 1) && (m->wall[j] <= RM_MARK_WALLS)) ? m->wall[j] : 0;
+
+			out[n].metal[0] = wall ? r->metal[wall - 1][0] : 0.0f;
+			out[n].metal[1] = wall ? r->metal[wall - 1][1] : 0.0f;
+			out[n].metal[2] = wall ? r->metal[wall - 1][2] : 0.0f;
 			out[n].pos[0] = m->xyz[j][0];
 			out[n].pos[1] = m->xyz[j][1];
 			out[n].pos[2] = m->xyz[j][2];
