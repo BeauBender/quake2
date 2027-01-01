@@ -48,7 +48,7 @@
 #import <UIKit/UIKit.h>
 #endif
 
-#if defined(__APPLE__) && TARGET_OS_IPHONE
+#if defined(__APPLE__)
 #include "../refresh/metal/common/rm_safe_window.h"
 #endif
 
