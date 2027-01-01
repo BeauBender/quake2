@@ -521,20 +521,21 @@ rm_gb_rivets(thread rm_gb_place &q, constant rm_detail &dt, texture2d<float> det
 			const float rub = bright ? 1.0f : rusty ? 0.3f * mtl_detail_rand(own, 40) : 0.3f + 0.6f * mtl_detail_rand(own, 40);
 			const float rough = (rusty ? 1.0f : bright ? 0.45f : 0.55f + 0.4f * mtl_detail_rand(own, 37)) * (1.0f - 0.5f * rub * h.crown);
 			const float2 lumps = float2(mtl_detail_signed(grit.g), mtl_detail_signed(grit.b)) * (0.7f * rough);
-			const float pit = mtl_detail_signed(grit.a);
+			/* its colour's change, half of mtl_detail_signed, and its height: written out, as the note of mtl_detail_math.h says */
+			const float shade = grit.r * (127.5f / 127.0f) - 64.0f / 127.0f, pit = mtl_detail_signed(grit.a);
 			/* rust: the plate's goes on over it; on one that is as forged it has crept up from one side, and sits in the pits first */
 			const float turn = 6.2831853f * mtl_detail_rand(own, 9);
 			const float creep = rusty ? 1.0f : bright ? 0.0f : mtl_detail_step(0.55f, 0.8f,
-					1.15f * mtl_detail_rand(own, 39) + 0.3f * dot(c, float2(cos(turn), sin(turn))) - 0.9f * pit + 0.25f * fray);
+					1.15f * mtl_detail_rand(own, 39) + 0.3f * dot(c, float2(cos(turn), sin(turn))) - grit.a * (0.9f * 255.0f / 127.0f) + 0.9f * 128.0f / 127.0f + 0.25f * fray);
 			float rust = max(q.rust * (bright ? 0.6f : 1.0f), 0.95f * creep);
 
-			rust *= 1.0f - rub * h.crown * mtl_clamp01(0.85f + 1.5f * pit);
+			rust *= 1.0f - rub * h.crown * mtl_clamp01(grit.a * (1.5f * 255.0f / 127.0f) + (0.85f - 1.5f * 128.0f / 127.0f));
 			rust = max(rust, 0.9f * h.cut);
 
 			/* its steel: between the plate's colour there and the bare metal's, each its own tone, and darker in the pits */
 			const float3 bare = q.color * pow(float3(dt.ratio), float3(-q.rust));
 			const float tone = (0.8f + 0.4f * mtl_detail_rand(own, 8)) * (bright ? 1.15f : 1.0f) *
-				(1.0f + rough * (0.5f * mtl_detail_signed(grit.r) + 0.8f * min(pit, 0.0f)));
+				(1.0f + rough * (shade + 0.8f * min(pit, 0.0f)));
 			/* the painted light, from above and the left; the crown is rubbed brighter than the sides */
 			const float3 up = normalize(float3(float2(h.sx, h.sy) - 0.5f * lumps, 1.0f));
 			const float lit = max(dot(up, normalize(float3(-0.35f, -0.75f, 0.75f))), 0.0f);
@@ -547,7 +548,7 @@ rm_gb_rivets(thread rm_gb_place &q, constant rm_detail &dt, texture2d<float> det
 			q.bumps *= 1.0f - 0.5f * head;
 			/* no polished plate: its glint is broad and dim, and broken by the grit */
 			q.worn *= 1.0f - head;
-			q.dull = mix(q.dull, clamp(0.65f - 0.25f * rub * h.crown - 0.5f * mtl_detail_signed(grit.r), 0.35f, 1.0f), head);
+			q.dull = mix(q.dull, clamp(0.65f - 0.25f * rub * h.crown - shade, 0.35f, 1.0f), head);
 		}
 	}
 }
