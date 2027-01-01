@@ -14,7 +14,7 @@ three quiet runs each, stored with `bench.sh baseline put` (`scripts/bench/cases
 | after: TASK417 with this card | 5cf9c547c | 61.1 (61.0 to 61.3) |
 
 The table of the steps is from earlier local builds, one run each: 267fcd444 before and 8db5c0ba4 after, this card's code before
-its review.
+its review. Only the later one has TASK417's repair of the AO's history, which costs about 0.23 ms of the AO's steps.
 
 | step, ms a frame, one run with the steps timed | before | after |
 | --- | --- | --- |
@@ -101,6 +101,12 @@ asked by cluster and without the sweep, and held in 70 frames only.
 
 ## Pictures
 
+**The code as it is built now**, with relaxed shader math (FIX571) on both sides: 68b26f09f against TASK417 at c9ce581cc, recorded on
+the M6 on 2026-12-31. The 31 scenarios below, 23 frames each, the 23 frames of the Enhanced look at 5120x2880 and all 689 frames of
+`demo1` at 640x480 are the same to the byte. So the change from frame to frame is the same too.
+
+The records below are older ones, and both of their sides have safe math, from before FIX571.
+
 This card's code before its review (fe17ee6fd) against TASK417 at ab644d609, the same build settings, recorded on the M6:
 
 - 30 pin scenarios, 23 frames each, at 640x480 and their own sizes: `rt-sun`, `rt-sun-half`, `rt-sun-hdr`, `rt-sun-stage1`,
@@ -111,7 +117,7 @@ This card's code before its review (fe17ee6fd) against TASK417 at ab644d609, the
 - `rt-shadows-md5`, 23 frames at 640x480, with the data that has the detailed models, after the review's repairs (69b4a5cfb):
   complete, and the same to the byte.
 
-All but `rt-shadows-md5` were recorded again with the final code (ac6719846) on 2026-12-31, against the same records of
+All but `rt-shadows-md5` were recorded again with this card's code after the review's repairs (ac6719846) on 2026-12-31, against the same records of
 TASK417: the 30 scenarios and the 23 frames of the Enhanced look at 5120x2880 are the same to the byte, and so are 688 of
 the 689 frames of `demo1` at 640x480. In the last one, 73 pixels differ by 1 of 255. Two more recordings of ac6719846 differ
 from each other in that frame too and in none of the other 688, so it is not the change.
@@ -120,7 +126,7 @@ from each other in that frame too and in none of the other 688, so it is not the
   `demo1` at 640x480: the same to the byte. At 5120x2880 no more than the 23 frames were compared.
 
 So the change from frame to frame, over `demo1` at 640x480, is the same too: over the 688 pairs the mean score is 0.037464 on
-both sides, and 0.002253 in the stillest tenth.
+both sides, and 0.002253 in the stillest tenth (68 pairs).
 
 None of these scenarios starts the renderer again onto another map, changes the traced size while it runs, or shows a sky face on
 a brush entity. The review found a fault in each of the three; they are repaired and held by the checks below.
