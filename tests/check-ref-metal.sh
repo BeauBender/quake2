@@ -73,6 +73,8 @@
 #     (rm_rtwater.c and common/mtl_rtw_math.h, RT6, TASK58),
 #     tests/metal/rm_rtsun_test.c, the pure part of the sun and sky shadow
 #     (rm_rtsun.c and common/mtl_rtsun_math.h, RT4, TASK56),
+#     tests/metal/rm_rtsunscene_test.c, what the sun and the water ask the
+#     map (rm_rtsunscene.c whole, TASK420), with 18 mutants it must fail,
 #     tests/metal/rm_rtdir_test.c, the pure part of RT-primary's direct light
 #     (rm_rtdir.c and common/mtl_rtdir_math.h, TASK188; eight scratch mutants
 #     of the exposure fit in rm_rtdir.c must fail it; TASK189's sky light and
@@ -346,6 +348,17 @@ if [ -n "$skip" ] && [ -n "$gprobe" ]; then
 	_ok=1
 	exit "$fail"
 fi
+
+# Slice 3: a mutant made inside one function alone (its first line "^<function>(" to its "}"); prints how many
+# of the function's lines hold the target, which must be 1.
+fn_sub() { # <file> <function> <from> <to> <out>
+	awk -v fn="$2" -v f="$3" -v t="$4" -v o="$5" '
+		$0 ~ "^(" fn "\\(|static rmb_rtstage_t " fn " = )" { b = 1 }
+		b { i = index($0, f); if (i) { n++; $0 = substr($0, 1, i - 1) t substr($0, i + length(f)) } }
+		{ print > o }
+		b && /^}/ { b = 0 }
+		END { print n + 0 }' "$1"
+}
 
 # (a) the host test, with sanitizers when this compiler can build and run with them
 printf 'int main(void){return 0;}\n' > "${tmp:?}/probe.c"
@@ -1074,6 +1087,65 @@ else
 fi
 seg 7 "; sun ${rtsun:-host test}"
 
+# what the sun and the water ask the map (TASK420): rm_rtsunscene.c whole, on small maps, over two starts of the
+# renderer. The mutants, "~" between the function, what is taken out and what is put in: the marks kept over a start,
+# the sky and the water of a brush entity not looked at, each term of the bound of the work, the visibility set, the
+# sweep and the second cluster left out
+sunsc="" sunsc_mut=0 sunsc_rows=0
+sunsc_test() { # <rm_rtsunscene.c>: builds and runs it; 99 when it does not compile
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags -Wno-sign-compare '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -I"$rm_dir/header" -o "${tmp:?}/rm_rtsunscene_test" \
+		tests/metal/rm_rtsunscene_test.c "$1" "$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" \
+		"$rm_dir/rm_rttemporal.c" "$rm_dir/rm_rtgate.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" \
+		src/common/shared/shared.c -lm > "${tmp:?}/out" 2>&1 || return 99
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rm_rtsunscene_test" > "${tmp:?}/out" 2>&1
+}
+if ! sunsc_test "$rm_dir/rm_rtsunscene.c"; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_rtsunscene_test.c failed or does not compile"
+else
+	sunsc=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_rtsunscene_test: //')
+	case $sunsc in *", 0 failed") ;; *) bad "tests/metal/rm_rtsunscene_test.c printed no result line"; sunsc="";; esac
+	cat > "${tmp:?}/sunsc" <<'EOF'
+RM_RTSun_Init~RM_RTSun_SkyForget();~
+RM_RTSun_NoSky~ || RM_RTSun_EntityHas(RM_RTSun_FaceSky)~
+RM_RTSun_ViewNoWater~RM_RTSun_EntityHas(RM_RTSun_FaceWarp)~0
+RM_RTSun_SkyBuild~(double)m->leafs[i].nummarksurfaces + ~
+RM_RTSun_SkyBuild~ + (double)((n + 7) >> 3)~
+RM_RTSun_SkyBuild~work += (double)odd * (double)m->numleafs;~
+RM_RTSun_SkyBuild~work += (double)sun_sky_nlist * (double)m->numleafs;~
+RM_RTSun_SkyAsk~(f->cluster != l->cluster) &&~(f->cluster != l->cluster) && (y > 1) &&
+RM_RTSun_SkyAsk~y = rm_rtsun_swept(lo, hi, fs, SUN_SKY_ROOM);~y = (fs != NULL);
+RM_RTSun_NoSky~const int c = pass ? r_viewcluster2 : r_viewcluster;~const int c = r_viewcluster;
+RM_RTSun_ViewNoWater~const int c = pass ? r_viewcluster2 : r_viewcluster;~const int c = r_viewcluster;
+RM_RTSun_ViewNoWater~ || r_novis->value~
+RM_RTSun_ViewNoWater~ || r_lockpvs->value~
+RM_RTSun_SkyBuild~l->contents & SUN_SKY_ODD~l->contents & (SUN_SKY_ODD & ~CONTENTS_WINDOW)
+RM_RTSun_SkyBuild~l->contents & SUN_SKY_ODD~l->contents & (SUN_SKY_ODD & ~CONTENTS_AUX)
+RM_RTSun_SkyBuild~l->contents & SUN_SKY_ODD~l->contents & (SUN_SKY_ODD & ~CONTENTS_LAVA)
+RM_RTSun_SkyBuild~l->contents & SUN_SKY_ODD~l->contents & (SUN_SKY_ODD & ~CONTENTS_SLIME)
+RM_RTSun_SkyBuild~l->contents & SUN_SKY_ODD~l->contents & (SUN_SKY_ODD & ~CONTENTS_MIST)
+EOF
+	if [ "$mskip" != 1 ]; then
+	while IFS='~' read -r ss_fn ss_from ss_to; do
+		sunsc_rows=$((sunsc_rows + 1))
+		ss_t=$(fn_sub "$rm_dir/rm_rtsunscene.c" "$ss_fn" "$ss_from" "$ss_to" "${tmp:?}/rm_rtsunscene_mut.c")
+		rc=0
+		sunsc_test "${tmp:?}/rm_rtsunscene_mut.c" || rc=$?
+		if [ "$ss_t" != 1 ] || [ "$rc" = 99 ]; then
+			cat "${tmp:?}/out"
+			bad "the sun's scene mutant of $ss_fn ($ss_from) does not compile, or its target is there $ss_t times, not once"
+		elif [ "$rc" = 0 ]; then
+			bad "tests/metal/rm_rtsunscene_test.c passes the mutant of $ss_fn ($ss_from -> $ss_to)"
+		else
+			sunsc_mut=$((sunsc_mut + 1))
+		fi
+	done < "${tmp:?}/sunsc"
+	[ "$sunsc_mut" = "$sunsc_rows" ] || bad "tests/metal/rm_rtsunscene_test.c refused $sunsc_mut of its $sunsc_rows mutants"
+	fi
+fi
+seg 7.1 "; the sun's map ${sunsc:-host test}, $sunsc_mut mutants refused"
+
 # the RT-primary presentation's direct light (TASK188, PM6): rm_rtdir.c and common/mtl_rtdir_math.h, with
 # rm_rtshadow.c for the view's inverse, rm_rtgate.c for the mode and its overlay (and the effect table's host
 # stubs it takes its switches from), rm_rt.c and rm_pure.c
@@ -1704,16 +1776,6 @@ fi
 ao_fn_lines() { # <file> <function> <out>: the function's body lines, leading whitespace dropped, squeezed ("stage": an effect's rmb_rtstage_t, FIX364)
 	awk -v fn="$2" '$0 ~ "^(" fn "\\(|static rmb_rtstage_t " fn " = )" { b = 1; next } b && /^}/ { exit } b' "$1" |
 		sed -E 's/^[[:space:]]+//; s/[[:space:]]+/ /g' > "$3"
-}
-# Slice 3: a mutant made inside one function alone (its first line "^<function>(" to its "}"); prints how many
-# of the function's lines hold the target, which must be 1.
-fn_sub() { # <file> <function> <from> <to> <out>
-	awk -v fn="$2" -v f="$3" -v t="$4" -v o="$5" '
-		$0 ~ "^(" fn "\\(|static rmb_rtstage_t " fn " = )" { b = 1 }
-		b { i = index($0, f); if (i) { n++; $0 = substr($0, 1, i - 1) t substr($0, i + length(f)) } }
-		{ print > o }
-		b && /^}/ { b = 0 }
-		END { print n + 0 }' "$1"
 }
 cm_pat='(^|[^A-Za-z0-9_])as rm_[A-Za-z0-9_]+|copied here'
 cm_known() { # the known lines, "<path under the metal dir>: <line, leading whitespace dropped>"
@@ -4013,8 +4075,8 @@ else
 				dup_pre="dup: a repeated function body: common/rm_fresh_unused.h:rm_rts_fresh_term = common/rm_rts_stages.h:rm_rts_px_term (" ;;
 			# a run after lights[k.i[j]]: the statements that follow it in rm_rtdir_direct, under another name
 			rtdirrun) { printf '\nstatic float\nrm_rtdir_fresh_run(float f)\n{\n'
-					awk '/lights\[k\.i\[j\]\];/ { b = 1; next } b && /^\t\tseen\+\+;$/ { exit } b { print }' "$rm_dir/rm_rtdir.metal"
-					printf '\t\tseen++;\n\t\traw += k.s[j] * l.color.rgb * float3(styles[(uint)l.color.w & 255u]);\n}\n'; } >> "${tmp:?}/dup/$dm_f"
+					awk '/lights\[k\.i\[j\]\];/ { b = 1; next } b && /^\t\traw \+= add;$/ { exit } b { print }' "$rm_dir/rm_rtdir.metal"
+					printf '\t\traw += add;\n}\n'; } >> "${tmp:?}/dup/$dm_f"
 				dup_pre="dup: a repeated run of 8 statements: rm_rtdir.metal:rm_rtdir_direct = rm_rtshadow_rs.metal:rm_rtdir_fresh_run (" ;;
 			# a pair on the list twice, with the cap raised to the lines it then holds
 			dupkey) { printf '\nstatic inline float3\n'; cat "${tmp:?}/dup-copy"; } >> "${tmp:?}/dup/$dm_f"
@@ -5067,7 +5129,7 @@ else
 fi
 rtd_mutants=0
 if [ "$mskip" != 1 ]; then
-for m in depth normal mat countcut countflat finite rdepth rok; do
+for m in depth normal mat countcut countflat finite rdepth rok tset tok tleave ttaps; do
 	rtd_tree "${tmp:?}/rtdm"
 	h=${tmp:?}/rtdm/src/client/refresh/metal/common/mtl_rtd_math.h
 	case $m in
@@ -5081,6 +5143,11 @@ for m in depth normal mat countcut countflat finite rdepth rok; do
 		# slice 2b: the reflections' depth guide dropped; a neighbour without a reflection blurred in
 		rdepth) sed 's/w = mtl_rtd_rtap(dx, dy) \* mtl_rtd_depth_w(d, dn);/w = mtl_rtd_rtap(dx, dy) * (1.0f + 0.0f * (d - dn));/' ;;
 		rok) sed 's/if (!ok)$/if (!ok \&\& 0)/' ;;
+		# TASK420: the words of one accumulation before, new histories trusted, a sample's history left, a corner's tile not read
+		tset) sed 's/((c - 2u) % MTL_RTD_TILE_SETS)/((c - 1u) % MTL_RTD_TILE_SETS)/' ;;
+		tok) sed 's/s\.ok = (c >= 2u) ? 1u : 0u;/s.ok = 1u;/' ;;
+		tleave) sed 's/!traced && !mtl_rtd_tile_sampled(was);/!traced \&\& mtl_rtd_tile_sampled(was);/' ;;
+		ttaps) sed 's/a\.t\[3\] = mtl_rtd_tile_at(x1, y1, w);/a.t[3] = a.t[0];/' ;;
 	esac < "$rm_dir/common/mtl_rtd_math.h" > "$h"
 	if cmp -s "$rm_dir/common/mtl_rtd_math.h" "$h"; then
 		bad "the denoiser mutant ($m) changed nothing"
@@ -6116,6 +6183,8 @@ seg 24.5 "; $mode"
 #      metallib section (b) built, so it is skipped where the Metal compiler is missing. FIX379: with MTL_RT_STAGE_FAIL
 #      it also draws the shadows, the AO, the sun and the water behind a refused render-stage pass, equal to the
 #      compute path's view to the byte; one mutant for each effect drops the dispatch that takes the pass's place.
+#      TASK420: it also draws the sun over nine tiles from that library and from one built here without the tiles'
+#      skips (hl_off), the same to the byte, with mutants of the back end and of the two kernels.
 # The tables' fields are parted by "~": file, function, (the pinned line,) what the mutant takes out, what it puts in.
 hl_build() { # <dir>: 0 when the test builds against the headers and rm_pure.c of <dir>
 	# shellcheck disable=SC2086 # flags is a word list
@@ -6292,8 +6361,28 @@ hl_probe() { # <a directory searched first, or empty> <exe>: the probe built and
 		return 99
 	fi
 	hl_rc=0
-	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "$2" "${tmp:?}/tree/release/ref_metal.metallib" > "${tmp:?}/probe.out" 2>&1 || hl_rc=$?
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "$2" "$hl_lib" "${tmp:?}/hl/off/ref_metal.metallib" > "${tmp:?}/probe.out" 2>&1 || hl_rc=$?
 	return "$hl_rc"
+}
+hl_lib=${tmp:?}/tree/release/ref_metal.metallib
+hl_link() { # <dir> <shader>...: <dir>/ref_metal.metallib, the built library with these shaders of <dir> in place of its own
+	hl_d=$1 hl_not=""
+	shift
+	for hl_u in "$@"; do
+		xcrun -sdk macosx metal "$mtl_math" -c -I"$rm_dir" "$hl_d/$hl_u.metal" -o "$hl_d/$hl_u.air" || return 1
+		hl_not="$hl_not ! -name $hl_u.air"
+	done
+	# shellcheck disable=SC2046,SC2086 # word lists; the scratch paths hold no blank
+	xcrun -sdk macosx metallib $(find "${tmp:?}/tree/build/release/ref_metal" -name '*.air' $hl_not) "$hl_d"/*.air -o "$hl_d/ref_metal.metallib"
+}
+hl_off() { # the library without the tiles' skips: no history is left, no tile is idle and none is "the same"
+	mkdir -p "${tmp:?}/hl/off"
+	cp -R "$rm_dir/common" "$rm_dir/rm_rtsun.metal" "$rm_dir/rm_rtdenoise.metal" "${tmp:?}/hl/off/"
+	hl_h=common/mtl_rtd_math.h
+	[ "$(fn_sub "$rm_dir/$hl_h" mtl_rtd_tile_leave 'return (ok != 0u)' 'return (ok != ok)' "${tmp:?}/hl/off1.h")" = 1 ] &&
+		[ "$(fn_sub "${tmp:?}/hl/off1.h" mtl_rtd_tile_idle 'return (own & MTL_RTD_TILE_WORK) == 0u;' 'return own != own;' "${tmp:?}/hl/off2.h")" = 1 ] &&
+		[ "$(fn_sub "${tmp:?}/hl/off2.h" mtl_rtd_tile_same 'return ' 'return (u != u) && ' "${tmp:?}/hl/off/$hl_h")" = 1 ] &&
+		hl_link "${tmp:?}/hl/off" rm_rtsun rm_rtdenoise
 }
 cat > "${tmp:?}/hl/sites" <<'EOF'
 rmb_rtsun.m~rmb_rtsun_prepare~d.pixelFormat = lf;~d.pixelFormat = MTLPixelFormatRGBA16Unorm;
@@ -6312,6 +6401,20 @@ rmb_rtdir.m~rmb_rtdir_accumulate~[ce setBytes:&view.sun[3]~[ce setBytes:&(float)
 rmb_gbuf.m~rmb_gbuf_resolve~rm_hdr_light_max(rmb_hdr_on());~1.0f;
 rmb_gbuf.m~rmb_gbuf_resolve~rm_hdr_light_max(rmb_hdr_on() && (lt != t_light))~1.0f
 rmb_gbuf.m~rmb_gbuf_resolve~rmb_hdr_on() && (lt != t_light)~rmb_hdr_on()
+rmb_rtsun.m~rmb_rtsun_trace~offset:ts.was * tiles_n~offset:((ts.was + 1) % MTL_RTD_TILE_SETS) * tiles_n
+rmb_rtsun.m~rmb_rtsun_trace~[ce setBytes:&ts.ok~[ce setBytes:&(uint32_t){ 1 }
+rmb_rtsun.m~rmb_rtsun_encode_lo~tiles_c = 0;~
+EOF
+# TASK420: the kernels' part of the tiles: a sample's history left and the others not, the words read upside down,
+# the denoiser asking the pixel's own tile alone or three of the four, a lane's bits alone in a tile's word, and the
+# ray cast where none can meet the sky and nowhere else
+cat > "${tmp:?}/hl/sites-tiles" <<'EOF'
+rm_rtsun~rm_rtsun_temporal~left = mtl_rtd_tile_leave(~left = !mtl_rtd_tile_leave(
+rm_rtsun~rm_rtsun_temporal~tiles_was[mtl_rtd_tile_at(px.x, px.y, w)]~tiles_was[mtl_rtd_tile_at(px.x, px.y, w)] ^ 3u
+rm_rtdenoise~rm_rtsun_denoise~tiles[a.t[0]] | tiles[a.t[1]] | tiles[a.t[2]] | tiles[a.t[3]]~tiles[mtl_rtd_tile_at(px.x, px.y, w)] | (a.t[0] & 0u)
+rm_rtdenoise~rm_rtsun_denoise~ | tiles[a.t[3]]~
+rm_rtsun~rm_rtsun_tile_or~simd_or(bits)~bits
+rm_rtsun~rm_rtsun_px_trace~if (!(v.dir.w > 0.0f))~if (v.dir.w > 0.0f)
 EOF
 # those only the render stage's cases refuse: the light's format there, and FIX379's: the switch dead, and each
 # effect's compute dispatch dropped where its render-stage pass is refused
@@ -6336,6 +6439,7 @@ if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ]; then
 	echo "check-ref-metal: the light's GPU probe skipped, with the render stage's fallback (FIX379): no ref_metal.metallib (${skip:-the build failed})"
 	hl_note "skipped: no ref_metal.metallib (${skip:-the build failed})"
 else
+	hl_off > "${tmp:?}/metal.out" 2>&1 || { cat "${tmp:?}/metal.out"; bad "the library without the tiles' skips is not built (TASK420)"; }
 	rc=0
 	hl_probe "" "${tmp:?}/rmb_light_probe" || rc=$?
 	if [ "$rc" = 99 ]; then
@@ -6354,6 +6458,8 @@ else
 	else
 		hlprobe=$(tail -n 1 "${tmp:?}/probe.out" | sed 's/^rmb_light_probe: //')
 		case $hlprobe in *", 0 failed") ;; *) bad "tests/metal/rmb_light_probe.m printed no result line"; hlprobe="";; esac
+		[ "$(grep -c '^rmb_light_probe: the tiles: [0-9]* views, 0 differ from those without the skips; ' "${tmp:?}/probe.out")" = 1 ] ||
+			bad "the light's GPU probe did not compare the sun's tiles with the library without skips (TASK420)"
 		# the render stage's cases ran, or the probe said why not: their mutants need them
 		# (and the gate's note starts "ran:" only where FIX379's 8 fallback cases were drawn)
 		hl_ran="ran without its render stage"
@@ -6393,6 +6499,33 @@ else
 				hl_gmut=$((hl_gmut + 1))
 			fi
 		done < "${tmp:?}/hl/sites"
+		while IFS='~' read -r h_f h_fn h_from h_to; do
+			hl_rows=$((hl_rows + 1))
+			rm -rf "${tmp:?}/hlm"
+			mkdir "${tmp:?}/hlm"
+			h_t=$(fn_sub "$rm_dir/$h_f.metal" "$h_fn" "$h_from" "$h_to" "${tmp:?}/hlm/$h_f.metal")
+			if [ "$h_t" != 1 ]; then
+				bad "the tiles' kernel mutant of $h_fn: its target is there $h_t times, not once: $h_from"
+				continue
+			fi
+			if ! hl_link "${tmp:?}/hlm" "$h_f" > "${tmp:?}/metal.out" 2>&1; then
+				cat "${tmp:?}/metal.out"
+				bad "the tiles' kernel mutant of $h_fn ($h_from -> $h_to) does not compile"
+				continue
+			fi
+			hl_lib=${tmp:?}/hlm/ref_metal.metallib
+			rc=0
+			hl_probe "" "${tmp:?}/rmb_light_mutant" || rc=$?
+			hl_lib=${tmp:?}/tree/release/ref_metal.metallib
+			if [ "$rc" = 99 ]; then
+				cat "${tmp:?}/probe.out"
+				bad "the light's GPU probe does not compile for the tiles' kernel mutant of $h_fn"
+			elif [ "$rc" = 0 ]; then
+				bad "tests/metal/rmb_light_probe.m passes the tiles' kernel mutant of $h_fn ($h_from -> $h_to)"
+			else
+				hl_gmut=$((hl_gmut + 1))
+			fi
+		done < "${tmp:?}/hl/sites-tiles"
 		fi
 		[ "$hl_gmut" = "$hl_rows" ] || bad "the light's GPU probe refused $hl_gmut of its $hl_rows mutants"
 		hlprobe="GPU probe $hlprobe, $hl_gmut mutants refused"
