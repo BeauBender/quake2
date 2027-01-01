@@ -54,10 +54,10 @@
 # above 83, so 82). src/server, 74.45% of 4693, is 21 lines above 74 and stays at
 # 73, and cl_parse.c, 63.86% of 1140, stays at 62: a small change would be red
 # with no test lost.
-# And on the same day with the tests of a wall's detail (TASK432), before TASK435
-# was merged: total 71.04% of 61331 lines, src/client 69.28% of 42887, so 69. The
-# total's floor is 70 all the same: 71.04% is 24 lines above 71, as with src/client
-# on 2026-12-27.
+# And on the same day with the tests of a wall's detail (TASK432), both merged:
+# total 71.14% of 61331 lines, src/client 69.42% of 42887, so 69. The total's floor
+# is 70 all the same: 71.14% is 85 lines above 71, and a small change would be red
+# with no test lost, as with src/client on 2026-12-27.
 # gcov: NOT measured. TASK29 was written on a host without gcc, and the
 # Linux CI job was removed (record 0008), so this floor is now measured
 # only when scripts/coverage.sh is run by hand on a host with gcc. 25 is a
