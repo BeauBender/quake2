@@ -386,11 +386,11 @@ void rm_rtdir_view_adapt(rm_rtdir_view_t *v, float k);
 /*
  * TASK433: the live returned light's parameters for a view with the bounce
  * scale bounce (rm_rtdir_bounce_scale's) whose light is traced at k times
- * its size, from r_rt_live_scale, r_rt_live_lightmap and r_rt_live_rays,
+ * its size, from r_rt_live_scale, r_rt_live_lightmap, r_rt_live_rays and r_rt_live_smooth,
  * each held to its range. 0, out untouched, when show traces no bounce or
  * nothing would be added.
  */
-int rm_rtdir_live(unsigned show, float bounce, float k, float scale, float lightmap, float rays, mtl_rtlive_t *out);
+int rm_rtdir_live(unsigned show, float bounce, float k, float scale, float lightmap, float rays, float smooth, mtl_rtlive_t *out);
 
 /*
  * TASK433: a moving light of the frame as r_rt_live gives it out: its
@@ -701,9 +701,6 @@ int rmb_rtdir_set_live(const mtl_rtlive_t *k, unsigned long w, unsigned long h);
  * it cannot be made; the view is then to be handed over without head room.
  */
 int rmb_rtdir_set_tone(float contrast, unsigned long w, unsigned long h);
-
-/* 1 when light is this view's light after rm_rtexp_tone, which goes up to MTL_RTEXP_WHITE (the resolve's limit) */
-int rmb_rtdir_toned(const void *light);
 
 /*
  * TASK433: the mean log light of the views traced (rm_rtexp.metal), for

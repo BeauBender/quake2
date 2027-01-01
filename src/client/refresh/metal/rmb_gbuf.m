@@ -40,7 +40,6 @@
 #include "header/rmb.h"
 #include "header/rm_gbuf.h"
 #include "header/rm_rtfx.h"
-#include "header/rm_rtdir.h"       /* TASK433: rmb_rtdir_toned */
 #include "common/mtl_shader_math.h"
 #include "common/mtl_rts_math.h"   /* mtl_rts_gb_tag: the surface attachment's names (TASK131) */
 #include "common/mtl_iq_math.h"    /* TASK110 slice 3a: the forward marks of the region view */
@@ -1052,7 +1051,7 @@ rmb_gbuf_resolve(const rm_gb_resolve_t *r)
 		 * resolve itself makes (the AO's) or adds (the shadows' term)
 		 */
 		rv.lim = rm_hdr_light_max(rmb_hdr_on() && (lt != t_light));
-		rv.lim = (rmb_rtdir_toned((__bridge const void *)lt) && (rv.lim < MTL_RTEXP_WHITE)) ? MTL_RTEXP_WHITE : rv.lim;   /* TASK433 */
+		rv.lim = (rv.lim < io.light_max) ? io.light_max : rv.lim;   /* TASK433 */
 		rv.top = rm_hdr_light_max(rmb_hdr_on());
 
 		/* an effect's resolve (RT3's adds the shadowed dynamic lights where they were traced), else the stock one */

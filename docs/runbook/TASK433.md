@@ -31,6 +31,9 @@ Card #1812, a first trial of the look. Both parts are for the Ray traced look (`
   of the later turns. All times the mean colour of the face's texture.
 - The moving lights reach further and an explosion's is orange, direct and returned. The added reach grows with the
   square of the light's size: with the same factor for all, a rocket in flight lit a room as much as its explosion.
+- The returned light alone is smoothed before it is added (`rm_rtlive_add`, `r_rt_live_smooth`): seven by seven pixels,
+  two apart, of the same plane. The filter that follows the accumulation works only on pixels with a short history, so
+  it left the grain of a settled picture.
 - Models keep the stock bounce.
 
 ## Comparing two pictures
@@ -38,6 +41,16 @@ Card #1812, a first trial of the look. Both parts are for the Ray traced look (`
 - `r_rt_adapt 2` holds the brightness. Without it the picture with more light is made darker, and the two look alike.
 - The settings are saved. A config written by an older build keeps that build's defaults: take the `r_rt_adapt` and
   `r_rt_live` lines out of it before judging new ones.
+
+- An explosion looks pink with the brightness alone, and that is its colour: the game gives it red 1, green and blue
+  0.5. Off, the middle of the wall is cut at a lightmap's brightest in all three channels and turns grey, and only the
+  edge shows the pink. The brightness and the soft end are one factor for the three channels. `r_rt_live` makes it orange.
+
+## For whoever lands second with TASK432
+
+- While either switch is on, the view's light is kept at the brightness / `MTL_RTEXP_HEAD`. A pass that compares that
+  light with the lightmap or with a fixed limit has to scale them by the same factor: the mirror on the metal
+  (`r_detail_shine`) did not, and the metal came out far too bright. `rmb_rtdir_set_scale` hands it the factor.
 
 ## Open
 

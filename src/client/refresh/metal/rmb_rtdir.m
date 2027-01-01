@@ -149,8 +149,8 @@ static unsigned long slot_counted[RMB_FRAMES_IN_FLIGHT];   /* TASK246 slice 2: t
  * at the first view that asks for it, and the trace's light with it, at
  * t_light's size and format.
  */
-static id<MTLComputePipelineState> live_pipe;
-static id<MTLTexture> t_live;
+static id<MTLComputePipelineState> live_pipe, live_add_pipe;
+static id<MTLTexture> t_live, t_returned;   /* the light with the returned light in it, and that alone */
 static int live_refused;
 static mtl_rtlive_t live;
 static int live_set;                    /* this view asks for it */
@@ -328,7 +328,9 @@ rmb_rtdir_close(void)
 		RMB_RTDIR_SET(dn_pipe, nil);
 		RMB_RTDIR_SET(tsamples, nil);
 		RMB_RTDIR_SET(live_pipe, nil);
+		RMB_RTDIR_SET(live_add_pipe, nil);
 		RMB_RTDIR_SET(t_live, nil);
+		RMB_RTDIR_SET(t_returned, nil);
 		RMB_RTDIR_SET(tone_pipe, nil);
 		RMB_RTDIR_SET(t_tone, nil);
 		RMB_RTDIR_SET(meter_pipe, nil);
@@ -735,6 +737,7 @@ rmb_rtdir_set_live(const mtl_rtlive_t *k, unsigned long w, unsigned long h)
 		@autoreleasepool
 		{
 			RMB_RTDIR_SET(t_live, nil);
+			RMB_RTDIR_SET(t_returned, nil);
 		}
 	}
 
@@ -751,6 +754,8 @@ rmb_rtdir_set_live(const mtl_rtlive_t *k, unsigned long w, unsigned long h)
 			id<MTLFunction> f = [rmb_library() newFunctionWithName:@"rm_rtlive_trace"];
 
 			RMB_RTDIR_SET(live_pipe, f ? [rmb_device newComputePipelineStateWithFunction:f error:&e] : nil);
+			f = [rmb_library() newFunctionWithName:@"rm_rtlive_add"];
+			RMB_RTDIR_SET(live_add_pipe, f ? [rmb_device newComputePipelineStateWithFunction:f error:&e] : nil);
 		}
 
 		if (!t_live || (t_live.width != w) || (t_live.height != h) || (t_live.pixelFormat != lf))
@@ -761,10 +766,12 @@ rmb_rtdir_set_live(const mtl_rtlive_t *k, unsigned long w, unsigned long h)
 			d.storageMode = MTLStorageModePrivate;
 			d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
 			RMB_RTDIR_SET(t_live, [rmb_device newTextureWithDescriptor:d]);
+			d.pixelFormat = MTLPixelFormatRGBA16Float;
+			RMB_RTDIR_SET(t_returned, [rmb_device newTextureWithDescriptor:d]);
 		}
 	}
 
-	if (!live_pipe || !t_live)
+	if (!live_pipe || !live_add_pipe || !t_live || !t_returned)
 	{
 		live_refused = 1;
 		fprintf(stderr, "ref_metal: rt direct: no live returned light; the bounce stays\n");
@@ -827,12 +834,6 @@ rmb_rtdir_set_tone(float contrast, unsigned long w, unsigned long h)
 
 	tone_contrast = contrast;
 	return 1;
-}
-
-int
-rmb_rtdir_toned(const void *light)
-{
-	return toned && t_tone && (light == (__bridge const void *)t_tone);
 }
 
 /* rm_rtexp_tone over the view's light, the trace's or the accumulation's; in itself when the view asks for none */
@@ -1255,7 +1256,7 @@ rmb_rtdir_live(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mater
 
 	live_set = 0;
 
-	if (!asked || !live_pipe || !t_live || !atlas || (atlas.textureType != MTLTextureType2DArray) || !brec || !selftab ||
+	if (!asked || !live_pipe || !live_add_pipe || !t_live || !t_returned || !atlas || (atlas.textureType != MTLTextureType2DArray) || !brec || !selftab ||
 		(t_live.width != in.width) || (t_live.height != in.height) || !(cmd = rmb_frame_compute(&fno)) ||
 		!(ce = [cmd computeCommandEncoder]))
 	{
@@ -1274,8 +1275,7 @@ rmb_rtdir_live(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mater
 	[ce setTexture:depth atIndex:0];
 	[ce setTexture:normal atIndex:1];
 	[ce setTexture:material atIndex:2];
-	[ce setTexture:in atIndex:3];
-	[ce setTexture:t_live atIndex:6];
+	[ce setTexture:t_returned atIndex:6];
 	[ce setTexture:atlas atIndex:7];
 	[ce setBytes:&lv length:sizeof(lv) atIndex:0];
 	[ce setBytes:styles length:sizeof(styles) atIndex:1];
@@ -1286,6 +1286,12 @@ rmb_rtdir_live(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mater
 	[ce setBuffer:selftab offset:0 atIndex:11];
 	[ce setBuffer:tile offset:0 atIndex:12];
 	[ce setBuffer:brec offset:0 atIndex:16];
+	[ce dispatchThreads:MTLSizeMake(in.width, in.height, 1)
+			threadsPerThreadgroup:MTLSizeMake(RMB_RTDIR_GROUP, RMB_RTDIR_GROUP, 1)];
+	[ce setComputePipelineState:live_add_pipe];
+	[ce setTexture:in atIndex:3];
+	[ce setTexture:t_returned atIndex:4];
+	[ce setTexture:t_live atIndex:5];
 	[ce dispatchThreads:MTLSizeMake(in.width, in.height, 1)
 			threadsPerThreadgroup:MTLSizeMake(RMB_RTDIR_GROUP, RMB_RTDIR_GROUP, 1)];
 	[ce endEncoding];
@@ -1476,6 +1482,7 @@ rmb_rtdir_fx_trace(rmb_rtfx_io_t *io)
 		@autoreleasepool
 		{
 			io->light = rmb_rtdir_tone(io->light, io->material);   /* TASK433 */
+			io->light_max = toned ? MTL_RTEXP_WHITE : 0.0f;
 		}
 	}
 }

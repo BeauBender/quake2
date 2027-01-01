@@ -227,6 +227,11 @@ main(void)
 	test_follow();
 	test_tone();
 	test_pick();
+	/* the smoothing: none across an edge, a step or a value that is no number, and less from further away */
+	CHECK(mtl_rtlive_weight(1, 0, 1.0f, 0.0f, 100.0f) > mtl_rtlive_weight(3, 3, 1.0f, 0.0f, 100.0f));
+	CHECK(mtl_rtlive_weight(3, 3, 1.0f, 0.0f, 100.0f) > 0.0f);
+	CHECK(mtl_rtlive_weight(1, 0, 0.0f, 0.0f, 100.0f) == 0.0f && mtl_rtlive_weight(1, 0, 1.0f, -8.0f, 100.0f) == 0.0f);
+	CHECK(mtl_rtlive_weight(1, 0, NAN, 0.0f, 100.0f) == 0.0f && mtl_rtlive_weight(1, 0, 1.0f, NAN, 100.0f) == 0.0f);
 	printf("rm_rtexp_test: %d checks, %d failed\n", checks, failed);
 	return failed != 0;
 }
