@@ -1946,7 +1946,7 @@ is.
   and a dark place that is made brighter keeps its haze as it is. `2` holds the brightness where it is, to
   compare two pictures. `0` (the default) keeps the one exposure of the
   map (`r_rt_direct_exposure`). While it or `r_rt_live` is on, light
-  brighter than a lightmap's brightest ends in a soft shoulder instead of
+  brighter than a lightmap's brightest ends in a gentle shoulder instead of
   a cut. Saved with the configuration. Applies at once.
 
 * **r_rt_adapt_amount**: How far `r_rt_adapt` goes toward the same
