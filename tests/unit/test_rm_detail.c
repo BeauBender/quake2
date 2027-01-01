@@ -38,6 +38,61 @@ TEST(rm_detail_knows_its_one_texture)
 	T_CHECK(rm_detail_material(NULL) == RM_DETAIL_NONE);
 }
 
+TEST(rm_detail_tells_the_games_picture_from_a_mods)
+{
+	static unsigned char texels[64 * 128], rgba[64 * 4 * 128 * 4 * 4];
+	static unsigned palette[256];
+	const char *name = "textures/e1u1/metal2_1.wal";
+	int size, more, i, k;
+
+	T_CHECK(rm_detail_listed(name, 10980, 0x4a2408bd8bd51f16ull));
+	T_CHECK(!rm_detail_listed(name, 10979, 0x4a2408bd8bd51f16ull));
+	T_CHECK(!rm_detail_listed(name, 10980, 0x4a2408bd8bd51f17ull));
+	T_CHECK(!rm_detail_listed("textures/e1u1/metal2_2.wal", 10980, 0x4a2408bd8bd51f16ull));
+
+	for (i = 0; i < 256; i++)
+	{
+		const unsigned char c[4] = { (unsigned char)i, (unsigned char)(i / 2), (unsigned char)(i / 3), 255 };
+
+		memcpy(&palette[i], c, 4);
+	}
+
+	for (i = 0; i < 64 * 128; i++)
+	{
+		texels[i] = (unsigned char)(30 + mtl_detail_hash((unsigned)i) % 100u);
+	}
+
+	/* at each size up to four times as many texels, and lighter all over by 0, 4 and 6 */
+	for (size = 1; size <= 4; size++)
+	{
+		const int w = 64 * size, h = 128 * size;
+
+		for (more = 0; more <= 6; more += (more ? 2 : 4))
+		{
+			for (i = 0; i < w * h; i++)
+			{
+				for (k = 0; k < 4; k++)
+				{
+					rgba[i * 4 + k] = (unsigned char)(((const unsigned char *)&palette[texels[i / w / size * 64 + i % w / size]])[k] + ((k < 3) ? more : 0));
+				}
+			}
+
+			T_EQ_INT(rm_detail_same(name, rgba, w, h, texels, palette), more < 5);
+		}
+	}
+
+	/* the same colours in other places are another picture, and a smaller one is none of it */
+	for (i = 0; i < 64 * 128; i++)
+	{
+		memcpy(&rgba[i * 4], &palette[texels[64 * 128 - 1 - i]], 4);
+	}
+
+	T_CHECK(!rm_detail_same(name, rgba, 64, 128, texels, palette));
+	T_CHECK(!rm_detail_same(name, rgba, 63, 128, texels, palette));
+	T_CHECK(!rm_detail_same(name, rgba, 64, 127, texels, palette));
+	T_CHECK(!rm_detail_same("textures/e1u1/metal2_2.wal", rgba, 64, 128, texels, palette));
+}
+
 static void
 t_level(int material, double least)
 {
