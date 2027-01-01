@@ -44,7 +44,13 @@ picture under another name, or nearly. The original game, the mission pack
 *Ground Zero* and the re-release have the same file. The free demo's was not at
 hand; if it is another one, the wall is drawn as ever there.
 
-With `developer 1` the console names a picture of that name that was refused.
+With `developer 1` the console names a picture of that name that was refused. Run
+in the game: a mirrored picture under the name, as a `.wal` and as a `.tga`, was
+refused and drawn without detail; the game's own at four times the size, as a
+`.png`, got it.
+
+A device without ray tracing draws *Enhanced* and *Ray traced* as *Stock*, and so
+without detail (run with the device's answer forced to no).
 
 ## Each panel its own
 
@@ -122,8 +128,10 @@ On an M6, 2027-01-01. Nothing was timed; the frame rate is left to #1805.
 **Off is the picture of main.** 689 frames of `demo1` at 640x480 in *Stock*,
 *Retro*, *Enhanced* and *Ray traced*, with guns, models, lights and particles,
 main's engine against this one's, both in the math mode that ships: the same to
-the byte, but for a few pixels of the last frame, which two runs of one engine
-also have ([TASK420](TASK420.md)). The stock trace compiles to the same code as
+the byte in 688 of them. The last frame comes out in one of two ways, about 30
+pixels apart ([TASK420](TASK420.md)): main's engine alone gave both in seven runs
+of *Stock* and of *Retro* and in two of *Enhanced*, and this one gave the same
+two. The stock trace compiles to the same code as
 main's.
 
 **The mean colour from 300 units,** ten places before walls of `base1`, 339
@@ -168,8 +176,8 @@ ms; a run of the same code by itself).
 ## The pictures
 
 Pairs at 1280x720, off beside on, at 1:1, in `base1`, kept outside the
-repository. They are the trial's, which the owner liked; the repairs since do not
-show.
+repository. They are the trial's, which the owner liked: two runs differ as much
+with `r_detail 0` as with 1.
 
 | Place | *Enhanced* | *Ray traced* |
 | --- | --- | --- |
@@ -189,5 +197,5 @@ bullets are small dark dents that show less than the wall's own rivets.
 
 - #1805: the frame rate.
 - The rivets are still a little too even (the owner: later).
-- The other walls: TASK429. `e3u3/metal2_1` and `e2u3/bmetl2_1` are the same
-  picture, and `e1u1/metal2_4` nearly.
+- The other walls. `e3u3/metal2_1` and `e2u3/bmetl2_1` are the same picture, and
+  `e1u1/metal2_4` nearly.
