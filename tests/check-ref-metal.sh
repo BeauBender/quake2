@@ -77,6 +77,9 @@
 #     (rm_rtdir.c and common/mtl_rtdir_math.h, TASK188; eight scratch mutants
 #     of the exposure fit in rm_rtdir.c must fail it; TASK189's sky light and
 #     sun, common/mtl_rtsky_math.h, and the kernel's mutants of them),
+#     tests/metal/rm_rtexp_test.c, the brightness of the Ray traced look that
+#     follows the light in view and the choice of the live returned light's
+#     lights (common/mtl_rtexp_math.h, common/mtl_rtlive_math.h, TASK433),
 #     tests/metal/rm_rtptemporal_test.c, RT-primary's temporal accumulation
 #     (common/mtl_rtp_math.h, TASK190 slice 1), with five mutants of the
 #     header it must fail, the bit pattern that the guards read under Metal
@@ -1060,6 +1063,21 @@ else
 	case $rtsun in *", 0 failed") ;; *) bad "tests/metal/rm_rtsun_test.c printed no result line"; rtsun="";; esac
 fi
 seg 7 "; sun ${rtsun:-host test}"
+
+# the brightness that follows the light in view, and the live returned light's choice of a light (TASK433)
+rtexp=""
+# shellcheck disable=SC2086 # flags is a word list
+if ! cco $flags -I"$rm_dir" -o "${tmp:?}/rm_rtexp_test" tests/metal/rm_rtexp_test.c -lm > "${tmp:?}/cc.out" 2>&1; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/metal/rm_rtexp_test.c does not compile"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/rm_rtexp_test" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_rtexp_test.c failed"
+else
+	rtexp=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_rtexp_test: //')
+	case $rtexp in *", 0 failed") ;; *) bad "tests/metal/rm_rtexp_test.c printed no result line"; rtexp="";; esac
+fi
+seg 7.2 "; brightness and returned light ${rtexp:-host test}"
 
 # the RT-primary presentation's direct light (TASK188, PM6): rm_rtdir.c and common/mtl_rtdir_math.h, with
 # rm_rtshadow.c for the view's inverse, rm_rtgate.c for the mode and its overlay (and the effect table's host
