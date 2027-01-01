@@ -33,19 +33,20 @@
 #define MTL_RTLIVE_RAYS 8u
 #define MTL_RTLIVE_LIGHTS 2u
 
-/* r_rt_live_scale and r_rt_live_dlights, at most */
-#define MTL_RTLIVE_SCALE_MAX 8.0f
+/* r_rt_live_scale, r_rt_live_dlights and r_rt_live_sun, at most, and r_rt_live_reach */
+#define MTL_RTLIVE_SCALE_MAX 16.0f
+#define MTL_RTLIVE_REACH_MAX 4.0f
 
-/* a channel of the light where a ray ends, at most: one ray that ends beside a lamp is no white dot */
-#define MTL_RTLIVE_LIMIT 4.0f
+/* a channel of the light where a ray ends, at most, as traced (MTL_RTEXP_HEAD): one that ends beside a lamp is no white dot */
+#define MTL_RTLIVE_LIMIT 1.0f
 
 /* the pass's parameters, beside the trace's own view */
 typedef struct
 {
 	float scale;            /* r_rt_direct_bounce's and r_rt_live_scale's product, 0 to MTL_RTLIVE_SCALE_MAX */
-	float dlights;          /* r_rt_live_dlights: the moving lights' strength where a ray ends */
-	float lightmap;         /* r_rt_live_lightmap times the brightness: the share of the stock lightmap added there */
+	float lightmap;         /* r_rt_live_lightmap times the brightness: the share of the stock lightmap added where a ray ends */
 	unsigned rays;          /* r_rt_live_rays, 1 to MTL_RTLIVE_RAYS */
+	unsigned pad;
 } mtl_rtlive_t;
 
 #ifdef __METAL_VERSION__

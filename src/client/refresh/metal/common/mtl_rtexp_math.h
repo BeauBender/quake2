@@ -49,9 +49,26 @@
 #define MTL_RTEXP_TOP 2.0f
 #define MTL_RTEXP_Q 64.0f
 
-/* the two limits of the brightness lie in these, whatever the cvars say: two stops down and two up */
-#define MTL_RTEXP_MIN 0.25f
+/* the two limits of the brightness lie in these, whatever the cvars say: one stop down and two up */
+#define MTL_RTEXP_MIN 0.5f
 #define MTL_RTEXP_MAX 4.0f
+
+/* how long a view must ask for less before the brightness comes down, in seconds: a flash is over by then */
+#define MTL_RTEXP_WAIT 0.5f
+
+/*
+ * While the brightness follows, or the returned light is live, the light
+ * is traced and accumulated at 1 / MTL_RTEXP_HEAD of its size, so that a
+ * 16-bit texture that ends at 1 holds MTL_RTEXP_HEAD times as much, and
+ * mtl_rtexp_tone brings it back: as it is up to MTL_RTEXP_KNEE, then bent
+ * toward MTL_RTEXP_WHITE, which it never passes.
+ */
+#define MTL_RTEXP_HEAD 8.0f
+#define MTL_RTEXP_KNEE 0.7f
+#define MTL_RTEXP_WHITE 2.5f
+
+/* the light that the contrast leaves as it is: less gets darker, more gets brighter */
+#define MTL_RTEXP_PIVOT 0.5f
 
 /* the time in which the distance to the goal falls to 1 / e, in seconds, and the stops a second it moves at most */
 #define MTL_RTEXP_TAU 0.35f
@@ -119,8 +136,8 @@ mtl_rtexp_goal(float mean, float want, float amount, float lo, float hi)
  * stops, it moves at MTL_RTEXP_RATE while the exponential approach of
  * MTL_RTEXP_TAU would be faster, then by that approach. This is the exact
  * answer over dt, so cutting the time into more frames changes nothing.
- * From limit to limit (4 stops) it is within a twentieth of a stop after
- * two seconds. cur where the goal, or the time, is not a number or not
+ * From limit to limit (3 stops) it is within a tenth of a stop after one
+ * and a half seconds. cur where the goal, or the time, is not a number or not
  * above 0; 1 where cur is not in the limits.
  */
 static inline float
@@ -149,6 +166,68 @@ mtl_rtexp_step(float cur, float goal, float dt)
 
 	a *= MTL_RTEXP_EXP2(-1.442695f * dt / MTL_RTEXP_TAU);
 	return goal * MTL_RTEXP_EXP2((d < 0.0f) ? -a : a);
+}
+
+/* the brightness now, and how long the views have asked for less */
+typedef struct
+{
+	float k;
+	float wait;
+} mtl_rtexp_t;
+
+/*
+ * mtl_rtexp_step with the rule of an eye: up at once, down only when the
+ * views have asked for less for MTL_RTEXP_WAIT seconds on end.
+ */
+static inline mtl_rtexp_t
+mtl_rtexp_follow(mtl_rtexp_t s, float goal, float dt)
+{
+	float over;
+
+	if (!mtl_rtexp_in(goal, MTL_RTEXP_MIN, MTL_RTEXP_MAX) || !mtl_rtexp_in(dt, 1e-6f, 1e6f))
+	{
+		return s;
+	}
+
+	if (!(goal < s.k))
+	{
+		s.wait = 0.0f;
+		s.k = mtl_rtexp_step(s.k, goal, dt);
+		return s;
+	}
+
+	s.wait += dt;
+	over = s.wait - MTL_RTEXP_WAIT;
+	s.k = mtl_rtexp_step(s.k, goal, (over < dt) ? over : dt);
+	s.wait = (s.wait < 1000.0f) ? s.wait : 1000.0f;
+	return s;
+}
+
+/*
+ * What a pixel's light is multiplied with at last, m its strongest channel
+ * as traced (at 1 / MTL_RTEXP_HEAD), so that the three keep their ratio:
+ * the head room taken out, the contrast about MTL_RTEXP_PIVOT (1: none),
+ * and the bend toward MTL_RTEXP_WHITE. 0 for no light.
+ */
+static inline float
+mtl_rtexp_tone(float m, float contrast)
+{
+	const float room = MTL_RTEXP_WHITE - MTL_RTEXP_KNEE;
+	float l = m * MTL_RTEXP_HEAD;
+
+	if (!(l > 1e-6f))
+	{
+		return 0.0f;
+	}
+
+	l = MTL_RTEXP_PIVOT * MTL_RTEXP_EXP2(contrast * MTL_RTEXP_LOG2(l / MTL_RTEXP_PIVOT));
+
+	if (l > MTL_RTEXP_KNEE)
+	{
+		l = MTL_RTEXP_WHITE - room * MTL_RTEXP_EXP2(-1.442695f * (l - MTL_RTEXP_KNEE) / room);
+	}
+
+	return l / m;
 }
 
 #endif

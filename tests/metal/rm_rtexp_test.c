@@ -104,10 +104,69 @@ test_pick(void)
 	CHECK(mtl_rtlive_seed(1, 2, 3) != mtl_rtlive_seed(2, 1, 3) && mtl_rtlive_seed(1, 2, 3) != mtl_rtlive_seed(1, 2, 4));
 }
 
+/* up at once; down only after MTL_RTEXP_WAIT of views on end that ask for less, so a shorter flash moves nothing */
+static void
+test_follow(void)
+{
+	static const int rates[] = { 30, 60, 120 };
+	unsigned r;
+
+	for (r = 0; r < 3; r++)
+	{
+		const float dt = 1.0f / (float)rates[r];
+		mtl_rtexp_t s = { 2.0f, 0.0f };
+		int i;
+
+		for (i = 0; i < (int)(0.45f * (float)rates[r]); i++)
+		{
+			s = mtl_rtexp_follow(s, 0.5f, dt);
+			CHECK(s.k == 2.0f);
+		}
+
+		/* the flash is over: the wait begins anew */
+		s = mtl_rtexp_follow(s, 2.0f, dt);
+		CHECK(s.wait == 0.0f && stops(s.k, 2.0f) < 0.001f);
+
+		for (i = 0; i < (int)(2.5f * (float)rates[r]); i++)
+		{
+			s = mtl_rtexp_follow(s, 0.5f, dt);
+		}
+
+		CHECK(stops(s.k, 0.5f) < 0.06f);
+		s = mtl_rtexp_follow(s, 4.0f, dt);
+		CHECK(s.k > 0.5f && s.wait == 0.0f);
+		i = s.k > 0;
+		s = mtl_rtexp_follow(s, NAN, dt);
+		s = mtl_rtexp_follow(s, 1.0f, NAN);
+		CHECK(i && s.wait == 0.0f);
+	}
+}
+
+/* the picture's light: as it was up to the knee with no contrast, ever brighter with more light, never past the white */
+static void
+test_tone(void)
+{
+	float m, out, last = 0.0f;
+
+	CHECK(fabsf(mtl_rtexp_tone(0.5f / MTL_RTEXP_HEAD, 1.0f) - MTL_RTEXP_HEAD) < 0.01f);
+	CHECK(mtl_rtexp_tone(0.0f, 1.2f) == 0.0f && mtl_rtexp_tone(NAN, 1.2f) == 0.0f && mtl_rtexp_tone(-1.0f, 1.2f) == 0.0f);
+
+	for (m = 0.001f; m <= 1.0f; m += 0.001f)
+	{
+		out = m * mtl_rtexp_tone(m, 1.25f);
+		CHECK((out >= last) && (out <= MTL_RTEXP_WHITE + 0.001f));
+		last = out;
+	}
+
+	/* the contrast: less than the pivot darker, more brighter */
+	CHECK(mtl_rtexp_tone(0.1f / MTL_RTEXP_HEAD, 1.25f) < MTL_RTEXP_HEAD);
+	CHECK(mtl_rtexp_tone(0.65f / MTL_RTEXP_HEAD, 1.25f) > MTL_RTEXP_HEAD);
+}
+
 int
 main(void)
 {
-	static const float ends[][2] = { { 0.25f, 4.0f }, { 4.0f, 0.25f }, { 1.0f, 2.5f }, { 2.0f, 0.5f }, { 1.0f, 1.1f } };
+	static const float ends[][2] = { { 0.5f, 4.0f }, { 4.0f, 0.5f }, { 1.0f, 2.5f }, { 2.0f, 0.5f }, { 1.0f, 1.1f } };
 	static const float times[] = { 0.1f, 0.5f, 1.0f, 2.0f };
 	unsigned i, k, sum = 0;
 	float v, last;
@@ -127,7 +186,7 @@ main(void)
 	}
 
 	/* never more than MTL_RTEXP_RATE stops a second, never past the goal */
-	for (v = 0.25f, i = 0; i < 240; i++)
+	for (v = 0.5f, i = 0; i < 240; i++)
 	{
 		last = v;
 		v = mtl_rtexp_step(v, 4.0f, 1.0f / 60.0f);
@@ -165,6 +224,8 @@ main(void)
 	CHECK(fabsf(mtl_rtexp_mean(sum, 2) - 0.25f) < 0.005f);
 	CHECK(mtl_rtexp_mean(5, 0) == 0.0f);
 
+	test_follow();
+	test_tone();
 	test_pick();
 	printf("rm_rtexp_test: %d checks, %d failed\n", checks, failed);
 	return failed != 0;

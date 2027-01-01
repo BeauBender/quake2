@@ -931,7 +931,7 @@ rm_rtdir_view_adapt(rm_rtdir_view_t *v, float k)
 {
 	int i;
 
-	if (!v || !mtl_rtexp_in(k, MTL_RTEXP_MIN, MTL_RTEXP_MAX) || (k == 1.0f))
+	if (!v || !mtl_rtexp_in(k, 1e-6f, MTL_RTEXP_HEAD) || (k == 1.0f))
 	{
 		return;
 	}
@@ -954,7 +954,7 @@ rm_rtdir_hold(float v, float lo, float hi)
 }
 
 int
-rm_rtdir_live(unsigned show, float bounce, float k, float scale, float dlights, float lightmap, float rays, mtl_rtlive_t *out)
+rm_rtdir_live(unsigned show, float bounce, float k, float scale, float lightmap, float rays, mtl_rtlive_t *out)
 {
 	scale = rm_rtdir_hold(bounce * scale, 0.0f, MTL_RTLIVE_SCALE_MAX);
 
@@ -964,10 +964,55 @@ rm_rtdir_live(unsigned show, float bounce, float k, float scale, float dlights, 
 	}
 
 	out->scale = scale;
-	out->dlights = rm_rtdir_hold(dlights, 0.0f, MTL_RTLIVE_SCALE_MAX);
-	out->lightmap = rm_rtdir_hold(lightmap, 0.0f, 1.0f) * (mtl_rtexp_in(k, MTL_RTEXP_MIN, MTL_RTEXP_MAX) ? k : 1.0f);
+	out->lightmap = rm_rtdir_hold(lightmap, 0.0f, 1.0f) * k;
 	out->rays = (unsigned)rm_rtdir_hold(rays, 1.0f, (float)MTL_RTLIVE_RAYS);
+	out->pad = 0;
 	return 1;
+}
+
+void
+rm_rtdir_live_dlight(rm_rtdir_dlight_t *d, float reach, float strength)
+{
+	const float s = rm_rtdir_hold(strength, 0.0f, MTL_RTLIVE_SCALE_MAX);
+
+	d->pos[3] *= rm_rtdir_hold(reach, 1.0f, MTL_RTLIVE_REACH_MAX);
+
+	if ((d->color[0] >= d->color[1]) && (d->color[1] >= d->color[2]) && (d->color[0] > d->color[2]) && (d->color[2] >= 0.0f))
+	{
+		d->color[1] *= 0.8f;
+		d->color[2] *= 0.2f;
+	}
+
+	d->color[0] *= s;
+	d->color[1] *= s;
+	d->color[2] *= s;
+}
+
+void
+rm_rtdir_live_sun(float *sun, float strength)
+{
+	static const float warm[3] = { 1.0f, 0.88f, 0.66f };
+	const float m = (sun[0] > sun[1]) ? ((sun[0] > sun[2]) ? sun[0] : sun[2]) : ((sun[1] > sun[2]) ? sun[1] : sun[2]);
+	float h[3], top = 0.0f;
+	int i;
+
+	strength = rm_rtdir_hold(strength, 0.0f, MTL_RTLIVE_SCALE_MAX);
+
+	if (!(m > 0.0f) || !(strength > 0.0f))
+	{
+		return;
+	}
+
+	for (i = 0; i < 3; i++)
+	{
+		h[i] = 0.5f * sun[i] / m + 0.5f * warm[i];
+		top = (h[i] > top) ? h[i] : top;
+	}
+
+	for (i = 0; i < 3; i++)
+	{
+		sun[i] = strength * h[i] / top;
+	}
 }
 
 float

@@ -20,8 +20,11 @@
  * rm_rtexp_meter (TASK433), run only while r_rt_adapt is on: the mean log
  * light of a frame of the Ray traced look, from every MTL_RTEXP_STEP-th
  * world pixel of the traced light (common/mtl_rtexp_math.h), into two
- * words that the host reads once the frame completed. It changes no
- * picture.
+ * words that the host reads once the frame completed; it changes no
+ * picture. And rm_rtexp_tone, run while r_rt_adapt or r_rt_live is on,
+ * after the accumulation: the world's light brought back from its head
+ * room, with the contrast and the soft end of mtl_rtexp_tone; every other
+ * pixel as it was.
  *
  * =======================================================================
  */
@@ -60,4 +63,28 @@ rm_rtexp_meter(texture2d<float, access::read> light [[texture(0)]],
 		atomic_fetch_add_explicit(&sums[0], q, memory_order_relaxed);
 		atomic_fetch_add_explicit(&sums[1], n, memory_order_relaxed);
 	}
+}
+
+kernel void
+rm_rtexp_tone(texture2d<float, access::read> light [[texture(0)]],
+		texture2d<uint, access::read> mat [[texture(1)]],
+		texture2d<float, access::write> out [[texture(2)]],
+		constant float &contrast [[buffer(0)]],
+		uint2 px [[thread_position_in_grid]])
+{
+	float4 c;
+
+	if ((px.x >= out.get_width()) || (px.y >= out.get_height()))
+	{
+		return;
+	}
+
+	c = light.read(px);
+
+	if (mat.read(px).r == MTL_GB_MAT_WORLD)
+	{
+		c.rgb *= mtl_rtexp_tone(max(c.r, max(c.g, c.b)), contrast);
+	}
+
+	out.write(c, px);
 }
