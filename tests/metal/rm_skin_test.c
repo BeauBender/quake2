@@ -129,8 +129,8 @@ is(const unsigned char *p, int r, int g, int b)
 static void
 test_picture(void)
 {
-	static unsigned char pic[W * W * 4], lo[W * W * 4], hi[W * W * 4], mask[W * W];
-	const rm_skin_row_t *r = rm_skin_rows;
+	static unsigned char pic[W * W * 4], lo[W * W * 4], hi[W * W * 4], mask[W * W], big[256 * 256 * 4];
+	const rm_skin_row_t *r = &rm_skin_rows[1];
 	unsigned long long sum;
 	int i, c, inside = 1, rows = 0;
 
@@ -171,10 +171,11 @@ test_picture(void)
 	CHECK(is(AT(hi, 3, 3), 0, 0, 0));
 	CHECK(is(AT(hi, 13, 4), 100, 50, 0) && is(AT(lo, 13, 4), 100, 50, 0) && is(AT(lo, 12, 4), 40, 40, 0));
 
-	/* a picture is a row's under the row's name alone, and not by that name alone */
+	/* a picture is a row's under the row's name alone, and not by that name or its size alone */
 	CHECK(NAMED("models/weapons/v_rail/skin.pcx") == &rm_skin_rows[0] && NAMED("models/weapons/v_rail/md5/skin.png"));
 	CHECK(!NAMED("models/weapons/v_rail/skin.png") && !NAMED("models/weapons/g_rail/skin.pcx") && !NAMED(NULL));
 	CHECK(!rm_skin_row("a/skin.pcx", W, W, pic, &sum) && !rm_skin_row(r->name, W, W, pic, &sum) && sum == rm_md5_sum(RM_MD5_SUM, pic, W * W * 4));
+	CHECK(r->w == 256 && r->h == 256 && !rm_skin_row(r->name, r->w, r->h, big, &sum) && sum == rm_md5_sum(RM_MD5_SUM, big, sizeof(big)));
 
 	/* the table: the railgun's three pictures, each with its size and sum, a glow picture after its skin and of its size */
 	for (r = rm_skin_rows; r->name; r++, rows++)

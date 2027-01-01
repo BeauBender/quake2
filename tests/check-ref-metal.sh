@@ -1563,19 +1563,19 @@ else
 			skin_mut=$((skin_mut + 1))
 		fi
 	done <<-'EOM'
-		off~common/mtl_skin_math.h~mtl_skin_edge~contrast) * k~contrast)~mtl_skin_edge(1.0f, 0.0f) == 0.0f
+		off~common/mtl_skin_math.h~mtl_skin_edge~contrast) * k~contrast) * (k + 1.0f)~mtl_skin_edge(1.0f, 0.0f) == 0.0f
 		gain~common/mtl_skin_math.h~mtl_skin_step~(MTL_SKIN_GAIN - 1.0f) * s~MTL_SKIN_GAIN * s~(0.5f + 0.1f * MTL_SKIN_GAIN)
 		moved~common/mtl_skin_math.h~mtl_skin_step~(t - 0.5f) * g~(t - 0.4f) * g~mtl_skin_step(0.5f, fw, 1.0f) == 0.5f
-		narrow~common/mtl_skin_math.h~mtl_skin_step~(g < most) ? g : most~g~0.1f / (0.5f * MTL_SKIN_EDGE_PIXELS)
-		paint~common/mtl_skin_math.h~mtl_skin_metal~(1.0f - mtl_skin_smooth(0.14f, 0.34f, sat)) * ~~mtl_skin_metal(0.8f, 0.3f, 0.1f) == 0.0f
+		narrow~common/mtl_skin_math.h~mtl_skin_step~(g < most) ? g : most~(g < most) ? g : g~0.1f / (0.5f * MTL_SKIN_EDGE_PIXELS)
+		paint~common/mtl_skin_math.h~mtl_skin_metal~(1.0f - mtl_skin_smooth(0.14f, 0.34f, sat))~(1.0f + 0.0f * sat)~mtl_skin_metal(0.8f, 0.3f, 0.1f) == 0.0f
 		dark~common/mtl_skin_math.h~mtl_skin_metal~ * mtl_skin_smooth(0.14f, 0.34f, mx)~~mtl_skin_metal(0.1f, 0.1f, 0.1f) == 0.0f
 		limit~common/mtl_skin_math.h~mtl_skin_ratio~(r < MTL_SKIN_RATIO_MAX) ? r : MTL_SKIN_RATIO_MAX~r~mtl_skin_ratio(0.0f, 1.0f) <= MTL_SKIN_RATIO_MAX
-		matte~common/mtl_skin_math.h~mtl_skin_shine~ * mtl_skin_sat(metal)~~mtl_skin_shine(1.0f, 0.0f, 1.0f) == 0.0f
+		matte~common/mtl_skin_math.h~mtl_skin_shine~ * mtl_skin_sat(metal)~ * (1.0f + 0.0f * metal)~mtl_skin_shine(1.0f, 0.0f, 1.0f) == 0.0f
 		small~common/mtl_skin_math.h~mtl_skin_grain~px / MTL_SKIN_GRAIN_COARSE)~100.0f)~MTL_SKIN_GRAIN_PIXELS * MTL_SKIN_GRAIN_COARSE) == 0.0f
-		sum~rm_skinpure.c~rm_skin_row~ && (r->sum == *sum)~~!rm_skin_row(r->name, W, W, pic, &sum)
+		sum~rm_skinpure.c~rm_skin_row~ && (r->sum == *sum)~~!rm_skin_row(r->name, r->w, r->h, big, &sum)
 		joined~rm_skinpure.c~rm_skin_mask~((x > 0) && mask[i - 1])~(x >= 0)~mask[4 * W + 4] == 0
 		spread~rm_skinpure.c~rm_skin_make~pass < RM_SKIN_PAD~pass < 0~AT(hi, 1, 3)[3] == 124
-		alpha~rm_skinpure.c~rm_skin_make~glow ? rgba[i * 4 + 3] : 255~255~is(AT(hi, 3, 3), 0, 0, 0)
+		alpha~rm_skinpure.c~rm_skin_make~glow ? rgba[i * 4 + 3] : 255~glow ? 255 : 255~is(AT(hi, 3, 3), 0, 0, 0)
 	EOM
 fi
 seg 10.56 ", skin detail ${skint:-host test}, $skin_mut mutants refused"
