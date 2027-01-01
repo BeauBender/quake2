@@ -22,8 +22,11 @@
 # 2 the usage, a record that failed, or folders that do not fit each other.
 #
 # The records are scripts/pins.sh's, with its settings (PINS_BASEDIR, PINS_STORE, PINS_BIN, PINS_EVERY, BENCH_LOCK), a
-# window of 640 x 480, and here by default PINS_SEED 1.
+# window of 640 x 480, and here by default PINS_SEED 1 and PINS_EVERY 30.
 set -u
+# an error of the shell itself may not end it with 0
+_ok=0
+trap '_rc=$?; [ "$_ok" = 1 ] || [ "$_rc" != 0 ] || exit 1' EXIT
 LC_ALL=C; export LC_ALL
 here=$(cd "$(dirname "$0")" && pwd -P)
 command -v python3 > /dev/null 2>&1 || { echo "bloom-limit: python3 is not on PATH" >&2; exit 2; }
@@ -43,7 +46,7 @@ if [ "${1:-}" = --dark ]; then dark=1; shift; [ $# = 2 ] || set -- usage; fi
 case $# in
 2) off=$1 on=$2 ;;
 0)
-	export PINS_SEED="${PINS_SEED:-1}"
+	export PINS_SEED="${PINS_SEED:-1}" PINS_EVERY="${PINS_EVERY:-30}"
 	record rt-ao-entities; off=$dir
 	record bloom
 	rc=0
@@ -54,6 +57,7 @@ case $# in
 	record rt-ao-entities; off=$dir
 	record bloom-dark
 	"$0" --dark "$off" "$dir" || rc=$?
+	_ok=1
 	exit "$rc"
 	;;
 *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
@@ -66,7 +70,7 @@ for f in "$off"/*.tga "$on"/*.tga; do
 	frames+=("$f")
 done
 
-python3 -I - "$dark" "${frames[@]}" <<'EOF'
+python3 -I - "$dark" "${frames[@]}" <<'EOF' || exit $?
 import math
 import os
 import struct
@@ -149,3 +153,4 @@ print('bloom-limit: %s: %d frames, %d changed by the bloom and %d the same byte 
       ('a view without a source' if dark else 'the limit', len(off), halo, same, broken))
 sys.exit(0 if (halo or dark) and not broken else 1)
 EOF
+_ok=1
