@@ -1147,6 +1147,9 @@ static const char *const live_bindings[] = {
 	"[ce setTexture:depth atIndex:0];", "[ce setTexture:normal atIndex:1];", "[ce setTexture:material atIndex:2];",
 	"[ce setTexture:in atIndex:3];", "[ce setTexture:t_live atIndex:6];", "[ce setTexture:atlas atIndex:7];",
 };
+static const char *const tone_bindings[] = {
+	"[ce setTexture:in atIndex:0];", "[ce setTexture:material atIndex:1];", "[ce setTexture:t_tone atIndex:2];",
+};
 static const char *const meter_bindings[] = { "[ce setTexture:light atIndex:0];", "[ce setTexture:material atIndex:1];" };
 
 /* 1 when the function headed head binds the n textures of pins, each once and no other; its body is then set aside in text */
@@ -1179,9 +1182,9 @@ bindings_aside(char *text, const char *head, const char *const *pins, size_t n)
  * rmb_rtdir_trace, the seven known (texture, index) pairs, each once, and
  * none else (setTexture or setTextures anywhere), but in TASK190's
  * rmb_rtdir_accumulate, the accumulation's ten, each once, whose body is
- * then set aside for the rest of the rule, and TASK433's rmb_rtdir_live
- * and rmb_rtdir_meter_encode, likewise. NULL when it holds, else the rule
- * broken.
+ * then set aside for the rest of the rule, and TASK433's rmb_rtdir_live,
+ * rmb_rtdir_meter_encode and rmb_rtdir_tone, likewise. NULL when it holds,
+ * else the rule broken.
  */
 static const char *
 binding_broken(const char *src)
@@ -1229,6 +1232,12 @@ binding_broken(const char *src)
 		sizeof(meter_bindings) / sizeof(meter_bindings[0])))
 	{
 		return "the meter binds a texture beyond its known two";
+	}
+
+	if (!bindings_aside(text, "static id<MTLTexture>\nrmb_rtdir_tone(", tone_bindings,
+		sizeof(tone_bindings) / sizeof(tone_bindings[0])))
+	{
+		return "the tone pass binds a texture beyond its known three";
 	}
 
 	/*
@@ -3899,13 +3908,32 @@ test_bounce(void)
 
 		CHECK(b.sun[3] == 1.0f);
 		/* the live returned light: no view but the picture and the bounce's own; each parameter in its range */
-		CHECK(!rm_rtdir_live(1, 1, 1, 1, 1, 1, 1, &k) && !rm_rtdir_live(0, 0, 1, 1, 1, 1, 1, &k) &&
-			!rm_rtdir_live(0, 1, 1, NAN, 1, 1, 1, &k) && (k.scale == 9));
-		CHECK(rm_rtdir_live(0, 1, 2, 3, 2, 0.25f, 2, &k) && k.scale == 3 && k.dlights == 2 && k.lightmap == 0.5f && k.rays == 2);
-		CHECK(rm_rtdir_live(7, 1, 0, 99, -1, 7, NAN, &k) && k.scale == MTL_RTLIVE_SCALE_MAX && k.dlights == 0 &&
-			k.lightmap == 1 && k.rays == 1);
-		CHECK(rm_rtdir_live(0, 1, 1, 1, NAN, NAN, 99, &k) && k.dlights == 0 && k.lightmap == 0 && k.rays == MTL_RTLIVE_RAYS);
+		CHECK(!rm_rtdir_live(1, 1, 1, 1, 1, 1, &k) && !rm_rtdir_live(0, 0, 1, 1, 1, 1, &k) &&
+			!rm_rtdir_live(0, 1, 1, NAN, 1, 1, &k) && (k.scale == 9));
+		CHECK(rm_rtdir_live(0, 1, 2, 3, 0.25f, 2, &k) && k.scale == 3 && k.lightmap == 0.5f && k.rays == 2 && k.pad == 0);
+		CHECK(rm_rtdir_live(7, 1, 1, 99, 7, NAN, &k) && k.scale == MTL_RTLIVE_SCALE_MAX && k.lightmap == 1 && k.rays == 1);
+		CHECK(rm_rtdir_live(0, 1, 1, 1, NAN, 99, &k) && k.lightmap == 0 && k.rays == MTL_RTLIVE_RAYS);
 	}
+
+	/* TASK433: a moving light given more reach and strength, an explosion's turned toward orange, another hue kept */
+	{
+		rm_rtdir_dlight_t d = { { 1, 2, 3, 200 }, { 1, 0.5f, 0.5f } }, e = { { 0, 0, 0, 200 }, { 0.25f, 0.5f, 1 } };
+		rm_rtdir_dlight_t n = { { 0, 0, 0, 200 }, { -1, -1, -1 } };
+		float sun[4] = { 0.1f, 0.05f, 0.2f, 1 }, none[4] = { 0, 0, 0, 0 };
+
+		rm_rtdir_live_dlight(&d, 2, 3);
+		CHECK(d.pos[2] == 3 && d.pos[3] == 400 && d.color[0] == 3 && d.color[1] < 1.5f && d.color[2] < d.color[1] && d.color[2] > 0);
+		rm_rtdir_live_dlight(&e, 99, 2);
+		CHECK(e.pos[3] == 200 * MTL_RTLIVE_REACH_MAX && e.color[0] == 0.5f && e.color[1] == 1 && e.color[2] == 2);
+		rm_rtdir_live_dlight(&n, NAN, NAN);
+		CHECK(n.pos[3] == 200 && n.color[0] == 0 && n.color[2] == 0);
+		rm_rtdir_live_sun(none, 2);
+		CHECK(none[0] == 0 && none[1] == 0 && none[2] == 0);
+		rm_rtdir_live_sun(sun, NAN);
+		CHECK(sun[0] == 0.1f && sun[2] == 0.2f);
+		rm_rtdir_live_sun(sun, 2);
+		CHECK(fabsf(fmaxf(sun[0], fmaxf(sun[1], sun[2])) - 2) < 1e-5f && sun[1] > 0 && sun[3] == 1);
+		}
 
 	CHECK(rm_rtdir_bounce_scale(NAN) == 0 && rm_rtdir_bounce_scale(INFINITY) == 0 && MTL_RTSKY_BOUNCE_MAX == 4.0f);
 	memset(&v, 0x7f, sizeof(v));

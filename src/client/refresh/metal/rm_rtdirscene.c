@@ -61,9 +61,12 @@ static cvar_t *r_rt_adapt_amount;
 static cvar_t *r_rt_adapt_goal;
 static cvar_t *r_rt_adapt_min;
 static cvar_t *r_rt_adapt_max;
+static cvar_t *r_rt_adapt_contrast;
 static cvar_t *r_rt_live;           /* TASK433: the live returned light */
 static cvar_t *r_rt_live_scale;
 static cvar_t *r_rt_live_dlights;
+static cvar_t *r_rt_live_reach;
+static cvar_t *r_rt_live_sun;
 static cvar_t *r_rt_live_lightmap;
 static cvar_t *r_rt_live_rays;
 static cvar_t *r_rt_stats_ref;
@@ -88,7 +91,7 @@ static int dir_fixed;               /* the frame's exposure is r_rt_direct_expos
 static float dir_fit;               /* the map's exposure, fitted at its load (TASK188 slice 3c, rm_rtdir_fit_tree) */
 static const rm_world_t *fit_world; /* the map dir_fit is of: kept across a reopen of the pass, reset by a new map */
 static char fit_map[MAX_QPATH];
-static float dir_adapt;             /* TASK433: the brightness now; 0: the next measure sets it at once (a new map, the switch) */
+static mtl_rtexp_t dir_adapt;       /* TASK433: the brightness now; 0: the next measure sets it at once (a new map, the switch) */
 static float dir_adapt_goal;        /* the last measure's goal, 0 for none yet */
 static float dir_adapt_time;        /* the refdef's time at the last step */
 
@@ -105,16 +108,19 @@ RM_RTDir_Init(const rmb_caps_t *caps)
 	r_rt_direct_bounce = ri.Cvar_Get("r_rt_direct_bounce", "1", CVAR_ARCHIVE);
 	r_rt_adapt = ri.Cvar_Get("r_rt_adapt", "1", CVAR_ARCHIVE);
 	r_rt_adapt_amount = ri.Cvar_Get("r_rt_adapt_amount", "0.6", CVAR_ARCHIVE);
-	r_rt_adapt_goal = ri.Cvar_Get("r_rt_adapt_goal", "0.25", CVAR_ARCHIVE);
+	r_rt_adapt_goal = ri.Cvar_Get("r_rt_adapt_goal", "0.6", CVAR_ARCHIVE);
 	r_rt_adapt_min = ri.Cvar_Get("r_rt_adapt_min", "0.5", CVAR_ARCHIVE);
-	r_rt_adapt_max = ri.Cvar_Get("r_rt_adapt_max", "2.5", CVAR_ARCHIVE);
+	r_rt_adapt_max = ri.Cvar_Get("r_rt_adapt_max", "4", CVAR_ARCHIVE);
+	r_rt_adapt_contrast = ri.Cvar_Get("r_rt_adapt_contrast", "1.25", CVAR_ARCHIVE);
 	r_rt_live = ri.Cvar_Get("r_rt_live", "1", CVAR_ARCHIVE);
-	r_rt_live_scale = ri.Cvar_Get("r_rt_live_scale", "2", CVAR_ARCHIVE);
-	r_rt_live_dlights = ri.Cvar_Get("r_rt_live_dlights", "2", CVAR_ARCHIVE);
+	r_rt_live_scale = ri.Cvar_Get("r_rt_live_scale", "4", CVAR_ARCHIVE);
+	r_rt_live_dlights = ri.Cvar_Get("r_rt_live_dlights", "1.5", CVAR_ARCHIVE);
+	r_rt_live_reach = ri.Cvar_Get("r_rt_live_reach", "2.5", CVAR_ARCHIVE);
+	r_rt_live_sun = ri.Cvar_Get("r_rt_live_sun", "2.5", CVAR_ARCHIVE);
 	r_rt_live_lightmap = ri.Cvar_Get("r_rt_live_lightmap", "0.25", CVAR_ARCHIVE);
 	r_rt_live_rays = ri.Cvar_Get("r_rt_live_rays", "2", CVAR_ARCHIVE);
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
-	dir_adapt = dir_adapt_goal = 0;
+	dir_adapt.k = dir_adapt.wait = dir_adapt_goal = 0;
 	dir_count = 0;
 	dir_device = caps->raytracing != 0;
 	dir_opened = dir_refused = dir_active = dir_viewed = dir_fixed = 0;
@@ -413,7 +419,7 @@ RM_RTDir_Lights(void)
 	dir_world = wm->world;
 	Q_strlcpy(dir_map, wm->name, sizeof(dir_map));
 	dir_lmtex = wm->world->lmtex;
-	dir_adapt = dir_adapt_goal = 0;   /* TASK433: a new map begins at its own brightness */
+	dir_adapt.k = dir_adapt.wait = dir_adapt_goal = 0;   /* TASK433: a new map begins at its own brightness */
 	memset(&why, 0, sizeof(why));
 	memset(&ewhy, 0, sizeof(ewhy));
 
@@ -663,7 +669,8 @@ RM_RTDir_ShowAsked(void)
  * TASK433: this view's brightness, moved toward the goal of the newest
  * measure by the time since the last view (mtl_rtexp_step). The first
  * measure of a map, and of a switch turned on, is taken at once. 0 while
- * r_rt_adapt is off.
+ * r_rt_adapt is off. At 2 the brightness is held where it is, to compare
+ * two pictures.
  */
 static float
 RM_RTDir_Adapt(void)
@@ -674,29 +681,30 @@ RM_RTDir_Adapt(void)
 
 	if (!RM_Effect(r_rt_adapt))
 	{
-		dir_adapt = dir_adapt_goal = 0;
+		dir_adapt.k = dir_adapt.wait = dir_adapt_goal = 0;
 		return 0;
 	}
 
-	if (dir_adapt > 0)
+	if (!(dir_adapt.k > 0))
 	{
-		dir_adapt = mtl_rtexp_step(dir_adapt, dir_adapt_goal, dt);
+		dir_adapt.k = dir_adapt_goal;
+		dir_adapt.wait = 0;
 	}
-	else if (dir_adapt_goal > 0)
+	else if (RM_Effect(r_rt_adapt) < 2)
 	{
-		dir_adapt = dir_adapt_goal;
+		dir_adapt = mtl_rtexp_follow(dir_adapt, dir_adapt_goal, dt);
 	}
 
-	return (dir_adapt > 0) ? dir_adapt : 1.0f;
+	return (dir_adapt.k > 0) ? dir_adapt.k : 1.0f;
 }
 
-/* TASK433: the view measured, drawn at brightness k, and the newest measure's goal taken */
+/* TASK433: the view measured, its brightness k (0: not followed) and its light traced at traced times its size, and the newest measure's goal taken */
 static void
-RM_RTDir_Measure(float k)
+RM_RTDir_Measure(float k, float traced)
 {
 	float mean, goal;
 
-	if (!rmb_rtdir_meter(k, &mean))
+	if (!rmb_rtdir_meter((k > 0) ? traced : 0, &mean))
 	{
 		return;
 	}
@@ -716,6 +724,8 @@ void
 RM_RTDir_View(const rm_view_t *view)
 {
 	float st[MAX_LIGHTSTYLES][3], exposure, adapt;
+	const int live = RM_Effect(r_rt_live) != 0;     /* TASK433 */
+	const float contrast = RM_Effect(r_rt_adapt) ? RM_Effect(r_rt_adapt_contrast) : 1.0f;
 	rm_rtdir_view_t v;
 	int w, h, i, n = 0;
 
@@ -751,7 +761,17 @@ RM_RTDir_View(const rm_view_t *view)
 		{
 			const dlight_t *d = &r_newrefdef.dlights[i];
 
-			k += rm_rtdir_dlight(d->origin, d->color, d->intensity, &dl[k]);
+			if (!rm_rtdir_dlight(d->origin, d->color, d->intensity, &dl[k]))
+			{
+				continue;
+			}
+
+			if (live)
+			{
+				rm_rtdir_live_dlight(&dl[k], RM_Effect(r_rt_live_reach), RM_Effect(r_rt_live_dlights));
+			}
+
+			k++;
 		}
 
 		rmb_rtdir_set_dlights(dl, k);
@@ -781,6 +801,12 @@ RM_RTDir_View(const rm_view_t *view)
 		RM_SkyMeans(means, have);
 		has_sky = rm_rtl_sky_mean((const float (*)[3])means, have, 5, sky);
 		RM_RTSun_Primary(sun_dir, sun);
+
+		if (live)
+		{
+			rm_rtdir_live_sun(sun, RM_Effect(r_rt_live_sun));
+		}
+
 		rm_rtdir_view_open(&v, has_sky ? sky : NULL, RM_Effect(r_rt_direct_sky), sun_dir, sun,
 				rm_rtao_frame(r_rt_direct_seed->value, dir_count));
 		dir_count++;
@@ -789,20 +815,29 @@ RM_RTDir_View(const rm_view_t *view)
 	/* TASK189 slice 2: the bounce's scale */
 	rm_rtdir_view_bounce(&v, RM_Effect(r_rt_direct_bounce));
 
-	/* TASK433: the brightness that follows the light in view, 0 (the view as it is) while r_rt_adapt is off */
+	/*
+	 * TASK433: the brightness that follows the light in view (0 while r_rt_adapt is off) and the live returned light
+	 * in the bounce's place, each with the head room and the soft end of the light; with both off, the view as it is
+	 */
 	adapt = RM_RTDir_Adapt();
-	rm_rtdir_view_adapt(&v, adapt);
-	rmb_rtdir_set_view(&v, dir_styles);
-	RM_RTDir_Measure(adapt);
 
-	/* TASK433: the live returned light in the bounce's place */
+	if (rmb_rtdir_set_tone(((adapt > 0) || live) ? contrast : 0, (unsigned long)w, (unsigned long)h))
 	{
+		const float traced = ((adapt > 0) ? adapt : 1.0f) / MTL_RTEXP_HEAD, bounce = v.bounce[0];
 		mtl_rtlive_t k;
-		const int on = RM_Effect(r_rt_live) && rm_rtdir_live(v.show, rm_rtdir_bounce_scale(RM_Effect(r_rt_direct_bounce)),
-				adapt, RM_Effect(r_rt_live_scale), RM_Effect(r_rt_live_dlights), RM_Effect(r_rt_live_lightmap),
-				RM_Effect(r_rt_live_rays), &k);
 
-		rmb_rtdir_set_live(on ? &k : NULL, (unsigned long)w, (unsigned long)h);
+		rm_rtdir_view_adapt(&v, traced);
+		rmb_rtdir_set_view(&v, dir_styles);
+		rmb_rtdir_set_tone(contrast, (unsigned long)w, (unsigned long)h);
+		RM_RTDir_Measure(adapt, traced);
+		rmb_rtdir_set_live((live && rm_rtdir_live(v.show, bounce, traced, RM_Effect(r_rt_live_scale),
+				RM_Effect(r_rt_live_lightmap), RM_Effect(r_rt_live_rays), &k)) ? &k : NULL, (unsigned long)w,
+				(unsigned long)h);
+	}
+	else
+	{
+		rmb_rtdir_set_view(&v, dir_styles);
+		rmb_rtdir_set_live(NULL, 0, 0);
 	}
 
 	if (dir_lent)

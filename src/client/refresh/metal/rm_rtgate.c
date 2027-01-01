@@ -446,6 +446,7 @@ static const char *const rtg_cvars[] = {
 	   which limits: read only while the direct light runs; they trace nothing */
 	"r_rt_adapt",
 	"r_rt_adapt_amount",
+	"r_rt_adapt_contrast",
 	"r_rt_adapt_goal",
 	"r_rt_adapt_max",
 	"r_rt_adapt_min",
@@ -502,7 +503,9 @@ static const char *const rtg_cvars[] = {
 	"r_rt_live_dlights",
 	"r_rt_live_lightmap",
 	"r_rt_live_rays",
+	"r_rt_live_reach",
 	"r_rt_live_scale",
+	"r_rt_live_sun",
 	/* RT2's depth and motion on the raster path (an upscaler's input), on any Metal GPU */
 	"r_rt_motion",
 	/* a check of the motion images, the raster path's */

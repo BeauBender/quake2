@@ -89,7 +89,7 @@ rm_rtlive_strength(float3 c)
  * now, in the light attachment's units. s is the pixel's random state.
  */
 static float3
-rm_rtlive_light(constant rm_rtdir_view &v, constant mtl_rtlive_t &k, float3 p, float3 n, uint tri,
+rm_rtlive_light(constant rm_rtdir_view &v, float3 p, float3 n, uint tri,
 		constant packed_float3 *styles, instance_acceleration_structure ias, device const uint *inst,
 		device const uchar *tmat, uint ntris, device const rm_rtdir_light *lights, device const uint *grid,
 		constant rm_rtdir_dlight *dl, device const uint *self, thread uint &s)
@@ -159,7 +159,7 @@ rm_rtlive_light(constant rm_rtdir_view &v, constant mtl_rtlive_t &k, float3 p, f
 
 	if ((moving.w > 0.0f) && rm_rtlive_reaches(o, dl[moving.i].pos.xyz, mtl_rtdir_dlight_bit(moving.i), ias, inst, tmat, ntris))
 	{
-		traced += moving.w * mtl_rtlive_odds(moving) * k.dlights * dl[moving.i].color.rgb;
+		traced += moving.w * mtl_rtlive_odds(moving) * dl[moving.i].color.rgb;
 	}
 
 	/* the face's own glow */
@@ -245,7 +245,7 @@ rm_rtlive_ray(constant rm_rtdir_view &v, constant mtl_rtlive_t &k, float3 o, flo
 			return float3(0.0f);
 		}
 
-		l = rm_rtlive_light(v, k, o + dir * hit.distance, n, tri, styles, ias, inst, tmat, ntris, lights, grid, dl, self, s);
+		l = rm_rtlive_light(v, o + dir * hit.distance, n, tri, styles, ias, inst, tmat, ntris, lights, grid, dl, self, s);
 		l += k.lightmap * atlas.sample(rm_rtdir_lmsmp, st, slice, level(0.0f)).rgb;
 		/* a light of negative colour darkens, to black at most */
 		return clamp(l, 0.0f, MTL_RTLIVE_LIMIT) * float3(mtl_rtsky_brec_albedo(rec, 0u), mtl_rtsky_brec_albedo(rec, 1u),
