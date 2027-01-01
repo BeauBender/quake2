@@ -635,8 +635,8 @@ Menu_PicHigh(const menuframework_s *menu)
  * title goes up as far as they need, and they move only where the edge or the
  * help line stops that. Where the height is not enough the title gives way,
  * never a row: a picture to the page's name in a line of text, and a line to
- * nothing. A page whose own text
- * is between its title and its rows (titlegap) has made the room itself.
+ * nothing. A page whose own text is between its title and its rows (titlegap)
+ * has made the room itself.
  */
 static void
 Menu_Fit(menuframework_s *menu)
@@ -676,7 +676,6 @@ Menu_Fit(menuframework_s *menu)
 
 	y = menu->y + first;
 	menu->title_y = menu->title_pic ? Q_max(in.y / scale + in.h / scale / 2 - 110, least) : y - 20;
-
 	y = Q_max(Q_min(y, most), least + (menu->title_high ? menu->title_high + MENU_ROOM : 0));
 	menu->title_y = Q_max(Q_min(menu->title_y, y - MENU_ROOM - menu->title_high), least);
 
