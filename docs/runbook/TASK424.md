@@ -238,7 +238,7 @@ with the railgun up). What is different:
 - **Items on the floor**: the cross of the health box turns green, the cells of the ammunition box yellow-green.
 - **In bright light**: the same parts are brighter than before (the lens, the lamp, the cells, the ammunition box),
   since the glow is added to a model that is lit already. Nothing looks burnt out in the window; the largest rise of
-  a channel is 242 of 255 on parts that were dark in the skin.
+  a channel is 242 of 255 in Enhanced and 254 in Ray traced, on parts that were dark in the skin.
 - **Hurt and dead**: after the first hits the soldier is drawn with its pain skin, and the lamp on its belt no
   longer shows: that skin's picture marks less. The gladiator beside it keeps its own. The soldier was then shot to
   pieces, so a whole dead body was not in the pictures; the rule is the skin's image alone (above).
@@ -274,7 +274,8 @@ small mark scaled up, and no trail.
 
 - Timing at 5120x2880 and the owner's look at the pictures: #1805.
 - "Off is the present picture" was held by construction and by the equal files in Stock and Retro, not by frames of
-  a build without the change; the pins of the gate compare with their references.
+  a build without the change. No check of the gate compares a picture of the game.
+- The frames on this page were taken on 2026-12-31, before main with FIX571, TASK420, TASK425 and TASK427 was merged in.
 - The railgun and the plasma beam in the hand are large and bright at strength 1. The owner saw the railgun in a dark room on 2027-01-01 and
   leaves it so: a weapon in the hand has the strength of everything else.
 - In bright light the glow is added, so a marked part is brighter than its skin. Taking the larger of the lit skin
@@ -284,5 +285,6 @@ small mark scaled up, and no trail.
 - The pictures take 4/3 x 4 bytes a texel of the whole skin for a mark of about 2 % of it.
 - A mod that repaints a model's 1997 skin gets its MD2 ([FIX577](FIX577.md)) and so no glow. A mod that puts its own image in the *md5* folder
   beside the re-release's model keeps the MD5, and the re-release's marks shine over its paint, unless it brings a `_glow` picture too.
-- With `r_bloom 1` the lit parts get no halo: [TASK425](TASK425.md) does not count these models among its sources.
+- With `r_bloom 1` the lit parts of monsters, items and the weapon in the hand get no halo: [TASK425](TASK425.md) does not
+  count them among its sources. A rocket is one, so its lit parts do.
 - The glow lights nothing: light from the marked parts in the Ray traced look would be a ticket of its own.
