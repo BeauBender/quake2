@@ -59,6 +59,7 @@ static menulist_s s_mode_list;
 static menulist_s s_uiscale_list;
 static menuslider_s s_brightness_slider;
 static menuslider_s s_glow_slider;   /* the play build alone */
+static menuslider_s s_haze_slider;   /* the play build alone */
 static menuslider_s s_fov_slider;
 /* Every renderer-specific item is always in the menu, greyed with its
    reason when the renderer does not have it (vidrules.c). */
@@ -3995,6 +3996,10 @@ VideoMenu_Init(void)
 	SliderInit(&s_glow_slider, "glow", "r_bloom", 0.0f, 2.0f, 0.1f, "%.1f");
 	s_glow_slider.generic.y = (y += 10);
 	s_glow_slider.generic.statusbar = "the halo around lights; 0 is off, 1 is as it was";
+	Cvar_Get("r_rt_air_density", "1", CVAR_ARCHIVE);
+	SliderInit(&s_haze_slider, "haze", "r_rt_air_density", 0.0f, 2.0f, 0.1f, "%.1f");
+	s_haze_slider.generic.y = (y += 10);
+	s_haze_slider.generic.statusbar = "how thick the air is; 0 is clear, 1 is as it was";
 	SliderInit(&s_fov_slider, "field of view", "fov", 60, 120, 1, "%.0f");
 	s_fov_slider.generic.y = (y += 10);
 	s_fov_slider.generic.statusbar = "how wide the view is, in degrees";
@@ -4085,6 +4090,7 @@ VideoMenu_Init(void)
 	Menu_AddItem(&s_video_menu, (void *)&s_tex_switch);
 	Menu_AddItem(&s_video_menu, (void *)&s_brightness_slider);
 	Menu_AddItem(&s_video_menu, (void *)&s_glow_slider);
+	Menu_AddItem(&s_video_menu, (void *)&s_haze_slider);
 	Menu_AddItem(&s_video_menu, (void *)&s_fov_slider);
 	Menu_AddItem(&s_video_menu, (void *)&s_uiscale_list);
 	if (VidRules_Has(PLATITEM_SCREEN))
