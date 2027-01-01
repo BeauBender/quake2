@@ -1294,7 +1294,7 @@ if [ -n "$rtdir" ] && [ "$mskip" != 1 ]; then
 			head-round) dline="detail: a rivet's head does not end at its outline"
 				sed 's|rad = d / mtl_detail_rivet_edge(r, ux, uy);|rad = d;|' ;;
 			crown-steep) dline="detail: a rivet's head is no flattened dome"
-				sed 's|return r\.high \* (0\.2f \* mtl_clamp01(way / r\.crown) + 0\.8f \* t \* t);|return r.high * (1.0f * mtl_clamp01(way / r.crown) + 0.8f * t * t);|' ;;
+				sed 's|return r\.high \* (0\.2f \* mtl_clamp01(way / r\.crown) + t \* (0\.28f + 0\.52f \* t));|return r.high * (1.0f * mtl_clamp01(way / r.crown) + t * (0.28f + 0.52f * t));|' ;;
 			middle-unguarded) dline="detail: a rivet's head gives what is no number"
 				sed 's|k = (d > 1\.0e-6f) ? 1\.0f / d : 0\.0f;|k = 1.0f / d;|' ;;
 			blur-unheld) dline="detail: a rivet's head gives what is no number"

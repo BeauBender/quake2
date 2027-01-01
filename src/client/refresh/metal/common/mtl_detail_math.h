@@ -200,7 +200,7 @@ mtl_detail_rivet(unsigned own)
 	r.state = mtl_detail_rivet_state(own);
 	flat = r.state == MTL_DETAIL_RIVET_IS_FLAT;
 	r.size = 1.38f + 0.48f * mtl_detail_rand(own, 4);
-	r.high = flat ? 0.2f + 0.14f * mtl_detail_rand(own, 5) : 0.6f + 0.35f * mtl_detail_rand(own, 5);
+	r.high = flat ? 0.2f + 0.14f * mtl_detail_rand(own, 5) : 0.55f + 0.35f * mtl_detail_rand(own, 5);
 	r.crown = flat ? 0.7f + 0.12f * mtl_detail_rand(own, 10) : 0.22f + 0.26f * mtl_detail_rand(own, 10);
 	r.oval = 0.025f + 0.04f * mtl_detail_rand(own, 11);
 	r.lobes = 0.034f * mtl_detail_rand(own, 12);
@@ -234,7 +234,7 @@ mtl_detail_rivet_side(mtl_detail_rivet_t r, float way)
 {
 	const float t = mtl_clamp01((way - r.crown) / (1.0f - r.crown));
 
-	return r.high * (0.2f * mtl_clamp01(way / r.crown) + 0.8f * t * t);
+	return r.high * (0.2f * mtl_clamp01(way / r.crown) + t * (0.28f + 0.52f * t));
 }
 
 typedef struct
@@ -288,16 +288,22 @@ mtl_detail_rivet_head(mtl_detail_rivet_t r, unsigned own, float x, float y, floa
 	h.sx = ux * m + h.cut * (1.4f * bx - ux * m) + r.lean_x;
 	h.sy = uy * m + h.cut * (1.4f * by - uy * m) + r.lean_y;
 
-	/* the hammer's marks: shallow flats, each leaning its own way */
+	/*
+	 * the hammer's marks: shallow flats, each leaning its own way, longer
+	 * across its lean than along it and with no edge, so that none is a ring
+	 */
 	for (i = 0; i < MTL_DETAIL_RIVET_MARKS; i++)
 	{
 		const float mx = x + 0.45f - 0.9f * mtl_detail_rand(own, 20u + (unsigned)i);
 		const float my = y + 0.45f - 0.9f * mtl_detail_rand(own, 23u + (unsigned)i);
-		const float w = 0.3f + 0.3f * mtl_detail_rand(own, 26u + (unsigned)i);
-		const float f = marks * (1.0f - mtl_detail_step(0.55f * w, w, MTL_SQRT(mx * mx + my * my)));
+		const float w = 0.35f + 0.3f * mtl_detail_rand(own, 26u + (unsigned)i);
+		const float tx = 0.56f * mtl_detail_rand(own, 29u + (unsigned)i) - 0.28f;
+		const float ty = 0.56f * mtl_detail_rand(own, 32u + (unsigned)i) - 0.28f;
+		const float along = mx * tx + my * ty;
+		const float f = marks * (1.0f - mtl_detail_step(0.15f * w, w, MTL_SQRT(mx * mx + my * my + 30.0f * along * along)));
 
-		h.sx += f * (0.56f * mtl_detail_rand(own, 29u + (unsigned)i) - 0.28f);
-		h.sy += f * (0.56f * mtl_detail_rand(own, 32u + (unsigned)i) - 0.28f);
+		h.sx += f * tx;
+		h.sy += f * ty;
 	}
 
 	return h;
