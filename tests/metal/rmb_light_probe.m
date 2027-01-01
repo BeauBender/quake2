@@ -1612,8 +1612,11 @@ counts_lights(id<MTLLibrary> with, id<MTLLibrary> without, id<MTLLibrary> counti
  * (r_rt_direct_show 7): mean[0] over the left half, mean[1] over the right.
  * live 0: the stock bounce, which reads the lightmap.
  * k: the brightness the view is measured at, 0 not at all; *measured the
- * newest measure, 0 for none.
+ * newest measure, 0 for none. Without room_smooth the returned light is not
+ * smoothed, so it lies where its rays met the ceiling.
  */
+static int room_smooth;
+
 static void
 room_view(float lamp, int live, float lightmap, unsigned show, float k, float mean[2], float *measured)
 {
@@ -1644,7 +1647,7 @@ room_view(float lamp, int live, float lightmap, unsigned show, float k, float me
 	CHECK(rmb_rtdir_set_tone(1, SIDE, SIDE));
 	*measured = 0;
 	(void)rmb_rtdir_meter((k > 0) ? traced : 0, measured);
-	CHECK(rm_rtdir_live(show, 1, traced, 4, lightmap, 8, 1, &p));
+	CHECK(rm_rtdir_live(show, 1, traced, 4, lightmap, 8, room_smooth, &p));
 	CHECK(rmb_rtdir_set_live(live ? &p : NULL, SIDE, SIDE) == live);
 	(void)rmb_rtdir_temporal(NULL, SIDE, SIDE);
 	gbuffer(0.5, 0.5);
@@ -1680,7 +1683,7 @@ rooms(void)
 	const unsigned rec[2] = { mtl_rtsky_brec_pack(0, 0, 0, MTL_RTSKY_NOLM), mtl_rtsky_brec_pack(255, 255, 255, 0) };
 	const unsigned own[2] = { 0, mtl_rtdir_self_pack(60, 60, 60) };
 	MTLTextureDescriptor *td = [MTLTextureDescriptor new];
-	float on[2], off[2], stock[2], share[2], glow[2], dark[2], scrap[2], m[3];
+	float on[2], even[2], off[2], stock[2], share[2], glow[2], dark[2], scrap[2], m[3];
 	rm_rtdir_stats_t s;
 	float most = 0, tone = 0;
 	char err[256] = "";
@@ -1723,9 +1726,14 @@ rooms(void)
 	CHECK(reopen(NULL, 2, err, sizeof(err)) && rmb_rtdir_open(err, sizeof(err)) && rmb_rtdir_set_lights(&lamp, 1) &&
 			rmb_rtdir_set_bounce(rec, 2, 9) && rmb_rtdir_set_self(NULL, 0) && rmb_gbuf_textures(RM_GB_PATH_GBUFFER, SIDE, SIDE, 0, 0, 0));
 	room_view(1, 1, 0, 7, 0, on, m);
+	room_smooth = 1;
+	room_view(1, 1, 0, 7, 0, even, m);
+	room_smooth = 0;
 	room_view(0, 1, 0, 7, 0, off, m);
 	room_view(1, 0, 0, 7, 0, stock, m);
 	CHECK((on[1] > 0.02f) && (on[1] < MTL_RTEXP_WHITE) && (on[0] < 0.2f * on[1]));
+	/* the smoothing, over most of this small view, moves it to the left half and adds none */
+	CHECK((even[0] > 0.2f * even[1]) && (fabsf(even[0] + even[1] - on[0] - on[1]) < 0.3f * (on[0] + on[1])));
 	CHECK((off[0] == 0) && (off[1] == 0));       /* the lamp is off, and so is its light on the ceiling */
 	CHECK((stock[0] == 0) && (stock[1] == 0));   /* the stock bounce reads the lightmap, which is black */
 
@@ -1747,9 +1755,9 @@ rooms(void)
 	room_view(1, 1, 0, 0, 2, scrap, &m[1]);
 	room_view(1, 1, 0, 0, 1, scrap, &m[2]);
 	CHECK((m[0] == 0) && (m[1] > 0.02f) && (m[1] < 2) && (fabsf(m[2] - m[1]) < 0.1f * m[1]));
-	printf("rmb_light_probe: the head room: %d pixels within %.5f, the brightest past the knee %.3f; the returned light %.4f beside %.4f, "
+	printf("rmb_light_probe: the head room: %d pixels within %.5f, the brightest past the knee %.3f; the returned light %.4f beside %.4f, smoothed %.4f beside %.4f, "
 			"lamp off %.4f, the stock bounce %.4f, a glowing ceiling %.4f, the lightmap's share %.4f; measured %.4f and %.4f\n", n,
-			most, tone, on[1], on[0], off[1], stock[1], glow[1], share[1], m[1], m[2]);
+			most, tone, on[1], on[0], even[1], even[0], off[1], stock[1], glow[1], share[1], m[1], m[2]);
 	rmb_rtdir_close();
 	room_atlas = nil;
 	CHECK(rmb_rtdir_open(err, sizeof(err)));

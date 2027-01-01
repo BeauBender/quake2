@@ -224,7 +224,8 @@ mtl_rtexp_tone(float m, float contrast)
 
 	if (l > MTL_RTEXP_KNEE)
 	{
-		l = MTL_RTEXP_WHITE - room * MTL_RTEXP_EXP2(-1.442695f * (l - MTL_RTEXP_KNEE) / room);
+		/* e^(-(l - knee) / room), the constants multiplied here: the compiler does it with an instruction that assumes no NaN (TASK261's rule) */
+		l = MTL_RTEXP_WHITE - room * MTL_RTEXP_EXP2(1.442695f * MTL_RTEXP_KNEE / room - (1.442695f / room) * l);
 	}
 
 	return l / m;
