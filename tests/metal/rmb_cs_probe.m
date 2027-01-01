@@ -17,7 +17,9 @@
  * standalone CAMetalLayer is set up as rmb_attach does (rmb_attach itself
  * runs on it), no window and no game data. It also holds metal_hud's
  * rmb_hud_set and rmb_detach to the layer's developerHUDProperties (TASK334,
- * hud_case). With no Metal device the probe
+ * hud_case), and the presents with display sync off to what FIX570 says
+ * of their drawables, slots and counts (present_case, on a layer whose
+ * nextDrawable is the probe's). With no Metal device the probe
  * prints one skip line and passes.
  *
  * Built and run by tests/check-ref-metal.sh on any Darwin (with the
@@ -925,6 +927,208 @@ hud_case(void)
 }
 
 /*
+ * FIX570 (docs/runbook/FIX570.md): a layer whose three drawables are the
+ * probe's: nextDrawable waits for one the probe has given back, as long as
+ * the layer's own does (one second), and then returns nil.
+ */
+@interface probe_drawable : NSObject
+@property (nonatomic, strong) id<MTLTexture> texture;
+@end
+@implementation probe_drawable
+@end
+
+@interface probe_layer : CAMetalLayer
+@end
+
+static dispatch_semaphore_t layer_free;
+static atomic_int layer_asked, layer_given;   /* calls of nextDrawable, and drawables it returned */
+
+@implementation probe_layer
+- (id<CAMetalDrawable>)nextDrawable
+{
+	probe_drawable *d;
+
+	atomic_fetch_add(&layer_asked, 1);
+
+	if (dispatch_semaphore_wait(layer_free, dispatch_time(DISPATCH_TIME_NOW, (int64_t)NSEC_PER_SEC)) != 0)
+	{
+		return nil;
+	}
+
+	d = [probe_drawable new];
+	d.texture = [rmb_device newTextureWithDescriptor:[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:self.pixelFormat
+			width:(NSUInteger)self.drawableSize.width height:(NSUInteger)self.drawableSize.height mipmapped:NO]];
+	atomic_fetch_add(&layer_given, 1);
+	return (id<CAMetalDrawable>)(id)d;
+}
+@end
+
+static id<MTLSharedEvent> gpu_gate;      /* a frame's command buffer waits for its number, so the probe says when it is through the GPU */
+static id<MTLSharedEvent> present_gate;  /* and a present's */
+static atomic_int present_ran;           /* presents encoded */
+
+/* The end of frame n, from 1 up, as rmb_frame_end runs it; its present waits for gate if it is not 0. */
+static void
+present_end(uint64_t n, uint64_t gate)
+{
+	id<MTLCommandBuffer> cmd = [rmb_queue commandBuffer];
+	id<MTLSharedEvent> hold = present_gate;
+
+	[cmd encodeWaitForEvent:gpu_gate value:n];
+	rmb_watch(cmd);
+	[cmd commit];
+	rmb_counts.frames++;
+	rmb_present_commit(^(id<MTLCommandBuffer> c, id<CAMetalDrawable> d) {
+		[c encodeWaitForEvent:hold value:gate];
+		atomic_fetch_add(&present_ran, 1);
+		return d != nil;
+	});
+}
+
+/* A whole frame; 1 when it got a slot. */
+static int
+present_frame(uint64_t n, uint64_t gate)
+{
+	const int got = rmb_present_take(16, 16) != nil;
+
+	present_end(n, gate);
+	return got;
+}
+
+/* 1 when *v reaches want within five seconds */
+static int
+reaches(atomic_int *v, int want)
+{
+	int i;
+
+	for (i = 0; (i < 5000) && (atomic_load(v) < want); i++)
+	{
+		usleep(1000);
+	}
+
+	return atomic_load(v) == want;
+}
+
+static unsigned long
+unpresented(void)
+{
+	unsigned long frames, none;
+
+	rmb_rate_counts(&frames, &none);
+	return none;
+}
+
+static void
+present_case(void)
+{
+	static id<MTLCommandQueue> queue;   /* the probe's, never released (FIX244) */
+	probe_layer *layer = [probe_layer layer];
+	rmb_caps_t caps;
+	char err[128];
+	int i, n;
+
+	fprintf(stderr, "rmb_cs_probe: the drawables of the presents, display sync off\n");
+	queue = rmb_queue;
+	(void)queue;
+	rmb_device = nil;
+	CHECK(rmb_open(&caps, err, sizeof(err)));
+	gpu_gate = [rmb_device newSharedEvent];
+	present_gate = [rmb_device newSharedEvent];
+	layer_free = dispatch_semaphore_create(0);
+
+	for (i = 0; i < RMB_FRAMES_IN_FLIGHT; i++)
+	{
+		dispatch_semaphore_signal(layer_free);
+	}
+
+	layer.drawableSize = CGSizeMake(16, 16);
+	CHECK(rmb_attach((__bridge void *)layer, 0, err, sizeof(err)));
+
+	/* three frames in front of the GPU hold no drawable: one is asked for, and waits for the first that is through */
+	CHECK(present_frame(1, 0) && present_frame(2, 0) && present_frame(3, 0));
+	CHECK(reaches(&layer_given, 1));
+	dispatch_sync(rmb_ahead_queue, ^{});
+	usleep(20000);
+	CHECK((atomic_load(&layer_asked) == 1) && (atomic_load(&present_ran) == 0));
+	CHECK(unpresented() == 3);
+
+	/* each takes one when it is through, and the next is asked for with no frame to ask for it */
+	gpu_gate.signaledValue = 1;
+	CHECK(reaches(&present_ran, 1) && reaches(&layer_given, 2));
+	gpu_gate.signaledValue = 2;
+	CHECK(reaches(&present_ran, 2) && reaches(&layer_given, 3));
+	gpu_gate.signaledValue = 3;
+	CHECK(reaches(&present_ran, 3) && reaches(&layer_asked, 4));
+	CHECK(unpresented() == 0);
+
+	/* the display holds all three: a frame waits for none of them, and its slot and its count are as they should be */
+	gpu_gate.signaledValue = 4;
+	CHECK(present_frame(4, 0));
+	CHECK(rmb_present_drain(rmb_deadline(500)) == RMB_DRAIN_DONE);
+	CHECK((unpresented() == 1) && (atomic_load(&present_ran) == 3));
+
+	for (i = n = 0; i < RMB_PRESENTS; i++)
+	{
+		if (dispatch_semaphore_wait(rmb_present_sem[i], DISPATCH_TIME_NOW) == 0)
+		{
+			dispatch_semaphore_signal(rmb_present_sem[i]);
+			n++;
+		}
+	}
+
+	CHECK(n == RMB_PRESENTS);
+
+	/* a present held on the GPU holds no later frame's: 6 is committed while 5's present waits */
+	dispatch_semaphore_signal(layer_free);
+	dispatch_semaphore_signal(layer_free);
+	rmb_ahead_request(layer);
+	dispatch_sync(rmb_ahead_queue, ^{});
+	rmb_ahead_request(layer);
+	CHECK(reaches(&layer_given, 4));
+	CHECK(present_frame(5, 1));
+	CHECK(rmb_present_take(16, 16) != nil);   /* the next frame is open when 5's present is committed */
+	gpu_gate.signaledValue = 5;
+	CHECK(reaches(&present_ran, 4) && reaches(&layer_given, 5));
+	dispatch_sync(rmb_present_order, ^{});
+	present_end(6, 0);
+	gpu_gate.signaledValue = 6;
+	CHECK(reaches(&present_ran, 5));
+	present_gate.signaledValue = 1;
+
+	/* the size changed between the frame's end and the GPU's: not presented, and nothing is left held */
+	dispatch_semaphore_signal(layer_free);
+	rmb_ahead_request(layer);
+	CHECK(reaches(&layer_given, 6));
+	layer.drawableSize = CGSizeMake(32, 32);
+	CHECK(present_frame(7, 0));
+	gpu_gate.signaledValue = 7;
+	CHECK(rmb_present_drain(rmb_deadline(5000)) == RMB_DRAIN_DONE);
+	CHECK((atomic_load(&present_ran) == 5) && (unpresented() == 2));
+
+	/* display sync on with a frame on its way: it is presented, and no drawable is held or asked for after that */
+	layer.drawableSize = CGSizeMake(16, 16);
+
+	for (i = 0; i < RMB_FRAMES_IN_FLIGHT; i++)
+	{
+		dispatch_semaphore_signal(layer_free);
+	}
+
+	rmb_ahead_close();
+	rmb_ahead_request(layer);
+	dispatch_sync(rmb_ahead_queue, ^{});
+	gpu_gate.signaledValue = 8;
+	CHECK(present_frame(8, 0));
+	rmb_set_vsync(1);
+	CHECK(atomic_load(&present_ran) == 6);
+	n = atomic_load(&layer_asked);
+	rmb_ahead_request(nil);
+	dispatch_sync(rmb_ahead_queue, ^{});
+	CHECK(!rmb_ahead && (atomic_load(&layer_asked) == n));
+	CHECK(rmb_counts.present_drains_late == 0);
+	rmb_detach();
+}
+
+/*
  * FIX244 (docs/runbook/FIX244.md): the end of the probe. A return from main runs exit(), whose
  * finalizers destroy the static C++ objects of every loaded image while libdispatch's threads go
  * on; a std::mutex destroyed there and then locked by one of them is an abort ("mutex lock failed:
@@ -1017,6 +1221,7 @@ main(int argc, char **argv)
 				CGColorSpaceRelease(own);
 
 				hud_case();
+				present_case();
 			}
 		}
 

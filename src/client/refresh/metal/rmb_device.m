@@ -115,14 +115,22 @@ rmb_frame_wait_ms(void)
  *
  * So with display sync off the next drawable is acquired ahead, on a
  * serial queue, and is written apart from the frame, from the very target
- * the frame was drawn into. There are RMB_PRESENTS present slots, one for
- * each of the layer's drawables and one for the frame being drawn: a
- * semaphore of one (rmb_present_sem) and a colour target
- * (rmb_present_target). A frame takes a free slot when it begins and is
- * drawn into the slot's target (rmb_present_take). When it ends with a
- * drawable ready, the present writes the drawable from that target in one
- * pass (rmb_frame_end), on rmb_present_queue: the wait for the drawable
- * holds that queue and no frame slot, and nothing copies the frame first.
+ * the frame was drawn into. There are RMB_PRESENTS present slots
+ * (header/rmb_drain.h): a semaphore of one (rmb_present_sem) and a colour
+ * target (rmb_present_target). A frame takes a free slot when it begins
+ * and is drawn into the slot's target (rmb_present_take). When it is
+ * through the GPU and a drawable is ready, its present writes the drawable
+ * from that target in one pass (rmb_present_commit), on rmb_present_queue:
+ * the wait for the drawable holds that queue and no frame slot, and nothing
+ * copies the frame first.
+ *
+ * FIX570 (docs/runbook/FIX570.md): a frame took its drawable when it ended
+ * on the CPU and held it while the frames before it and itself went
+ * through the GPU, so with the GPU the limit every second frame found
+ * none. It is taken where the present is committed, never waited for
+ * there, and the next one is asked for at once. That is the block on
+ * rmb_present_order, so what the present reads is settled on the engine's
+ * thread when the frame ends (rmb_present_t, rmb_encode.m).
  *
  * A frame can be drawn in several command buffers (a readback, the
  * in-frame split, rmb_frame_cut, MTL_GPU_TIME), and Metal states only that
@@ -130,21 +138,22 @@ rmb_frame_wait_ms(void)
  * So the present waits for no event: every command buffer committed while
  * the frame holds its slot is in the frame's dispatch group
  * (rmb_present_group, rmb_watch), left when its completed handler runs,
- * and the present is committed, on the serial rmb_present_order and so in
- * frame order, once the group is empty (rmb_present_commit).
+ * and the present is encoded and committed, on the serial
+ * rmb_present_order and so in frame order, once the group is empty
+ * (rmb_present_commit).
  *
  * The slot comes back when its present has completed, so its target is
- * not drawn into again while it is read; a frame that is not presented
- * gives its slot back when it ends (a later frame that draws into that
- * target is on the same queue, after it). A frame that begins with every
+ * not drawn into again while it is read; a frame that finds no drawable
+ * gives its slot back there and then. A frame that begins with every
  * slot held is drawn into the frame's own target (rmb_encode.m) and is not
- * presented, nor is one that ends with no drawable ready: both are
- * complete and counted as without a drawable. With display sync on the
+ * presented, nor is one that is through the GPU with no drawable ready: both
+ * are complete and counted as without a drawable. With display sync on the
  * frame waits in nextDrawable and writes the drawable itself, as before,
  * and every frame is presented.
  *
- * A present handed to rmb_present_order is in flight until its block
- * there and both of its completed handlers have run (rmb_present_live).
+ * A frame handed to rmb_present_order is in flight until its block there
+ * and, if it is presented, both completed handlers of its present have run
+ * (rmb_present_live).
  * Turning display sync on and teardown wait for that, bounded, before the
  * present state is released (rmb_present_drain, FIX69), so no handler or
  * block runs after its state is gone. A drain that gives up at the bound
@@ -153,13 +162,15 @@ rmb_frame_wait_ms(void)
  * starts a new group, and a drain of that one waits again (FIX84). The
  * decisions are header/rmb_drain.h's, on the groups' identities.
  */
-#define RMB_PRESENTS (RMB_FRAMES_IN_FLIGHT + 1)   /* maximumDrawableCount (rmb_attach), and the open frame */
 #define RMB_GROUP_ID(g) ((__bridge const void *)(g))   /* a group's identity for header/rmb_drain.h: compared, never kept */
 
 static dispatch_queue_t rmb_ahead_queue;
 static os_unfair_lock rmb_ahead_lock = OS_UNFAIR_LOCK_INIT;
 static id<CAMetalDrawable> rmb_ahead;   /* rmb_ahead_lock: the drawable acquired ahead */
 static int rmb_ahead_busy;              /* rmb_ahead_lock: an acquisition is on the queue */
+static CAMetalLayer *rmb_ahead_layer;   /* rmb_ahead_lock: the layer to acquire from; nil with display sync on or no layer */
+static atomic_ulong rmb_unpresented;    /* frames handed to rmb_present_order less those presented: on their way, or none was ready */
+static atomic_ulong rmb_presented;      /* those presented */
 
 static id<MTLCommandQueue> rmb_present_queue;
 static dispatch_queue_t rmb_present_order;   /* serial: commits each present once its frame has completed */
@@ -169,7 +180,6 @@ static dispatch_group_t rmb_present_spent;   /* the group a drain gave up on: no
 static dispatch_semaphore_t rmb_present_sem[RMB_PRESENTS];   /* 1: no frame and no present holds this slot */
 static id<MTLTexture> rmb_present_target[RMB_PRESENTS];      /* the target the slot's frame is drawn into */
 static int rmb_present_slot = -1;              /* the slot the open frame holds, or -1 */
-static id<MTLCommandBuffer> rmb_present_cmd;   /* the present of the frame that ends, committed after it */
 
 static void rmb_watch_until(id<MTLCommandBuffer> cmd, dispatch_group_t done);
 
@@ -180,20 +190,32 @@ rmb_apart(void)
 	return !rmb_sync && rmb_layer && rmb_present_sem[0];
 }
 
-/* Puts an acquisition of the next drawable on the queue, unless one is there or done. */
+/*
+ * Puts an acquisition of the next drawable on the queue, unless one is
+ * there or done. layer opens the acquisitions from it (the engine's thread,
+ * display sync off); nil, from rmb_present_order, goes on with the one
+ * open, and asks for nothing once rmb_ahead_drop has closed it: with display
+ * sync on nothing would take the drawable, one of the layer's three.
+ */
 static void
-rmb_ahead_request(void)
+rmb_ahead_request(CAMetalLayer *layer)
 {
-	CAMetalLayer *layer = rmb_layer;
 	int go;
 
-	if (!layer || !rmb_ahead_queue)
+	if (!rmb_ahead_queue)
 	{
 		return;
 	}
 
 	os_unfair_lock_lock(&rmb_ahead_lock);
-	go = !rmb_ahead_busy && !rmb_ahead;
+
+	if (layer)
+	{
+		rmb_ahead_layer = layer;
+	}
+
+	layer = rmb_ahead_layer;
+	go = rmb_ahead_wants(layer != nil, rmb_ahead_busy, rmb_ahead != nil);
 
 	if (go)
 	{
@@ -218,17 +240,38 @@ rmb_ahead_request(void)
 	}
 }
 
-/* Takes the drawable acquired ahead, if any. */
+/* Takes the drawable acquired ahead, if any, for a frame of layer (one of a layer that is gone takes none). */
 static id<CAMetalDrawable>
-rmb_ahead_take(void)
+rmb_ahead_take(const CAMetalLayer *layer)
 {
-	id<CAMetalDrawable> d;
+	id<CAMetalDrawable> d = nil;
 
 	os_unfair_lock_lock(&rmb_ahead_lock);
-	d = rmb_ahead;
-	rmb_ahead = nil;
+
+	if (rmb_ahead_layer == layer)
+	{
+		d = rmb_ahead;
+		rmb_ahead = nil;
+	}
+
 	os_unfair_lock_unlock(&rmb_ahead_lock);
 	return d;
+}
+
+/* No drawable is acquired ahead from here on; the one there, or on its way (one second at most), is dropped. */
+static void
+rmb_ahead_close(void)
+{
+	os_unfair_lock_lock(&rmb_ahead_lock);
+	rmb_ahead_layer = nil;
+	os_unfair_lock_unlock(&rmb_ahead_lock);
+
+	if (rmb_ahead_queue)
+	{
+		dispatch_sync(rmb_ahead_queue, ^{});
+	}
+
+	(void)rmb_ahead_take(nil);
 }
 
 /* Drops the target of slot i (a command buffer that reads it keeps it alive). */
@@ -243,9 +286,9 @@ rmb_present_target_drop(int i)
 }
 
 /*
- * Waits, at most until, for every present handed to rmb_present_order to
- * be done: its block there and both of its completed handlers have run
- * (FIX69); 1 when they are. A wait that ends at the bound is counted and
+ * Waits, at most until, for every frame handed to rmb_present_order to be
+ * done: its block there and both completed handlers of its present have
+ * run (FIX69); 1 when they are. A wait that ends at the bound is counted and
  * logged, 0, and marks the group (rmb_present_spent): the presents it gave
  * up on are left to it, which their blocks hold, and a later drain of it
  * (teardown drains twice, from RI_ShutdownContext and rmb_close) neither
@@ -277,10 +320,12 @@ rmb_present_drain(dispatch_time_t until)
 }
 
 /*
- * Waits for the acquisition on the queue (bounded, as nextDrawable is),
- * for every present to be done and every present slot but the open
- * frame's to be free (bounded, RMB_GPU_WAIT_MS for them all), and drops
- * the drawable acquired ahead and the targets. A drain of a group given up
+ * Waits for every present to be done and every present slot but the open
+ * frame's to be free (bounded, RMB_GPU_WAIT_MS for them all) and for the
+ * acquisition on the queue (bounded, as nextDrawable is), and drops the
+ * drawable acquired ahead and the targets. The presents first: each takes
+ * its drawable, and asks for the next, only when its frame is through the
+ * GPU (FIX570). A drain of a group given up
  * on waits for nothing (rmb_present_drain).
  */
 static void
@@ -289,13 +334,8 @@ rmb_ahead_drop(void)
 	dispatch_time_t until = rmb_deadline(RMB_GPU_WAIT_MS);
 	int i, done;
 
-	if (rmb_ahead_queue)
-	{
-		dispatch_sync(rmb_ahead_queue, ^{});
-	}
-
-	(void)rmb_ahead_take();
 	done = rmb_present_drain(until);
+	rmb_ahead_close();
 
 	for (i = 0; i < RMB_PRESENTS; i++)
 	{
@@ -342,14 +382,14 @@ rmb_present_take(int w, int h)
 	int i, slot = -1;
 
 	/* a slot still held by a frame that never ended is given back first */
-	if ((rmb_present_slot >= 0) && !rmb_present_cmd)
+	if (rmb_present_slot >= 0)
 	{
 		dispatch_semaphore_signal(rmb_present_sem[rmb_present_slot]);
 		rmb_present_slot = -1;
 		rmb_present_group = nil;
 	}
 
-	if (!rmb_apart() || (rmb_present_slot >= 0))
+	if (!rmb_apart())
 	{
 		return nil;
 	}
@@ -413,14 +453,6 @@ rmb_present_take(int w, int h)
 }
 
 /*
- * The drawable of the frame that ends: with display sync on the next one,
- * waited for; with it off the one acquired ahead, or nil when none is
- * there yet, when it is not of the layer's drawable size (the size changed
- * after it was acquired), or when the frame holds no present slot (the
- * drawable is then left for the next frame). With display sync off the
- * next one is then acquired ahead.
- */
-/*
  * FIX133: the region the present writes (rm_present_region_in's), or 0
  * when it writes nothing: a drawable and a frame of different formats
  * (same_format 0: r_hdr switched while it was held), or on the float16 path
@@ -455,97 +487,63 @@ rmb_present_written(id<MTLCommandBuffer> cmd, id<CAMetalDrawable> drawable, int 
 	return 1;
 }
 
+/* 1: the frame that ends is presented apart (rmb_present_commit): display sync is off and it holds a present slot. */
+int
+rmb_present_later(void)
+{
+	return rmb_apart() && (rmb_present_slot >= 0);
+}
+
+/*
+ * The drawable of a frame that writes its own: with display sync on the
+ * next one, waited for; with it off nil, for a frame that found every
+ * present slot held (the drawable acquired ahead is left for a later one).
+ */
 id<CAMetalDrawable>
 rmb_next_drawable(void)
 {
-	id<CAMetalDrawable> d;
-	CGSize want;
-
 	if (!rmb_layer)
 	{
 		return nil;
 	}
 
-	if (rmb_present_slot < 0)
+	if (rmb_apart())
 	{
-		if (!rmb_apart())
-		{
-			return [rmb_layer nextDrawable];
-		}
-
-		rmb_ahead_request();
+		rmb_ahead_request(rmb_layer);
 		return nil;
 	}
 
-	d = rmb_ahead_take();
-	want = rmb_layer.drawableSize;
-
-	/* nor of the layer's pixel format (r_hdr switched after it was acquired, TASK196) */
-	if (d && ((d.texture.width != (NSUInteger)want.width) || (d.texture.height != (NSUInteger)want.height) ||
-			(d.texture.pixelFormat != rmb_layer.pixelFormat)))
-	{
-		d = nil;
-	}
-
-	/* only while display sync is off: with it on nothing takes a drawable acquired ahead (the shim's mgl_present_apart_begin) */
-	if (rmb_apart())
-	{
-		rmb_ahead_request();
-	}
-
-	return d;
-}
-
-/*
- * The command buffer that writes the drawable rmb_next_drawable returned:
- * the frame's own (display sync on, the frame holds no present slot, or no
- * command buffer of the present queue could be made), or one of the
- * present queue, which rmb_present_commit commits only once every command
- * buffer of the frame has completed.
- */
-id<MTLCommandBuffer>
-rmb_present_begin(id<MTLCommandBuffer> frame)
-{
-	id<MTLCommandBuffer> cmd;
-
-	if (rmb_present_slot < 0)
-	{
-		return frame;
-	}
-
-	cmd = [rmb_present_queue commandBuffer];
-
-	if (!cmd)
-	{
-		return frame;   /* the slot comes back when the frame ends */
-	}
-
-	rmb_present_cmd = cmd;
-	return cmd;
+	return [rmb_layer nextDrawable];
 }
 
 static int rmb_present_late_reported;   /* rmb_present_order only */
 
 /*
  * After the frame's last command buffer is committed, or when a frame ends
- * with nothing to present: gives the slot back now when there is no
- * present, or hands the present to rmb_present_order, which commits it
- * once every command buffer of the frame's group has completed (bounded,
- * RMB_GPU_WAIT_MS), so after every write of the frame to its target; the
- * present gives the slot back when it has completed. A frame still on the
- * GPU at the bound is not presented and its slot comes back.
+ * with nothing to present (encode nil): gives the slot back now when there
+ * is no present, or hands the frame to rmb_present_order. There, once
+ * every command buffer of the frame's group has completed (bounded,
+ * RMB_GPU_WAIT_MS), so after every write of the frame to its target, the
+ * frame takes the drawable acquired ahead, encode writes it and asks for
+ * its present, and the present gives the slot back when it has completed.
+ * Nothing waits for a drawable there: with none ready, one that is not of
+ * the layer's size or format when the frame ended, or none written, and
+ * with a frame still on the GPU at the bound, the frame is not presented,
+ * its slot comes back at once and it stays counted in rmb_unpresented.
  */
 void
-rmb_present_commit(void)
+rmb_present_commit(rmb_present_fn encode)
 {
 	dispatch_semaphore_t sem;
 	dispatch_group_t group = rmb_present_group, live;
-	id<MTLCommandBuffer> cmd = rmb_present_cmd;
+	id<MTLCommandQueue> queue = rmb_present_queue;
+	CAMetalLayer *layer = rmb_layer;
+	CGSize want;
+	MTLPixelFormat format;
 	int slot = rmb_present_slot;
 
 	rmb_present_slot = -1;
-	rmb_present_group = nil;   /* before rmb_watch below: the present is not in its own frame's group */
-	rmb_present_cmd = nil;
+	rmb_present_group = nil;
 
 	if (slot < 0)
 	{
@@ -554,11 +552,13 @@ rmb_present_commit(void)
 
 	sem = rmb_present_sem[slot];
 
-	if (!cmd)
+	if (!encode || !layer)
 	{
 		dispatch_semaphore_signal(sem);
 		return;
 	}
+
+	atomic_fetch_add(&rmb_unpresented, 1);
 
 	/* the group a drain gave up on keeps only the presents it gave up on: this one starts a new one (FIX84) */
 	if (rmb_present_new_group(RMB_GROUP_ID(rmb_present_live), RMB_GROUP_ID(rmb_present_spent)))
@@ -574,38 +574,58 @@ rmb_present_commit(void)
 		rmb_present_live = live;
 	}
 
+	want = layer.drawableSize;
+	format = layer.pixelFormat;
+	rmb_ahead_request(layer);
+
 	/* in flight until the block below and both completed handlers have run (rmb_present_drain, FIX69) */
 	live = rmb_present_live;
-	dispatch_group_enter(live);   /* rmb_watch_until's handler */
-	dispatch_group_enter(live);   /* the handler below */
-	dispatch_group_enter(live);   /* the block on rmb_present_order */
-	rmb_counts.presents++;
-
-	rmb_watch_until(cmd, live);
-	[cmd addCompletedHandler:^(id<MTLCommandBuffer> b) {
-		(void)b;
-		dispatch_semaphore_signal(sem);
-		dispatch_group_leave(live);
-	}];
+	dispatch_group_enter(live);   /* the block on rmb_present_order, which enters for the handlers */
 
 	dispatch_async(rmb_present_order, ^{
-		if (!group || (dispatch_group_wait(group, rmb_deadline(RMB_GPU_WAIT_MS)) == 0))
+		@autoreleasepool
 		{
-			[cmd commit];
-		}
-		else
-		{
-			if (!rmb_present_late_reported)
+			const int done = !group || (dispatch_group_wait(group, rmb_deadline(RMB_GPU_WAIT_MS)) == 0);
+			id<CAMetalDrawable> d = nil;
+			id<MTLCommandBuffer> cmd = nil;
+
+			if (rmb_present_takes(done))
+			{
+				d = rmb_ahead_take(layer);
+				rmb_ahead_request(nil);
+			}
+			else if (!rmb_present_late_reported)
 			{
 				rmb_present_late_reported = 1;
 				fprintf(stderr, "ref_metal: a frame is still on the GPU after %d ms, not presented\n",
 						RMB_GPU_WAIT_MS);
 			}
 
-			dispatch_semaphore_signal(sem);
-			/* never committed: neither completed handler will run */
-			dispatch_group_leave(live);
-			dispatch_group_leave(live);
+			/* the layer's size, or its pixel format (r_hdr switched, TASK196), changed between the two */
+			if (d && (d.texture.width == (NSUInteger)want.width) && (d.texture.height == (NSUInteger)want.height) &&
+				(d.texture.pixelFormat == format))
+			{
+				cmd = [queue commandBuffer];
+			}
+
+			if (cmd && encode(cmd, d))
+			{
+				atomic_fetch_sub(&rmb_unpresented, 1);
+				atomic_fetch_add(&rmb_presented, 1);
+				dispatch_group_enter(live);   /* rmb_watch_until's handler */
+				dispatch_group_enter(live);   /* the handler below */
+				rmb_watch_until(cmd, live);
+				[cmd addCompletedHandler:^(id<MTLCommandBuffer> b) {
+					(void)b;
+					dispatch_semaphore_signal(sem);
+					dispatch_group_leave(live);
+				}];
+				[cmd commit];
+			}
+			else
+			{
+				dispatch_semaphore_signal(sem);
+			}
 		}
 
 		dispatch_group_leave(live);
@@ -624,7 +644,11 @@ rmb_watch(id<MTLCommandBuffer> cmd)
 	rmb_watch_until(cmd, nil);
 }
 
-/* As rmb_watch; the handler then leaves done, which the caller entered for it, as its last step (FIX69). */
+/*
+ * As rmb_watch; with done, a present's (on rmb_present_order, so nothing
+ * of the open frame is read), the handler leaves done, which the caller
+ * entered for it, as its last step (FIX69).
+ */
 static void
 rmb_watch_until(id<MTLCommandBuffer> cmd, dispatch_group_t done)
 {
@@ -637,7 +661,7 @@ rmb_watch_until(id<MTLCommandBuffer> cmd, dispatch_group_t done)
 	}
 
 	/* FIX51: committed while the open frame holds a present slot, the frame's present waits for it */
-	if (rmb_present_group)
+	if (!done && rmb_present_group)
 	{
 		dispatch_group_t group = rmb_present_group;
 
@@ -649,7 +673,7 @@ rmb_watch_until(id<MTLCommandBuffer> cmd, dispatch_group_t done)
 	}
 
 	/* not the copies to the drawable, which may wait for the display: the present queue's (done), and the frame's own */
-	const int busy = rmb_busy_want && !done && ![cmd.label isEqualToString:@"ref_metal present"];
+	const int busy = !done && rmb_busy_want && ![cmd.label isEqualToString:@"ref_metal present"];
 
 	[cmd addCompletedHandler:^(id<MTLCommandBuffer> b) {
 		unsigned long n;
@@ -737,6 +761,8 @@ rmb_open(rmb_caps_t *caps, char *err, size_t errlen)
 	memset(&rmb_ledger, 0, sizeof(rmb_ledger));
 	memset(&rmb_counts, 0, sizeof(rmb_counts));
 	atomic_store(&rmb_failed, 0);
+	atomic_store(&rmb_unpresented, 0);
+	atomic_store(&rmb_presented, 0);
 
 	@autoreleasepool
 	{
@@ -1293,6 +1319,8 @@ rmb_close(rmb_stats_t *stats, rm_ledger_t *ledger)
 	rmb_resources_close();      /* textures, staging, pipelines, samplers (rmb_resource.m) */
 	rmb_ahead_queue = nil;      /* empty: rmb_detach drained it */
 
+	rmb_counts.presents = atomic_load(&rmb_presented);
+
 	if (rmb_device && rm_presents_format(&rmb_counts, line, sizeof(line)))
 	{
 		fprintf(stderr, "%s\n", line);
@@ -1344,6 +1372,8 @@ rmb_stats(rmb_stats_t *stats, rm_ledger_t *ledger)
 {
 	*stats = rmb_counts;
 	stats->failed = atomic_load(&rmb_failed);
+	stats->no_drawable += atomic_load(&rmb_unpresented);
+	stats->presents = atomic_load(&rmb_presented);
 	*ledger = rmb_ledger;
 }
 
@@ -1351,7 +1381,7 @@ void
 rmb_rate_counts(unsigned long *frames, unsigned long *no_drawable)
 {
 	*frames = rmb_counts.frames;
-	*no_drawable = rmb_counts.no_drawable;
+	*no_drawable = rmb_counts.no_drawable + atomic_load(&rmb_unpresented);   /* one on its way counts as presented once it is */
 }
 
 void

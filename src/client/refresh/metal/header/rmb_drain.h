@@ -23,7 +23,7 @@
  * (rmb_drain), and what a drain of the presents waits for and marks
  * (rmb_present_drain, rmb_ahead_drop, rmb_present_commit). Both keep
  * teardown to one deadline per stage: what a drain gave up on is not
- * waited for again.
+ * waited for again. And when a present takes its drawable (FIX570).
  *
  * =======================================================================
  */
@@ -164,15 +164,28 @@ rmb_present_drain_marks(int result, int late)
 
 /* ---- the drawable of a present, display sync off (rmb_present_commit, FIX570) ---- */
 
-/* the present slots (rmb_device.m) */
-#define RMB_PRESENTS (RMB_FRAMES_IN_FLIGHT + 1)
+/*
+ * The present slots: one for each frame slot, and two for presents on
+ * their way, since a frame keeps its slot until it is through the GPU and
+ * then until its present is. With one for the presents, a present that
+ * waits on the GPU for as long as a frame takes leaves the frame that
+ * begins then without a slot, and so not presented. The target of a slot is
+ * made when a frame first takes it, the first free one each time.
+ */
+#define RMB_PRESENTS (RMB_FRAMES_IN_FLIGHT + 2)
 
-/* 1: a frame that is through the GPU (done) takes the drawable acquired ahead. */
+/*
+ * 1: the frame takes the drawable acquired ahead, and is not presented
+ * when there is none; 0: not yet. done is 1 once every command buffer of
+ * the frame has completed. The layer has three drawables and up to
+ * RMB_FRAMES_IN_FLIGHT frames are in front of the GPU: one taken when
+ * the frame ends on the CPU waits with it for the frames before it, and
+ * only every second frame then finds one (FIX570).
+ */
 static inline int
 rmb_present_takes(int done)
 {
-	(void)done;
-	return 1;
+	return done;
 }
 
 /* 1: the next drawable is asked for: display sync is off (open), none was asked for (busy) and none is held. */

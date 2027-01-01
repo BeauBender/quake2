@@ -508,6 +508,50 @@ else
 fi
 seg 1 "${host:-host test}"
 
+# FIX570: the share of the frames a 60 Hz display shows with display sync off, a model on the rules of
+# header/rmb_drain.h; its mutants: the drawable taken when the frame ends on the CPU (early), one present slot
+# less (slots), an acquisition while a drawable is held (hoard) or with display sync on (closed)
+pace=""
+pace_mut=0
+# pace_build <dir with header/rmb_drain.h or empty>: the test on that header, its output in $tmp/out; 99 when it does not build
+pace_build() {
+	# shellcheck disable=SC2086 # flags is a word list
+	cco ${1:+-I"$1"} $flags -o "${tmp:?}/rm_pace_test" tests/metal/rm_pace_test.c > "${tmp:?}/out" 2>&1 || return 99
+	UBSAN_OPTIONS=print_stacktrace=1 "${tmp:?}/rm_pace_test" > "${tmp:?}/out" 2>&1
+}
+if ! pace_build ""; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_pace_test.c failed or does not compile"
+else
+	pace=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_pace_test: //')
+	case $pace in *", 0 failed") ;; *) bad "tests/metal/rm_pace_test.c printed no result line"; pace="";; esac
+	rm -rf "${tmp:?}/pace"
+	mkdir -p "${tmp:?}/pace/header"
+	ln -s "$PWD/$rm_dir/header/rmb.h" "${tmp:?}/pace/header/rmb.h"
+	ln -s "$PWD/$rm_dir/common" "${tmp:?}/pace/common"
+	for m in early slots hoard closed; do
+		[ "$mskip" != 1 ] || break
+		case $m in
+			early) sed 's/^	return done;$/	return done || 1;/' ;;
+			slots) sed 's/(RMB_FRAMES_IN_FLIGHT + 2)/(RMB_FRAMES_IN_FLIGHT + 1)/' ;;
+			hoard) sed 's/return open && !busy && !held;/return open \&\& !busy;/' ;;
+			closed) sed 's/return open && !busy && !held;/return !busy \&\& !held;/' ;;
+		esac < "$rm_dir/header/rmb_drain.h" > "${tmp:?}/pace/header/rmb_drain.h"
+		rc=0
+		pace_build "${tmp:?}/pace" || rc=$?
+		if cmp -s "$rm_dir/header/rmb_drain.h" "${tmp:?}/pace/header/rmb_drain.h"; then
+			bad "the present's mutant ($m) of rmb_drain.h changed nothing"
+		elif [ "$rc" != 1 ] || ! grep -q '^FAIL ' "${tmp:?}/out"; then
+			cat "${tmp:?}/out"
+			bad "tests/metal/rm_pace_test.c does not refuse the mutant ($m) of rmb_drain.h (status $rc)"
+		else
+			pace_mut=$((pace_mut + 1))
+			[ -z "${RM_CHECK_VERBOSE:-}" ] || printf '  present mutant %s: %s\n' "$m" "$(grep -m 1 '^FAIL ' "${tmp:?}/out")"
+		fi
+	done
+fi
+seg 1.2 "; presents ${pace:-host test}, $pace_mut mutants refused"
+
 # a map's light data from the file to the light maps and the light under an entity (FIX473, FIX477): rm_model.c whole,
 # with the sign comparison gl1's loader has too (Mod_LoadLeafs)
 lload=""
@@ -5661,7 +5705,11 @@ else
 		# fxtemporal8 the temporal scaler made in RGBA16Float (the build VM has the spatial scaler alone);
 		# TASK334, metal_hud: the "only turn off what we turned on" guard dropped from rmb_hud_apply and
 		# rmb_detach (hudguard: a HUD set elsewhere is turned off), detach leaves the HUD on (hudleft).
-		# The guard dropped from rmb_detach alone is no mutant: rmb_hud_apply's own test stops it
+		# The guard dropped from rmb_detach alone is no mutant: rmb_hud_apply's own test stops it.
+		# FIX570, the presents with display sync off: presented before its frame is through the GPU
+		# (preearly), a frame without a drawable keeps its slot (preslot), one presented stays counted as
+		# without (precount), a drawable acquired with display sync on (preopen), a present held to the next
+		# frame's group (prejoin), a frame that asks for the next drawable only when the next one ends (prewait)
 		probe_mutants=0
 		probe_skipped=0
 		probe_skip_why=
@@ -5694,7 +5742,7 @@ else
 			[ -n "$fx_why16" ] || bad "tests/metal/rmb_cs_probe.m printed neither a run nor a skipped line for the temporal scaler in RGBA16Float"
 		fi
 		if [ "$mskip" != 1 ]; then
-		for m in nulled kept detached unretained fmtstock unwritten failframe hdrattach hdrkept fxlinear fxtemporal8 fxnonote hudguard hudleft; do
+		for m in nulled kept detached unretained fmtstock unwritten failframe hdrattach hdrkept fxlinear fxtemporal8 fxnonote hudguard hudleft preearly preslot precount preopen prejoin prewait; do
 			why=
 			case $m in
 				fxlinear|fxnonote) [ "$fx_spatial_ran" = 1 ] || why=${fx_spatial_why:-unexplained} ;;
@@ -5734,6 +5782,12 @@ else
 				fxnonote) sed 's|rmb_fx_tell(rm_hdr_fx_note((int)f), mode, s);|(void)0;|' "$rm_dir/$mf" ;;
 				hudguard) sed -e 's/(!rmb_hud_want \&\& !rmb_hud_layer)/0/' -e 's/if (rmb_hud_layer)$/if (1)/' "$rm_dir/$mf" ;;
 				hudleft) sed 's|rmb_hud_want = 0;|(void)0;|' "$rm_dir/$mf" ;;
+				preearly) sed 's|const int done = !group .*$|const int done = group != nil;|' "$rm_dir/$mf" ;;
+				preslot) sed '/if (cmd \&\& encode(cmd, d))/,/^	});/s|^				dispatch_semaphore_signal(sem);|				(void)0;|' "$rm_dir/$mf" ;;
+				precount) sed 's|atomic_fetch_sub(&rmb_unpresented, 1);|(void)0;|' "$rm_dir/$mf" ;;
+				preopen) sed 's|^	rmb_ahead_layer = nil;|	(void)0;|' "$rm_dir/$mf" ;;
+				prejoin) sed 's|if (!done \&\& rmb_present_group)|if (rmb_present_group)|' "$rm_dir/$mf" ;;
+				prewait) sed 's|^				rmb_ahead_request(nil);|				(void)0;|' "$rm_dir/$mf" ;;
 			esac > "${tmp:?}/csmut/$mf"
 			if cmp -s "$rm_dir/$mf" "${tmp:?}/csmut/$mf"; then
 				bad "the colour-space mutant ($m) of $mf changed nothing"
