@@ -50,6 +50,7 @@
 #include "header/local.h"
 #include "header/rm_gbufscene.h"
 #include "common/mtl_matrix.h"
+#include "common/mtl_bloom_math.h"
 #include "common/mtl_iq_math.h"   /* TASK110 slice 3a: the region view's forward codes */
 
 int r_framecount;     /* used for dlight push checking */
@@ -65,6 +66,11 @@ static unsigned long skip_sky, skip_warp, skip_trans, skip_flow;
 /* gl1's r_alpha_surfaces: the translucent surfaces of the walk, the last visited first */
 static msurface_t *r_alpha_surfaces;
 
+/* TASK425: the walk's surfaces that give light, for the bloom, whether the sky is among them, and whether brush entities draw only theirs */
+static msurface_t *r_glow_surfaces;
+static msurface_t *r_cover_surfaces;   /* r_alpha_surfaces as R_DrawAlphaSurfaces drew it */
+static int r_glow_sky, r_glow_only;
+
 /* gl1's gl_lms.lightmap_surfaces: the lit surfaces of this frame, per slice */
 static msurface_t *lightmap_surfaces[RM_LM_MAX_SLICES];
 
@@ -73,6 +79,8 @@ RM_WorldSkipsClear(void)
 {
 	skip_sky = skip_warp = skip_trans = skip_flow = 0;
 	r_alpha_surfaces = NULL;
+	r_glow_surfaces = r_cover_surfaces = NULL;
+	r_glow_sky = 0;
 }
 
 void
@@ -186,6 +194,8 @@ R_RecursiveWorldNode(entity_t *currententity, mnode_t *node)
 
 		if (surf->texinfo->flags & SURF_SKY)
 		{
+			r_glow_sky = 1;
+
 			/* just adds to visible sky bounds */
 			if (!RM_AddSkySurface(r_worldmodel->world, surf))
 			{
@@ -208,6 +218,12 @@ R_RecursiveWorldNode(entity_t *currententity, mnode_t *node)
 			image = R_TextureAnimation(currententity, surf->texinfo);
 			surf->texturechain = image->texturechain;
 			image->texturechain = surf;
+
+			if (mtl_glow_surface(surf->texinfo->flags))
+			{
+				surf->glowchain = r_glow_surfaces;
+				r_glow_surfaces = surf;
+			}
 		}
 
 		/*
@@ -611,6 +627,7 @@ R_DrawAlphaSurfaces(const rm_view_t *view)
 	}
 
 	RM_DynFlush();
+	r_cover_surfaces = r_alpha_surfaces;
 	r_alpha_surfaces = NULL;
 }
 
@@ -717,6 +734,85 @@ R_DrawTranslucentFace(const rm_world_t *w, const image_t *image, const msurface_
 	return RM_DynPoly(w, s, (s->texinfo->flags & SURF_FLOWING) ? rm_flow_scroll(r_newrefdef.time) : 0.0f);
 }
 
+/* a run of surfaces of one image and one slice, gathered in the world's scratch */
+typedef struct
+{
+	const rm_view_t *view;
+	const image_t *image;   /* NULL: none gathered */
+	unsigned long n;
+	int slice, ok;
+} rm_run_t;
+
+static void
+R_RunFlush(rm_run_t *r)
+{
+	if (r->image)
+	{
+		R_FlushChain(r_worldmodel->world, r->image, r->slice, r->n, r->view->mvp, &r->view->vp, r->view->cull);
+	}
+
+	r->n = 0;
+}
+
+/* an opaque surface in its place: joined to the run, or a flowing one scrolled, or a warped one through R_EmitWaterPolys, the run drawn first */
+static void
+R_RunSurface(rm_run_t *r, const msurface_t *s, const image_t *image)
+{
+	rm_world_t *w = r_worldmodel->world;
+	rmb_dyn_t d;
+
+	if (!(s->flags & SURF_DRAWTURB))
+	{
+		if (s->texinfo->flags & SURF_FLOWING)
+		{
+			/* the run before it is drawn first */
+			R_RunFlush(r);
+			R_DrawFlowing(w, image, s);
+			return;
+		}
+
+		/* gl1's R_UpdateGLBuffer(buf_mtex, ...): another image or lightmap draws the batch */
+		if ((image != r->image) || (!r_fullbright->value && (s->lightmaptexturenum != r->slice)))
+		{
+			R_RunFlush(r);
+		}
+
+		r->image = image;
+		r->slice = s->lightmaptexturenum;
+
+		/* the surfaces are distinct and their fans fit the scratch together (they are the world's) */
+		if (s->num_indices > w->size.indices - r->n)
+		{
+			r->ok = 0;
+			return;
+		}
+
+		memcpy(w->scratch + r->n, w->indices + s->first_index, s->num_indices * sizeof(unsigned));
+		r->n += s->num_indices;
+		return;
+	}
+
+	R_RunFlush(r);
+	r->image = NULL;
+
+	/* gl1's buf_singletex with SURF_DRAWTURB: the warped water's colour (R_ApplyGLBuffer) */
+	memset(&d, 0, sizeof(d));
+	d.kind = rm_warp_color(rm_overbright(gl1_overbrightbits->value) != 0, rm_inverse_intensity_value, d.color) ?
+			RM_DYN_TEXC : RM_DYN_TEX;
+	d.tex = image->texnum;
+	d.smp = image->sampler;
+	RM_GB_SetMaterial(MTL_GB_MAT_WATER);   /* the batch keeps it (TASK54) */
+	RM_DynState(&d);
+	RM_DynSurface();
+
+	if (!RM_EmitWaterPolys(w, s))
+	{
+		skip_warp++;
+	}
+
+	RM_GB_SetMaterial(MTL_GB_MAT_WORLD);
+}
+
 /*
  * from gl1_surf.c, R_DrawInlineBModel on gl1's multitexture path: the
  * surfaces facing the viewer, in model order; the translucent ones join
@@ -731,9 +827,8 @@ R_DrawInlineBModel(const entity_t *currententity, const model_t *currentmodel, c
 {
 	rm_world_t *w = r_worldmodel->world;
 	msurface_t *psurf = &r_worldmodel->surfaces[currentmodel->firstmodelsurface];
-	const image_t *run_image = NULL;
-	unsigned long n = 0;
-	int i, slice = -1, ok = 1;
+	rm_run_t run = { view, NULL, 0, -1, 1 };
+	int i;
 
 	RM_DynBegin(view, &skip_flow);
 
@@ -743,6 +838,16 @@ R_DrawInlineBModel(const entity_t *currententity, const model_t *currentmodel, c
 
 		/* find which side of the node we are on */
 		if (!rm_brush_face_visible(emodelorg, psurf->plane->normal, psurf->plane->dist, (psurf->flags & SURF_PLANEBACK) != 0))
+		{
+			continue;
+		}
+
+		/*
+		 * TASK425: the bloom draws the model once more, for what gives light on it, or all of a translucent one; its
+		 * translucent surfaces are in the chain that R_GlowAlphaSurfaces draws
+		 */
+		if (r_glow_only && ((psurf->texinfo->flags & (SURF_TRANS33 | SURF_TRANS66)) ||
+			(!(currententity->flags & RF_TRANSLUCENT) && !mtl_glow_surface(psurf->texinfo->flags))))
 		{
 			continue;
 		}
@@ -772,79 +877,12 @@ R_DrawInlineBModel(const entity_t *currententity, const model_t *currentmodel, c
 			continue;
 		}
 
-		if (!(psurf->flags & SURF_DRAWTURB))
-		{
-			if (psurf->texinfo->flags & SURF_FLOWING)
-			{
-				/* the run before it is drawn first */
-				if (run_image)
-				{
-					R_FlushChain(w, run_image, slice, n, view->mvp, &view->vp, view->cull);
-				}
-
-				n = 0;
-				R_DrawFlowing(w, image, psurf);
-				continue;
-			}
-
-			/* gl1's R_UpdateGLBuffer(buf_mtex, ...): another image or lightmap draws the batch */
-			if (run_image && ((image != run_image) || (!r_fullbright->value && (psurf->lightmaptexturenum != slice))))
-			{
-				R_FlushChain(w, run_image, slice, n, view->mvp, &view->vp, view->cull);
-				n = 0;
-			}
-
-			run_image = image;
-			slice = psurf->lightmaptexturenum;
-
-			/* the model's surfaces are distinct and their fans fit the scratch together (they are the world's) */
-			if (psurf->num_indices > w->size.indices - n)
-			{
-				ok = 0;
-				continue;
-			}
-
-			memcpy(w->scratch + n, w->indices + psurf->first_index, psurf->num_indices * sizeof(unsigned));
-			n += psurf->num_indices;
-		}
-		else
-		{
-			rmb_dyn_t d;
-
-			if (run_image)
-			{
-				R_FlushChain(w, run_image, slice, n, view->mvp, &view->vp, view->cull);
-			}
-
-			n = 0;
-			run_image = NULL;
-
-			/* gl1's buf_singletex with SURF_DRAWTURB: the warped water's colour (R_ApplyGLBuffer) */
-			memset(&d, 0, sizeof(d));
-			d.kind = rm_warp_color(rm_overbright(gl1_overbrightbits->value) != 0, rm_inverse_intensity_value, d.color) ?
-					RM_DYN_TEXC : RM_DYN_TEX;
-			d.tex = image->texnum;
-			d.smp = image->sampler;
-			RM_GB_SetMaterial(MTL_GB_MAT_WATER);   /* the batch keeps it (TASK54) */
-			RM_DynState(&d);
-			RM_DynSurface();
-
-			if (!RM_EmitWaterPolys(w, psurf))
-			{
-				skip_warp++;
-			}
-
-			RM_GB_SetMaterial(MTL_GB_MAT_WORLD);
-		}
+		R_RunSurface(&run, psurf, image);
 	}
 
-	if (run_image)
-	{
-		R_FlushChain(w, run_image, slice, n, view->mvp, &view->vp, view->cull);
-	}
-
+	R_RunFlush(&run);
 	RM_DynFlush();
-	return ok;
+	return run.ok;
 }
 
 /*
@@ -933,6 +971,68 @@ R_DrawWorld(const rm_view_t *view)
 	R_PixelLights(NULL);
 	R_DrawTextureChains(view);
 	skip_sky += (unsigned long)RM_DrawSkyBox(view);
+}
+
+/* ---- what gives light, for the bloom (TASK425) ------------------------------------------ */
+
+int
+R_GlowWorldAny(void)
+{
+	return r_glow_surfaces || r_glow_sky;
+}
+
+void
+R_GlowBrushes(int on)
+{
+	r_glow_only = on;
+}
+
+void
+R_GlowAlphaSurfaces(const rm_view_t *view)
+{
+	const unsigned long skips = skip_trans;   /* the view's own: metal_stats counts each surface once */
+
+	r_alpha_surfaces = r_cover_surfaces;
+	R_DrawAlphaSurfaces(view);
+	skip_trans = skips;
+}
+
+void
+R_GlowWorld(const rm_view_t *view)
+{
+	rm_run_t run = { view, NULL, 0, -1, 1 };
+	long left = r_worldmodel ? r_worldmodel->numsurfaces : 0;
+	msurface_t *s;
+	entity_t ent;
+
+	if (!r_worldmodel || !r_worldmodel->world)
+	{
+		return;
+	}
+
+	/* the textures at the frame R_DrawWorld drew them at */
+	memset(&ent, 0, sizeof(ent));
+	ent.frame = rm_world_frame(r_newrefdef.time);
+	R_PixelLights(NULL);
+	RM_DynBegin(view, &skip_flow);
+
+	for (s = r_glow_surfaces; s && (left > 0); s = s->glowchain, left--)
+	{
+		const image_t *image = R_TextureAnimation(&ent, s->texinfo);
+
+		if (image)
+		{
+			R_RunSurface(&run, s, image);
+		}
+	}
+
+	R_RunFlush(&run);
+	RM_DynFlush();
+
+	if (r_glow_sky)
+	{
+		RM_GlowSkyBox(view);
+	}
 }
 
 /* from gl1_surf.c: marks the leaves and nodes in the PVS of the current cluster */

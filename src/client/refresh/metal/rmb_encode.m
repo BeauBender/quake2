@@ -51,6 +51,7 @@
 #include "header/rmb_internal.h"
 #include "common/mtl_ring.h"
 #include "common/mtl_retro_math.h"
+#include "common/mtl_bloom_math.h"
 
 #if !__has_feature(objc_arc)
 #error "rmb_encode.m is written for ARC: compile it with -fobjc-arc"
@@ -569,6 +570,9 @@ rmb_retro_time_done(id<MTLCommandBuffer> cmd, int slot)
 	}];
 }
 
+/* the second texture of rmb_post_pass's draw, at the fragment's texture 1 (TASK425, the bloom's mix through a copy); nil for none */
+static id<MTLTexture> post_tex1;
+
 /*
  * The post-process seat of TASK196's tone map (and, until TASK201, of
  * TASK184's Retro pass, rmb_retro_pass_on below): the
@@ -661,6 +665,12 @@ rmb_post_pass(id<MTLTexture> tgt, __strong id<MTLTexture> *scratch, id<MTLRender
 		[enc setViewport:vp];
 		[enc setScissorRect:sc];
 		[enc setFragmentTexture:*scratch atIndex:0];
+
+		if (post_tex1)
+		{
+			[enc setFragmentTexture:post_tex1 atIndex:1];
+		}
+
 		[enc setFragmentBytes:bytes length:len atIndex:0];
 		[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 		[enc endEncoding];
@@ -852,6 +862,421 @@ rmb_ripple_pass(int x, int y, int w, int h, float time)
 	const float r[8] = { x, y, w, h, time };
 
 	return rmb_post_pass(color, &retro_src, rmb_ripple_pipe, x, y, w, h, r, sizeof(r));
+}
+
+/*
+ * TASK425: the bloom's pictures, the largest first, and the shares as they
+ * are read from the sources' picture, the size of the first; made at the
+ * first pass and again when the view's size changes. bloom_said holds the
+ * ways to the frame (1 in place, 2 through a copy) that were said: one
+ * line each until the renderer ends, not one for each size or each switch
+ * of r_bloom, which a server can change every frame.
+ */
+static id<MTLTexture> bloom_tex[MTL_BLOOM_LEVELS], bloom_read;
+static int bloom_said;
+
+/*
+ * The picture of what gives light in the view (rmb_glow_begin), at the size
+ * the view is drawn at and in the frame's format, and the copy of the view's
+ * depth it is drawn against, from before anything translucent
+ * (rmb_glow_keep); its view's rectangle and jitter; whether the depth was
+ * kept and the picture drawn since the last one; whether its draws are
+ * covers; what is taken off the ring for the 2D layer; and while the stock
+ * path draws it, the frame's target and depth, whose place the two have.
+ */
+static id<MTLTexture> glow_tex, glow_depth, glow_frame, glow_frame_depth;
+static rm_viewport_t glow_vp;
+static float glow_jitter[2];
+static int glow_on, glow_kept, glow_drawn, glow_cover;
+static size_t glow_ring;
+
+static void
+rmb_bloom_release(void)
+{
+	int l;
+
+	for (l = 0; l < MTL_BLOOM_LEVELS; l++)
+	{
+		rmb_set_texture(&bloom_tex[l], nil);
+	}
+
+	rmb_set_texture(&bloom_read, nil);
+	rmb_set_texture(&glow_tex, nil);
+	rmb_set_texture(&glow_depth, nil);
+	glow_kept = glow_drawn = 0;
+	bloom_said = 0;
+}
+
+void
+rmb_bloom_drop(void)
+{
+	const int said = bloom_said;
+
+	if (glow_tex || glow_depth)
+	{
+		rmb_bloom_release();
+		bloom_said = said;   /* a server can switch the bloom every frame: still one line */
+	}
+}
+
+int
+rmb_glow_keep(void)
+{
+	const id<MTLTexture> from = rmb_gbuf_pass_kind() ? rmb_gbuf_depth() : depth;
+
+	glow_kept = 0;
+
+	/* inside the view's pass alone */
+	if (glow_on || !frame_open || frame_skipped || !frame_cmd || !frame_enc || !frame_depth || !from)
+	{
+		return 0;
+	}
+
+	@autoreleasepool
+	{
+		id<MTLBlitCommandEncoder> blit;
+
+		if (!glow_depth || (glow_depth.width != from.width) || (glow_depth.height != from.height) ||
+			(glow_depth.pixelFormat != from.pixelFormat))
+		{
+			rmb_set_texture(&glow_depth, rmb_new_target(from.pixelFormat, (int)from.width, (int)from.height,
+					MTLTextureUsageRenderTarget));
+		}
+
+		if (!glow_depth)
+		{
+			return 0;
+		}
+
+		/* the view's pass is closed for the copy and opened again with all that it had, as a split does it */
+		rmb_end_encoder_keep(1);
+		blit = [frame_cmd blitCommandEncoder];
+		[blit copyFromTexture:from toTexture:glow_depth];
+		[blit endEncoding];
+		glow_kept = rmb_pass(NULL, 2) && (blit != nil);
+	}
+
+	return glow_kept;
+}
+
+int
+rmb_glow_begin(const rm_viewport_t *vp, const float *jitter)
+{
+	static const float black[4] = { 0, 0, 0, 0 };
+	const int gb = rmb_gbuf_pass_kind(), kept = glow_kept;
+	const MTLPixelFormat fmt = (MTLPixelFormat)rm_hdr_format(rmb_hdr_on());
+	int w, h, ok;
+
+	glow_kept = glow_drawn = 0;   /* each view's depth is for its own sources */
+
+	if (glow_on || !kept || !glow_depth || !frame_open || frame_skipped || !frame_cmd || !frame_enc || !frame_depth || !color)
+	{
+		return 0;
+	}
+
+	w = (int)glow_depth.width;
+	h = (int)glow_depth.height;
+
+	@autoreleasepool
+	{
+		if (!glow_tex || ((int)glow_tex.width != w) || ((int)glow_tex.height != h) || (glow_tex.pixelFormat != fmt))
+		{
+			rmb_set_texture(&glow_tex, rmb_new_target(fmt, w, h, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead));
+		}
+
+		if (!glow_tex)
+		{
+			return 0;
+		}
+
+		rmb_end_encoder();
+
+		if (gb)
+		{
+			ok = rmb_gbuf_glow_open(glow_tex, glow_depth);
+		}
+		else
+		{
+			glow_frame = color;
+			glow_frame_depth = depth;
+			color = glow_tex;
+			depth = glow_depth;
+			ok = rmb_pass(black, 2);
+		}
+	}
+
+	glow_vp = *vp;
+	glow_jitter[0] = jitter[0];
+	glow_jitter[1] = jitter[1];
+	glow_on = 1;
+	glow_ring = ring.size - ring.used;
+	glow_ring = (glow_ring < RMB_RING_2D) ? glow_ring : RMB_RING_2D;
+	ring.size -= glow_ring;
+
+	if (!ok)
+	{
+		rmb_glow_end();
+		glow_drawn = 0;
+		return 0;
+	}
+
+	return 1;
+}
+
+void
+rmb_glow_end(void)
+{
+	if (!glow_on)
+	{
+		return;
+	}
+
+	rmb_end_encoder();
+	rmb_gbuf_glow_close();
+
+	if (glow_frame)
+	{
+		color = glow_frame;
+		depth = glow_frame_depth;
+		glow_frame = glow_frame_depth = nil;
+	}
+
+	ring.size += glow_ring;
+	glow_on = glow_cover = 0;
+	glow_drawn = 1;
+}
+
+void
+rmb_glow_cover(int on)
+{
+	glow_cover = glow_on && on;
+}
+
+/* makes *t a picture of w x h pixels unless it is one; 0 when it cannot be made */
+static int
+rmb_bloom_picture(__strong id<MTLTexture> *t, int w, int h)
+{
+	if (!*t || ((int)(*t).width != w) || ((int)(*t).height != h))
+	{
+		rmb_set_texture(t, rmb_new_target(MTLPixelFormatRG11B10Float, w, h, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead));
+	}
+
+	return *t != nil;
+}
+
+/* one pass of pso over the whole of the picture to, reading from, with b at the fragment's buffer 0 */
+static int
+rmb_bloom_draw(id<MTLRenderPipelineState> pso, id<MTLTexture> to, id<MTLTexture> from, MTLLoadAction load, const float *b)
+{
+	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+	id<MTLRenderCommandEncoder> enc;
+
+	rp.colorAttachments[0].texture = to;
+	rp.colorAttachments[0].loadAction = load;
+	rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+	enc = [frame_cmd renderCommandEncoderWithDescriptor:rp];
+
+	if (!enc)
+	{
+		return 0;
+	}
+
+	[enc setRenderPipelineState:pso];
+	[enc setFragmentTexture:from atIndex:0];
+	[enc setFragmentBytes:b length:8 * sizeof(float) atIndex:0];
+	[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+	[enc endEncoding];
+	return 1;
+}
+
+static id<MTLRenderPipelineState>
+rmb_bloom_mix_pipe(void)
+{
+	return rmb_bloom_pipe(RMB_BLOOM_MIX);
+}
+
+int
+rmb_bloom_pass(int x, int y, int w, int h, float strength)
+{
+	id<MTLRenderPipelineState> first, down, up, fetch;
+	float b[8] = { 0 };
+	const int drawn = glow_drawn;
+	int tw, th, n, l, ok = 1;
+	int gx, gy, gw, gh;   /* the view's rectangle in the sources' picture */
+	double fw, fh;
+	float cx, cy;
+
+	glow_drawn = 0;   /* each view's sources are read once */
+
+	if (!drawn || !glow_tex || !frame_open || frame_skipped || !frame_cmd || !color || !(strength > 0.0f))
+	{
+		return 0;
+	}
+
+	tw = (int)color.width;
+	th = (int)color.height;
+	fw = w;
+	fh = h;
+	gx = (int)glow_vp.x;
+	gy = (int)glow_vp.y;
+	gw = (int)glow_vp.w;
+	gh = (int)glow_vp.h;
+
+	if ((w < 1) || (h < 1) || (gx < 0) || (gy < 0) || (gw < 1) || (gh < 1) ||
+		(gx + gw > (int)glow_tex.width) || (gy + gh > (int)glow_tex.height))
+	{
+		return 0;
+	}
+
+	/* clipped to the target; the first picture stays the whole view's, from its corner on */
+	cx = (float)x;
+	cy = (float)y;
+
+	if (x < 0)
+	{
+		w += x;
+		x = 0;
+	}
+
+	if (y < 0)
+	{
+		h += y;
+		y = 0;
+	}
+
+	w = (x + w > tw) ? tw - x : w;
+	h = (y + h > th) ? th - y : h;
+	n = mtl_bloom_levels(gw, gh);
+
+	if ((n <= 0) || (w < 1) || (h < 1))
+	{
+		return 0;
+	}
+
+	first = rmb_bloom_pipe(RMB_BLOOM_FIRST);
+	down = rmb_bloom_pipe(RMB_BLOOM_DOWN);
+	up = rmb_bloom_pipe(RMB_BLOOM_UP);
+	fetch = rmb_bloom_pipe(RMB_BLOOM_FETCH);
+
+	if (!first || !down || !up || (!fetch && !rmb_bloom_mix_pipe()))
+	{
+		return 0;
+	}
+
+	@autoreleasepool
+	{
+		for (l = 0; l < MTL_BLOOM_LEVELS; l++)
+		{
+			if (l >= n)
+			{
+				rmb_set_texture(&bloom_tex[l], nil);
+			}
+			else if (!rmb_bloom_picture(&bloom_tex[l], mtl_bloom_side(gw, l), mtl_bloom_side(gh, l)))
+			{
+				return 0;
+			}
+		}
+
+		if (!rmb_bloom_picture(&bloom_read, mtl_bloom_side(gw, 0), mtl_bloom_side(gh, 0)))
+		{
+			return 0;
+		}
+
+		rmb_end_encoder();
+
+		/* the sources' shares, smoothed into the first picture, then each picture from the one above it */
+		b[0] = (float)gx;
+		b[1] = (float)gy;
+		b[2] = (float)gw;
+		b[3] = (float)gh;
+		ok = rmb_bloom_draw(first, bloom_read, glow_tex, MTLLoadActionDontCare, b);
+		b[0] = b[1] = 0.0f;
+		b[2] = (float)bloom_read.width;
+		b[3] = (float)bloom_read.height;
+		b[4] = 1.0f;
+		ok = ok && rmb_bloom_draw(up, bloom_tex[0], bloom_read, MTLLoadActionClear, b);
+
+		for (l = 1; ok && (l < n); l++)
+		{
+			b[2] = (float)bloom_tex[l].width;
+			b[3] = (float)bloom_tex[l].height;
+			ok = rmb_bloom_draw(down, bloom_tex[l], bloom_tex[l - 1], MTLLoadActionDontCare, b);
+		}
+
+		/* back up, the smallest first, each added into the one above it */
+		for (l = n - 2; ok && (l >= 0); l--)
+		{
+			b[2] = (float)bloom_tex[l].width;
+			b[3] = (float)bloom_tex[l].height;
+			b[4] = mtl_bloom_step(l, n);
+			ok = rmb_bloom_draw(up, bloom_tex[l], bloom_tex[l + 1], MTLLoadActionLoad, b);
+		}
+
+		if (!ok)
+		{
+			return 0;   /* the frame itself is not written yet */
+		}
+
+		b[0] = cx;
+		b[1] = cy;
+		b[2] = glow_jitter[0] / MTL_BLOOM_FIRST;
+		b[3] = glow_jitter[1] / MTL_BLOOM_FIRST;
+		b[4] = strength * mtl_bloom_weight(0, n);
+		b[5] = (float)(gw / (fw * MTL_BLOOM_FIRST));
+		b[6] = (float)(gh / (fh * MTL_BLOOM_FIRST));
+		b[7] = 0;
+
+		if (fetch)
+		{
+			MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+			id<MTLRenderCommandEncoder> enc;
+			MTLViewport vp = { (double)x, (double)y, (double)w, (double)h, 0.0, 1.0 };
+			MTLScissorRect sc = { (NSUInteger)x, (NSUInteger)y, (NSUInteger)w, (NSUInteger)h };
+
+			rp.colorAttachments[0].texture = color;
+			rp.colorAttachments[0].loadAction = MTLLoadActionLoad;
+			rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+			enc = [frame_cmd renderCommandEncoderWithDescriptor:rp];
+
+			if (!enc)
+			{
+				return 0;
+			}
+
+			if (!rmb_fmt_bind(enc, fetch))
+			{
+				[enc endEncoding];
+				return 0;
+			}
+
+			[enc setViewport:vp];
+			[enc setScissorRect:sc];
+			[enc setFragmentTexture:bloom_tex[0] atIndex:1];
+			[enc setFragmentBytes:b length:sizeof(b) atIndex:0];
+			[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+			[enc endEncoding];
+		}
+		else
+		{
+			post_tex1 = bloom_tex[0];
+			ok = rmb_post_pass(color, &retro_src, rmb_bloom_mix_pipe, x, y, w, h, b, sizeof(b));
+			post_tex1 = nil;
+
+			if (!ok)
+			{
+				return 0;
+			}
+		}
+	}
+
+	if (!(bloom_said & (fetch ? 1 : 2)))
+	{
+		bloom_said |= fetch ? 1 : 2;
+		fprintf(stderr, "ref_metal: bloom: %d pictures from %dx%d down, %u bytes, the frame %s\n", n,
+				mtl_bloom_side(gw, 0), mtl_bloom_side(gh, 0), mtl_bloom_bytes(gw, gh), fetch ? "in place" : "through a copy");
+	}
+
+	return 1;
 }
 
 /* the peak in force under r_hdr 1 (TASK196, HD3), set each frame by rmb_hdr_peak_set: the tone map's and the present's */
@@ -1552,6 +1977,7 @@ rmb_encode_release(void)
 		rmb_set_texture(&retro_src, nil);
 		rmb_set_texture(&retro_view_src, nil);
 		rmb_set_texture(&hdr_read, nil);
+		rmb_bloom_release();
 		rmb_keep_drop();
 
 		/* MTL_RETRO_TIME's, asked again on the next device */
@@ -1848,6 +2274,12 @@ rmb_draw_3d_state(int pipe, int ds, const float *mvp, const float *rgba, const r
 	memcpy(u.mvp, mvp, sizeof(u.mvp));
 	memcpy(u.color, rgba, sizeof(u.color));
 
+	if (glow_cover)
+	{
+		u.color[0] = u.color[1] = u.color[2] = 0.0f;
+		u.color[3] = mtl_bloom_cover(u.color[3]);
+	}
+
 	if (!rmb_fmt_bind(frame_enc, ps))
 	{
 		return 0;
@@ -1861,7 +2293,9 @@ rmb_draw_3d_state(int pipe, int ds, const float *mvp, const float *rgba, const r
 		rmb_ref_marked = 1;
 	}
 
-	[frame_enc setDepthBias:rmb_offset ? 1.0f : 0.0f slopeScale:rmb_offset ? 0.05f : 0.0f clamp:0.0f];
+	/* TASK425: a source lies on its own depth of the view, written by another pipeline: a hair in front of it */
+	[frame_enc setDepthBias:(rmb_offset ? 1.0f : 0.0f) - (glow_on ? 2.0f : 0.0f)
+			slopeScale:(rmb_offset ? 0.05f : 0.0f) - (glow_on ? 0.05f : 0.0f) clamp:0.0f];
 	[frame_enc setFrontFacingWinding:MTLWindingCounterClockwise];
 	[frame_enc setCullMode:(cull == RMB_CULL_BACK) ? MTLCullModeBack : (cull ? MTLCullModeFront : MTLCullModeNone)];
 	[frame_enc setViewport:(MTLViewport){ vp->x, vp->y, vp->w, vp->h, vp->znear, vp->zfar }];
@@ -2223,6 +2657,18 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 		}
 
 		memcpy((unsigned char *)frame_ring.contents + r.voff, v, r.vbytes);
+
+		if (glow_cover)
+		{
+			rm_avert_t *c = (rm_avert_t *)((unsigned char *)frame_ring.contents + r.voff);
+
+			for (i = 0; i < nv; i++)
+			{
+				c[i].color[0] = c[i].color[1] = c[i].color[2] = 0.0f;
+				c[i].color[3] = mtl_bloom_cover(v[i].color[3]);
+			}
+		}
+
 		memcpy((unsigned char *)frame_ring.contents + r.ioff, idx, r.ibytes);
 		[frame_enc setVertexBuffer:frame_ring offset:(NSUInteger)r.voff atIndex:0];
 

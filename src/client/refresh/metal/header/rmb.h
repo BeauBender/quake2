@@ -1597,6 +1597,9 @@ void rm_particle_texture(int square, unsigned char (*data)[16][4]);
  */
 #define RMB_RING_KEEP (2u << 20)
 
+/* what the sources' pass of the bloom (TASK425), which draws before it, leaves of it for the 2D layer: what does not fit is left out there */
+#define RMB_RING_2D (1u << 20)
+
 /* The device and the queue, and the capabilities. 0 with err filled on failure. */
 int rmb_open(rmb_caps_t *caps, char *err, size_t errlen);
 
@@ -1738,6 +1741,8 @@ id<MTLRenderPipelineState> rmb_hdr_read_pipe(void);
 id<MTLRenderPipelineState> rmb_tonemap_pipe(void);
 /* r_water_ripple (TASK382), built at its first use */
 id<MTLRenderPipelineState> rmb_ripple_pipe(void);
+/* r_bloom (TASK425): one of RMB_BLOOM_* (rmb_internal.h), built at its first use */
+id<MTLRenderPipelineState> rmb_bloom_pipe(int which);
 #endif
 
 /* Waits (bounded) for the frames on the GPU and releases the layer and the targets. */
@@ -1847,6 +1852,40 @@ int rmb_retro_pass(int x, int y, int w, int h, int board, float expo);
  * untouched, as rmb_retro_pass.
  */
 int rmb_ripple_pass(int x, int y, int w, int h, float time);
+
+/*
+ * r_bloom (TASK425; common/mtl_bloom_math.h), what gives light in the view.
+ * rmb_glow_keep, with what is opaque in the view drawn and nothing that is
+ * translucent: keeps a copy of the view's depth; the view's pass goes on.
+ * rmb_glow_begin, with every draw of the view made and its pass still open,
+ * closes it and opens one into a picture of the view's size, black, over
+ * that copy. The 3D draws from there to rmb_glow_end are the sources and
+ * what lies over them, in the view's order; they test and write the copy as
+ * the view's draws did the view's depth, which is not touched. vp is the
+ * rectangle the view is drawn in and jitter the pixels a scaler's jitter
+ * moved it by. 0, nothing opened, outside a view's pass, without the memory,
+ * or with no depth kept since the last one.
+ */
+int rmb_glow_keep(void);
+int rmb_glow_begin(const rm_viewport_t *vp, const float *jitter);
+void rmb_glow_end(void);
+
+/* while on, a draw of the sources' pass is a cover: black, with its own blend and its alpha (mtl_bloom_cover), so it takes of the light behind it what it hides */
+void rmb_glow_cover(int on);
+
+/* the halo of the last rmb_glow_begin's sources, in the rectangle of the
+ * frame the view is shown in, strength (mtl_bloom_strength) times: their
+ * shares go into a pyramid of small pictures (a quarter of the view and
+ * down), come back up added, and the sum is added to the frame in linear
+ * light, in place where the device reads its framebuffer and through a copy
+ * elsewhere. A pixel that gets no light keeps its value. 0, the frame
+ * untouched, as rmb_retro_pass, and with no sources drawn since the last
+ * one, for a view too small for one picture or a strength of 0.
+ */
+int rmb_bloom_pass(int x, int y, int w, int h, float strength);
+
+/* the bloom's pictures given back, when the player has it off */
+void rmb_bloom_drop(void);
 
 /*
  * Reads the colour target into bgra (rows top down, w * 4 bytes each,
