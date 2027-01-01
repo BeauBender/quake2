@@ -135,7 +135,8 @@ RM_Mark_f(void)
 {
 	const char *argv[RM_MARK_ARGS];
 	const int argc = ri.Cmd_Argc() - 1;
-	int i;
+	float half;
+	int i, under;
 
 	for (i = 0; (i < argc) && (i < RM_MARK_ARGS); i++)
 	{
@@ -173,6 +174,16 @@ RM_Mark_f(void)
 
 	/* the square's corner is the farthest of it */
 	cut_reach = rm_mark_radius(cut_hit.kind) * cut_hit.scale * 1.4143f;
+	half = rm_mark_radius(cut_hit.kind) * cut_hit.scale;
+	under = rm_marks_under(&marks, &cut_hit, half);
+
+	for (i = 0; i < RM_MARK_PARTS; i++)
+	{
+		cut_mark[i].under = under;
+		cut_mark[i].half = half;
+		VectorCopy(cut_hit.origin, cut_mark[i].origin);
+	}
+
 	RM_MarkNode(r_worldmodel, r_worldmodel->nodes);
 	rm_marks_add(&marks, cut_mark, RM_MARK_PARTS);
 }

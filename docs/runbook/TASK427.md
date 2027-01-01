@@ -100,7 +100,7 @@ the deep middle off the dish's middle.
 - **The picture.** `rm_mark_texture` draws twelve tiles of 128 by 128 texels: four variants of a bullet's mark, four
   of a pellet's, and one each for the blaster, the railgun, the rocket and the grenade. A crater (`mark_crater`) is a
   polygon of five to ten corners at unequal distances (the broken outline), a dark middle off its centre, cracks that
-  wander and thin, and splinters round it. A bullet's dish is of light material, so at a distance the mark is a light,
+  wander and thin, and splinters round it. A bullet's dish is of light material, so a mark that lies alone is a light,
   angular chip with a smaller dark hole, not a dot. A rocket's and a grenade's soot is broken into patches, with a
   shallow cracked crater of broken stone in the middle, whose border is ragged and in whose hollows soot lies. A
   blaster leaves a burn whose metal ran: a wavy border with a bright, broken lip, ridges of slag round a small, deep
@@ -119,8 +119,10 @@ the deep middle off the dish's middle.
   (framebuffer fetch, which every Apple graphics chip has; on another the pipeline is not made and no mark is drawn). Where
   that is nearly black (`mtl_mark_solid`) there is no mark, so the hole stays a hole. Elsewhere three fifths of the mark's
   colour are the wall's own, lighter or darker (`mtl_mark_tone`), so its colour and grain go on through the mark. No place of
-  a mark is brighter than 1.5 times the wall (`MTL_MARK_LIGHTER`): before, the torn rim of a bullet hole came out nearly white
-  on a dark wall. A small mark's picture is read from a mip level with at most 1.5 texels a map unit (`mtl_mark_soft`); a wall
+  a mark is brighter than 1.35 times the wall (`rm_mark_lighter`): before, the torn rim of a bullet hole came out nearly white
+  on a dark wall. A mark takes the ones under it for the wall, so a burst in one place grew lighter with each hit, to a
+  nearly white patch on a dark floor; now only the first mark of a place lightens the wall, and one over another does not
+  (`rm_marks_under`). A small mark's picture is read from a mip level with at most 1.5 texels a map unit (`mtl_mark_soft`); a wall
   has one. A later mark sees an earlier one as wall: in the dark middle of a crater it shows nothing.
 - **Glow.** The middle of a blaster's burn is bright orange and cools in 1.2 seconds. It is albedo like the rest, so
   it is as bright as the room's light makes it, and no light source.
@@ -137,9 +139,9 @@ each tile differs from every other, and that a bullet's dark middle is the small
 
 ## Memory
 
-The ring is 512 entries of 1012 bytes (518 KB), the mark being cut 16 of them (16 KB), a frame's vertex array 1.2 MB and the
+The ring is 512 entries of 1032 bytes (528 KB), the mark being cut 16 of them (16 KB), a frame's vertex array 1.3 MB and the
 picture's bytes 2 MB, all static in the renderer and untouched while the setting is off. With `r_marks 1` the picture is one
-512 by 1024 RGBA8 texture with mipmaps (2.8 MB), and a frame with marks takes 48 bytes a vertex from the frame ring. The
+512 by 1024 RGBA8 texture with mipmaps (2.8 MB), and a frame with marks takes 52 bytes a vertex from the frame ring. The
 picture is drawn while a map loads, or at the first hit when `r_marks` is set to 1 in the level
 (`rm_marks_scene_makes_the_picture_with_the_map`). The pipelines are still made at the first draw.
 
@@ -157,20 +159,23 @@ run has the marks as they are here. The pictures are kept outside the repository
 
 | What | On, where off has the bare wall |
 | --- | --- |
-| machine gun, head-on | a cluster of light, broken chips, each with a small dark middle off its centre, lit from above; where many lie over each other the patch is light as a whole |
-| super shotgun, head-on | a row of smaller, darker dents, a few of them light |
+| machine gun, head-on | a cluster of dark, torn holes; a light, broken rim where a hole lies alone |
+| super shotgun, head-on | a spread of smaller, dark dents, a few with a light rim |
 | blaster, head-on | a small dark hole with a ragged border and a brown, partly bright lip below it |
 | rocket, head-on | grey, sooted, broken stone in the middle, long thin cracks out of it, splinters, patches of soot |
-| machine gun along the wall | the same chips, squeezed by the angle as the wall's picture is; none stands off the wall |
+| machine gun along the wall | the same holes, squeezed by the angle as the wall's picture is; none stands off the wall |
 | rocket along the wall | *Enhanced*: soot and two cracks; *Ray traced*: as dark as that end of the wall, hard to make out |
+| railgun, head-on | one small, clean, dark hole |
+| machine gun, on a dark floor and on a rock ceiling | dark holes; before the change of `rm_mark_lighter` the floor had a nearly white patch |
+| a rocket's and a grenade's mark on a dark floor (placed with `r_mark`, since a blast throws the player off) | soot and cracks, darker than the floor round them |
 
 In both looks the marks are as light or dark as the wall they are on.
 
 ## What is left
 
 - #1805: the cost at 5120x2880 and the owner's look.
-- Not looked at in a picture: a grenade's and the railgun's mark, a mark on a floor or a ceiling (the unit tests hold that
-  each has its kind, its place and its whole area there), a blast over many small faces, a mark right at an edge (the unit
+- Not looked at in a picture: a blast's mark on a ceiling (the unit tests hold that each weapon's mark has its kind, its place
+  and its whole area on a floor, a ceiling and a wall), a blast over many small faces, a mark right at an edge (the unit
   tests hold that none hangs over it), and the blaster's glow in its first second.
 - A mark is not drawn on doors, lifts or other moving parts (decided in the card).
 - No dent with TASK423's surface depth; only the albedo is written.

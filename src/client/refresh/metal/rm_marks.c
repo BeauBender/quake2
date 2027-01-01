@@ -422,6 +422,43 @@ mark_drop(rm_marks_t *r)
 }
 
 int
+rm_marks_under(const rm_marks_t *r, const rm_mark_hit_t *hit, float half)
+{
+	int i, j, n = 0;
+
+	for (i = 0; i < r->count; i++)
+	{
+		const rm_mark_t *m = &r->m[(r->first + i) % RM_MARK_MAX];
+		const float reach = (m->half + half) * RM_MARK_NEAR;
+		float way = 0.0f, off = 0.0f, same = 0.0f;
+
+		if (m->part)
+		{
+			continue;
+		}
+
+		for (j = 0; j < 3; j++)
+		{
+			const float d = hit->origin[j] - m->origin[j];
+
+			way += d * d;
+			off += d * m->normal[j];
+			same += hit->normal[j] * m->normal[j];
+		}
+
+		n += (way < reach * reach) && (fabsf(off) <= 1.5f) && (same > 0.98f);
+	}
+
+	return n;
+}
+
+float
+rm_mark_lighter(int under)
+{
+	return (under > 0) ? 1.0f : 1.35f;
+}
+
+int
 rm_marks_add(rm_marks_t *r, const rm_mark_t *m, int parts)
 {
 	int i, n = 0;
@@ -534,6 +571,7 @@ rm_marks_emit(const rm_marks_t *r, float now, const float *eye, rm_mark_vert_t *
 			out[n].light[0] = lx * m->right[0] + ly * m->right[1] + lz * m->right[2];
 			out[n].light[1] = lx * m->up[0] + ly * m->up[1] + lz * m->up[2];
 			out[n].glow = glow;
+			out[n].lighter = rm_mark_lighter(m->under);
 
 			if (eye)
 			{

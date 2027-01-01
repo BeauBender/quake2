@@ -805,22 +805,68 @@ TEST(rm_marks_take_the_wall)
 	}
 
 	/* two texels of the wall stay as far apart, in their share, under one colour of the mark */
-	T_CHECK(mtl_mark_tone(0.3f, 0.3f, 0.4f) > mtl_mark_tone(0.3f, 0.3f, 0.2f) + 0.05f);
+	T_CHECK(mtl_mark_tone(0.3f, 0.3f, 0.4f, 1.35f) > mtl_mark_tone(0.3f, 0.3f, 0.2f, 1.35f) + 0.05f);
 	/* a bright place of the mark lightens the wall's part, a dark one darkens it */
-	T_CHECK(mtl_mark_tone(0.6f, 0.6f, 0.3f) > 0.3f && mtl_mark_tone(0.05f, 0.05f, 0.3f) < 0.1f);
-	T_CHECK(mtl_mark_tone(1.0f, 1.0f, 1.0f) == 1.0f);
+	T_CHECK(mtl_mark_tone(0.6f, 0.6f, 0.3f, 1.35f) > 0.3f && mtl_mark_tone(0.05f, 0.05f, 0.3f, 1.35f) < 0.1f);
+	T_CHECK(mtl_mark_tone(1.0f, 1.0f, 1.0f, 1.35f) == 1.0f);
 
 	/* the brightest metal in the best light stands out from the wall, but is no white spot on a dark one */
 	for (i = 1; i <= 20; i++)
 	{
-		const float wall = (float)i / 40.0f, c = mtl_mark_tone(1.0f, 1.0f, wall);
+		const float wall = (float)i / 40.0f, c = mtl_mark_tone(1.0f, 1.0f, wall, 1.35f);
 
-		T_CHECK(c > 1.2f * wall && c <= 1.5f * wall + 0.021f);
+		T_CHECK(c > 1.2f * wall && c <= 1.35f * wall + 0.0051f);
+	}
+
+	/* ten hits in one place of a dark wall: lighter than the wall, and no white patch */
+	last = 0.15f;
+
+	for (i = 0; i < 10; i++)
+	{
+		last = mtl_mark_tone(1.0f, 1.0f, last, rm_mark_lighter(i));
+		T_CHECK(last > 0.2f && last <= 0.15f * 1.35f + 0.0051f);
 	}
 
 	/* 12.8 texels a unit are read as if there were 1.5, a rocket's 1.45 as they are */
 	T_CHECK(fabsf(12.8f / mtl_mark_soft(12.8f) - 1.5f) < 0.001f);
 	T_CHECK(mtl_mark_soft(1.45f) == 1.0f && mtl_mark_soft(0.0f) == 1.0f);
+}
+
+/* a mark counts the marks it lies over: middle near middle on its own plane, one of several entries once */
+TEST(rm_marks_under_counts_what_lies_below)
+{
+	static rm_marks_t ring;
+	static rm_mark_t m[3];
+	rm_mark_hit_t hit = { { 0, 0, 0 }, { 0, 0, 1 }, 1.0f, RM_MARK_BULLET };
+	int i;
+
+	rm_marks_clear(&ring);
+	memset(m, 0, sizeof(m));
+
+	for (i = 0; i < 3; i++)
+	{
+		m[i].nv = 3;
+		m[i].half = 2.0f;
+		m[i].normal[2] = 1.0f;
+	}
+
+	T_CHECK(rm_marks_under(&ring, &hit, 2.0f) == 0);
+	T_REQUIRE(rm_marks_add(&ring, m, 3) == 3);
+	T_CHECK(rm_marks_under(&ring, &hit, 2.0f) == 1);
+	T_REQUIRE(rm_marks_add(&ring, m, 1) == 1);
+	T_CHECK(rm_marks_under(&ring, &hit, 2.0f) == 2);
+
+	hit.origin[0] = 3.1f;
+	T_CHECK(rm_marks_under(&ring, &hit, 2.0f) == 2);
+	hit.origin[0] = 3.3f;   /* side by side */
+	T_CHECK(rm_marks_under(&ring, &hit, 2.0f) == 0);
+	hit.origin[0] = 0.0f;
+	hit.origin[2] = 1.6f;   /* a step above */
+	T_CHECK(rm_marks_under(&ring, &hit, 2.0f) == 0);
+	hit.origin[2] = 0.0f;
+	hit.normal[0] = 1.0f;   /* round a corner */
+	hit.normal[2] = 0.0f;
+	T_CHECK(rm_marks_under(&ring, &hit, 2.0f) == 0);
 }
 
 /* the shade of a slope (rm_marks.metal): a crater's side towards the light is dark, its far side bright */

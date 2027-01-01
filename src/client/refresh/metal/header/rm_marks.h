@@ -48,6 +48,7 @@
 #define RM_MARK_LIFE 120.0f     /* the seconds a mark stays */
 #define RM_MARK_FADE 15.0f      /* the last seconds of them, in which it fades */
 #define RM_MARK_CROWD 96        /* the oldest entries of a full ring, which fade by their rank */
+#define RM_MARK_NEAR 0.8f       /* two marks lie over each other when their middles are nearer than this times both halves */
 #define RM_MARK_LIFT 0.1f       /* how far a mark lies in front of its face, in map units */
 #define RM_MARK_ARGS 8          /* the arguments of r_mark after its name */
 #define RM_MARK_COORD 65536.0f  /* no hit lies farther from the map's origin */
@@ -81,6 +82,8 @@ typedef struct
 	float time;
 	int kind;
 	int part;                           /* which of its mark's entries: 0 the first; rm_marks_add sets it */
+	int under;                          /* the marks that lay under this one when it was made (rm_marks_under) */
+	float origin[3], half;              /* the hit, and half the side of the mark */
 	int nv;
 	float right[3], up[3], normal[3];   /* the picture's axes on the wall, and the hit's normal */
 	float xyz[RM_MARK_VERTS][3];
@@ -94,7 +97,7 @@ typedef struct
 	rm_mark_t m[RM_MARK_MAX];
 } rm_marks_t;
 
-/* one vertex of a frame's draw (rm_marks.metal's rm_mark_vert, 48 bytes). light and view are in the picture's
+/* one vertex of a frame's draw (rm_marks.metal's rm_mark_vert, 52 bytes). light and view are in the picture's
    axes (right, up, and for view's third the normal): the way to the light, and from the vertex to the eye */
 typedef struct
 {
@@ -104,7 +107,15 @@ typedef struct
 	float light[2];
 	float view[3];
 	float glow;   /* 1 to 0 in a blaster burn's first RM_MARK_GLOW seconds, 0 for every other mark */
+	float lighter;   /* the brightest the mark makes what is under it, times that (rm_mark_lighter) */
 } rm_mark_vert_t;
+
+/* how many marks of the ring lie under one of hit with half its side: on the same plane, middle near middle */
+int rm_marks_under(const rm_marks_t *r, const rm_mark_hit_t *hit, float half);
+
+/* how much lighter than what is under it a mark over that many others may be: only the first mark of a place
+   makes the wall lighter, since each takes the ones under it for the wall and a burst would end up white */
+float rm_mark_lighter(int under);
 
 /* the way to the one light that shades a mark's relief, a unit vector of the map: from above and a little aside,
    so that a floor's mark has a lit side too. The lightmap has no direction to take instead */

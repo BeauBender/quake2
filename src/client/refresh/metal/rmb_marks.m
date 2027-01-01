@@ -107,7 +107,7 @@ rmb_marks_new(int surf, NSError **e)
 	return rmb_new_render_pipe(d, e);
 }
 
-_Static_assert(sizeof(rm_mark_vert_t) == 48, "rm_marks.metal's rm_mark_vert is 48 bytes");
+_Static_assert(sizeof(rm_mark_vert_t) == 52, "rm_marks.metal's rm_mark_vert is 52 bytes");
 _Static_assert((RM_MARK_TILE == 128) && (RM_MARK_TEX_W == 512) && (RM_MARK_TEX_H == 1024), "rm_marks.metal's RM_MARK_UV_S and RM_MARK_UV_T");
 
 int
