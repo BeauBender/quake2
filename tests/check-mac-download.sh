@@ -82,6 +82,13 @@ T=$(cd "$T" && pwd -P) || exit 1
 listed "$me.sh" "$T/listed" && cd "$T/listed" || { rm -rf "${T:?}"; exit 1; }
 . scripts/lib/supervise.sh
 sv=$(sv_path) || { echo "$me: no process supervisor" >&2; rm -rf "${T:?}"; exit 1; }
+# stand_in FOLDER: the stand-in of the case in that folder runs. The number alone
+# does not say so, for it may be another program's by now: the command with that
+# number has to name a file in the folder
+stand_in()
+{
+	[ -s "$1/pid" ] && ps -ww -o command= -p "$(cat "$1/pid")" 2> /dev/null | grep -F "$1/" > /dev/null
+}
 cleanup()
 {
 	local p
@@ -93,7 +100,7 @@ cleanup()
 	wait
 	# what a case that went wrong left
 	for p in "${T:?}"/*/pid; do
-		[ ! -s "$p" ] || kill -KILL "$(cat "$p")" 2> /dev/null
+		! stand_in "${p%/pid}" || kill -KILL "$(cat "$p")" 2> /dev/null
 	done
 	mount | sed -n "s|.* on \(${T:?}/.*\) (.*|\1|p" | while IFS= read -r p; do hdiutil detach -quiet -force "$p"; done
 	rm -rf "${T:?}"
@@ -360,14 +367,11 @@ go()
 	echo $? > "$c/status"
 }
 # running CASE: its stand-in still runs, more than 2 seconds after the script of
-# the case ended. The number alone does not say so, for it may be another
-# program's by now: the command with that number has to name a file in the
-# folder of the case
+# the case ended
 running()
 {
 	local d=$T/$1
-	[ -s "$d/pid" ] || return 1
-	while ps -ww -o command= -p "$(cat "$d/pid")" 2> /dev/null | grep -F "$d/" > /dev/null; do
+	while stand_in "$d"; do
 		[ $(($(date +%s) - $(stat -f %m "$d/status"))) -le 2 ] || return 0
 		sleep 0.1
 	done
@@ -801,8 +805,6 @@ for n in ended foreign; do
 	cases=$((cases + 1))
 	! running "$n" || bad "$n: it is taken for a game that still runs"
 done
-# cleanup ends what the numbers of the cases name: not these two
-rm "${T:?}/ended/pid" "${T:?}/foreign/pid"
 caught m-cache removed
 caught m-work removed
 caught m-other removed
