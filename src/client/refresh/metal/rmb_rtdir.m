@@ -810,61 +810,6 @@ rmb_rtdir_meter(float k, float *mean)
 	}
 }
 
-/*
- * TASK433: rm_rtlive_trace after the trace, in an encoder of its own: in,
- * the trace's light; the light with the returned light added, or in when
- * the view asks for none. It binds what the trace bound.
- */
-static id<MTLTexture>
-rmb_rtdir_live(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> material, id<MTLTexture> in)
-{
-	id<MTLTexture> atlas = brec_lmtex ? rmb_texture_for_draw(brec_lmtex) : nil;
-	id<MTLCommandBuffer> cmd;
-	id<MTLComputeCommandEncoder> ce;
-	rm_rtdir_view_t lv = view;
-	unsigned long fno = 0;
-	const int asked = live_set;
-
-	live_set = 0;
-
-	if (!asked || !live_pipe || !t_live || !atlas || (atlas.textureType != MTLTextureType2DArray) || !brec || !selftab ||
-		(t_live.width != in.width) || (t_live.height != in.height) || !(cmd = rmb_frame_compute(&fno)) ||
-		!(ce = [cmd computeCommandEncoder]))
-	{
-		return in;
-	}
-
-	if (!rmb_rt_bind_scene(ce, fno, 2, 3, 20, 21) || !rmb_rt_bind_materials(ce, 4, 5) || !rmb_rt_bind_geometry(ce, 13, 14, 15))
-	{
-		[ce endEncoding];
-		return in;
-	}
-
-	lv.nself = (unsigned)nself;
-	lv.nbrec = (unsigned)nbrec;
-	[ce setComputePipelineState:live_pipe];
-	[ce setTexture:depth atIndex:0];
-	[ce setTexture:normal atIndex:1];
-	[ce setTexture:material atIndex:2];
-	[ce setTexture:in atIndex:3];
-	[ce setTexture:t_live atIndex:6];
-	[ce setTexture:atlas atIndex:7];
-	[ce setBytes:&lv length:sizeof(lv) atIndex:0];
-	[ce setBytes:styles length:sizeof(styles) atIndex:1];
-	[ce setBytes:&live length:sizeof(live) atIndex:6];
-	[ce setBuffer:grid offset:0 atIndex:7];
-	[ce setBuffer:lights offset:0 atIndex:9];
-	[ce setBytes:dlights length:sizeof(dlights) atIndex:10];
-	[ce setBuffer:selftab offset:0 atIndex:11];
-	[ce setBuffer:tile offset:0 atIndex:12];
-	[ce setBuffer:brec offset:0 atIndex:16];
-	[ce dispatchThreads:MTLSizeMake(in.width, in.height, 1)
-			threadsPerThreadgroup:MTLSizeMake(RMB_RTDIR_GROUP, RMB_RTDIR_GROUP, 1)];
-	[ce endEncoding];
-	live_view = 1;
-	return t_live;
-}
-
 /* the meter on the trace's command buffer, after it: light, what the trace wrote; slot, the trace's */
 static void
 rmb_rtdir_meter_encode(id<MTLTexture> light, id<MTLTexture> material)
@@ -1141,6 +1086,61 @@ rmb_rtdir_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 
 	traced = 1;
 	return t_light;
+}
+
+/*
+ * TASK433: rm_rtlive_trace after the trace, in an encoder of its own: in,
+ * the trace's light; the light with the returned light added, or in when
+ * the view asks for none. It binds what the trace bound.
+ */
+static id<MTLTexture>
+rmb_rtdir_live(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> material, id<MTLTexture> in)
+{
+	id<MTLTexture> atlas = brec_lmtex ? rmb_texture_for_draw(brec_lmtex) : nil;
+	id<MTLCommandBuffer> cmd;
+	id<MTLComputeCommandEncoder> ce;
+	rm_rtdir_view_t lv = view;
+	unsigned long fno = 0;
+	const int asked = live_set;
+
+	live_set = 0;
+
+	if (!asked || !live_pipe || !t_live || !atlas || (atlas.textureType != MTLTextureType2DArray) || !brec || !selftab ||
+		(t_live.width != in.width) || (t_live.height != in.height) || !(cmd = rmb_frame_compute(&fno)) ||
+		!(ce = [cmd computeCommandEncoder]))
+	{
+		return in;
+	}
+
+	if (!rmb_rt_bind_scene(ce, fno, 2, 3, 20, 21) || !rmb_rt_bind_materials(ce, 4, 5) || !rmb_rt_bind_geometry(ce, 13, 14, 15))
+	{
+		[ce endEncoding];
+		return in;
+	}
+
+	lv.nself = (unsigned)nself;
+	lv.nbrec = (unsigned)nbrec;
+	[ce setComputePipelineState:live_pipe];
+	[ce setTexture:depth atIndex:0];
+	[ce setTexture:normal atIndex:1];
+	[ce setTexture:material atIndex:2];
+	[ce setTexture:in atIndex:3];
+	[ce setTexture:t_live atIndex:6];
+	[ce setTexture:atlas atIndex:7];
+	[ce setBytes:&lv length:sizeof(lv) atIndex:0];
+	[ce setBytes:styles length:sizeof(styles) atIndex:1];
+	[ce setBytes:&live length:sizeof(live) atIndex:6];
+	[ce setBuffer:grid offset:0 atIndex:7];
+	[ce setBuffer:lights offset:0 atIndex:9];
+	[ce setBytes:dlights length:sizeof(dlights) atIndex:10];
+	[ce setBuffer:selftab offset:0 atIndex:11];
+	[ce setBuffer:tile offset:0 atIndex:12];
+	[ce setBuffer:brec offset:0 atIndex:16];
+	[ce dispatchThreads:MTLSizeMake(in.width, in.height, 1)
+			threadsPerThreadgroup:MTLSizeMake(RMB_RTDIR_GROUP, RMB_RTDIR_GROUP, 1)];
+	[ce endEncoding];
+	live_view = 1;
+	return t_live;
 }
 
 /* in the resolve's pass after the resolve: r_rt_direct_show's view, when the frame traced and it is on */

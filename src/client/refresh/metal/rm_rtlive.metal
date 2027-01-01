@@ -247,7 +247,8 @@ rm_rtlive_ray(constant rm_rtdir_view &v, constant mtl_rtlive_t &k, float3 o, flo
 
 		l = rm_rtlive_light(v, k, o + dir * hit.distance, n, tri, styles, ias, inst, tmat, ntris, lights, grid, dl, self, s);
 		l += k.lightmap * atlas.sample(rm_rtdir_lmsmp, st, slice, level(0.0f)).rgb;
-		return min(l, MTL_RTLIVE_LIMIT) * float3(mtl_rtsky_brec_albedo(rec, 0u), mtl_rtsky_brec_albedo(rec, 1u),
+		/* a light of negative colour darkens, to black at most */
+		return clamp(l, 0.0f, MTL_RTLIVE_LIMIT) * float3(mtl_rtsky_brec_albedo(rec, 0u), mtl_rtsky_brec_albedo(rec, 1u),
 				mtl_rtsky_brec_albedo(rec, 2u));
 	}
 
