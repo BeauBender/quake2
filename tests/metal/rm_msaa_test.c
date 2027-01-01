@@ -41,7 +41,7 @@ static int checks, failures;
 refimport_t ri;
 static cvar_t t_cvar;
 static char said[1024];
-static int lines, look, traced, hdr, failed, refuse, opened, drops;
+static int lines, look, traced, hdr, failed, refuse, opened, opens, drops;
 static float bloom;
 static unsigned device;
 
@@ -88,6 +88,7 @@ int
 rmb_msaa_open(int samples)
 {
 	opened = samples;
+	opens++;
 	failed = refuse;
 	return !failed;
 }
@@ -179,7 +180,7 @@ start(float value)
 {
 	look = RM_PRES_STOCK;
 	traced = hdr = failed = refuse = lines = drops = 0;
-	opened = 0;
+	opened = opens = 0;
 	bloom = 0;
 	said[0] = '\0';
 	t_cvar.value = value;
@@ -200,7 +201,7 @@ starts(void)
 	for (i = 0; i < (int)(sizeof(t) / sizeof(t[0])); i++)
 	{
 		start(t[i].asked);
-		CHECK(opened == t[i].want);   /* pipelines for what was asked for, and for 0 none */
+		CHECK((opened == t[i].want) && (opens == (t[i].want != 0)));   /* pipelines for what was asked for, and for 0 none */
 		CHECK(lines == t[i].lines);
 
 		for (k = 0; k < 3; k++)
@@ -317,7 +318,7 @@ views(void)
 	start(0);
 	traced = hdr = 1;
 	CHECK(RM_MSAA_View(&world, RM_GB_PATH_GBUFFER) == 0);
-	CHECK((lines == 0) && (drops == 0) && !opened);
+	CHECK((lines == 0) && (drops == 0) && !opens);
 }
 
 int

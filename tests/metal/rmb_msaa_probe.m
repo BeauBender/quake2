@@ -35,7 +35,7 @@ typedef unsigned char shot_t[SIDE * SIDE * 4];   /* a frame, blue first */
 
 static int checks, failures;
 static int samples;   /* what every 3D pass of pass3d gets */
-static int side = SIDE;
+static int side = SIDE, across = SIDE;   /* the height and the width of the frame */
 static float ident[16];
 static rm_viewport_t view = { .w = SIDE, .h = SIDE, .zfar = 1 };
 static int white_tex, lm_tex;
@@ -85,7 +85,7 @@ begin(void)
 {
 	static const float teal[4] = { 0.1f, 0.3f, 0.5f, 1 };
 
-	CHECK(rmb_frame_begin(side, side, side, side, teal));
+	CHECK(rmb_frame_begin(across, side, across, side, teal));
 }
 
 static void
@@ -561,28 +561,34 @@ depths(int n)
 static void
 targets(int n)
 {
-	static shot_t shot[4];
+	/* both sides halved, then one alone: each is a size of its own for the targets */
+	static const int w[] = { SIDE, SIDE, SIDE / 2, SIDE, SIDE / 2, SIDE, SIDE }, h[] = { SIDE, SIDE, SIDE / 2, SIDE, SIDE, SIDE, SIDE / 2 };
+	static shot_t shot[7];
 	int k;
 
-	for (k = 0; k < 4; k++)
+	for (k = 0; k < 7; k++)
 	{
 		samples = n;
 		rmb_msaa_refuse = (k == 1) ? RMB_MSAA_REFUSE_TILES : 0;
-		side = (k == 2) ? SIDE / 2 : SIDE;
-		view.w = view.h = side;
+		view.w = across = w[k];
+		view.h = side = h[k];
 		begin();
 		pass3d(0);
 		pipe_draw(RM_PIPE_ALIAS_SHELL);
 		end(shot[k]);
-
-		CHECK((k == 2) || (held() == 2));   /* the third is at the second size: the first's are gone by then */
 	}
 
+	view.w = across = SIDE;
+	view.h = side = SIDE;
+	CHECK(held() == 2);   /* those of the last size alone */
 	rmb_msaa_refuse = 0;
 	CHECK(memcmp(shot[0], shot[1], sizeof(shot_t)) == 0);
 	CHECK(memcmp(shot[0], shot[3], sizeof(shot_t)) == 0);   /* back from the other size */
+	CHECK(memcmp(shot[0], shot[5], sizeof(shot_t)) == 0);
 	/* the small frame, whose rows are half as long: its triangle in the middle, its edge smoothed */
 	CHECK(shot[2][(15 * (SIDE / 2) + 15) * 4 + 2] == 255 && shot[2][2] == 26);
+	CHECK(shot[4][(31 * (SIDE / 2) + 15) * 4 + 2] == 255 && shot[4][2] == 26);
+	CHECK(shot[6][(15 * SIDE + 31) * 4 + 2] == 255 && shot[6][2] == 26);
 }
 
 /* no target can be made, the copy of what was drawn before neither: the view is the one without samples, and it is known */
