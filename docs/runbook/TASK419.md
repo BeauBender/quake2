@@ -9,7 +9,8 @@ Card: TASK419 (#1793). Code: `mtl_rtdir_weight`, `mtl_rtdir_top` and the walk's 
 
 Under `r_presentation 3` a pixel ranks the lights that reach it, at most 32, and walks them strongest first with one
 shadow ray each until 16 reached it. Counted by a kernel that walks to the bounds and notes where the rule would have
-ended, over demo1 (686 frames) and demo2 (615 frames) at 5120x2880 with `r_metalfx_scale 0.5`, world pixels alone:
+ended, over demo1 (686 frames) and demo2 (615 frames) at 5120x2880 with `r_metalfx_scale 0.5`, world pixels alone. The counting
+build is made from d05959044, this card before its merges, with safe math:
 
 | | demo1: mean | median | 95 % of the pixels | demo2: mean | median | 95 % |
 |---|---|---|---|---|---|---|
@@ -80,8 +81,8 @@ Medians of three quiet runs each, *Ray traced* at 5120x2880 with `r_metalfx_scal
 | demo1 | 26.0 frames a second | 27.3 |
 | demo2 (the level `waste2`) | 15.8 | 15.9 |
 
-**The card asked for 32 in demo1, and this misses it.** The first version of the rule reached 32.8 there with 7.2 rays a pixel, but two
-lights that changed places made a step in the picture. The fade that repairs it sends 10.9. Ray traced at half of the width holds 30
+**The card asked for 32 in demo1, and this misses it.** The first version of the rule reached 32.8 there with 7.2 rays a pixel, but a
+light that fell slowly through the hard limit drew a line on the wall. The fade that repairs it sends 10.9. Ray traced at half of the width holds 30
 frames a second in neither demo; TASK421 (#1795) takes that up.
 
 ## The picture
@@ -91,7 +92,8 @@ frames a second in neither demo; TASK421 (#1795) takes that up.
 - the 19 `rtprimary-*` scenarios, 23 frames each, are within 0.02 and 0.005: the largest mean difference of a frame is 0.0026
   (`rtprimary-direct`), the largest share of pixels more than 8 steps off 0.0075 % (`rtprimary-weapon`); `-bounce`, `-sky`, `-sun`,
   `-vis` and `-noshadow` are the same to the byte;
-- 23 frames of the preset at 5120x2880: 0.0006 and 0.0004 % at most;
+- 23 frames of the preset at 5120x2880: the largest mean difference of a frame is 0.0006, the largest share of pixels more than 8 steps
+  off 0.0004 %, the largest single pixel 28 steps;
 - from each frame to the next over demo1, 688 pairs at 1280x720: mean 0.038935 before and 0.038873 now, the stillest tenth 0.002395
   and 0.002390.
 
