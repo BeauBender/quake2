@@ -164,7 +164,8 @@ mtl_rta_light(float intensity, float dist, float spotdot, float stopdot)
 		const float q = 1.0f + dist * dist / (MTL_RTA_GLOW * MTL_RTA_GLOW);
 		const float e = intensity / (MTL_RTA_GLOW * MTL_RTA_GLOW);
 
-		return (spotdot > 0.0f) ? MTL_RTA_FACE * (0.3f + 0.7f * spotdot) * ((e < MTL_RTA_LAMP) ? e : MTL_RTA_LAMP) / (q * MTL_SQRT(q)) : 0.0f;
+		/* the constants multiplied here: the compiler does it with an instruction that assumes no NaN (TASK261's rule) */
+		return (spotdot > 0.0f) ? (0.3f * MTL_RTA_FACE + 0.7f * MTL_RTA_FACE * spotdot) * ((e < MTL_RTA_LAMP) ? e : MTL_RTA_LAMP) / (q * MTL_SQRT(q)) : 0.0f;
 	}
 
 	if (!(spotdot > stopdot))

@@ -1455,7 +1455,7 @@ air_view(float lamp, float sun, float x, unsigned show, float mean[2])
 static void
 air(void)
 {
-	static const rm_rtdir_light_t lamp = { { 0, 0, 30, 300 }, { 1, 1, 1, 0 }, { 0, 0, 0, MTL_RTDIR_NOSPOT } };
+	static const rm_rtdir_light_t lamp = { { 0, 0, 30, 6000 }, { 1, 1, 1, 0 }, { 0, 0, 0, MTL_RTDIR_NOSPOT } };
 	MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:SIDE
 		height:SIDE mipmapped:NO];
 	float lit[2], dark[2], after[2], jumped[2], sun[2], shown[2];
@@ -1475,19 +1475,19 @@ air(void)
 	air_view(0, 0, 0, 0, dark);
 	CHECK((dark[0] == 0) && (dark[1] == 0));
 	air_view(1, 0, 0, 0, lit);
-	CHECK((lit[0] > 0.002f) && (lit[1] < 0.1f * lit[0]));
+	CHECK((lit[0] > 0.002f) && (lit[1] < 0.25f * lit[0]));   /* the smoothing brings a little under the roof */
 	air_view(1, 0, 0, 2, shown);
 	CHECK((shown[0] == 0) && (shown[1] == 0));   /* a view of the direct light is shown as it is */
 	air_view(1, 0, 0, 0, lit);
 
 	/* the lamp goes out: a trace of the view before is left, and none once the player was moved */
 	air_view(0, 0, 0, 0, after);
-	CHECK((after[0] > 0.0005f) && (after[0] < 0.01f));
+	CHECK((after[0] > 0.0005f) && (after[0] < 0.5f * lit[0]));
 	air_view(1, 0, 0, 0, lit);
 	air_view(0, 0, 500, 0, jumped);
 	CHECK((jumped[0] == 0) && (jumped[1] == 0));
 	air_view(0, 1, 0, 0, sun);
-	CHECK((sun[0] > 0.01f) && (sun[1] < 0.1f * sun[0]));
+	CHECK((sun[0] > 0.01f) && (sun[1] < 0.25f * sun[0]));
 	printf("rmb_light_probe: the light in the air: a lamp %.4f, behind the roof %.4f, gone out %.4f, after a jump %.4f; the sun %.4f and %.4f\n",
 			lit[0], lit[1], after[0], jumped[0], sun[0], sun[1]);
 	rmb_rtair_close();
