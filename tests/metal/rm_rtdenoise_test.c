@@ -701,9 +701,222 @@ test_history_weight(void)
 	CHECK(bad == 0);
 }
 
+/* the pattern of f, for a compare to the bit */
+static unsigned
+tile_pat(float f)
+{
+	unsigned u;
+
+	memcpy(&u, &f, sizeof(u));
+	return u;
+}
+
+/*
+ * TASK420: the tiles' rule against the filter. An image whose samples are
+ * all +0, or all 1, with every count, distance, normal and material the
+ * weights know: the union of the pixels' bits says "same", and the blur
+ * of every pixel is the pixel's own value to the bit, whatever the
+ * weights. One sample of another value, and the union no longer says so.
+ */
+static void
+test_tiles(void)
+{
+	static const float vals[2] = { 0.0f, 1.0f };
+	static const float counts[6] = { 0.0f, 1.0f, 2.0f, 7.5f, 15.0f, 16.0f };
+	int k, x, y, wrong = 0, said = 0;
+
+	/* the bits: none without a sample; NOT0 and NOT1 by the pattern; WORK from 1 up to, not at, 16 */
+	CHECK(mtl_rtd_tile_bits(0.5f, 0.0f) == 0u);
+	CHECK(mtl_rtd_tile_bits(0.5f, 0.99f) == 0u);
+	CHECK(mtl_rtd_tile_bits(0.5f, NAN) == 0u);
+	CHECK(mtl_rtd_tile_bits(0.0f, 1.0f) == (MTL_RTD_TILE_NOT1 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_bits(1.0f, 1.0f) == (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_bits(1.0f, 15.5f) == (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_bits(1.0f, 16.0f) == MTL_RTD_TILE_NOT0);
+	CHECK(mtl_rtd_tile_bits(0.0f, 255.0f) == MTL_RTD_TILE_NOT1);
+	CHECK(mtl_rtd_tile_bits(0.5f, 3.0f) == (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_bits(-0.0f, 3.0f) == (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_bits(NAN, 3.0f) == (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_bits(0.99999994f, 20.0f) == (MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1));
+
+	/* a tile holds a sample when any pixel of it has a count from 1 */
+	CHECK(!mtl_rtd_tile_sampled(0u));
+	CHECK(!mtl_rtd_tile_sampled(mtl_rtd_tile_bits(0.7f, 0.0f) | mtl_rtd_tile_bits(1.0f, 0.5f)));
+	CHECK(mtl_rtd_tile_sampled(mtl_rtd_tile_bits(0.0f, 1.0f)));
+	CHECK(mtl_rtd_tile_sampled(mtl_rtd_tile_bits(1.0f, 200.0f)));
+	CHECK(mtl_rtd_tile_sampled(mtl_rtd_tile_bits(0.3f, 16.0f)));
+
+	CHECK(mtl_rtd_tile_idle(0u));
+	CHECK(mtl_rtd_tile_idle(MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1));
+	CHECK(!mtl_rtd_tile_idle(MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_same(0u));
+	CHECK(mtl_rtd_tile_same(MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_WORK));
+	CHECK(mtl_rtd_tile_same(MTL_RTD_TILE_NOT1 | MTL_RTD_TILE_WORK));
+	CHECK(!mtl_rtd_tile_same(MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1));
+	CHECK(!mtl_rtd_tile_same(MTL_RTD_TILE_NOT0 | MTL_RTD_TILE_NOT1 | MTL_RTD_TILE_WORK));
+
+	/* the words: 8 x 8 pixels each, a ragged last column and row included */
+	CHECK(mtl_rtd_tile_across(5120u) == 640u);
+	CHECK(mtl_rtd_tile_across(5121u) == 641u);
+	CHECK(mtl_rtd_tile_across(1u) == 1u);
+	CHECK(mtl_rtd_tile_at(0u, 0u, 5120u) == 0u);
+	CHECK(mtl_rtd_tile_at(7u, 7u, 5120u) == 0u);
+	CHECK(mtl_rtd_tile_at(8u, 7u, 5120u) == 1u);
+	CHECK(mtl_rtd_tile_at(7u, 8u, 5120u) == 640u);
+	CHECK(mtl_rtd_tile_at(5119u, 2879u, 5120u) == 640u * 360u - 1u);
+	CHECK(mtl_rtd_tile_at(16u, 8u, 17u) == 3u + 2u);
+
+	for (k = 0; k < 2; k++)
+	{
+		unsigned u = 0u;
+
+		/* every weight the rule has: counts on both sides of 1 and 16, a depth ramp, two normals, two materials */
+		img_fill(vals[k], 100.0f, 1, 1.0f);
+
+		for (y = 0; y < H; y++)
+		{
+			for (x = 0; x < W; x++)
+			{
+				img[y][x].n = counts[(x + 2 * y) % 6];
+				img[y][x].d = 100.0f + 0.37f * (float)x + 0.91f * (float)y;
+				img[y][x].m = ((x == 4) && (y > 3)) ? 2u : 1u;
+
+				if ((x + y) % 5 == 0)
+				{
+					img[y][x].nrm = mtl_rtao_v3(0.1f, 0.0f, 0.99498743f);
+				}
+
+				/* a pixel without a sample holds anything: it has no bit and no weight */
+				if (!(img[y][x].n >= 1.0f))
+				{
+					img[y][x].v = 0.3f + 0.01f * (float)x;
+				}
+
+				u |= mtl_rtd_tile_bits(img[y][x].v, img[y][x].n);
+			}
+		}
+
+		CHECK(mtl_rtd_tile_same(u));
+		CHECK(!mtl_rtd_tile_idle(u));
+
+		for (y = 0; y < H; y++)
+		{
+			for (x = 0; x < W; x++)
+			{
+				if (img[y][x].n >= 1.0f)
+				{
+					said++;
+					wrong += tile_pat(img_blur(x, y)) != tile_pat(vals[k]);
+				}
+			}
+		}
+
+		/* one sample of another value: the union says so, and the filter moves a neighbour */
+		img[3][4].v = 0.5f;
+		img[3][4].n = 2.0f;
+		u |= mtl_rtd_tile_bits(img[3][4].v, img[3][4].n);
+		CHECK(!mtl_rtd_tile_same(u));
+		img[3][3].n = 2.0f;
+		img[3][3].v = vals[k];
+		CHECK(tile_pat(img_blur(3, 3)) != tile_pat(vals[k]));
+	}
+
+	printf("tiles: %d filtered pixels of equal samples, %d not their own value\n", said, wrong);
+	CHECK(said > 80);
+	CHECK(wrong == 0);
+}
+
+/*
+ * TASK420: the words' bookkeeping, as the back end and the kernels use it.
+ * The taps' tiles: for every pixel of pictures of several sizes, the four
+ * hold the tile of every tap in the picture, and no other tile. The sets:
+ * over 40 accumulations, the set written is the one written longest ago,
+ * and the set read is the one of two before, and only when there was one.
+ * A history is left only where nothing is traced and nothing was.
+ */
+static void
+test_tile_words(void)
+{
+	static const unsigned sizes[6][2] = { { 1, 1 }, { 7, 9 }, { 8, 8 }, { 17, 17 }, { 24, 33 }, { 3, 40 } };
+	long wrote[MTL_RTD_TILE_SETS];
+	unsigned long c;
+	unsigned i, k, x, y;
+	int bad = 0;
+
+	for (i = 0; i < 6; i++)
+	{
+		const unsigned w = sizes[i][0], h = sizes[i][1];
+
+		for (y = 0; y < h; y++)
+		{
+			for (x = 0; x < w; x++)
+			{
+				const mtl_rtd_tile_taps_t a = mtl_rtd_tile_taps(x, y, w, h);
+				unsigned hit = 0;
+				int dx, dy;
+
+				for (dy = -MTL_RTD_RADIUS; dy <= MTL_RTD_RADIUS; dy++)
+				{
+					for (dx = -MTL_RTD_RADIUS; dx <= MTL_RTD_RADIUS; dx++)
+					{
+						const int sx = (int)x + dx, sy = (int)y + dy;
+						unsigned in = 0;
+
+						if ((sx < 0) || (sy < 0) || (sx >= (int)w) || (sy >= (int)h))
+						{
+							continue;
+						}
+
+						for (k = 0; k < 4; k++)
+						{
+							in |= (a.t[k] == mtl_rtd_tile_at((unsigned)sx, (unsigned)sy, w)) << k;
+						}
+
+						bad += !in;
+						hit |= in;
+					}
+				}
+
+				bad += hit != 15u;
+			}
+		}
+	}
+
+	CHECK(bad == 0);
+
+	for (k = 0; k < MTL_RTD_TILE_SETS; k++)
+	{
+		wrote[k] = -1;
+	}
+
+	for (c = 0; c < 40; c++)
+	{
+		const mtl_rtd_tile_sets_t s = mtl_rtd_tile_sets(c);
+
+		CHECK((s.now < MTL_RTD_TILE_SETS) && (s.was < MTL_RTD_TILE_SETS));
+		CHECK(s.ok == (c >= 2));
+		CHECK(!s.ok || (wrote[s.was] == (long)c - 2));
+
+		for (k = 0; k < MTL_RTD_TILE_SETS; k++)
+		{
+			CHECK(wrote[s.now] <= wrote[k]);
+		}
+
+		wrote[s.now] = (long)c;
+	}
+
+	CHECK(mtl_rtd_tile_leave(1, 0, 0u));
+	CHECK(!mtl_rtd_tile_leave(0, 0, 0u));
+	CHECK(!mtl_rtd_tile_leave(1, 1, 0u));
+	CHECK(!mtl_rtd_tile_leave(1, 0, MTL_RTD_TILE_NOT0));
+	CHECK(!mtl_rtd_tile_leave(1, 0, mtl_rtd_tile_bits(0.0f, 1.0f)));
+}
+
 int
 main(void)
 {
+	test_tiles();
+	test_tile_words();
 	test_history_weight();
 	test_strength();
 	test_tap();

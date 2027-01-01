@@ -35,6 +35,7 @@
 #include "header/rm_rtwaterscene.h"
 #include "header/rm_rtscene.h"
 #include "header/rm_rtaoscene.h"
+#include "header/rm_rtsunscene.h"   /* TASK420: RM_RTSun_ViewNoWater */
 #include "header/rm_rtgate.h"
 #include "header/rm_gbufscene.h"
 #include "common/mtl_rtup_math.h"
@@ -391,6 +392,8 @@ RM_RTW_View(const rm_view_t *view)
 		RM_RTW_Shading(view, &v);
 	}
 
+	/* TASK420: the search of the picture for water is left out in a view that can show none */
+	rmb_rtw_set_nowater(RM_RTSun_ViewNoWater());
 	rmb_rtw_set_view(&v);
 	rtw_viewed = 1;
 

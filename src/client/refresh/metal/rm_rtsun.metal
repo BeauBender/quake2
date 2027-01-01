@@ -56,6 +56,7 @@ using namespace metal::raytracing;
 #include "common/mtl_rtp_math.h"   /* FIX219: the G-buffer depth and normal tests (mtl_rtp_below1, mtl_rtp_above_half) */
 #include "common/mtl_rtsun_math.h"
 #include "common/mtl_rtt_math.h"
+#include "common/mtl_rtd_math.h"   /* TASK420: the denoiser's tiles (mtl_rtd_tile_bits) */
 
 /* rm_rtsun.h's rm_rtsun_view_t */
 struct rm_rtsun_view
@@ -218,9 +219,18 @@ rm_rtsun_px_trace(bool inside, uint2 sp, depth2d<float, access::read> depth, tex
 					const float3 p = rm_rtsun_position(v, sp, d);
 					const float3 o = p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k);
 
-					/* the 8-bit visibility; one ray, so 0 or 1 */
-					s.vis = rint(rm_rtsun_hit(ray(o, v.dir.xyz, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris) * 255.0f) /
-						255.0f;
+					/*
+					 * The 8-bit visibility; one ray, so 0 or 1. TASK420: v.dir.w
+					 * above 0 says that no ray of this view can meet the sky
+					 * (RM_RTSun_NoSky): the pixel is shadowed, as its ray would
+					 * find, without the ray.
+					 */
+					if (!(v.dir.w > 0.0f))
+					{
+						s.vis = rint(rm_rtsun_hit(ray(o, v.dir.xyz, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris) * 255.0f) /
+							255.0f;
+					}
+
 					s.cls = (s.vis > 0.0f) ? MTL_RTSUN_C_LIT : MTL_RTSUN_C_SHADOW;
 				}
 			}
@@ -295,9 +305,27 @@ rm_rtsun_trace(depth2d<float, access::read> depth [[texture(0)]],
 }
 
 /*
- * RT7's temporal accumulation of the sun (TASK59 slice 1b), after the
- * trace in the same encoder, only while r_rt_temporal is above 0: each
- * traced pixel's visibility (class lit or shadowed) blended with its
+ * TASK420: the pixels' bits into their tile's word (mtl_rtd_tile_bits),
+ * one atomic a SIMD group. Its lanes are pixels of one threadgroup, and
+ * the threadgroup is a tile (rmb_rtsun.m asserts it), so the first lane's
+ * tile is every lane's.
+ */
+static void
+rm_rtsun_tile_or(uint bits, uint2 px, uint w, device atomic_uint *tiles)
+{
+	const uint u = simd_or(bits);
+
+	if (simd_is_first() && (u != 0u))
+	{
+		atomic_fetch_or_explicit(&tiles[mtl_rtd_tile_at(px.x, px.y, w)], u, memory_order_relaxed);
+	}
+}
+
+/*
+ * RT7's temporal accumulation of the sun (TASK59 slice 1b), with the
+ * trace in the same pass (TASK420) and in rm_rtsun_trace's place, only
+ * while r_rt_temporal is above 0: each traced pixel's visibility (class
+ * lit or shadowed) blended with its
  * history, read where the unjittered motion vector says the point was
  * (mtl_rtt_reproject) and rejected by mtl_rtt_reject, then the light
  * written again from the base with the accumulated visibility. The
@@ -310,25 +338,56 @@ kernel void
 rm_rtsun_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::read> normal [[texture(1)]],
 		texture2d<uint, access::read> mat [[texture(2)]],
+		texture2d<float, access::read> lm [[texture(3)]],
 		texture2d<float, access::read> base [[texture(4)]],
-		texture2d<uint, access::read> cls_in [[texture(5)]],
+		texture2d<uint, access::write> cls_out [[texture(5)]],
 		texture2d<float, access::write> light_out [[texture(6)]],
 		texture2d<float, access::read> motion [[texture(7)]],
 		texture2d<float, access::read> hist_in [[texture(8)]],
 		texture2d<float, access::write> hist_out [[texture(9)]],
 		constant rm_rtsun_view &v [[buffer(0)]],
+		instance_acceleration_structure ias [[buffer(2)]],
+		device const uint *inst [[buffer(3)]],
+		device const uchar *tmat [[buffer(4)]],
+		constant uint &ntris [[buffer(5)]],
+		device atomic_uint *counts [[buffer(6)]],
 		constant mtl_rtt_view_t &t [[buffer(9)]],
+		device atomic_uint *tiles [[buffer(11)]],
+		device const uint *tiles_was [[buffer(12)]],
+		constant uint &was_ok [[buffer(13)]],
 		uint2 px [[thread_position_in_grid]])
 {
 	const uint w = hist_out.get_width(), hh = hist_out.get_height();
+	const bool inside = (px.x < w) && (px.y < hh);
 
-	if ((px.x >= w) || (px.y >= hh))
+	/*
+	 * TASK420: first the trace of the pixel in this pass
+	 * (rm_rtsun_px_trace): its class and ray, the class written, and the
+	 * light of that class, which stands unless the accumulation below
+	 * gives another.
+	 */
+	const rm_rtsun_px s = rm_rtsun_px_trace(inside, px, depth, normal, mat, lm, v, ias, inst, tmat, ntris);
+	float4 light = float4(0.0f);
+	uint bits = 0u;
+	bool left = true;
+
+	/*
+	 * A pixel that is not traced writes the count 0. Where the history
+	 * written now holds that count already (was_ok: the accumulation two
+	 * before this one wrote it, and tiles_was are its words; no pixel of
+	 * the tile held a sample then), the pixel's history is left as it is.
+	 */
+	if (inside)
 	{
-		return;
+		cls_out.write(uint4(s.cls, 0u, 0u, 0u), px);
+		light = rm_rtsun_px_light(s, base.read(px), v);
+		left = mtl_rtd_tile_leave(was_ok, (s.cls == MTL_RTSUN_C_LIT) || (s.cls == MTL_RTSUN_C_SHADOW),
+				tiles_was[mtl_rtd_tile_at(px.x, px.y, w)]);
 	}
 
+	if (!left)
 	{
-		const uint m = mat.read(px).r, cls = cls_in.read(px).r;
+		const uint m = s.m, cls = s.cls;
 		const bool traced = (cls == MTL_RTSUN_C_LIT) || (cls == MTL_RTSUN_C_SHADOW);
 		const float a = (cls == MTL_RTSUN_C_LIT) ? 1.0f : 0.0f;
 		const float d = depth.read(px);
@@ -347,9 +406,19 @@ rm_rtsun_temporal(depth2d<float, access::read> depth [[texture(0)]],
 			const uint rej = mtl_rtt_reject(t.reset, r.ok, dist, h.y, t.move, m, hm, 0u, 0u, h.w);
 			const float acc = mtl_rtt_blend(rej, a, h.x, h.w, t.alpha);
 
-			hist_out.write(float4(acc, dist, (float)m, traced ? mtl_rtt_count(rej, h.w) : 0.0f), px);
+			const float cnt = traced ? mtl_rtt_count(rej, h.w) : 0.0f;
 
-			if (traced)
+			hist_out.write(float4(acc, dist, (float)m, cnt), px);
+			bits = mtl_rtd_tile_bits(acc, cnt);
+
+			/*
+			 * TASK420: a pixel the trace found shadowed, whose accumulated
+			 * visibility is not above 0, takes the class shadow here too, and
+			 * the light of that class is the base as it was (mtl_rtsun_light):
+			 * the trace's light above. Every other traced pixel's light is
+			 * made again from the accumulated visibility.
+			 */
+			if (traced && ((acc > 0.0f) || (cls == MTL_RTSUN_C_LIT)))
 			{
 				const float3 n = normalize(normal.read(px).xyz * 2.0f - 1.0f);
 				const float nl = mtl_rtsun_ndotl(mtl_rtao_v3(n.x, n.y, n.z), mtl_rtao_v3(v.dir.x, v.dir.y, v.dir.z));
@@ -362,10 +431,18 @@ rm_rtsun_temporal(depth2d<float, access::read> depth [[texture(0)]],
 				c.a = b.a;
 				c = mtl_rtsun_light(c, m, (acc > 0.0f) ? MTL_RTSUN_C_LIT : MTL_RTSUN_C_SHADOW, acc, nl, v.sun.x, v.sun.y,
 						v.sun.z, v.sun.w);
-				light_out.write(float4(c.r, c.g, c.b, c.a), px);
+				light = float4(c.r, c.g, c.b, c.a);
 			}
 		}
 	}
+
+	if (inside)
+	{
+		light_out.write(light, px);
+	}
+
+	rm_rtsun_px_count(s.cls, simd_is_first(), counts);
+	rm_rtsun_tile_or(bits, px, w, tiles);
 }
 
 /*
