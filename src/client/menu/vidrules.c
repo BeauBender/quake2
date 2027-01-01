@@ -1567,10 +1567,11 @@ static const vidgfx_row_t gfx_rows[VIDGFX_ROWS] = {
  * "old" is what the M6 had when the other GPUs of gfx_speeds were timed, by
  * an engine in which Enhanced took longer: their speeds are shares of these
  * times and say nothing about the new ones, so an old time stays until the
- * GPUs that go by it are timed again. Ray traced has one time in both: at
- * 5120x2880 of commit eb4b281e5 (1d13097ba in this history), in demo1 alone
- * (docs/runbook/TASK374.md). It is faster by now, and waits for #1795 to be
- * timed.
+ * GPUs that go by it are timed again. They are of demo1 alone and of commit
+ * 1ef35a729, but for Enhanced at 2/3 and 1/2, which are of eb4b281e5
+ * (1d13097ba in this history; docs/runbook/TASK374.md). Ray traced has one
+ * time in both, of eb4b281e5 at 5120x2880. It is faster by now, and waits for
+ * #1795 to be timed.
  *
  * fixed is worked out from the times at two outputs, small at a quarter of
  * the pixels of large: (4 * small - large) / 3 (FIX536), both of one demo. A

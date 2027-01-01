@@ -6580,7 +6580,7 @@ TEST(gfxleave_an_update_leaves_a_preset_as_it_was)
 	static const char saved[] = "preset=1:effects:0.5 r_metalfx=0";
 
 	gs_custom(0);
-	Cvar_Set(VIDGFX_SPEED_CVAR, "1.020000 v2 " GS_GPU);
+	Cvar_Set(VIDGFX_SPEED_CVAR, "1.100000 v2 " GS_GPU);	/* which would give Balanced full size, if it counted */
 	for (int i = 0; i < VidRules_GfxNum(); i++)
 	{
 		const char *cv = VidRules_GfxRow(i)->cvar, *v = VidRules_GfxValue(7, i, VIDMFX_ALL, 0);

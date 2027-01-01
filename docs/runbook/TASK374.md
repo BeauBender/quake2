@@ -9,7 +9,7 @@ measurement on the device that takes the place of the guessed speed
 second output size, and HDR's. TASK434 (#1822) timed *Enhanced* again after it got
 faster: **for an M6, and for a speed that was measured on a device, the times and
 the looks are those of [TASK434](TASK434.md)**. The ones below are what the other
-GPUs of the table and the guesses still go by, and Ray traced and Stock on an M6.
+GPUs of the table and the guesses still go by, and Ray traced on an M6.
 
 ## What was built
 

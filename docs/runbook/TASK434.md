@@ -91,8 +91,9 @@ Balanced is not at full size at 5120x2880, for demo2 misses 60 by 1.3 there. Per
 
 - **Balanced has little room at 5120x2880.** "measure speed" read 11.90, 11.93 and 12.01 ms there (1.00, 1.00 and 0.99 times an M6) and 3.00 and
   3.04 ms at 2560x1440 (1.02 and 1.00), by a build of this card. The presets stay the same there from a speed of 0.95 to 1.01
-  (`vidrules_gfx_speed_error_the_presets_bear`): under that Balanced is Enhanced at 1/2, and from 1.02 on it is full size, which has 58.7 in demo2.
-  At 2560x1440 it is 0.85 to 1.42. So a measurement in a small window and then a change to full screen can give full size, 1.3 frames short of 60.
+  (`vidrules_gfx_speed_error_the_presets_bear`): under that Balanced is Enhanced at 1/2, and above 1.02 it is full size, which has 58.7 in demo2.
+  At 2560x1440 it is 0.85 to 1.42. None of the five readings is above it: 3.00 ms is a speed of 1.017. One that were would give Balanced full
+  size, 1.3 frames short of 60.
 - **Ray traced was not timed again**, and has no time of demo2 in its rows.
 - **The M1 Max, the iPad and the iPhone have to be timed again** before they gain from TASK417 and TASK420 without a measurement of their own.
 - HDR was not measured at 2560x1440, nor at 2/3 and 1/2.
