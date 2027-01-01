@@ -50,11 +50,12 @@ image_t gltextures[MAX_GLTEXTURES];
 int numgltextures;
 unsigned d_8to24table[256];
 static cvar_t t_full, t_dyn, t_blend, t_cvar[6];
-int r_dlight_term;
+qboolean r_dlight_term;
 cvar_t *r_fullbright = &t_full, *gl1_dynamic = &t_dyn, *gl1_flashblend = &t_blend;
 static unsigned char t_file[T_LEN], t_rgba[4 * 64 * 2 * 128 * 2];
 static long t_len;                   /* the .wal the filesystem finds, 0 for none */
-static int t_reads, t_live, t_made, t_refuse, t_says, t_look, t_traced;
+static int t_reads;                  /* files read and not given back */
+static int t_live, t_made, t_refuse, t_says, t_look, t_traced;
 static int t_picture, t_pack;        /* the view's */
 static float t_shine, t_count;
 static rm_detail_t t_wall;           /* the last draw's */
@@ -85,7 +86,7 @@ static int
 t_LoadFile(const char *name, void **buf)
 {
 	T_EQ_STR(name, T_WAL);
-	t_reads++;
+	t_reads += t_len != 0;
 	*buf = t_len ? t_file : NULL;
 	return t_len ? (int)t_len : -1;
 }
