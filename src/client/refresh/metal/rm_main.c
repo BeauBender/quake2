@@ -841,6 +841,7 @@ RI_Init(void)
 	rtcaps.raytracing = rm_rtg_traces(&rm_rtg);   /* the scenes trace only where the gate has a path (TASK60) */
 	RM_RT_Init(&rtcaps); /* the r_rt_* cvars (TASK53); builds nothing */
 	RM_GB_Init();        /* the G-buffer's development cvars (TASK54) */
+	RM_Marks_Init();     /* r_marks, the command r_mark and the marks' picture (TASK427) */
 	RM_FX_Init(&caps);   /* the MetalFX cvars and what the device supports (TASK111); makes no scaler */
 	RM_RTG_Init();       /* the effect switches read 0 where there is no ray tracing (TASK60) */
 
@@ -872,6 +873,7 @@ RI_Shutdown(void)
 	ri.Cmd_RemoveCommand("modellist");
 	ri.Cmd_RemoveCommand("metal_hdr_info");
 	ri.Cmd_RemoveCommand("metal_hdr_probe");
+	RM_Marks_Shutdown();   /* r_mark and the marks' picture (TASK427) */
 	Mod_FreeAll();
 	RM_ShutdownDraw();
 	R_ShutdownImages();
@@ -1662,6 +1664,7 @@ R_RenderViewGB(refdef_t *fd, int stencil)
 	R_MarkLeaves();
 	R_DrawWorld(&r_view);
 	R_DrawEntitiesSplit(1);
+	RM_Marks_Draw(&r_view, fd);   /* TASK427: the shot marks, into the albedo before it is lit */
 	RM_GB_Resolve();
 	rm_rtfx_drawn();        /* the effects' passes are encoded: what drew is known (FIX362) */
 	r_dlight_term = true;   /* nothing after the resolve is resolved: a lightmap built from here keeps gl1's term */

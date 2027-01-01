@@ -938,6 +938,7 @@ REFMETAL_AIRS_ := \
 	src/client/refresh/metal/rm_shaders.air \
 	src/client/refresh/metal/rm_rt.air \
 	src/client/refresh/metal/rm_gbuf.air \
+	src/client/refresh/metal/rm_marks.air \
 	src/client/refresh/metal/rm_rtshadow.air \
 	src/client/refresh/metal/rm_rtshadow_temporal.air \
 	src/client/refresh/metal/rm_rtshadow_lo.air \
@@ -1151,6 +1152,7 @@ CLIENT_OBJS_ := \
 	src/client/cl_particles.o \
 	src/client/cl_prediction.o \
 	src/client/cl_screen.o \
+	src/client/cl_marks.o \
 	src/client/cl_tempentities.o \
 	src/client/cl_upscale.o \
 	src/client/cl_upscale_cmd.o \
@@ -1249,6 +1251,8 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_light.o \
 	src/client/refresh/metal/rm_lightmap.o \
 	src/client/refresh/metal/rm_main.o \
+	src/client/refresh/metal/rm_marks.o \
+	src/client/refresh/metal/rm_marksscene.o \
 	src/client/refresh/metal/rm_metalfx.o \
 	src/client/refresh/metal/rm_fxscene.o \
 	src/client/refresh/metal/rm_md5.o \
@@ -1284,6 +1288,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rmb_device.o \
 	src/client/refresh/metal/rmb_encode.o \
 	src/client/refresh/metal/rmb_gbuf.o \
+	src/client/refresh/metal/rmb_marks.o \
 	src/client/refresh/metal/rmb_metalfx.o \
 	src/client/refresh/metal/rmb_resource.o \
 	src/client/refresh/metal/rmb_rt.o \
@@ -1707,6 +1712,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/cl_entities.o \
 	$(TESTDIR)/src/client/cl_image.o \
 	$(TESTDIR)/src/client/cl_input.o \
+	$(TESTDIR)/src/client/cl_marks.o \
 	$(TESTDIR)/src/client/cl_md5import.o \
 	$(TESTDIR)/src/client/cl_network.o \
 	$(TESTDIR)/src/client/cl_parse.o \
@@ -1731,6 +1737,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/refresh/files/imgscale.o \
 	$(TESTDIR)/src/client/refresh/files/md5.o \
 	$(TESTDIR)/src/client/refresh/metal/common/mtl_matrix.o \
+	$(TESTDIR)/src/client/refresh/metal/rm_marks.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5cache.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5pure.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_pure.o \

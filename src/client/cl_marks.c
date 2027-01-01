@@ -1,0 +1,198 @@
+/*
+ * Copyright (C) 2026 Portmanbeau Quake II contributors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or (at
+ * your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ *
+ * See the GNU General Public License for more details.
+ *
+ * =======================================================================
+ *
+ * The client's side of the shot marks (TASK427): header/marks.h says
+ * what each function does.
+ *
+ * =======================================================================
+ */
+
+#include <math.h>
+#include <stdio.h>
+
+#include "header/marks.h"
+
+/* the faces that take no mark: the sky, water, glass and what is never drawn */
+#define MARK_NO_FLAGS (SURF_SKY | SURF_WARP | SURF_TRANS33 | SURF_TRANS66 | SURF_NODRAW)
+#define MARK_FACING 0.05f       /* the face is turned to where the shot came from by at least this */
+#define MARK_BLAST_FAR 0.6f     /* a blast's mark at the end of its reach is this much smaller */
+
+static int
+mark_finite(const vec3_t v)
+{
+	return isfinite(v[0]) && isfinite(v[1]) && isfinite(v[2]);
+}
+
+/* 1 when the line that ended as tr found a face of the map that takes a mark */
+static int
+mark_face(const trace_t *tr)
+{
+	return !tr->startsolid && !tr->allsolid && (tr->fraction < 1.0f) && tr->surface &&
+		!(tr->surface->flags & MARK_NO_FLAGS) && mark_finite(tr->endpos) && mark_finite(tr->plane.normal);
+}
+
+int
+CL_MarkShotAt(cl_marktrace_t trace, const vec3_t pos, const vec3_t back, cl_markhit_t *hit)
+{
+	vec3_t dir, start, end;
+	trace_t tr;
+	float len;
+
+	if (!trace || !hit || !mark_finite(pos) || !mark_finite(back))
+	{
+		return 0;
+	}
+
+	len = sqrtf(DotProduct(back, back));
+
+	if (!(len > 0.0f) || !isfinite(len))
+	{
+		return 0;
+	}
+
+	VectorScale(back, 1.0f / len, dir);
+	VectorMA(pos, CL_MARK_AHEAD, dir, start);
+	VectorMA(pos, -CL_MARK_BEHIND, dir, end);
+	tr = trace(start, end);
+
+	if (!mark_face(&tr) || !(DotProduct(tr.plane.normal, dir) >= MARK_FACING))
+	{
+		return 0;
+	}
+
+	VectorCopy(tr.endpos, hit->at);
+	VectorCopy(tr.plane.normal, hit->normal);
+	hit->scale = 1.0f;
+	return 1;
+}
+
+int
+CL_MarkBlastAt(cl_marktrace_t trace, const vec3_t pos, cl_markhit_t hits[CL_MARK_BLAST_HITS])
+{
+	int i, n = 0;
+
+	if (!trace || !hits || !mark_finite(pos))
+	{
+		return 0;
+	}
+
+	for (i = 0; i < CL_MARK_BLAST_HITS; i++)
+	{
+		vec3_t end;
+		trace_t tr;
+
+		VectorCopy(pos, end);
+		end[i / 2] += (i & 1) ? CL_MARK_BLAST : -CL_MARK_BLAST;
+		tr = trace(pos, end);
+
+		if (!mark_face(&tr))
+		{
+			continue;
+		}
+
+		/* the face looks at the blast */
+		if (!((i & 1) ? (tr.plane.normal[i / 2] < 0.0f) : (tr.plane.normal[i / 2] > 0.0f)))
+		{
+			continue;
+		}
+
+		VectorCopy(tr.endpos, hits[n].at);
+		VectorCopy(tr.plane.normal, hits[n].normal);
+		hits[n].scale = 1.0f - MARK_BLAST_FAR * tr.fraction;
+		n++;
+	}
+
+	return n;
+}
+
+int
+CL_MarkText(char *buf, size_t len, int kind, const cl_markhit_t *hit)
+{
+	int n;
+
+	if (!buf || !len || !hit)
+	{
+		return 0;
+	}
+
+	/* nine digits give a float back to the bit */
+	n = snprintf(buf, len, "r_mark %d %.9g %.9g %.9g %.9g %.9g %.9g %.9g\n", kind, (double)hit->at[0],
+			(double)hit->at[1], (double)hit->at[2], (double)hit->normal[0], (double)hit->normal[1],
+			(double)hit->normal[2], (double)hit->scale);
+
+	if ((n <= 1) || ((size_t)n >= len))
+	{
+		buf[0] = '\0';
+		return 0;
+	}
+
+	buf[--n] = '\0';   /* the line's end is not part of it */
+	return n;
+}
+
+/* the map alone: its first model's tree, so no door, lift or monster is in the way or takes a mark */
+static trace_t
+CL_MarkTrace(const vec3_t start, const vec3_t end)
+{
+	return CM_BoxTrace(start, end, vec3_origin, vec3_origin, 0, MASK_SOLID);
+}
+
+static void
+CL_MarkSend(int kind, const cl_markhit_t *hit)
+{
+	char text[256];
+
+	if (CL_MarkText(text, sizeof(text), kind, hit))
+	{
+		Cmd_ExecuteString(text);
+	}
+}
+
+void
+CL_MarkShot(int kind, const vec3_t pos, const vec3_t back)
+{
+	cl_markhit_t hit;
+
+	/* the renderer's command: without it there is nobody to hand a mark to */
+	if (!Cmd_Exists("r_mark"))
+	{
+		return;
+	}
+
+	if (CL_MarkShotAt(CL_MarkTrace, pos, back, &hit))
+	{
+		CL_MarkSend(kind, &hit);
+	}
+}
+
+void
+CL_MarkBlast(int kind, const vec3_t pos)
+{
+	cl_markhit_t hits[CL_MARK_BLAST_HITS];
+	int i, n;
+
+	if (!Cmd_Exists("r_mark"))
+	{
+		return;
+	}
+
+	n = CL_MarkBlastAt(CL_MarkTrace, pos, hits);
+
+	for (i = 0; i < n; i++)
+	{
+		CL_MarkSend(kind, &hits[i]);
+	}
+}

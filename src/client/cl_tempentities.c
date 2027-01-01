@@ -25,6 +25,7 @@
  */
 
 #include "header/client.h"
+#include "header/marks.h"
 #include "sound/header/local.h"
 
 typedef enum
@@ -726,6 +727,7 @@ CL_ParseTEnt(void)
 			if (type == TE_GUNSHOT)
 			{
 				CL_ParticleEffect(pos, dir, 0, 40);
+				CL_MarkShot(CL_MARK_BULLET, pos, dir);
 			}
 			else
 			{
@@ -802,6 +804,7 @@ CL_ParseTEnt(void)
 			MSG_ReadDir(&net_message, dir);
 			CL_ParticleEffect(pos, dir, 0, 20);
 			CL_SmokeAndFlash(pos);
+			CL_MarkShot(CL_MARK_SHELL, pos, dir);
 			break;
 
 		case TE_SPLASH: /* bullet hitting water */
@@ -856,6 +859,7 @@ CL_ParseTEnt(void)
 			MSG_ReadPos(&net_message, pos);
 			MSG_ReadDir(&net_message, dir);
 			CL_BlasterParticles(pos, dir);
+			CL_MarkShot(CL_MARK_BLASTER, pos, dir);
 
 			ex = CL_AllocExplosion();
 			VectorCopy(pos, ex->ent.origin);
@@ -895,12 +899,15 @@ CL_ParseTEnt(void)
 			MSG_ReadPos(&net_message, pos2);
 			CL_RailTrail(pos, pos2);
 			S_StartSound(pos2, 0, 0, cl_sfx_railg, 1, ATTN_NORM, 0);
+			VectorSubtract(pos, pos2, dir);   /* back to the gun */
+			CL_MarkShot(CL_MARK_RAIL, pos2, dir);
 			break;
 
 		case TE_EXPLOSION2:
 		case TE_GRENADE_EXPLOSION:
 		case TE_GRENADE_EXPLOSION_WATER:
 			MSG_ReadPos(&net_message, pos);
+			CL_MarkBlast(CL_MARK_GRENADE, pos);
 			ex = CL_AllocExplosion();
 			VectorCopy(pos, ex->ent.origin);
 			ex->type = ex_poly;
@@ -934,6 +941,12 @@ CL_ParseTEnt(void)
 		case TE_ROCKET_EXPLOSION_WATER:
 		case TE_PLASMA_EXPLOSION:
 			MSG_ReadPos(&net_message, pos);
+
+			if (type != TE_PLASMA_EXPLOSION)
+			{
+				CL_MarkBlast(CL_MARK_ROCKET, pos);
+			}
+
 			ex = CL_AllocExplosion();
 			VectorCopy(pos, ex->ent.origin);
 			ex->type = ex_poly;
@@ -1063,6 +1076,8 @@ CL_ParseTEnt(void)
 		case TE_FLECHETTE:
 			MSG_ReadPos(&net_message, pos);
 			MSG_ReadDir(&net_message, dir);
+
+			CL_MarkShot(CL_MARK_BLASTER, pos, dir);
 
 			if (type == TE_BLASTER2)
 			{
