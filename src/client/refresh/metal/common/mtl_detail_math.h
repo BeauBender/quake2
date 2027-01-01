@@ -93,6 +93,33 @@ mtl_detail_panel(int u, int v, int nx, int ny, int nz, int dist)
 	return mtl_detail_hash(h ^ (unsigned)dist);
 }
 
+/*
+ * A direction n in the world, back in the space of the model that the draw
+ * turned: one axis of it, by that axis's column c of the turn. The turn is a
+ * rotation alone, so its columns are the axes as they stand in the world.
+ */
+static inline float
+mtl_detail_back(float cx, float cy, float cz, float nx, float ny, float nz)
+{
+	return cx * nx + cy * ny + cz * nz;
+}
+
+/*
+ * The panel of a face with the direction x, y, z that stands dist along it,
+ * both in the model's own space, so that a door keeps its panels as it
+ * turns. Only along an axis is the distance sure to be the same whole number
+ * all over the face, and only there does it count.
+ */
+static inline unsigned
+mtl_detail_face(int u, int v, float x, float y, float z, float dist)
+{
+	const float ax = (x < 0.0f) ? -x : x, ay = (y < 0.0f) ? -y : y, az = (z < 0.0f) ? -z : z;
+	const int straight = (ax > 0.9999f) || (ay > 0.9999f) || (az > 0.9999f);
+
+	return mtl_detail_panel(u, v, (int)MTL_FLOOR(x * 8.0f + 0.5f), (int)MTL_FLOOR(y * 8.0f + 0.5f),
+			(int)MTL_FLOOR(z * 8.0f + 0.5f), straight ? (int)MTL_FLOOR(dist + 0.5f) : 0);
+}
+
 /* the i-th number of a panel, 0 to 1 */
 static inline float
 mtl_detail_rand(unsigned panel, unsigned i)

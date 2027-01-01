@@ -56,7 +56,8 @@ without detail (run with the device's answer forced to no).
 
 A panel is one repeat of the wall's picture, and its edges are its seams. Its
 number is a hash of which repeat it is, the face's direction and, on a wall along
-an axis, where that stands. From it come:
+an axis, where that stands. Direction and place are those in the model's own
+space, so a door that turns keeps its panels. From the number come:
 
 - which part of the plain picture it shows, and whether mirrored;
 - its share of rust, from nearly clean to mostly rust;

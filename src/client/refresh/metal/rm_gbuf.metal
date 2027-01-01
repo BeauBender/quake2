@@ -550,11 +550,12 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	 */
 	const float2 size = float2(dt.size_u, dt.size_v), cell = float2(in.uv.x, in.uv.y + 0.3f / size.y), which = floor(cell);
 	const float2 at = (cell - which) * size;
-	const float3 wall = normalize(in.normal), flat = abs(wall);
-	const bool straight = max(flat.x, max(flat.y, flat.z)) > 0.9999f;   /* only then is the distance sure to be the same whole number everywhere */
-	const int3 dir = int3(floor(wall * 8.0f + 0.5f));
-	const uint panel = mtl_detail_panel(int(which.x), int(which.y), dir.x, dir.y, dir.z,
-			straight ? int(floor(dot(p + pl.eye.xyz, n) + 0.5f)) : 0);
+	/* the face's direction in the world, which the trace has too, and in the model's own space, which a turning door keeps */
+	const float3 wn = normalize(in.normal);
+	const float3 wall = float3(mtl_detail_back(m.nrm[0].x, m.nrm[0].y, m.nrm[0].z, wn.x, wn.y, wn.z),
+			mtl_detail_back(m.nrm[1].x, m.nrm[1].y, m.nrm[1].z, wn.x, wn.y, wn.z),
+			mtl_detail_back(m.nrm[2].x, m.nrm[2].y, m.nrm[2].z, wn.x, wn.y, wn.z));
+	const uint panel = mtl_detail_face(int(which.x), int(which.y), wall.x, wall.y, wall.z, dot(p + pl.eye.xyz, n));
 	const float2 flip = float2((mtl_detail_rand(panel, 0) < 0.5f) ? -1.0f : 1.0f, 1.0f);
 	const float2 move = float2(mtl_detail_rand(panel, 1), mtl_detail_rand(panel, 2));
 	const float2 uvx = dfdx(in.uv), uvy = dfdy(in.uv), own = in.uv * flip + move;
@@ -617,7 +618,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 
 	if (dt.pack)
 	{
-		const float3 wn = normalize(in.normal), wb = (m.nrm * float4(bent, 0.0f)).xyz;
+		const float3 wb = (m.nrm * float4(bent, 0.0f)).xyz;
 		const float3 a = normalize(cross((abs(wn.z) < 0.9f) ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f), wn));
 		const float up = max(dot(wb, wn), 0.1f);
 

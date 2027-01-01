@@ -23,6 +23,8 @@
 #include "../../src/client/refresh/metal/common/mtl_shader_math.h"
 #include "../../src/client/refresh/metal/header/rm_detail.h"
 
+void rm_entity_matrix(float *out, const float *world, const float *origin, const float *a);   /* rm_pure.c, as header/rmb.h has it */
+
 #define N MTL_DETAIL_SIZE
 
 static unsigned char pic[N * N * 4], again[N * N * 4];
@@ -293,6 +295,62 @@ TEST(rm_detail_panels_are_each_their_own)
 	/* spread over the range, and no kin to the next: two such numbers are a third apart */
 	T_CHECK(fabs(sum / 1600 - 0.5) < 0.04);
 	T_CHECK(fabs(differ / 1600 - 1.0 / 3.0) < 0.04);
+}
+
+/* the panel as rm_gb_detail_px asks for it: the face's direction f turned by the door's angles, as the vertices hand it on */
+static unsigned
+t_panel_on(const float *angles, const float *f, float dist)
+{
+	static const float none[3] = { 0, 0, 0 };
+	float id[16], m[16], w[3];
+	int i;
+
+	memset(id, 0, sizeof(id));
+	id[0] = id[5] = id[10] = id[15] = 1;
+	rm_entity_matrix(m, id, none, angles);
+
+	for (i = 0; i < 3; i++)
+	{
+		w[i] = m[i] * f[0] + m[4 + i] * f[1] + m[8 + i] * f[2];
+	}
+
+	return mtl_detail_face(3, 1, mtl_detail_back(m[0], m[1], m[2], w[0], w[1], w[2]),
+			mtl_detail_back(m[4], m[5], m[6], w[0], w[1], w[2]), mtl_detail_back(m[8], m[9], m[10], w[0], w[1], w[2]), dist);
+}
+
+TEST(rm_detail_a_door_keeps_its_panels_as_it_turns)
+{
+	static const float faces[][3] = {
+		{ 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 }, { 0.6f, 0.8f, 0 }, { 0.48f, -0.6f, 0.64f },
+	};
+	static const float turns[] = { 0, 1, 45, 90 };
+	static const float none[3] = { 0, 0, 0 };
+	int i, axis, t;
+
+	for (i = 0; i < (int)(sizeof(faces) / sizeof(faces[0])); i++)
+	{
+		const unsigned still = t_panel_on(none, faces[i], 512);
+
+		/* unturned it is the number the approved picture has */
+		T_CHECK(still == mtl_detail_panel(3, 1, (int)floorf(faces[i][0] * 8 + 0.5f), (int)floorf(faces[i][1] * 8 + 0.5f),
+				(int)floorf(faces[i][2] * 8 + 0.5f), (i < 6) ? 512 : 0));
+
+		for (axis = 0; axis < 3; axis++)
+		{
+			for (t = 0; t < 4; t++)
+			{
+				float a[3] = { 0, 0, 0 };
+
+				a[axis] = turns[t];
+				T_CHECK(t_panel_on(a, faces[i], 512) == still);
+				a[axis] = -turns[t];
+				T_CHECK(t_panel_on(a, faces[i], 512) == still);
+			}
+		}
+
+		/* and it is still told from the one behind it and from its neighbour */
+		T_CHECK(t_panel_on(turns + 1, faces[i], 512) != t_panel_on(turns + 1, faces[i ^ 1], 512));
+	}
 }
 
 TEST(rm_detail_light_ratio_is_one_on_a_flat_place_and_held)
