@@ -201,6 +201,20 @@ rmb_fmt_pipe(id<MTLRenderPipelineState> ps)
 	return nil;
 }
 
+id<MTLRenderPipelineState>
+rmb_pipe_samples(id<MTLRenderPipelineState> ps, int samples, NSError **e)
+{
+	MTLRenderPipelineDescriptor *d = ps ? [[fmt_descs objectForKey:ps] copy] : nil;
+
+	if (!d)
+	{
+		return nil;
+	}
+
+	d.rasterSampleCount = (NSUInteger)samples;
+	return [rmb_device newRenderPipelineStateWithDescriptor:d error:e];
+}
+
 int
 rmb_fmt_bind(id<MTLRenderCommandEncoder> enc, id<MTLRenderPipelineState> ps)
 {
@@ -688,6 +702,7 @@ rmb_resources_close(void)
 			RMB_SET_STATE(pipes3d[i], nil);
 		}
 
+		rmb_msaa_close();
 		RMB_SET_STATE(alpha_pipe, nil);
 		RMB_SET_STATE(present_pipe, nil);
 		for (i = 0; i < RMB_RETRO_PIPES; i++)
@@ -829,7 +844,14 @@ rmb_texture_upload(int tid, const unsigned char *rgba, int w, int h, int mipmapp
 		/* gl1 semantics: draws of this frame before the write saw the old contents */
 		if (textures[tid] && (tex_serial[tid] == rmb_frame_serial))
 		{
-			rmb_encode_split();
+			if (rmb_msaa_pass())
+			{
+				rmb_texture_free(tid);   /* a split would lose the samples: those draws keep the old texture (TASK360) */
+			}
+			else
+			{
+				rmb_encode_split();
+			}
 		}
 
 		if (mipmapped)
@@ -981,6 +1003,56 @@ rmb_texture_array(int slices)
 	return tid;
 }
 
+/* the upload command buffer's blit encoder, opened when it is not */
+static id<MTLBlitCommandEncoder>
+rmb_upload_encoder(void)
+{
+	if (!upload_cmd)
+	{
+		upload_cmd = [rmb_queue commandBuffer];
+	}
+
+	if (upload_cmd && !upload_blit)
+	{
+		upload_blit = [upload_cmd blitCommandEncoder];
+	}
+
+	return upload_blit;
+}
+
+/*
+ * TASK360: the texture of tid made anew with what it holds, for a region
+ * written in the middle of a multisampled pass, whose samples a split would
+ * lose: the draws before the write keep the old one. nil, tid as it was,
+ * when it cannot be.
+ */
+static id<MTLTexture>
+rmb_texture_again(int tid)
+{
+	id<MTLTexture> old = textures[tid], t;
+	id<MTLBlitCommandEncoder> blit = rmb_upload_encoder();
+	MTLTextureDescriptor *d = [MTLTextureDescriptor new];
+
+	d.textureType = old.textureType;
+	d.pixelFormat = old.pixelFormat;
+	d.width = old.width;
+	d.height = old.height;
+	d.arrayLength = old.arrayLength;
+	d.mipmapLevelCount = old.mipmapLevelCount;
+	d.storageMode = old.storageMode;
+	d.usage = old.usage;
+	t = blit ? [rmb_device newTextureWithDescriptor:d] : nil;
+
+	if (t)
+	{
+		[blit copyFromTexture:old toTexture:t];
+		textures[tid] = t;
+		tex_serial[tid] = 0;
+	}
+
+	return t;
+}
+
 int
 rmb_texture_region(int tid, int slice, int x, int y, int w, int h, const unsigned char *rgba, long stride)
 {
@@ -1011,7 +1083,15 @@ rmb_texture_region(int tid, int slice, int x, int y, int w, int h, const unsigne
 		/* gl1 semantics: draws of this frame before the write saw the old contents */
 		if (tex_serial[tid] == rmb_frame_serial)
 		{
-			rmb_encode_split();
+			if (!rmb_msaa_pass())
+			{
+				rmb_encode_split();
+			}
+			else if (!(t = rmb_texture_again(tid)))
+			{
+				rmb_counts.upload_skips++;
+				return 0;
+			}
 		}
 
 		at = mtl_ring_alloc(&staging_ring, bytes);
@@ -1021,17 +1101,7 @@ rmb_texture_region(int tid, int slice, int x, int y, int w, int h, const unsigne
 			at = mtl_ring_alloc(&staging_ring, bytes);
 		}
 
-		if (!upload_cmd)
-		{
-			upload_cmd = [rmb_queue commandBuffer];
-		}
-
-		if (upload_cmd && !upload_blit)
-		{
-			upload_blit = [upload_cmd blitCommandEncoder];
-		}
-
-		if ((at < 0) || !upload_blit)
+		if (!rmb_upload_encoder() || (at < 0))
 		{
 			/* the region keeps what it held; the texture and its id stay */
 			rmb_counts.upload_skips++;
@@ -1295,7 +1365,7 @@ rmb_sampler(int i)
 id<MTLRenderPipelineState>
 rmb_pipe3d(int i)
 {
-	return (i >= 0 && i < RM_PIPE_3D_COUNT) ? pipes3d[i] : nil;
+	return (i >= 0 && i < RM_PIPE_3D_COUNT) ? (rmb_msaa_pass() ? rmb_msaa_pipe(i) : pipes3d[i]) : nil;
 }
 
 id<MTLDepthStencilState>

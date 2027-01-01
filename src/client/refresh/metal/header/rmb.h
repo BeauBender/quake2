@@ -1859,6 +1859,22 @@ void rmb_2d_bright_set(float scale);
  */
 int rmb_pass_3d(int stencil);
 
+/*
+ * Multisampling (rmb_msaa.m, TASK360). rmb_msaa_counts: the sample counts of
+ * the GPU, bit n for n. rmb_msaa_open, as the renderer starts: the 3D pass's
+ * pipelines for so many samples; 0 when one was not built, said on stderr.
+ * rmb_msaa_next: the 3D pass opened next has so many samples (0: none), and is
+ * resolved into the frame when it ends. Its targets are made there and kept
+ * until rmb_msaa_drop; one that cannot be made leaves the pass as without
+ * samples. rmb_msaa_failed: 1 after either of the two failed.
+ */
+unsigned rmb_msaa_counts(void);
+int rmb_msaa_open(int samples);
+void rmb_msaa_close(void);
+void rmb_msaa_next(int samples);
+void rmb_msaa_drop(void);
+int rmb_msaa_failed(void);
+
 /* Ends the 3D pass and opens the 2D pass: colour loaded, no depth. */
 int rmb_pass_2d(void);
 
