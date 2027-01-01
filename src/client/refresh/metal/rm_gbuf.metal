@@ -554,7 +554,7 @@ rm_gb_rivets(thread rm_gb_place &q, constant rm_detail &dt, texture2d<float> det
 			const float lit = max(dot(up, normalize(float3(-0.35f, -0.75f, 0.75f))), 0.0f);
 			const float paint = (0.5f + lit) * (0.88f + 0.12f * h.crown + 0.35f * rub * (1.0f - rust));
 
-			q.color = mix(q.color, mix(bare, float3(dt.metal), 0.5f) * pow(float3(dt.ratio) * 0.92f, float3(rust)) * (max(tone, 0.0f) * paint), head);
+			q.color = mix(q.color, mix(bare, float3(dt.metal), 0.5f) * pow(float3(dt.ratio), float3(rust)) * (max(tone, 0.0f) * paint), head);
 			q.rust = mix(q.rust, rust, head);
 			q.slope = mix(q.slope, lumps - float2(h.sx, h.sy), head);
 			/* the plate's lines and scratches cross it, fainter */
