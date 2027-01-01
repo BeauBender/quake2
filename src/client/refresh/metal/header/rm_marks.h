@@ -54,6 +54,7 @@
 #define RM_MARK_ARGS 8          /* the arguments of r_mark after its name */
 #define RM_MARK_ARGS_WAY 11     /* with the way the shot flew after them (TASK436) */
 #define RM_MARK_WEAR 0.55f      /* two dents wear each other when their middles are nearer than this times both halves */
+#define RM_MARK_WORN 0.25f      /* what a dent keeps of its form for each 1 it is worn by */
 #define RM_MARK_GRAZE 1.25f     /* a bullet's mark drawn out by this or more is a graze, with a picture of its own */
 #define RM_MARK_STRETCH 2.5f    /* the most a slanted shot's mark is drawn out */
 #define RM_MARK_COORD 65536.0f  /* no hit lies farther from the map's origin */
@@ -129,8 +130,8 @@ int rm_marks_under(const rm_marks_t *r, const rm_mark_hit_t *hit, float half);
  * wears the dents of the ring it lies on, as a new dent flattens the lip
  * and the side of an old one: each by how near the two middles are, 1
  * for the same place and nothing from RM_MARK_WEAR times both halves on.
- * A dent that is worn by w shows half its relief and its burnt edge for
- * each 1 of w (rm_marks_emit), so a burst in one place is a few fresh
+ * A dent that is worn by w shows RM_MARK_WORN of its relief and of its
+ * burnt edge for each 1 of w (rm_marks_emit), so a burst in one place is a few fresh
  * dents in worn, bare metal and its shades do not pile up. The bare
  * metal stays. Call it before the new mark is added.
  */

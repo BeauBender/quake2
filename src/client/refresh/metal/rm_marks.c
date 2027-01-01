@@ -648,7 +648,7 @@ rm_marks_emit(const rm_marks_t *r, float now, const float *eye, rm_mark_vert_t *
 			out[n].light[1] = lx * m->up[0] + ly * m->up[1] + lz * m->up[2];
 			out[n].glow = glow;
 			out[n].lighter = rm_mark_lighter(m->under);
-			out[n].dent = (m->kind <= RM_MARK_SHELL) ? powf(0.5f, m->worn) : 0.0f;
+			out[n].dent = (m->kind <= RM_MARK_SHELL) ? powf(RM_MARK_WORN, m->worn) : 0.0f;
 
 			if (eye)
 			{
@@ -835,14 +835,14 @@ mark_crater(float u, float v, unsigned seed, float r0, float rough, int corners,
 static void
 mark_dent(unsigned seed, int shell, int graze, float u, float v, float grit, float blot, float *c, float *h, float *burnt)
 {
-	const float run = mark_clamp01((u + 0.8f) / 1.2f);   /* along a graze */
-	const float x = graze ? ((u > 0.4f) ? u - 0.4f : (u < -0.8f) ? u + 0.8f : 0.0f) : u - (mark_rand(seed ^ 0x101u, 0) - 0.5f) * 0.16f;
+	const float run = mark_clamp01((u + 0.7f) / 1.05f);   /* along a graze */
+	const float x = graze ? ((u > 0.35f) ? u - 0.35f : (u < -0.7f) ? u + 0.7f : 0.0f) : u - (mark_rand(seed ^ 0x101u, 0) - 0.5f) * 0.16f;
 	const float y = graze ? v : v - (mark_rand(seed ^ 0x101u, 1) - 0.5f) * 0.16f;
 	const float d = sqrtf(x * x + y * y), dx = (d > 0.0f) ? x / d : 1.0f, dy = (d > 0.0f) ? y / d : 0.0f;
 	const float rim = mark_noise(dx * 1.7f + 9.0f, dy * 1.7f + 9.0f, seed ^ 0x202u);
 	const float high = mark_clamp01(mark_noise(dx * 2.3f + 4.0f, dy * 2.3f + 4.0f, seed ^ 0x303u) * 2.4f - 0.5f);
 	const float ray = mark_clamp01(mark_noise(dx * 6.0f + 16.0f, dy * 6.0f + 16.0f, seed) * 3.0f - 1.6f);
-	const float r = graze ? (0.05f + 0.2f * run) * (0.85f + 0.3f * mark_noise(u * 3.0f + 7.0f, 1.5f, seed ^ 0x202u)) :
+	const float r = graze ? (0.08f + 0.2f * run) * (0.85f + 0.3f * mark_noise(u * 3.0f + 7.0f, 1.5f, seed ^ 0x202u)) :
 		(shell ? 0.36f : 0.4f) * (0.78f + 0.44f * rim);
 	const float deep = (shell ? 0.3f : 0.34f) * (graze ? 0.25f + 0.75f * run * run : 1.0f);
 	const float lip = graze ? 0.3f + 1.1f * mark_clamp01(dx) : high, ahead = graze ? mark_clamp01(dx * 1.5f) : 1.0f;
@@ -850,12 +850,12 @@ mark_dent(unsigned seed, int shell, int graze, float u, float v, float grit, flo
 	const float g = 255.0f * (0.34f + 0.08f * grit);
 
 	c[0] = c[1] = c[2] = 100.0f;   /* what no layer covers is grey too, so that a coarser level has no dark border */
-	mark_over(c, 106.0f, 106.0f, 108.0f, 0.55f * out * ray * ahead);
-	mark_over(c, 100.0f, 98.0f, 95.0f, 0.8f * out * mark_clamp01((blot - 0.5f) * 5.0f) * mark_clamp01((2.1f - q) * 3.0f));
-	mark_over(c, g, g, g + 2.0f, 0.97f * mark_clamp01((1.3f - q) / 0.3f));
-	*h = (q < 1.0f) ? deep * (1.0f - q * q) * (0.9f + 0.2f * grit) :
-		(q < 1.5f) ? -0.1f * lip * (q - 1.0f) * (1.5f - q) * 16.0f : 0.0f;
-	*burnt = mark_clamp01(1.0f - fabsf(q - 1.1f) / 0.16f) * (0.4f + 0.6f * (1.0f - high)) * (graze ? 0.3f + 0.7f * run : 1.0f);
+	/* the splash in rays; the paint gone as far as it flaked, farther on some sides; the bowl and the lip's inside */
+	mark_over(c, 106.0f, 106.0f, 108.0f, 0.75f * out * ray * ahead);
+	mark_over(c, g, g, g + 2.0f, 0.97f * mark_clamp01((1.15f + 0.9f * blot * ahead - q) / 0.2f));
+	*h = (q < 1.0f) ? deep * (1.0f - q * q) * (0.96f + 0.08f * grit) :
+		(q < 1.6f) ? -0.13f * lip * (q - 1.0f) * (1.6f - q) / 0.09f : 0.0f;
+	*burnt = mark_clamp01(1.0f - fabsf(q - 1.05f) / 0.13f) * (0.4f + 0.6f * (1.0f - high)) * (graze ? 0.3f + 0.7f * run : 1.0f);
 }
 
 /* one texel of a tile at u, v (-1 to 1): its colour and alpha in c, its depth (0 to 1; a dent's lip is below 0) and
