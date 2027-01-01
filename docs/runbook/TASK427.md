@@ -15,12 +15,17 @@ under them. `r_marks` is `0` by default. No look and no graphics preset turns it
    `CL_MarkShot` or `CL_MarkBlast` (`src/client/cl_marks.c`) for `TE_GUNSHOT` (bullet), `TE_SHOTGUN` (pellet), `TE_BLASTER`,
    `TE_BLASTER2` and `TE_FLECHETTE` (bolt), `TE_RAILTRAIL` (at its end), `TE_ROCKET_EXPLOSION`, its water form and the three
    `TE_EXPLOSION1` forms (rocket), `TE_GRENADE_EXPLOSION`, its water form and `TE_EXPLOSION2` (grenade). Nothing is added to
-   the network protocol, so a demo and a network game give marks too.
+   the network protocol, so a demo and a network game give marks too. A grenade that bursts in the air leaves the rocket's
+   mark, because the server sends the same message for both (`Grenade_Explode`, `src/game/g_weapon.c`).
+   `cl_marks_each_temp_entity_its_kind` sends each of these through `CL_ParseTEnt` at a floor, a ceiling and a wall, and
+   `cl_marks_no_other_temp_entity` every other one that the client knows, which leave none.
 2. The client traces a line through the collision model of the map alone (`CM_BoxTrace` with head node 0). For a shot it goes
    from 4 units in front of the hit to 8 behind it. An explosion carries no direction, so the client traces 44 units along
    each of the six axis directions and makes a mark, smaller with the distance, on each face found. A door, a lift and
-   every other moving part is a model of its own and is not in that tree, and neither is a monster: a hit on one finds no
-   face and makes no mark. A face of sky, water or glass, and one that is never drawn, is refused by its flags.
+   every other moving part is a model of its own and is not in that tree, so it takes no mark. The line is traced through
+   the solid brush models of the last frame too, and where it meets one first there is no mark: what is behind a closed
+   door or under a lift stays clean, for a shot as for a blast (`cl_marks_a_door_keeps_what_is_behind_it`). A monster is not
+   looked for: a hit on one leaves no mark by itself (`TE_BLOOD`), but a blast beside one marks the wall behind it. A face of sky, water or glass, and one that is never drawn, is refused by its flags.
 3. The client runs the console command `r_mark <kind> <x> <y> <z> <nx> <ny> <nz> <size>` (`Cmd_ExecuteString`), only when a
    command of that name exists.
 4. `ref_metal` registers `r_mark` with `ri.Cmd_AddCommand`, a function of `refimport_t` that every renderer has always had and
@@ -40,7 +45,7 @@ that place.
 
 - `rm_marks.c` (pure C, `tests/unit/test_rm_marks.c`): the command's arguments; which face takes a mark (it faces as the hit
   within about 11 degrees and lies within 1.5 units of it); the mark, a square turned by an angle that follows from the
-  place, cut to that convex face with Sutherland and Hodgman's method; the ring of 512 marks; the fade; a frame's vertices;
+  place, cut to that convex face with Sutherland and Hodgman's method; the ring of 512 entries; the fade; a frame's vertices;
   the picture and its relief.
 - `rm_marksscene.c`: `r_marks`, `r_mark`, the walk through the map's tree to the faces near the hit (as `R_MarkLights` walks
   it, from the world's first node, so a door's faces are never reached), and the draw.
@@ -58,17 +63,29 @@ albedo. Both looks get the marks from this one pass.
 and checks every vertex). A face round a corner faces another way and takes nothing. The triangles lie 0.1 units in
 front of the face, with a depth bias towards the eye.
 
-**A face that is not convex.** No check of a map file asks for a convex face, and a cut of one can make three points of two. The
-cut stops before its buffer's end and the face takes no mark (`rm_marks_clip_of_a_zigzag_stays_in_its_buffers`, all four sides,
-faces of 46 to 64 corners).
+**A face that is not convex.** No check of a map file asks for a convex face, and the triangles of one with a dent would cover
+what is not of the face. A face with a dent deeper than a quarter of a unit takes no mark
+(`rm_marks_clip_refuses_a_dent`, `rm_marks_clip_of_a_zigzag_stays_in_its_buffers`); a corner that the map's compiler put a tenth
+of a unit off a straight side is no dent. A star whose sides cross each other has no dent. A cut of one can make more points
+than the buffer holds; then the cut stops before its end and the face takes no mark
+(`rm_marks_clip_of_a_star_stays_in_its_buffers`). A star with few corners is not told from a face.
 
-**Count and fading.** The ring holds 512 marks of at most 16 triangles each. A mark stays 120 seconds and fades in the
-last 15. When the ring is nearly full the oldest 96 fade by their rank, so the mark the next shot replaces already shows
-nothing. A new level, a loaded game (it loads the level again), a renderer restart and a demo that starts over empty the
+**Many small faces.** The ring has 512 entries of at most 16 triangles each. A mark takes as many entries as its triangles need, up
+to 16 (256 triangles). `rm_marks_blast_over_small_faces_is_whole` adds up the areas of a rocket's and a grenade's mark over
+floors of squares of 16 and 32 units and of bricks of 64 and 80 units with a corner of two neighbours in the middle of each
+long side, at 81 places and 18 turns each: always the whole square. The most that needed was eight entries, on the squares of
+16 units. On faces so small that 256 triangles are not enough, whole faces are still left out.
+
+**Count and fading.** A mark stays 120 seconds and fades in the last 15. When the ring is nearly full the oldest 96 entries fade by
+their rank, and the oldest 16 show nothing: that is the most one hit can replace, so what the next shot takes away already shows
+nothing. A full ring thus shows 496 entries. A mark of several entries has the rank of its first: it fades as one, and it
+leaves the ring as one (`rm_marks_a_mark_of_several_entries_is_one`). Where every blast takes five entries the ring holds
+102 blasts. A new level, a loaded game (it loads the level again), a renderer restart and a demo that starts over empty the
 ring: a loaded game starts without marks, and `doc/040_cvarlist.md` says so.
 
-**Off.** With `r_marks 0` the command does nothing, no picture and no pipeline is made, and the draw is not issued. The
-forward view of *Stock* and *Retro* never reaches the draw. *Stock* with a ray-traced effect switched on by hand takes
+**Off.** With `r_marks 0` the command does nothing, no picture and no pipeline is made, and the draw is not issued. The first view
+with it at 0 forgets the marks that were there
+(`rm_marks_scene_a_new_map_and_the_setting_off_empty_it`). The forward view of *Stock* and *Retro* never reaches the draw. *Stock* with a ray-traced effect switched on by hand takes
 the G-buffer path and draws marks when `r_marks` is 1.
 
 ## The look of a mark
@@ -120,9 +137,11 @@ each tile differs from every other, and that a bullet's dark middle is the small
 
 ## Memory
 
-The ring is 512 marks of 1008 bytes (516 KB), a frame's vertex array 1.2 MB and the picture's bytes 2 MB, all static
-in the renderer and untouched while the setting is off. With `r_marks 1` the picture is one 512 by 1024 RGBA8 texture
-with mipmaps (2.8 MB), and a frame with marks takes 48 bytes a vertex from the frame ring.
+The ring is 512 entries of 1012 bytes (518 KB), the mark being cut 16 of them (16 KB), a frame's vertex array 1.2 MB and the
+picture's bytes 2 MB, all static in the renderer and untouched while the setting is off. With `r_marks 1` the picture is one
+512 by 1024 RGBA8 texture with mipmaps (2.8 MB), and a frame with marks takes 48 bytes a vertex from the frame ring. The
+picture is drawn while a map loads, or at the first hit when `r_marks` is set to 1 in the level
+(`rm_marks_scene_makes_the_picture_with_the_map`). The pipelines are still made at the first draw.
 
 ## What is measured
 
@@ -150,7 +169,8 @@ In both looks the marks are as light or dark as the wall they are on.
 ## What is left
 
 - #1805: the cost at 5120x2880 and the owner's look.
-- Not looked at: a grenade's and the railgun's mark, a mark right at an edge (the unit tests hold that none hangs over it), and the
+- Not looked at in a picture: a grenade's and the railgun's mark, a mark on a floor or a ceiling (the unit tests hold that
+  each has its kind, its place and its whole area there), a blast over many small faces, a mark right at an edge (the unit tests hold that none hangs over it), and the
   blaster's glow in its first second.
 - A mark is not drawn on doors, lifts or other moving parts (decided in the card).
 - No dent with TASK423's surface depth; only the albedo is written.

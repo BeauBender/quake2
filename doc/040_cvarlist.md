@@ -1270,8 +1270,11 @@ every other line of the console is.
   a demo, and nothing of it is sent or saved: a loaded game and a level
   entered again start without marks. A mark is cut to the face it is on.
   The sky, water, glass, doors, lifts and other moving parts, monsters and
-  the weapon in the hand take none. At most 512 are kept; a mark fades
-  after two minutes, and the oldest fade first when there are more. The
+  the weapon in the hand take none, and a closed door keeps a mark off
+  the wall behind it. There is room for 512, where a blast over many small
+  faces takes the room of several; a mark fades after two minutes, and the
+  oldest fade first when the room runs out. Setting it to `0` removes the
+  marks that are there. The
   pictures of the marks are drawn by the program itself (no file is read
   for them). Saved with the configuration; applies from the next shot.
 

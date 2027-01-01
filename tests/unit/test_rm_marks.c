@@ -538,6 +538,8 @@ TEST(rm_marks_a_mark_of_several_entries_is_one)
 		}
 	}
 
+	T_EQ_INT(ring.count, 102 * 5);
+
 	for (i = 0; i < ring.count; i++)
 	{
 		if (i - i % 5 + RM_MARK_MAX - ring.count < RM_MARK_PARTS)   /* a mark of RM_MARK_PARTS entries takes its place */
