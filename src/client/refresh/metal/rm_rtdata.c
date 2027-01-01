@@ -36,9 +36,10 @@
  *   texture's texels, so it is the mean of the faces' means as uploaded
  *   (image_t.mean, TASK56).
  *
- * None of it runs while r_rt_stats is 0 and the presentation is not
+ * None of it runs while r_rt_stats is 0 and the presentation is neither
  * RT-primary (TASK188, whose direct light reads the lights through
- * RM_RTD_Lights and RM_RTD_Emitters): the stock path is untouched.
+ * RM_RTD_Lights and RM_RTD_Emitters) nor Enhanced (TASK426, the light in
+ * the air): the stock path is untouched.
  *
  * =======================================================================
  */
@@ -83,7 +84,8 @@ RM_RTD_BrushLoaded(const char *name, const byte *mod_base, const dheader_t *head
 	rtd_pending = rtd_have = 0;
 	rtd_say = stats && stats->value;
 
-	if (!rtd_say && (RM_PresentationMode() != RM_PRES_RTPRIMARY))
+	/* Enhanced too: r_rt_air (TASK426) may be turned on in the middle of a map, and the file is read only here */
+	if (!rtd_say && (RM_PresentationMode() != RM_PRES_RTPRIMARY) && (RM_PresentationMode() != RM_PRES_ENHANCED))
 	{
 		return;
 	}

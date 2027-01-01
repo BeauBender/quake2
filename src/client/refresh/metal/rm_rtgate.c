@@ -444,6 +444,11 @@ rm_rtg_stage_in_resolve(int stage, unsigned div)
 static const char *const rtg_cvars[] = {
 	/* TASK195's A/B side: an overlay of the tuning settings' values, which turns on no pass itself */
 	"r_rt_ab",
+	/* TASK426's light in the air, and its density, reach and strength, read only while it runs */
+	"r_rt_air",
+	"r_rt_air_density",
+	"r_rt_air_reach",
+	"r_rt_air_strength",
 	/* RT5's ambient occlusion pass (TASK57): its rays are what it draws */
 	"r_rt_ao",
 	/* the AO's floor, ray length, rays, trace size and noise step: read only while r_rt_ao runs */

@@ -3165,10 +3165,10 @@ if [ -n "$rrp" ]; then
 			'rm_main.c|return rm_dn_metalfx(RM_FX_Denoiser(), rm_rtfx_wanted() && !rm_rtfx_show_asked(),'; do
 			grep -qF "${p#*|}" "$1/${p%%|*}" || echo "${p%%|*} no longer has: ${p#*|}"
 		done
-		# the effect table's views: exactly the five the menu lists, and the models' row, which asks for none
+		# the effect table's views: exactly the five the menu lists, and the models' and the air's rows, which ask for none
 		vp_rows=$(grep -o 'FX(RM_[A-Za-z]*_ShowAsked)' "$1/rm_rtfx.c" | sort | tr '\n' ' ')
-		[ "$vp_rows" = "FX(RM_RTAO_ShowAsked) FX(RM_RTDir_ShowAsked) FX(RM_RTModel_ShowAsked) FX(RM_RTS_ShowAsked) FX(RM_RTSun_ShowAsked) FX(RM_RTW_ShowAsked) " ] ||
-			echo "rm_rtfx.c's effect table has the views $vp_rows, not the five rm_reader_parity_test.c copies and the models'"
+		[ "$vp_rows" = "FX(RM_RTAO_ShowAsked) FX(RM_RTAir_ShowAsked) FX(RM_RTDir_ShowAsked) FX(RM_RTModel_ShowAsked) FX(RM_RTS_ShowAsked) FX(RM_RTSun_ShowAsked) FX(RM_RTW_ShowAsked) " ] ||
+			echo "rm_rtfx.c's effect table has the views $vp_rows, not the five rm_reader_parity_test.c copies, the models' and the air's"
 		for f in RM_RTModel_ShowAsked RM_RTModel_Wanted; do
 			[ "$(awk -v f="$f" '$0 == f "(void)" { b = 1; next } b && /return/ { print; exit }' "$1/rm_rtmodelscene.c")" = '	return 0;' ] ||
 				echo "rm_rtmodelscene.c's $f no longer returns 0: the menu counts no view or effect of the models"
@@ -9236,6 +9236,7 @@ rm_marksscene.c 1
 rm_md5.c 2
 rm_misc.c 4
 rm_model.c 6
+rm_rtairscene.c 1
 rm_rtaoscene.c 3
 rm_rtdata.c 1
 rm_rtdirscene.c 10
