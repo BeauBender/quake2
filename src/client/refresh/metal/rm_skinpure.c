@@ -19,9 +19,9 @@
 #include "header/rm_md5.h"
 
 const rm_skin_row_t rm_skin_rows[] = {
-	{ "models/weapons/v_rail/skin.pcx", 0, 0, 0ull, NULL },
-	{ "models/weapons/v_rail/md5/skin.png", 256, 256, 0ull, NULL },
-	{ "models/weapons/v_rail/md5/skin_glow.png", 256, 256, 0ull, "models/weapons/v_rail/md5/skin.png" },
+	{ "models/weapons/v_rail/skin.pcx", 308, 181, 0x65effd2a3d63b19full, NULL },
+	{ "models/weapons/v_rail/md5/skin.png", 256, 256, 0xf179d9790cace20full, NULL },
+	{ "models/weapons/v_rail/md5/skin_glow.png", 256, 256, 0xceffd5341e8cb6a9ull, "models/weapons/v_rail/md5/skin.png" },
 	{ NULL, 0, 0, 0ull, NULL }
 };
 
