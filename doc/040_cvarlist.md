@@ -1883,17 +1883,26 @@ is.
   face order when it has more). The 16 a pixel sums are chosen among the
   visible lights: of the lights and the faces in range together, the 32
   strongest are traced strongest first, and the first 16 whose shadow ray
-  reaches the pixel are summed, so an occluded light takes no place. A
-  pixel with more than 32 lights in range of which fewer than 16 are seen
-  is past the bound: the weaker lights are not tried, and the sum holds
-  the visible ones among the 32 strongest (of equal strengths the one kept is by position, not by index). The choice is made before the
-  lightstyle (a switched-off light can still take a place) and is the
+  reaches the pixel are summed, so an occluded light takes no place. How
+  strong a light is counts its colour, its lightstyle and `r_modulate`,
+  so a light that is switched off takes no place and no ray. The last
+  lights fade out: a pixel sends no more rays once the lights that are
+  left, whether a wall hides them or not, add up to less than about half
+  of a limit, and a light is dimmed from the limit down to there. The
+  limit is 2 steps of 255 and a tenth of the light found so far, and at
+  most 7 steps, as the light is written on a white surface; so a pixel is
+  darker than with every ray by less than that. A pixel with more than 32
+  lights in range of which fewer than 16 are seen is past the bound,
+  unless the walk ended by that limit: the weaker lights are not tried,
+  and the sum holds the visible ones among the 32 strongest (of equal
+  strengths the one kept is by position, not by index). The choice is the
   same for the same view. Under every other presentation
   it does nothing at any value. Forced to `0` on a device without ray
   tracing. `r_rt_stats 1` prints the map's lines of lights and emissive
   faces uploaded and of its exposure fit,
   `r_rt_stats 2` a line a frame (world pixels, lights in range, shadow
-  rays, rays that reached their light, the pixels past the bound, the
+  rays, rays that reached their light, the pixels past the bound (as
+  above: not those whose walk the limit ended), the
   view's sums of the lightmap and the traced light at every fourth pixel
   a row and a column, which are information only, and the exposure) and
   a second line a frame for the sky light and the sun (`ref_metal: rt
@@ -1996,10 +2005,12 @@ is.
   light's term alone (`r_rt_direct_sky`, with its ray), on white walls;
   `6` the sun's term alone (with its ray), on white walls; `7` the
   bounce's term alone (`r_rt_direct_bounce`, with its ray), on white
-  walls. Only the picture (`0`) adds the sky's, the sun's and the
+  walls. The picture and view `1` leave out the rays for light that
+  cannot be seen (see `r_rt_direct`); every other view sends them all, so
+  `2` shows the share of all of them. Only the picture (`0`) adds the sky's, the sun's and the
   bounce's terms to the direct term: views `1` to `4` trace none of their
   rays, so `1` is the direct term alone and `3` differs from it by its
-  shadows only, and `5`, `6` and `7` each trace only their own. Views `5` and `6` still trace
+  shadows and by the last lights that `1` fades out, and `5`, `6` and `7` each trace only their own. Views `5` and `6` still trace
   the map's and the dynamic lights' shadow rays, and count them on the
   `r_rt_stats 2` line, though they show none of that light, and so does
   view `7`. Every view of the map's lights is at the map's
@@ -2315,8 +2326,11 @@ is.
   `r_rt_temporal` above `0` a line for its accumulation and its 5 x 5
   filter, timed together,
   `ref_metal: rt direct temporal: frame N: X ms` (`- ms` when no time was
-  measured); and under the Ray traced presentation with
-  `r_rt_direct_models` on a line for the model pass,
+  measured); and under the Ray traced presentation the direct light's own
+  line, whose fields `r_rt_direct` lists (a pixel whose walk over its lights
+  ended because the rest cannot be seen sends fewer shadow rays and is not
+  counted as past the bound); and there, with
+  `r_rt_direct_models` on, a line for the model pass,
   `ref_metal: rt models: frame N: P model pixels, R shadow rays, O sky, sun and bounce rays, T ms`:
   the model pixels it traced, their shadow rays, their sky, sun and bounce
   rays, and the pass's GPU time (`- ms` when no time was measured),

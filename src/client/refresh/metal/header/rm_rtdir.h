@@ -418,7 +418,7 @@ typedef struct
 	unsigned long long inrange; /* lights in range and facing, summed over those pixels (64-bit on the GPU too) */
 	unsigned long long rays;    /* shadow rays traced: one each candidate a pixel tries (0 under r_rt_direct_show 3) */
 	unsigned long long lit;     /* rays that reached their light */
-	unsigned long capped;       /* pixels past the bound (mtl_rtdir_capped): fewer lights seen than the cap, more in range */
+	unsigned long capped;       /* pixels past the bound (mtl_rtdir_capped): the walk went to its end, fewer lights seen than the cap, more in range */
 	unsigned long fit_lm;       /* the fit's sums and samples (rm_rtdir_fit) */
 	unsigned long fit_raw;
 	unsigned long fit_n;
@@ -494,10 +494,13 @@ int rm_rtdir_fit_enters(const float *lm);
 
 /*
  * The traced light at p (unit normal n), every style at 1, in the
- * lightmap's units, into out[3]: the kernel's rule (rm_rtdir_direct) on
- * the host, the MTL_RTDIR_MAX_RAYS strongest candidates traced strongest
- * first, the first MTL_RTDIR_MAX_TRACED that clear reaches summed, with
- * clear as the shadow ray. No dynamic light (none at map load) and no
+ * lightmap's units, into out[3], on the host: the MTL_RTDIR_MAX_RAYS
+ * strongest candidates traced strongest first, the first
+ * MTL_RTDIR_MAX_TRACED that clear reaches summed, with clear as the shadow
+ * ray. Two things are not the kernel's (rm_rtdir_direct, TASK419): the
+ * last lights do not fade out here (mtl_rtdir_weight), so the exposure is
+ * fitted to at most the kernel's limit more light than a pixel is written
+ * with, and a light is kept by its contribution before its colour. No dynamic light (none at map load) and no
  * own light (a fixture's faces take no sample). Its rays added to *rays.
  */
 void rm_rtdir_fit_light(const rm_rtdir_light_t *l, long n, const float *p, const float *nrm, rm_rtdir_clear_fn clear,
