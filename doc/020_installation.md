@@ -310,12 +310,20 @@ drawn as they are:
   dead and the ships.
 
 A mod that brings detailed models of its own, in a folder named *md5* beside its
-model, gets those, also when only the images there are its own. Two things the
-game cannot tell: a *.png* in place of a skin can be a mod's repaint or a copy of
-the game's own skin that you made on the page "fine textures...", so it does not
-count, and you get the re-release's model. And an edition of the re-release whose models are
-other files than those of Steam's copy still replaces a mod's model of the same
-name. Set "fine models" to off for such a mod.
+model, gets those, also when only the images there are its own.
+
+Three cases in which you do not see a mod's own look:
+
+* a *.png* in place of a skin can be a mod's repaint or a copy of the game's own
+  skin that you made on the page "fine textures...". The game cannot tell, so it
+  does not count, and you get the re-release's model. Set "fine models" to off for
+  such a mod.
+* such a copy that you made in *baseq2* is drawn over a mod's *.pcx*, with "fine
+  textures" on: you get the old shape with the game's own paint. Set "fine
+  textures" to off for such a mod.
+* an edition of the re-release whose models are other files than those of Steam's
+  copy still replaces a mod's model of the same name. Set "fine models" to off for
+  such a mod.
 
 **If you had switched "fine models" off before the game found the re-release,** in
 an earlier version (1.0.0) or in this one, the first start that finds it switches
