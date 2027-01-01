@@ -142,10 +142,88 @@ mtl_detail_rust(float f, float share, float wide)
 	return mtl_detail_step(0.5f + share - wide, 0.5f + share + wide, f);
 }
 
-/* a rivet's state, by its number 0 to 1 */
+/* TASK429 (red): TASK432's part of a ball under the names the test asks for */
 #define MTL_DETAIL_RIVET_GONE 0.04f
-#define MTL_DETAIL_RIVET_RUSTY 0.28f
-#define MTL_DETAIL_RIVET_WORN 0.48f
+#define MTL_DETAIL_RIVET_FLAT 0.09f
+#define MTL_DETAIL_RIVET_RUSTY 0.30f
+#define MTL_DETAIL_RIVET_WORN 0.50f
+#define MTL_DETAIL_RIVET_IS_GONE 0
+#define MTL_DETAIL_RIVET_IS_FLAT 1
+#define MTL_DETAIL_RIVET_IS_RUSTY 2
+#define MTL_DETAIL_RIVET_IS_WORN 3
+#define MTL_DETAIL_RIVET_IS_FORGED 4
+#define MTL_DETAIL_RIVET_OUT 0.14f
+#define MTL_DETAIL_RIVET_STEEP 2.5f
+
+typedef struct
+{
+	int state;
+	float size, high, crown, oval, lobes, turn, turn3, chip, chip_turn, lean_x, lean_y;
+} mtl_detail_rivet_t;
+
+typedef struct
+{
+	float in, way, sx, sy, crown, cut;
+} mtl_detail_head_t;
+
+static inline unsigned
+mtl_detail_rivet_own(unsigned panel, int i)
+{
+	return mtl_detail_hash(panel ^ ((unsigned)i * 0x27d4eb2du + 77u));
+}
+
+static inline int
+mtl_detail_rivet_state(unsigned own)
+{
+	const float s = mtl_detail_rand(own, 0);
+
+	return (s < 0.04f) ? 0 : (s < 0.28f) ? 2 : (s < 0.48f) ? 3 : 4;
+}
+
+static inline mtl_detail_rivet_t
+mtl_detail_rivet(unsigned own)
+{
+	mtl_detail_rivet_t r;
+
+	r.state = mtl_detail_rivet_state(own);
+	r.size = 1.44f + 0.352f * mtl_detail_rand(own, 4);
+	r.high = 0.55f + 0.4f * mtl_detail_rand(own, 5);
+	r.crown = 0.3f;
+	r.oval = r.lobes = r.turn = r.turn3 = r.chip_turn = 0.0f;
+	r.chip = 4.0f;
+	r.lean_x = 0.3f * (mtl_detail_rand(own, 6) - 0.5f);
+	r.lean_y = 0.3f * (mtl_detail_rand(own, 7) - 0.5f);
+	return r;
+}
+
+static inline float
+mtl_detail_rivet_edge(mtl_detail_rivet_t r, float ux, float uy)
+{
+	return 1.0f + 0.0f * (r.oval + ux + uy);
+}
+
+static inline float
+mtl_detail_rivet_side(mtl_detail_rivet_t r, float way)
+{
+	const float left = 1.35f - way * way;
+
+	return way * r.high / MTL_SQRT((left > 0.35f) ? left : 0.35f);
+}
+
+static inline mtl_detail_head_t
+mtl_detail_rivet_head(mtl_detail_rivet_t r, unsigned own, float x, float y, float soft)
+{
+	const float d = MTL_SQRT(x * x + y * y), m = mtl_detail_rivet_side(r, d) / d;
+	mtl_detail_head_t h;
+
+	(void)own;
+	h.in = 1.0f - mtl_detail_step(1.0f - soft, 1.0f + soft, d);
+	h.way = d;
+	h.sx = x * m + r.lean_x;
+	h.sy = y * m + r.lean_y;
+	h.crown = h.cut = 0.0f;
+	return h;
+}
 
 /* how much is left of a detail whose texel is 1 / texels of a pixel: all up to 1, nothing from 4 on */
 static inline float
