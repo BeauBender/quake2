@@ -236,40 +236,17 @@ WalkKeys(const menuframework_s *m, const menucommon_s *c)
 static void
 WalkCheck(menuframework_s *m, qboolean full)
 {
-	const menucommon_s *const at = Menu_ItemAtCursor(m), *first = m->items[0], *last = m->items[m->nitems - 1];
-	menurect_t in;	/* the whole screen, or the panel of a Video page (TASK390) */
-	float vy, vh;
-
-	Menu_Frame(m, &in);
-	vy = in.y / SCR_GetMenuScale();
-	vh = vy + in.h / SCR_GetMenuScale();
+	const menucommon_s *const at = Menu_ItemAtCursor(m);
 
 	if (!at || at->type == MTYPE_SEPARATOR || (at->flags & QMF_INACTIVE))
 	{
 		WalkFault(m, at ? at->name : NULL, "the cursor is on no item to choose", "", m->cursor);
 	}
 
-	if (m != &s_main)
+	/* where the title and the rows are is WalkFrame's */
+	if (m != &s_main && !m->banner && !m->title)
 	{
-		const int gap = m->banner ? 0 : Menu_TitleGap(m), top = m->banner ? (int)((vy + vh) / 2) - 110 : m->y + first->y - gap;
-		const int bottom = m->y + last->y + 8;
-		/* one page fills the window by design: the list of a key layout */
-		const int most = (m == &s_keypreset_confirm_menu) ? (int)vh : (m == &s_keys_menu) ? 228 : 220;
-
-		if (!m->banner && !m->title)
-		{
-			WalkFault(m, NULL, "no title", "", 0);
-		}
-
-		if (m->banner && m->y + first->y < top + 32)
-		{
-			WalkFault(m, first->name, "under the picture of the title", m->banner, m->y + first->y);
-		}
-
-		if (top < (int)vy || bottom > vh - 8 || bottom - top > most)
-		{
-			WalkFault(m, NULL, "too tall: its last row ends at", va("%d", bottom), bottom - top);
-		}
+		WalkFault(m, NULL, "no title", "", 0);
 	}
 
 	if (m->statusbar && strlen(m->statusbar) > 40)

@@ -953,10 +953,10 @@ test_colorspace_item(void)
 }
 
 /*
- * No item is drawn over the banner. Both edges are computed the way the
- * menu draws them, in the menu's own units (pixels / scale): the banner
- * (M_Banner) from its picture's height, the first item from the menu's
- * y (Menu_Center) plus the item's y (Menu_Draw); and the last item,
+ * No item is drawn over the title. Both edges are computed the way the
+ * menu draws them, in the menu's own units (pixels / scale): the title's
+ * from its place (Menu_Fit), the first item from the menu's y plus the
+ * item's y (Menu_Draw); and the last item,
  * the apply action, ends inside the screen.
  */
 static void
@@ -970,21 +970,17 @@ test_the_banner_is_clear_of_the_items(void)
 
 	for (size_t i = 0; i < sizeof(screens) / sizeof(screens[0]); i++)
 	{
-		int bw, bh;
-
 		viddef.width = screens[i].w;
 		viddef.height = screens[i].h;
 		test_scale = screens[i].scale;
 		Reset();
 		Open("metal", "15");
 
-		Draw_GetPicSize(&bw, &bh, "m_banner_video");
-
 		for (int p = 0; p < 2; p++)
 		{
 			const menuframework_s *page = p ? sub_menu : main_menu;
 			const float vh = viddef.height / test_scale;
-			const float banner_bottom = vh / 2 - 110 + bh;
+			const float banner_bottom = page->title_y + page->title_high;
 			const menucommon_s *first = page->items[0];
 			const menucommon_s *last = page->items[page->nitems - 1];
 			const float first_top = page->y + first->y;

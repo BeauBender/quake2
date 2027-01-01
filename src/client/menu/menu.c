@@ -190,27 +190,6 @@ M_FieldToCvar(const menufield_s *f, const char *var_name)
 		(f->generic.touched && Cmd_TextIsPlain(f->buffer)) ? TEXT_PLAYER : f->by_server);
 }
 
-static void
-M_Banner(const menuframework_s *m)
-{
-	const char *name = m->banner;
-	int w, h;
-	float scale;
-	menurect_t in;
-
-	if (!name)
-	{
-		return;
-	}
-
-	Menu_Frame(m, &in);
-
-	scale = SCR_GetMenuScale();
-
-	Draw_GetPicSize(&w, &h, name);
-	Draw_PicScaled(in.x + in.w / 2 - (w * scale) / 2, in.y + in.h / 2 - (110 * scale), name, scale);
-}
-
 void
 M_ForceMenuOff(void)
 {
@@ -598,7 +577,6 @@ Default_MenuKey(menuframework_s *m, int key)
 void
 Default_MenuDraw(menuframework_s *m)
 {
-	M_Banner(m);
 	Menu_Draw(m);
 	Menu_DrawPopup(320, 240, &m_popup);
 }
@@ -3423,7 +3401,7 @@ KeyPreset_Layout(int top, qboolean draw)
 	const keyplan_t *p = &s_keypreset_shown;
 	const int bottom = s_keypreset_confirm_menu.y - 10;
 	char line[512];
-	int i, y = KeyPreset_TextTop() + 12, range;	/* under the title */
+	int i, y = KeyPreset_TextTop() + 18, range;	/* under the title */
 
 	Com_sprintf(line, sizeof(line), (p->num == 1) ? "%s: %d change, none made yet" :
 		p->num ? "%s: %d changes, none made yet" :
@@ -5121,7 +5099,6 @@ LoadGame_MenuInit(void)
 	s_loadgame_menu.banner = "m_banner_load_game";
 	s_loadgame_menu.nitems = 0;
 	s_loadgame_menu.layout = LoadGame_Layout;
-	Menu_Layout(&s_loadgame_menu);
 
 	m_loadsave_owner = &s_loadgame_menu;
 	Create_Savestrings();
@@ -5177,6 +5154,7 @@ LoadGame_MenuInit(void)
 		Menu_AddItem(&s_loadgame_menu, &s_loadgame_actions[i + 1]);
 	}
 
+	Menu_Layout(&s_loadgame_menu);
 	Menu_SetStatusBar(&s_loadgame_menu, m_loadsave_statusbar);
 }
 
@@ -5300,7 +5278,6 @@ SaveGame_MenuInit(void)
 	s_savegame_menu.banner = "m_banner_save_game";
 	s_savegame_menu.nitems = 0;
 	s_savegame_menu.layout = SaveGame_Layout;
-	Menu_Layout(&s_savegame_menu);
 
 	m_loadsave_owner = &s_savegame_menu;
 	Create_Savestrings();
@@ -5329,6 +5306,8 @@ SaveGame_MenuInit(void)
 
 		Menu_AddItem(&s_savegame_menu, &s_savegame_actions[i + 1]);
 	}
+
+	Menu_Layout(&s_savegame_menu);
 
 	Menu_SetStatusBar(&s_savegame_menu, m_loadsave_statusbar);
 }
@@ -6803,7 +6782,6 @@ AddressBook_MenuInit(void)
 	s_addressbook_menu.banner = "m_banner_addressbook";
 	s_addressbook_menu.nitems = 0;
 	s_addressbook_menu.layout = AddressBook_Layout;
-	Menu_Layout(&s_addressbook_menu);
 
 	for (i = 0; i < NUM_ADDRESSBOOK_ENTRIES; i++)
 	{
@@ -6826,6 +6804,8 @@ AddressBook_MenuInit(void)
 
 		Menu_AddItem(&s_addressbook_menu, f);
 	}
+
+	Menu_Layout(&s_addressbook_menu);
 }
 
 static void
@@ -7328,7 +7308,7 @@ PlayerConfig_Layout(menuframework_s *m)
 	s_player_handedness_box.generic.x = -56 * scale;
 	s_player_rate_title.generic.x = 56 * scale;
 	s_player_rate_box.generic.x = -56 * scale;
-	s_player_download_action.generic.x = -24 * scale;
+	s_player_download_action.generic.x = -41 * scale;	/* its 19 letters end in the middle, where the model's box begins */
 }
 
 static qboolean
@@ -7382,7 +7362,6 @@ PlayerConfig_MenuInit(void)
 	s_player_config_menu.nitems = 0;
 	s_player_config_menu.layout = PlayerConfig_Layout;
 	s_player_config_menu.title = "Player setup";
-	Menu_Layout(&s_player_config_menu);
 
 	s_player_name_field.generic.type = MTYPE_FIELD;
 	s_player_name_field.generic.name = "name";
@@ -7465,6 +7444,7 @@ PlayerConfig_MenuInit(void)
 	Menu_AddItem(&s_player_config_menu, &s_player_rate_title);
 	Menu_AddItem(&s_player_config_menu, &s_player_rate_box);
 	Menu_AddItem(&s_player_config_menu, &s_player_download_action);
+	Menu_Layout(&s_player_config_menu);
 
 	return true;
 }
@@ -7522,7 +7502,7 @@ PlayerConfig_ModelDraw(void)
 
 	memset(&refdef, 0, sizeof(refdef));
 
-	refdef.x = viddef.width / 2;
+	refdef.x = viddef.width / 2 + 8 * scale;
 	refdef.y = viddef.height / 2 - 72 * scale;
 	refdef.width = 144 * scale;
 	refdef.height = 168 * scale;
@@ -7588,9 +7568,8 @@ PlayerConfig_ModelDraw(void)
 	refdef.lightstyles = NULL;
 	refdef.rdflags = RDF_NOWORLDMODEL;
 
-	M_DrawTextBox(((int)(refdef.x) * (320.0F / viddef.width) - 8),
-	  (int)((viddef.height / 2) * (240.0F / viddef.height) - 77),
-	  refdef.width / (8 * scale), refdef.height / (8 * scale));
+	/* in the middle 320 by 240 units: their right half, beside "download options..." */
+	M_DrawTextBox(160, 43, refdef.width / (8 * scale), refdef.height / (8 * scale));
 	refdef.height += 4 * scale;
 
 	R_RenderFrame(&refdef);

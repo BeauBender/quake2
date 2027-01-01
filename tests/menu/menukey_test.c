@@ -2502,7 +2502,7 @@ test_keypreset_under_controls(void)
 	Key_FreeBindings();
 	kp_open(KEYPRESET_WASD);
 	kp_draw();
-	CHECK(drawn_y[0] == 28 * SCALE && s_keypreset_confirm_menu.y - Menu_TitleGap(&s_keypreset_confirm_menu) == 16);
+	CHECK(drawn_y[0] == 28 * SCALE && s_keypreset_confirm_menu.y - s_keypreset_confirm_menu.titlegap == 16);
 	M_ForceMenuOff();
 	Key_FreeBindings();
 	CHECK(zone_bytes == 0 && zone_blocks == 0);
