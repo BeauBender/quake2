@@ -1525,7 +1525,8 @@ again on its way to the screen, and the line does not say so.
 
 * **r_md5_glow**: Off (`0`) by default; no look, preset or menu item sets
   it. When it is above `0`, with `r_md5 1`, in the Enhanced and Ray traced
-  looks, the
+  looks (Enhanced also as the menu writes it: `r_presentation 0` with one
+  of `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` on), the
   parts of a detailed model that its artists marked as giving light (a
   visor, a lens, the cells of an energy weapon) keep their colour in the
   dark. The marks are the pictures `<skin>_glow.png` (or `.tga`) that
@@ -1538,7 +1539,7 @@ again on its way to the screen, and the line does not say so.
   line per skin when the model loads. A shell, a full-bright or see-through
   model, and a model the goggles draw red show none; the model inside a
   shell keeps its lit parts. The
-  Stock and Retro looks never draw them, nor does a model drawn from its
+  Stock look without such a layer and the Retro look never draw them, nor does a model drawn from its
   MD2. The pictures are read when a model loads, so turning it on from `0`
   applies after `vid_restart`; the strength, and off, apply at once. Saved
   with the configuration.

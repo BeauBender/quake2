@@ -240,7 +240,7 @@ R_MD5Motion(const entity_t *cur, const entity_t *e, const dmdl_t *paliashdr, con
 static float
 R_GlowStrength(int flags)
 {
-	return rm_alias_glow(flags, r_newrefdef.rdflags, rm_pres_glow(RM_PresentationMode()), r_md5_glow ? r_md5_glow->value : 0.0f);
+	return rm_alias_glow(flags, r_newrefdef.rdflags, R_BloomLook(), r_md5_glow ? r_md5_glow->value : 0.0f);
 }
 
 int

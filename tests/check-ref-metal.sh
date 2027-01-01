@@ -647,6 +647,7 @@ for pin in "rm_mesh.c|md5 = RM_MD5_Pick(currententity, currentmodel, &md5skin);"
 	"rm_rtscene.c|rt_amodels[i].mid = rt_amodels[i].skin = 0;" \
 	"rm_mesh.c|RM_MD5_Release(currententity, 0);" \
 	"rm_mesh.c|RM_MD5_Release(currententity, 1);" \
+	"rm_mesh.c|return rm_alias_glow(flags, r_newrefdef.rdflags, R_BloomLook(), r_md5_glow ? r_md5_glow->value : 0.0f);" \
 	"rmb_encode.m|rm_ring_hold(&ring, &ring_held, n, RMB_RING_KEEP);" \
 	"rmb_encode.m|rm_ring_release(&ring, &ring_held, n);" \
 	"rmb_encode.m|ring_held = 0;" \
@@ -6683,6 +6684,20 @@ rm_rtlive~rm_rtlive_ray~l += k.lightmap~l += 1.0f
 rm_rtlive~rm_rtlive_add~sum.rgb / sum.w~sum.rgb
 rm_rtair~rm_rta_at~tmat, ntris, 0u) > 0.5f)~tmat, ntris, 0u) > -0.5f)
 rm_rtair~rm_rta_at~MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > 0.5f))~MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > -0.5f))
+EOF
+# TASK435: the work that is left out, done again, in cnt_take's fields: build 1 in the back ends, 2 and 3 in the kernels that count
+cat > "${tmp:?}/hl/sites-counts" <<'EOF'
+1~rmb_rtsun.m~rmb_rtsun_trace~else if (!acc_go)~else~the sun's one pass
+1~rmb_rtwater.m~rmb_rtw_trace_ws~const int leave = nowater~const int leave = 0 && nowater~the water's search
+1~rmb_rtwater.m~rmb_rtw_blur~if (refl_zero~if (0 && refl_zero~the water's blur
+1~rmb_rtao.m~rmb_rtao_trace~const MTLSize los = MTLSizeMake(t_ao_lo.width, t_ao_lo.height, 1);~const MTLSize los = MTLSizeMake(w, h, 1);~the AO at its traced size
+2~rm_rtdenoise.metal~rm_rtsun_denoise~if (mtl_rtd_tile_idle(~if (false && mtl_rtd_tile_idle(~the sun's tiles with nothing to filter
+3~rm_rtdenoise.metal~rm_rtsun_denoise~if (mtl_rtd_tile_same(~if (false && mtl_rtd_tile_same(~the sun's tiles of one value
+2~rm_rtsun.metal~rm_rtsun_temporal~left = mtl_rtd_tile_leave(~left = false && mtl_rtd_tile_leave(~the sun's tiles without a sample
+3~rm_rtsun.metal~rm_rtsun_temporal~if (!left)~if (inside)~the sun's tiles without a sample
+3~rm_rtsun.metal~rm_rtsun_px_trace~if (!(v.dir.w > 0.0f))~if (true)~the sun's rays
+2~rm_rtdir.metal~rm_rtdir_direct~const uint cell = mtl_rtdir_grid_cell(~const uint cell = grid[4] * grid[5] * grid[6] + 0u * mtl_rtdir_grid_cell(~the lights a pixel reads
+3~rm_rtdir.metal~rm_rtdir_direct~const float w = (v.show < 2u)~const float w = (v.show > 9u)~the shadow rays of light that cannot show
 EOF
 # TASK435: the work that is left out, done again, in cnt_take's fields: build 1 in the back ends, 2 and 3 in the kernels that count
 cat > "${tmp:?}/hl/sites-counts" <<'EOF'

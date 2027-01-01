@@ -169,11 +169,4 @@ rm_pres_needs_rt(int mode)
 	return (mode == RM_PRES_ENHANCED) || (mode == RM_PRES_RTPRIMARY);
 }
 
-/* 1 for a mode that draws the glow pictures of the detailed models (TASK424): Enhanced and RT-primary; Stock and Retro stay as they are */
-static inline int
-rm_pres_glow(int mode)
-{
-	return (mode == RM_PRES_ENHANCED) || (mode == RM_PRES_RTPRIMARY);
-}
-
 #endif
