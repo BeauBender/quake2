@@ -720,6 +720,7 @@ r_rt_stage|compute dispatch (r_rt_stage 1:
 r_rt_stage|the compute dispatch runs
 r_hdr|r_hdr is off
 r_hdr|hdr: off: Retro
+r_marks|so none is drawn
 r_md5|no room in the frame ring: drawn from its MD2'
 # said_fallback <log> <text>: the first row of fallback_lines whose text <log>
 # holds, outside <text>, the lines the scenario or the caller names (empty for
