@@ -272,11 +272,13 @@ judged on the still scene only.
 - Timing at 5120x2880 and the owner's look at the pictures: #1805.
 - "Off is the present picture" was held by construction and by the equal files in Stock and Retro, not by frames of
   a build without the change; the pins of the gate compare with their references.
-- The railgun and the plasma beam in the hand are large and bright at strength 1. `r_md5_glow 0.5` halves it; the
-  owner may want a lower strength for the view weapon, or for all.
+- The railgun and the plasma beam in the hand are large and bright at strength 1. The owner saw the railgun in a dark room on 2027-01-01 and
+  leaves it so: a weapon in the hand has the strength of everything else.
 - In bright light the glow is added, so a marked part is brighter than its skin. Taking the larger of the lit skin
   and the glow instead would leave a bright room as it is; it needs another blend.
 - The 15 pictures that no skin of the games names, `objects/pointer` among them, were not seen drawn.
 - A whole dead monster in a picture, and a look at a trail behind a moving model frame by frame.
 - The pictures take 4/3 x 4 bytes a texel of the whole skin for a mark of about 2 % of it.
+- A mod that repaints a model's 1997 skin gets its MD2 ([FIX577](FIX577.md)) and so no glow. A mod that puts its own image in the *md5* folder
+  beside the re-release's model keeps the MD5, and the re-release's marks shine over its paint, unless it brings a `_glow` picture too.
 - The glow lights nothing: light from the marked parts in the Ray traced look would be a ticket of its own.
