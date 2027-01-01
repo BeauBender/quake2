@@ -10,7 +10,7 @@ Card: TASK419 (#1793). Code: `mtl_rtdir_weight`, `mtl_rtdir_top` and the walk's 
 Under `r_presentation 3` a pixel ranks the lights that reach it, at most 32, and walks them strongest first with one
 shadow ray each until 16 reached it. Counted by a kernel that walks to the bounds and notes where the rule would have
 ended, over demo1 (686 frames) and demo2 (615 frames) at 5120x2880 with `r_metalfx_scale 0.5`, world pixels alone. The counting
-build is made from d05959044, this card before its merges, with safe math:
+build is made from d05959044, this card before the merges of TASK420 and main, with safe math:
 
 | | demo1: mean | median | 95 % of the pixels | demo2: mean | median | 95 % |
 |---|---|---|---|---|---|---|
