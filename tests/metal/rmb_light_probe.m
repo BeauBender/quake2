@@ -1620,7 +1620,7 @@ counts_lights(id<MTLLibrary> with, id<MTLLibrary> without, id<MTLLibrary> counti
  * smoothed, so it lies where its rays met the ceiling.
  */
 static int room_smooth;
-static float room_air;   /* the strength of the air before the view, 0 for none, lit by a sun of 1 */
+static float room_air;   /* the strength of the air before the view, 0 for none; its sun is 400, as the floor is near the eye */
 
 static void
 room_view(float lamp, int live, float lightmap, unsigned show, float k, float mean[2], float *measured)
@@ -1631,7 +1631,7 @@ room_view(float lamp, int live, float lightmap, unsigned show, float k, float me
 	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
 	rm_rtdir_view_t v = { .vp = { 0, 0, SIDE, SIDE }, .eye = { 0, 0, 100, 0 }, .exposure = 1, .nlights = 1, .show = show,
 		.bounce = { 1, 0, 0, 0 }, .sun_dir = { 0, 0, 1, 0 } };
-	static const float mvp[16] = { 0.01f, 0, 0, 0, 0, 0.01f, 0, 0, 0, 0, 0.125f, 0, 0, 0, 0, 1 }, sky[3] = { 1, 1, 1 };
+	static const float mvp[16] = { 0.01f, 0, 0, 0, 0, 0.01f, 0, 0, 0, 0, 0.125f, 0, 0, 0, 0, 1 }, sky[3] = { 400, 400, 400 };
 	const mtl_rta_view_t a = { .sigma = mtl_rta_sigma(1), .strength = room_air, .reach = 1024 };
 	static unsigned char out[SIDE * SIDE * 8];
 	rm_rt_frame_stats_t fs = { 0 };
