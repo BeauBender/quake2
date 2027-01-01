@@ -3014,7 +3014,7 @@ if [ -n "$rrp" ]; then
 		done
 		# the effect table's views: exactly the five the menu lists, and the models' row, which asks for none
 		vp_rows=$(grep -o 'FX(RM_[A-Za-z]*_ShowAsked)' "$1/rm_rtfx.c" | sort | tr '\n' ' ')
-		[ "$vp_rows" = "FX(RM_RTAO_ShowAsked) FX(RM_RTDir_ShowAsked) FX(RM_RTModel_ShowAsked) FX(RM_RTS_ShowAsked) FX(RM_RTSun_ShowAsked) FX(RM_RTW_ShowAsked) " ] ||
+		[ "$vp_rows" = "FX(RM_RTAO_ShowAsked) FX(RM_RTAir_ShowAsked) FX(RM_RTDir_ShowAsked) FX(RM_RTModel_ShowAsked) FX(RM_RTS_ShowAsked) FX(RM_RTSun_ShowAsked) FX(RM_RTW_ShowAsked) " ] ||
 			echo "rm_rtfx.c's effect table has the views $vp_rows, not the five rm_reader_parity_test.c copies and the models'"
 		for f in RM_RTModel_ShowAsked RM_RTModel_Wanted; do
 			[ "$(awk -v f="$f" '$0 == f "(void)" { b = 1; next } b && /return/ { print; exit }' "$1/rm_rtmodelscene.c")" = '	return 0;' ] ||

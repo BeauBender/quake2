@@ -48,6 +48,7 @@
 #include "header/rm_rtsunscene.h"
 #include "header/rm_rtaoscene.h"
 #include "header/rm_gbufscene.h"
+#include "header/rm_rtair.h"
 
 static cvar_t *r_rt_direct;
 static cvar_t *r_rt_direct_exposure;
@@ -67,6 +68,7 @@ static int dir_device;              /* rmb_caps_t.raytracing */
 static int dir_opened;              /* rmb_rtdir_open succeeded */
 static int dir_refused;             /* it failed in this context: not tried again */
 static int dir_active;              /* this frame traces the direct light */
+static int dir_lent;                /* TASK426: this frame does not trace it, the air reads its lights */
 static int dir_viewed;              /* RM_RTDir_View handed this frame's view to the back end */
 static const rm_world_t *dir_world; /* the map whose lights are uploaded */
 static char dir_map[MAX_QPATH];     /* its model name (a new map's buffers may take the old one's address) */
@@ -521,7 +523,7 @@ RM_RTDir_Frame(const refdef_t *fd, int scene_ready)
 	int i, n;
 
 	/* no view survives from an earlier frame: only RM_RTDir_View, before this frame's raster, hands one over */
-	dir_active = dir_viewed = 0;
+	dir_active = dir_viewed = dir_lent = 0;
 	rmb_rtdir_set_view(NULL, NULL);
 
 	/* a refused pass is never opened again (dir_refused), so Will's test is the one this frame traces by */
@@ -550,7 +552,7 @@ RM_RTDir_Frame(const refdef_t *fd, int scene_ready)
 		dir_active = dir_opened;
 	}
 
-	if (dir_opened && !RM_RTDir_Wanted())
+	if (dir_opened && !RM_RTDir_Wanted() && !RM_RTAir_Wanted())
 	{
 		rmb_rtdir_close();
 		dir_opened = 0;
@@ -592,6 +594,27 @@ RM_RTDir_Frame(const refdef_t *fd, int scene_ready)
 }
 
 int
+RM_RTDir_Lend(void)
+{
+	char err[256];
+
+	if (!dir_opened && !dir_refused)
+	{
+		dir_opened = rmb_rtdir_open(err, sizeof(err));
+		dir_refused = !dir_opened;
+		dir_world = NULL;
+	}
+
+	if (dir_opened)
+	{
+		RM_RTDir_Lights();
+	}
+
+	dir_lent = dir_opened;
+	return dir_lent;
+}
+
+int
 RM_RTDir_Active(void)
 {
 	return dir_active;
@@ -620,7 +643,7 @@ RM_RTDir_View(const rm_view_t *view)
 
 	dir_viewed = 0;
 
-	if (!dir_active)
+	if (!dir_active && !dir_lent)
 	{
 		return;
 	}
@@ -662,7 +685,7 @@ RM_RTDir_View(const rm_view_t *view)
 
 	if (!rm_rtdir_view(view->proj, view->world, &view->vp, r_newrefdef.vieworg, gl_znear->value, exposure,
 			(unsigned)dir_nlights, (unsigned)rm_rtdir_show(r_rt_direct_show->value), &v) ||
-		!rmb_rtdir_prepare((unsigned long)w, (unsigned long)h))
+		(!dir_lent && !rmb_rtdir_prepare((unsigned long)w, (unsigned long)h)))
 	{
 		rmb_rtdir_set_view(NULL, NULL);
 		return;
@@ -689,6 +712,12 @@ RM_RTDir_View(const rm_view_t *view)
 	rm_rtdir_view_bounce(&v, RM_Effect(r_rt_direct_bounce));
 
 	rmb_rtdir_set_view(&v, dir_styles);
+
+	if (dir_lent)
+	{
+		rmb_rtdir_lend();
+		return;
+	}
 
 	/*
 	 * TASK190 slice 1 (PM8): the light accumulated over the views, by
