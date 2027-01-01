@@ -926,6 +926,26 @@ rm_rtdir_open_format(const rm_rtdir_stats_t *s, char *buf, size_t len)
 			buf, len);
 }
 
+void
+rm_rtdir_view_adapt(rm_rtdir_view_t *v, float k)
+{
+	int i;
+
+	if (!v || !mtl_rtexp_in(k, MTL_RTEXP_MIN, MTL_RTEXP_MAX) || (k == 1.0f))
+	{
+		return;
+	}
+
+	v->exposure *= k;
+	v->bounce[0] *= k;
+
+	for (i = 0; i < 3; i++)
+	{
+		v->sky[i] *= k;
+		v->sun[i] *= k;
+	}
+}
+
 float
 rm_rtdir_bounce_scale(float v)
 {

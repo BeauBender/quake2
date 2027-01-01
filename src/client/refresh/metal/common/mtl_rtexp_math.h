@@ -17,7 +17,7 @@
  *
  * =======================================================================
  *
- *
+ * The brightness of the Ray traced look that follows the light in view
  * (TASK433, docs/runbook/TASK433.md): what a measured pixel adds to the
  * frame's mean log light, the brightness that mean asks for, and the step
  * toward it by time. Shared by rm_rtexp.metal and the host test

@@ -17,7 +17,7 @@
  *
  * =======================================================================
  *
- *
+ * The host test of common/mtl_rtexp_math.h (TASK433): the brightness that
  * follows the light in view. Run by tests/check-ref-metal.sh.
  *
  * =======================================================================

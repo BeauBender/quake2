@@ -55,6 +55,11 @@ static cvar_t *r_rt_direct_show;
 static cvar_t *r_rt_direct_sky;
 static cvar_t *r_rt_direct_seed;
 static cvar_t *r_rt_direct_bounce;  /* TASK189 slice 2 */
+static cvar_t *r_rt_adapt;          /* TASK433: the brightness that follows the light in view */
+static cvar_t *r_rt_adapt_amount;
+static cvar_t *r_rt_adapt_goal;
+static cvar_t *r_rt_adapt_min;
+static cvar_t *r_rt_adapt_max;
 static cvar_t *r_rt_stats_ref;
 static unsigned long dir_count;     /* TASK189: the views traced, the sky ray's noise frame without a seed */
 
@@ -76,6 +81,9 @@ static int dir_fixed;               /* the frame's exposure is r_rt_direct_expos
 static float dir_fit;               /* the map's exposure, fitted at its load (TASK188 slice 3c, rm_rtdir_fit_tree) */
 static const rm_world_t *fit_world; /* the map dir_fit is of: kept across a reopen of the pass, reset by a new map */
 static char fit_map[MAX_QPATH];
+static float dir_adapt;             /* TASK433: the brightness now; 0: the next measure sets it at once (a new map, the switch) */
+static float dir_adapt_goal;        /* the last measure's goal, 0 for none yet */
+static float dir_adapt_time;        /* the refdef's time at the last step */
 
 void
 RM_RTDir_Init(const rmb_caps_t *caps)
@@ -88,7 +96,13 @@ RM_RTDir_Init(const rmb_caps_t *caps)
 	r_rt_direct_sky = ri.Cvar_Get("r_rt_direct_sky", "1", CVAR_ARCHIVE);
 	r_rt_direct_seed = ri.Cvar_Get("r_rt_direct_seed", "0", 0);
 	r_rt_direct_bounce = ri.Cvar_Get("r_rt_direct_bounce", "1", CVAR_ARCHIVE);
+	r_rt_adapt = ri.Cvar_Get("r_rt_adapt", "0", CVAR_ARCHIVE);
+	r_rt_adapt_amount = ri.Cvar_Get("r_rt_adapt_amount", "0.6", CVAR_ARCHIVE);
+	r_rt_adapt_goal = ri.Cvar_Get("r_rt_adapt_goal", "0.25", CVAR_ARCHIVE);
+	r_rt_adapt_min = ri.Cvar_Get("r_rt_adapt_min", "0.5", CVAR_ARCHIVE);
+	r_rt_adapt_max = ri.Cvar_Get("r_rt_adapt_max", "2.5", CVAR_ARCHIVE);
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
+	dir_adapt = dir_adapt_goal = 0;
 	dir_count = 0;
 	dir_device = caps->raytracing != 0;
 	dir_opened = dir_refused = dir_active = dir_viewed = dir_fixed = 0;
@@ -385,6 +399,7 @@ RM_RTDir_Lights(void)
 	}
 
 	dir_world = wm->world;
+	dir_adapt = dir_adapt_goal = 0;   /* TASK433: a new map begins at its own brightness */
 	Q_strlcpy(dir_map, wm->name, sizeof(dir_map));
 	dir_lmtex = wm->world->lmtex;
 	memset(&why, 0, sizeof(why));
@@ -611,10 +626,63 @@ RM_RTDir_ShowAsked(void)
 	return RM_RTDir_Wanted() && r_rt_direct_show && rm_rtdir_show(r_rt_direct_show->value);
 }
 
+/*
+ * TASK433: this view's brightness, moved toward the goal of the newest
+ * measure by the time since the last view (mtl_rtexp_step). The first
+ * measure of a map, and of a switch turned on, is taken at once. 0 while
+ * r_rt_adapt is off.
+ */
+static float
+RM_RTDir_Adapt(void)
+{
+	const float now = r_newrefdef.time, dt = now - dir_adapt_time;
+
+	dir_adapt_time = now;
+
+	if (!RM_Effect(r_rt_adapt))
+	{
+		dir_adapt = dir_adapt_goal = 0;
+		return 0;
+	}
+
+	if (dir_adapt > 0)
+	{
+		dir_adapt = mtl_rtexp_step(dir_adapt, dir_adapt_goal, dt);
+	}
+	else if (dir_adapt_goal > 0)
+	{
+		dir_adapt = dir_adapt_goal;
+	}
+
+	return (dir_adapt > 0) ? dir_adapt : 1.0f;
+}
+
+/* TASK433: the view measured, drawn at brightness k, and the newest measure's goal taken */
+static void
+RM_RTDir_Measure(float k)
+{
+	float mean, goal;
+
+	if (!rmb_rtdir_meter(k, &mean))
+	{
+		return;
+	}
+
+	goal = mtl_rtexp_goal(mean, RM_Effect(r_rt_adapt_goal), RM_Effect(r_rt_adapt_amount), RM_Effect(r_rt_adapt_min),
+			RM_Effect(r_rt_adapt_max));
+	dir_adapt_goal = (goal > 0) ? goal : dir_adapt_goal;
+
+	if (r_rt_stats_ref && (r_rt_stats_ref->value >= 2))
+	{
+		R_Printf(PRINT_ALL, "ref_metal: rt direct: brightness %.3f, goal %.3f, mean light %.4f\n", (double)k,
+				(double)dir_adapt_goal, (double)mean);
+	}
+}
+
 void
 RM_RTDir_View(const rm_view_t *view)
 {
-	float st[MAX_LIGHTSTYLES][3], exposure;
+	float st[MAX_LIGHTSTYLES][3], exposure, adapt;
 	rm_rtdir_view_t v;
 	int w, h, i, n = 0;
 
@@ -688,7 +756,11 @@ RM_RTDir_View(const rm_view_t *view)
 	/* TASK189 slice 2: the bounce's scale */
 	rm_rtdir_view_bounce(&v, RM_Effect(r_rt_direct_bounce));
 
+	/* TASK433: the brightness that follows the light in view, 0 (the view as it is) while r_rt_adapt is off */
+	adapt = RM_RTDir_Adapt();
+	rm_rtdir_view_adapt(&v, adapt);
 	rmb_rtdir_set_view(&v, dir_styles);
+	RM_RTDir_Measure(adapt);
 
 	/*
 	 * TASK190 slice 1 (PM8): the light accumulated over the views, by

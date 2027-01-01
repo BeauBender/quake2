@@ -141,6 +141,16 @@ static unsigned long slot_acc[RMB_FRAMES_IN_FLIGHT];   /* per slot: the frame th
 static int slot_ttimed[RMB_FRAMES_IN_FLIGHT];
 static unsigned long slot_counted[RMB_FRAMES_IN_FLIGHT];   /* TASK246 slice 2: the frame whose RT7 rejections were counted */
 
+/*
+ * TASK433: the mean log light of the view (rmb_rtdir_meter), made at the
+ * first view that asks for it: two words a slot, the sum and the pixels.
+ */
+static id<MTLComputePipelineState> meter_pipe;
+static id<MTLBuffer> meter_sums;
+static int meter_refused;
+static float meter_k;                   /* this view's brightness, 0 when it is not measured */
+static unsigned long slot_metered[RMB_FRAMES_IN_FLIGHT];   /* per slot: the frame measured in it, read once; 0 none */
+
 /* Sets a strong slot to obj (nil releases it), counting both in the ledger as RM_OBJ_RT. */
 #define RMB_RTDIR_SET(slot, obj) \
 	do \
@@ -292,6 +302,8 @@ rmb_rtdir_close(void)
 		RMB_RTDIR_SET(tmp_pipe, nil);
 		RMB_RTDIR_SET(dn_pipe, nil);
 		RMB_RTDIR_SET(tsamples, nil);
+		RMB_RTDIR_SET(meter_pipe, nil);
+		RMB_RTDIR_SET(meter_sums, nil);
 		RMB_RTDIR_SET(t_hist[0], nil);
 		RMB_RTDIR_SET(t_hist[1], nil);
 		RMB_RTDIR_SET(t_key[0], nil);
@@ -303,6 +315,9 @@ rmb_rtdir_close(void)
 	tview_set = hist_cur = tmp_refused = dn_refused = acc_view = 0;
 	tmp_bad_w = tmp_bad_h = 0;
 	tshow = 0;
+	meter_refused = 0;
+	meter_k = 0;
+	memset(slot_metered, 0, sizeof(slot_metered));
 	dir_open = 0;
 	nlights = 0;
 	nself = 0;
@@ -636,6 +651,7 @@ void
 rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *st)
 {
 	view_set = 0;
+	meter_k = 0;
 	tview_set = 0;          /* rmb_rtdir_temporal, after this, hands the view's accumulation over */
 
 	if (!dir_open || !v || !st)
@@ -657,6 +673,99 @@ rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *st)
 
 	memcpy(styles, st, sizeof(styles));
 	view_set = 1;
+}
+
+int
+rmb_rtdir_meter(float k, float *mean)
+{
+	unsigned long newest = 0;
+	int i, at = -1;
+
+	meter_k = 0;
+
+	if (!dir_open || !view_set || !(k > 0.0f) || meter_refused)
+	{
+		return 0;
+	}
+
+	@autoreleasepool
+	{
+		if (!meter_pipe || !meter_sums)
+		{
+			NSError *e = nil;
+			id<MTLFunction> f = [rmb_library() newFunctionWithName:@"rm_rtexp_meter"];
+
+			RMB_RTDIR_SET(meter_pipe, f ? [rmb_device newComputePipelineStateWithFunction:f error:&e] : nil);
+			RMB_RTDIR_SET(meter_sums, [rmb_device newBufferWithLength:RMB_FRAMES_IN_FLIGHT * 2 * sizeof(uint32_t)
+					options:MTLResourceStorageModeShared]);
+
+			if (!meter_pipe || !meter_sums)
+			{
+				meter_refused = 1;
+				fprintf(stderr, "ref_metal: rt direct: the view's light cannot be measured; r_rt_adapt does nothing\n");
+				return 0;
+			}
+		}
+	}
+
+	meter_k = k;
+
+	/* of the views completed and not read yet, the newest */
+	for (i = 0; i < RMB_FRAMES_IN_FLIGHT; i++)
+	{
+		if (slot_metered[i] && (atomic_load(&slot_done[i]) == slot_metered[i]))
+		{
+			if (slot_metered[i] > newest)
+			{
+				newest = slot_metered[i];
+				at = i;
+			}
+
+			slot_metered[i] = 0;
+		}
+	}
+
+	if (at < 0)
+	{
+		return 0;
+	}
+
+	{
+		const uint32_t *s = (const uint32_t *)meter_sums.contents + 2 * at;
+
+		*mean = mtl_rtexp_mean(s[0], s[1]);
+		return s[1] != 0;
+	}
+}
+
+/* the meter on the trace's command buffer, after it: light, what the trace wrote; slot, the trace's */
+static void
+rmb_rtdir_meter_encode(id<MTLTexture> light, id<MTLTexture> material)
+{
+	unsigned long fno = 0;
+	id<MTLCommandBuffer> cmd;
+	id<MTLComputeCommandEncoder> ce;
+	int slot;
+
+	if (!(meter_k > 0.0f) || !meter_pipe || !meter_sums || !(cmd = rmb_frame_compute(&fno)) ||
+		!(ce = [cmd computeCommandEncoder]))
+	{
+		return;
+	}
+
+	slot = (int)(fno % RMB_FRAMES_IN_FLIGHT);
+	memset((uint32_t *)meter_sums.contents + 2 * slot, 0, 2 * sizeof(uint32_t));
+	[ce setComputePipelineState:meter_pipe];
+	[ce setTexture:light atIndex:0];
+	[ce setTexture:material atIndex:1];
+	[ce setBytes:&meter_k length:sizeof(meter_k) atIndex:0];
+	[ce setBuffer:meter_sums offset:(NSUInteger)slot * 2 * sizeof(uint32_t) atIndex:1];
+	[ce dispatchThreads:MTLSizeMake((light.width + MTL_RTEXP_STEP - 1) / MTL_RTEXP_STEP,
+			(light.height + MTL_RTEXP_STEP - 1) / MTL_RTEXP_STEP, 1)
+			threadsPerThreadgroup:MTLSizeMake(RMB_RTDIR_GROUP, RMB_RTDIR_GROUP, 1)];
+	[ce endEncoding];
+	slot_metered[slot] = fno;
+	meter_k = 0;
 }
 
 /* the counts and times of the slots whose frames completed since the last read */
@@ -1075,6 +1184,11 @@ rmb_rtdir_fx_trace(rmb_rtfx_io_t *io)
 
 	if (dl)
 	{
+		@autoreleasepool
+		{
+			rmb_rtdir_meter_encode(dl, io->material);   /* TASK433 */
+		}
+
 		/* TASK190 slice 1: accumulated over the views where r_rt_temporal is above 0, else the trace's as it is */
 		id<MTLTexture> acc = rmb_rtdir_accumulate(io->depth, io->normal, io->material, dl);
 

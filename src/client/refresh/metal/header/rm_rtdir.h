@@ -51,6 +51,7 @@
 #include "../common/mtl_rtdir_math.h"
 #include "../common/mtl_rtsun_math.h"
 #include "../common/mtl_rtsky_math.h"
+#include "../common/mtl_rtexp_math.h"
 
 /* ---- rm_rtdir.c: no SDL, no Metal ----------------------------------------------------- */
 
@@ -373,6 +374,14 @@ void rm_rtdir_view_open(rm_rtdir_view_t *v, const float *sky, float sky_scale, c
 /* TASK189 slice 2: the bounce's scale (rm_rtdir_bounce_scale of r_rt_direct_bounce) into a view made by rm_rtdir_view */
 void rm_rtdir_view_bounce(rm_rtdir_view_t *v, float scale);
 
+/*
+ * TASK433: the whole light of a view made by rm_rtdir_view, rm_rtdir_view_open
+ * and rm_rtdir_view_bounce times k, the brightness that follows the light in
+ * view (r_rt_adapt): the exposure, the sky's and the sun's colours and the
+ * bounce's scale. At exactly 1 the view is left as it is, bit for bit.
+ */
+void rm_rtdir_view_adapt(rm_rtdir_view_t *v, float k);
+
 /* TASK189 slice 2: r_rt_direct_bounce as the pass takes it: 0 to MTL_RTSKY_BOUNCE_MAX, 0 for a value that is not finite */
 float rm_rtdir_bounce_scale(float v);
 
@@ -646,6 +655,15 @@ void rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *styles);
  * light is the resolve's, bit for bit. 1 when the view accumulates.
  */
 int rmb_rtdir_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h);
+
+/*
+ * TASK433: the mean log light of the views traced (rm_rtexp.metal), for
+ * r_rt_adapt. After rmb_rtdir_set_view: k above 0 measures this view, whose
+ * light is drawn at brightness k; else nothing is made or run. Returns 1
+ * with the newest completed view's mean in *mean (mtl_rtexp_mean, k taken
+ * out), 0 when none completed since the last call.
+ */
+int rmb_rtdir_meter(float k, float *mean);
 
 /* the stats of the frames whose pass completed since the last call, at most cap, in slot order; their number */
 int rmb_rtdir_stats(rm_rtdir_stats_t *s, int cap);
