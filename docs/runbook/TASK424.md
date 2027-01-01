@@ -20,9 +20,10 @@ Nothing around the model is lit by it: the ray-traced scene does not know the gl
   line says so when it loads: `r_md5: <model>: skin <image>: no glow: <why>`. A skin with no picture gets the line
   too, so the log of a map names every skin that shows none.
 - **Which entity shows it** (`rm_alias_glow`, `rm_pure.c`): the look is Enhanced or Ray traced (`rm_pres_glow`,
-  `common/rm_pres_table.h`), the switch is above 0, and the entity is not under a shell, not full-bright (it is as
+  `common/rm_pres_table.h`), the switch is above 0, and the entity is not a shell, not full-bright (it is as
   bright as its picture already), not see-through, and not one that the goggles draw red. The value of the switch is
-  the strength, at most 1.
+  the strength, at most 1. The client draws a shell as a second entity round the body (`cl_entities.c`), so the body
+  inside, a monster that a medic revives say, keeps its glow.
 - **The skin decides** (`RM_MD5_Glow`): the picture is the one of the image that `RM_MD5_Pick` gave the draw. A
   monster whose skin number changes when it is hurt is drawn with that skin's picture from the same frame on, and a
   dead one keeps what its last skin has. A player's own skin draws the MD2 and shows none.
@@ -192,7 +193,7 @@ shading is flatter. It was not seen in a picture, since no model of these games 
 | `weapons/grapple/skin` | 256x256 | RGBA | 23 | 0.04 % | 13 | yes |
 | `weapons/v_beamer/skin` | 256x256 | RGBA | 14950 | 22.81 % | 10532 | no: no skin of the games names it |
 | `weapons/v_beamer/skin1` | 256x256 | RGBA | 10369 | 15.82 % | 10368 | yes |
-| `weapons/v_bfg/skin` | 256x256 | RGBA | 11101 | 16.94 % | 11102 | yes |
+| `weapons/v_bfg/skin` | 256x256 | RGBA | 11101 | 16.94 % | 11101 | yes |
 | `weapons/v_blast/skin` | 256x256 | RGBA | 691 | 1.05 % | 0 | yes |
 | `weapons/v_boomer/r_skin` | 512x512 | RGBA | 24 | 0.01 % | 0 | yes |
 | `weapons/v_dist/skin` | 256x256 | RGBA | 9371 | 14.30 % | 4568 | yes |
@@ -283,4 +284,5 @@ small mark scaled up, and no trail.
 - The pictures take 4/3 x 4 bytes a texel of the whole skin for a mark of about 2 % of it.
 - A mod that repaints a model's 1997 skin gets its MD2 ([FIX577](FIX577.md)) and so no glow. A mod that puts its own image in the *md5* folder
   beside the re-release's model keeps the MD5, and the re-release's marks shine over its paint, unless it brings a `_glow` picture too.
+- With `r_bloom 1` the lit parts get no halo: [TASK425](TASK425.md) does not count these models among its sources.
 - The glow lights nothing: light from the marked parts in the Ray traced look would be a ticket of its own.

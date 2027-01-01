@@ -1520,8 +1520,9 @@ again on its way to the screen, and the line does not say so.
   picture as without them) to `1`; a larger value is `1`. A
   skin with no such picture, or with one that does not load or is not the
   size of the skin, is drawn as without, and the console says so in one
-  line per skin when the model loads. A model under a shell, a full-bright
-  or see-through model, and a model the goggles draw red show none. The
+  line per skin when the model loads. A shell, a full-bright or see-through
+  model, and a model the goggles draw red show none; the model inside a
+  shell keeps its lit parts. The
   Stock and Retro looks never draw them, nor does a model drawn from its
   MD2. The pictures are read when a model loads, so turning it on from `0`
   applies after `vid_restart`; the strength, and off, apply at once. Saved
