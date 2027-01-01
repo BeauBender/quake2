@@ -605,8 +605,9 @@ qboolean
 Menu_Frame(const menuframework_s *menu, menurect_t *r)
 {
 	const qboolean panel = menu->preview && menu_preview.on;
+	const int top = GLimp_TopInset();
 
-	*r = panel ? menu_preview.rows : (menurect_t){ 0, 0, VID_WIDTH, VID_HEIGHT };
+	*r = panel ? menu_preview.rows : (menurect_t){ 0, top, VID_WIDTH, VID_HEIGHT - top };
 	return panel;
 }
 
@@ -654,7 +655,7 @@ Menu_Fit(menuframework_s *menu)
 	{
 		const menucommon_s *item = menu->items[i];
 
-		/* a picture has its place on the screen and not on the page; a blank line's is not set */
+		/* a picture's place is on the screen and not on the page; a blank line's is not set */
 		if (item->type != MTYPE_BITMAP && (item->name || item->type != MTYPE_SEPARATOR))
 		{
 			first = Q_min(first, item->y);
@@ -682,6 +683,15 @@ Menu_Fit(menuframework_s *menu)
 
 	y = Q_max(Q_min(y, most), least + (menu->title_high ? menu->title_high + MENU_ROOM : 0));
 	menu->title_y = Q_max(Q_min(menu->title_y, y - MENU_ROOM - menu->title_high), least);
+
+	/* a picture goes with the rows */
+	for (int i = 0; i < menu->nitems; i++)
+	{
+		menucommon_s *item = menu->items[i];
+
+		item->y += (item->type == MTYPE_BITMAP) ? y - first - menu->y : 0;
+	}
+
 	menu->y = y - first;
 }
 

@@ -80,6 +80,8 @@ void GLimp_ShutdownGraphics(void);
 void GLimp_GrabInput(qboolean grab);
 float GLimp_GetRefreshRate(void);
 qboolean GLimp_GetDesktopMode(int *pwidth, int *pheight);
+/* the pixels at the top of the screen that the camera of a Mac covers, for the menus (FIX578) */
+int GLimp_TopInset(void);
 int GLimp_GetFrameworkVersion(void);
 
 /* The high pixel density decisions of the window code (glimp_hidpi.c). */

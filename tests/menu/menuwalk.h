@@ -604,6 +604,7 @@ WalkFrames(menuframework_s *m)
 
 		OnGlass(g);
 		glass = (walk_plat == VIDPLAT_IOS) ? g : NULL;
+		top_inset = (int)(walk_frames[f].notch_h * d);
 
 		/* "auto", then 1x to 6x, which the window bounds */
 		for (int size = 0; size <= 6; size++)
@@ -620,12 +621,14 @@ WalkFrames(menuframework_s *m)
 			for (int end = 0; end < 2; end++)
 			{
 				m->cursor = end ? m->nitems - 1 : 0;
+				Menu_AdjustCursor(m, end ? -1 : 1);
 				WalkFrame(m, g->name, (menurect_t){ (int)((viddef.width - nw) / 2), 0, (int)nw, (int)(walk_frames[f].notch_h * d) });
 			}
 		}
 	}
 
 	m->cursor = cursor;
+	top_inset = 0;
 	OnGlass(&glasses[0]);
 	glass = was;
 }

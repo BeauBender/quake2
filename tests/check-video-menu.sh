@@ -35,7 +35,9 @@
 # than docs/menus/STRUCTURE.md allows, every letter is inside the window, also
 # after an item was pressed that asks or warns first, and opening and closing a
 # page writes nothing. Only a page that shows the same letters twice is walked
-# once. tests/menu/menurows.h and menupads.h use the rows by key, gamepad,
+# once. It also measures what each page draws in the windows of a Mac, a TV, an iPad and an iPhone, folded and
+# open, at every "interface size": nothing lies over another thing or off the screen, and the title and the help
+# line keep their distance from the rows (FIX578). tests/menu/menurows.h and menupads.h use the rows by key, gamepad,
 # a pinch and a tap: those with a page behind them, and those of a gamepad, with
 # what it lacks greyed (IN_Devices, which tests/unit/test_menu_saved.c tests).
 #

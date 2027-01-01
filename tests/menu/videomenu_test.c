@@ -279,6 +279,7 @@ qboolean R_EndWorldRenderpass(void) { return true; }
 static float test_scale = 1;
 float SCR_GetMenuScale(void) { return test_scale; }
 void Draw_GetPicSize(int *w, int *h, const char *n) { (void)n; *w = 232; *h = 32; }
+int GLimp_TopInset(void) { return 0; }
 int Sys_Milliseconds(void) { return 0; }
 /* every library is there: the list holds only what the menu offers (TASK335) */
 qboolean VID_HasRenderer(const char *r) { (void)r; return true; }
@@ -3310,7 +3311,8 @@ TurnKeep(turnkept_t *k, const menuframework_s *m)
 	memcpy(&k->m, m, sizeof(*m));
 	k->m.x = k->m.y = k->m.placed_width = k->m.placed_height = 0;
 	memset(&k->m.placed_frame, 0, sizeof(k->m.placed_frame));
-	k->m.placed_scale = 0;
+	k->m.placed_scale = k->m.title_y = 0;
+	k->m.placed_pic = k->m.title_pic = k->m.title_high = 0;
 	for (int i = 0; i < m->nitems; i++)
 	{
 		const menucommon_s *c = m->items[i];

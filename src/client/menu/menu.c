@@ -3377,7 +3377,7 @@ KeyPreset_TextTop(void)
 	const float scale = SCR_GetMenuScale();
 	float ppp = 1.0f;
 	const int n = IN_TouchOverlay(list, TOUCH_MAX_DRAW, &ppp);
-	int i, y = 16;
+	int i, y = Q_max(16, (int)ceilf(GLimp_TopInset() / scale) + 2);
 
 	for (i = 0; i < n; i++)
 	{
@@ -3792,7 +3792,6 @@ Options_MenuInit(void)
 	s_options_menu.banner = "m_banner_options";
 	s_options_menu.nitems = 0;
 	s_options_menu.layout = Options_Layout;
-	Menu_Layout(&s_options_menu);
 
 	s_options_sfxvolume_slider.generic.type = MTYPE_SLIDER;
 	s_options_sfxvolume_slider.generic.x = 0;
@@ -3909,6 +3908,7 @@ Options_MenuInit(void)
 	s_options_console_action.generic.callback = ConsoleFunc;
 	s_options_console_action.generic.statusbar = "for typed commands";
 	Menu_AddItem(&s_options_menu, (void *)&s_options_console_action);
+	Menu_Layout(&s_options_menu);
 
 	ControlsSetMenuItemValues();
 	s_options_reset_refused = false;
@@ -7503,7 +7503,7 @@ PlayerConfig_ModelDraw(void)
 	memset(&refdef, 0, sizeof(refdef));
 
 	refdef.x = viddef.width / 2 + 8 * scale;
-	refdef.y = viddef.height / 2 - 72 * scale;
+	refdef.y = (s_player_config_menu.y + 20) * scale;	/* level with the icon, but for the 5 units that the help line needs */
 	refdef.width = 144 * scale;
 	refdef.height = 168 * scale;
 	refdef.fov_x = 40;
@@ -7569,7 +7569,8 @@ PlayerConfig_ModelDraw(void)
 	refdef.rdflags = RDF_NOWORLDMODEL;
 
 	/* in the middle 320 by 240 units: their right half, beside "download options..." */
-	M_DrawTextBox(160, 43, refdef.width / (8 * scale), refdef.height / (8 * scale));
+	M_DrawTextBox(160, s_player_config_menu.y + 15 - (int)((viddef.height / scale - 240) / 2),
+	  refdef.width / (8 * scale), refdef.height / (8 * scale));
 	refdef.height += 4 * scale;
 
 	R_RenderFrame(&refdef);

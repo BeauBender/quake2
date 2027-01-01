@@ -730,7 +730,9 @@ it once, and because the first look of Video is then the same on every device.
 
 1. A name has at most 18 letters, a value 19, a help line 40. The rows take 320 units of width and, with their title, at
    most 220 of height; Key bindings alone takes 228.
-2. Every page has a title: a picture for Options and Video, a line of text for the others.
+2. Every page has a title: a picture for Options and Video, a line of text for the others. `Menu_Fit` (`qmenu.c`) keeps 10
+   units free under it and above the help line; where the window is too low for that the title gives way, never a row
+   ([FIX578](../runbook/FIX578.md)).
 3. Three dots end the name of a door, and of nothing else.
 4. The help line says what the item does, or why it is grey. It says when a change applies only if that is not at once.
 5. What cannot be taken back asks twice.
