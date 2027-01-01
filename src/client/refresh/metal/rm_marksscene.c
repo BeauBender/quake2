@@ -52,6 +52,7 @@ static float mark_now;      /* the time of the last view that could draw marks *
 static rm_mark_hit_t cut_hit;
 static rm_mark_t cut_mark[RM_MARK_PARTS];
 static float cut_angle, cut_reach;
+static int cut_faces;   /* the faces it was cut to so far */
 
 static void
 RM_MarkSurface(const rm_world_t *w, const msurface_t *surf)
@@ -73,8 +74,9 @@ RM_MarkSurface(const rm_world_t *w, const msurface_t *surf)
 	normal[2] = back ? -surf->plane->normal[2] : surf->plane->normal[2];
 	dist = back ? -surf->plane->dist : surf->plane->dist;
 
-	if (rm_mark_face_ok(&cut_hit, normal, dist))
+	if (rm_mark_face_ok(&cut_hit, normal, dist) && (cut_faces < RM_MARK_FACES))
 	{
+		cut_faces++;
 		rm_mark_clip(&cut_hit, cut_angle, w->verts[surf->first_vertex].pos,
 				(int)(sizeof(rm_wvert_t) / sizeof(float)), (int)surf->num_vertices, normal, cut_mark, RM_MARK_PARTS);
 	}
@@ -175,6 +177,7 @@ RM_Mark_f(void)
 	/* the square's corner is the farthest of it */
 	cut_reach = rm_mark_radius(cut_hit.kind) * cut_hit.scale * 1.4143f;
 	half = rm_mark_radius(cut_hit.kind) * cut_hit.scale;
+	cut_faces = 0;
 	under = rm_marks_under(&marks, &cut_hit, half);
 
 	for (i = 0; i < RM_MARK_PARTS; i++)

@@ -1259,8 +1259,8 @@ every other line of the console is.
 
 * **r_marks**: `1` lets shots leave marks on the walls, floors and ceilings
   of the level in the Metal renderer: a hole for a bullet, a smaller one for
-  each pellet of a shotgun, a scorch for a blaster bolt, a ringed hole for
-  the railgun, and a blast mark for a rocket and for a grenade. `0` (the
+  each pellet of a shotgun, a scorch for a blaster bolt, a small, clean hole
+  for the railgun, and a blast mark for a rocket and for a grenade. `0` (the
   default) leaves none, and the picture is the one without the setting; no
   look and no graphics preset turns it on, and the video menu has no row
   for it. The marks are drawn in the *Enhanced* and *Ray traced* looks,

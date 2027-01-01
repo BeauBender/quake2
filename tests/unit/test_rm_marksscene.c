@@ -242,6 +242,25 @@ t_whole(int kind, int axis, float on, float way)
 	}
 }
 
+/* the second hit in one place is drawn with no light of its own: a burst grows into no white patch */
+TEST(rm_marks_scene_a_second_hit_lightens_nothing)
+{
+	char beside[32];
+	long one;
+
+	t_start(1);
+	t_hit("0", "16", "16", "0", "0", "0", "1");
+	one = t_view(1);
+	T_REQUIRE(one > 0);
+	T_CHECK(t_v[0].lighter == rm_mark_lighter(0) && t_v[0].lighter > 1.0f);
+	/* beside the first, a mark's half away: the two still lie over each other */
+	snprintf(beside, sizeof(beside), "%g", (double)(16.0f + rm_mark_radius(RM_MARK_BULLET)));
+	t_hit("0", beside, "16", "0", "0", "0", "1");
+	T_REQUIRE(t_view(1) > one);
+	T_CHECK(t_v[0].lighter == rm_mark_lighter(0) && t_v[one].lighter == 1.0f);
+	t_end();
+}
+
 TEST(rm_marks_scene_floor_ceiling_and_wall)
 {
 	t_start(1);
