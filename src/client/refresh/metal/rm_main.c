@@ -28,7 +28,7 @@
  * clear of the shadows (N8, section 23). Entry points not implemented yet are
  * valid no-ops that count their calls. R_SetMode and SetMode_impl are
  * from gl1_main.c, without the MSAA retry: a window has nothing to do with
- * the samples here, which are the 3D pass's own (R_MsaaInit, TASK360).
+ * the samples here, which are the 3D pass's own (rm_msaa.c, TASK360).
  *
  * =======================================================================
  */
@@ -189,9 +189,6 @@ static unsigned rm_pres_families;
 static int rm_pres_below;
 static cvar_t *r_metalfx_scale_ref;
 static cvar_t *scr_viewsize_ref;   /* FIX245: the client's viewsize, read only (RM_PresFirstView) */
-static cvar_t *r_msaa_samples;     /* read as the renderer starts (R_MsaaInit) */
-static int msaa_samples;           /* the samples a pixel of the 3D view has from then on, 0 without any (TASK360) */
-static unsigned msaa_told;         /* the reasons against them that were said since (rm_msaa_why) */
 
 int
 RM_PresentationMode(void)
@@ -451,7 +448,6 @@ R_Register(void)
 	r_customheight = ri.Cvar_Get("r_customheight", "768", CVAR_ARCHIVE);
 	r_norefresh = ri.Cvar_Get("r_norefresh", "0", 0);
 	r_vsync = ri.Cvar_Get("r_vsync", "1", CVAR_ARCHIVE);
-	r_msaa_samples = ri.Cvar_Get("r_msaa_samples", "0", CVAR_ARCHIVE);
 	vid_fullscreen = ri.Cvar_Get("vid_fullscreen", "0", CVAR_ARCHIVE);
 	metal_stats = ri.Cvar_Get("metal_stats", "0", 0);
 	/* "optimize speed": its state, the client's; and the frames presented, written only while it measures */
@@ -734,65 +730,6 @@ RM_Why(const char *step, const char *why)
 	R_Printf(PRINT_ALL, "%s: %s\n", step, why);
 }
 
-/* r_msaa_samples (TASK360), read once as the renderer starts, where the pipelines for the count are made */
-static void
-R_MsaaInit(void)
-{
-	unsigned why;
-
-	msaa_told = 0;
-	msaa_samples = rm_msaa_samples(r_msaa_samples->value, rmb_msaa_counts(), 0, &why);
-
-	if (why)
-	{
-		R_Printf(PRINT_ALL, "ref_metal: r_msaa_samples %g: %s, the 3D view has %d\n", r_msaa_samples->value,
-				rm_msaa_why(why), msaa_samples);
-	}
-
-	if (msaa_samples)
-	{
-		rmb_msaa_open(msaa_samples);   /* rmb_msaa_failed says at the first view that it could not */
-	}
-}
-
-/* the samples of the view fd on the path it takes; the first view that goes without them says why */
-static int
-R_MsaaView(const refdef_t *fd, int path)
-{
-	unsigned view = 0, why;
-	int samples;
-
-	if (!msaa_samples)
-	{
-		return 0;
-	}
-
-	view |= (fd->rdflags & RDF_NOWORLDMODEL) ? RM_MSAA_MENU : 0;
-	view |= rmb_msaa_failed() ? RM_MSAA_FAILED : 0;
-	view |= (rm_presentation == RM_PRES_RTPRIMARY) ? RM_MSAA_TRACED : 0;
-	view |= (rm_presentation == RM_PRES_RETRO) ? RM_MSAA_RETRO : 0;
-	view |= rm_rtfx_wanted() ? RM_MSAA_RT : 0;
-	view |= (path == RM_GB_PATH_GBUFFER) ? RM_MSAA_GBUFFER : 0;
-	view |= (path == RM_GB_PATH_MOTION) ? RM_MSAA_MOTION : 0;
-	view |= (R_BloomStrength(fd) > 0.0f) ? RM_MSAA_BLOOM : 0;
-	view |= rmb_hdr_on() ? RM_MSAA_HDR : 0;
-	samples = rm_msaa_samples((float)msaa_samples, 1u << msaa_samples, view, &why);
-
-	if (rm_msaa_why(why) && !(msaa_told & why))
-	{
-		msaa_told |= why;
-		R_Printf(PRINT_ALL, "ref_metal: r_msaa_samples is off for this view: %s\n", rm_msaa_why(why));
-	}
-
-	/* no memory for what no view of the world takes */
-	if (!samples && !(view & RM_MSAA_MENU))
-	{
-		rmb_msaa_drop();
-	}
-
-	return samples;
-}
-
 static qboolean
 RI_Init(void)
 {
@@ -894,7 +831,7 @@ RI_Init(void)
 		return false;
 	}
 
-	R_MsaaInit();
+	RM_MSAA_Init();   /* r_msaa_samples and the 3D pass's pipelines for it (TASK360) */
 	R_InitParticles();    /* gl1's R_SetDefaultState: the point state, gl1_pointparameters taken */
 	R_InitImages();   /* runs R_TextureMode: the flags RI_BeginFrame tests start clear */
 	RM_ClearTextureModeFlags();
@@ -1894,7 +1831,7 @@ RI_RenderFrame(refdef_t *fd)
 	 */
 	path = RM_GB_Choose(fd);
 	R_PixelLightsView(path != RM_GB_PATH_GBUFFER);
-	rmb_msaa_next(R_MsaaView(fd, path));
+	rmb_msaa_next(RM_MSAA_View(fd, path));
 
 	if (path != RM_GB_PATH_FORWARD)
 	{
