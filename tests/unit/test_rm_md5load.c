@@ -237,18 +237,22 @@ rm_alias_lerp_setup(const float *fscale, const float *ftranslate, const float *o
 	(void)forward;
 	(void)right;
 	(void)up;
-	(void)move;
-	(void)frontv;
-	(void)backv;
+
+	/* the new frame as it is, for the scene and the raster alike */
+	move[0] = move[1] = move[2] = backv[0] = backv[1] = backv[2] = 0;
+	frontv[0] = frontv[1] = frontv[2] = 1;
 }
+
+static float (*l_scene)[4];     /* the ray-traced scene's room for one model's vertices; NULL: none */
+static long l_scene_nv, l_scene_ntris;
 
 float
 (*rmb_rt_skin_take(long nv, long ntris, long *ofs))[4]
 {
-	(void)nv;
-	(void)ntris;
-	*ofs = -1;
-	return NULL;
+	l_scene_nv = nv;
+	l_scene_ntris = ntris;
+	*ofs = l_scene ? 0 : -1;
+	return l_scene;
 }
 
 void
@@ -275,6 +279,11 @@ static const float l_weights[2][4][3] = {
 /* 0, or the vertices a mesh has: copies of its four, each with 15 weights of no influence beside its own */
 static int l_fat;
 
+/* the arm's joint is named "Head", and a ball of twenty faces hangs on it: what r_md5_round makes round (TASK438) */
+static int l_ball;
+#define L_BALL_VERTS 12
+#define L_BALL_TRIS 20
+
 /* the animation: the root at x = the frame's number, the arm 20 to 23 above it, so no two frames 33 apart are alike */
 static void
 l_files(void)
@@ -282,8 +291,8 @@ l_files(void)
 	int i, k;
 
 	l_mesh[0] = l_anim[0] = '\0';
-	L_PUT(l_mesh, "MD5Version 10\ncommandline \"\"\nnumJoints 2\nnumMeshes 2\njoints {\n"
-			"\"root\" -1 ( 0 0 0 ) ( 0 0 0 )\n\"arm\" 0 ( 0 0 20 ) ( 0 0 0 )\n}\n");
+	L_PUT(l_mesh, "MD5Version 10\ncommandline \"\"\nnumJoints 2\nnumMeshes %d\njoints {\n"
+			"\"root\" -1 ( 0 0 0 ) ( 0 0 0 )\n\"%s\" 0 ( 0 0 20 ) ( 0 0 0 )\n}\n", l_ball ? 3 : 2, l_ball ? "Head" : "arm");
 
 	for (i = 0; i < 2; i++)
 	{
@@ -329,8 +338,42 @@ l_files(void)
 		L_PUT(l_mesh, "}\n");
 	}
 
+	if (l_ball)
+	{
+		static const float g = 1.618034f;
+		static const float v[L_BALL_VERTS][3] = { { -1, g, 0 }, { 1, g, 0 }, { -1, -g, 0 }, { 1, -g, 0 }, { 0, -1, g },
+			{ 0, 1, g }, { 0, -1, -g }, { 0, 1, -g }, { g, 0, -1 }, { g, 0, 1 }, { -g, 0, -1 }, { -g, 0, 1 } };
+		static const int t[L_BALL_TRIS][3] = { { 0, 11, 5 }, { 0, 5, 1 }, { 0, 1, 7 }, { 0, 7, 10 }, { 0, 10, 11 },
+			{ 1, 5, 9 }, { 5, 11, 4 }, { 11, 10, 2 }, { 10, 7, 6 }, { 7, 1, 8 }, { 3, 9, 4 }, { 3, 4, 2 }, { 3, 2, 6 },
+			{ 3, 6, 8 }, { 3, 8, 9 }, { 4, 9, 5 }, { 2, 4, 11 }, { 6, 2, 10 }, { 8, 6, 7 }, { 9, 8, 1 } };
+
+		L_PUT(l_mesh, "mesh {\nshader \"a\"\nnumverts %d\n", L_BALL_VERTS);
+
+		for (k = 0; k < L_BALL_VERTS; k++)
+		{
+			L_PUT(l_mesh, "vert %d ( %g %g ) %d 1\n", k, k / 16.0, k / 32.0, k);
+		}
+
+		L_PUT(l_mesh, "numtris %d\n", L_BALL_TRIS);
+
+		for (k = 0; k < L_BALL_TRIS; k++)
+		{
+			L_PUT(l_mesh, "tri %d %d %d %d\n", k, t[k][0], t[k][1], t[k][2]);
+		}
+
+		L_PUT(l_mesh, "numweights %d\n", L_BALL_VERTS);
+
+		for (k = 0; k < L_BALL_VERTS; k++)
+		{
+			L_PUT(l_mesh, "weight %d 1 1 ( %g %g %g )\n", k, 3 * v[k][0], 3 * v[k][1], 3 * v[k][2]);
+		}
+
+		L_PUT(l_mesh, "}\n");
+	}
+
 	L_PUT(l_anim, "MD5Version 10\ncommandline \"\"\nnumFrames %d\nnumJoints 2\nframeRate 10\n"
-			"numAnimatedComponents 2\nhierarchy {\n\"root\" -1 1 0\n\"arm\" 0 4 1\n}\nbounds {\n", L_MD5);
+			"numAnimatedComponents 2\nhierarchy {\n\"root\" -1 1 0\n\"%s\" 0 4 1\n}\nbounds {\n", L_MD5,
+			l_ball ? "Head" : "arm");
 
 	for (i = 0; i < L_MD5; i++)
 	{
@@ -345,7 +388,8 @@ l_files(void)
 	}
 
 	/* by the animation's numbers: 220 is MD2 frame 187, and 187 is none's */
-	strcpy(l_scale, "{ \"arm\": { \"3\": 0.5, \"187\": 0.25, \"220\": 0 }, \"root\": { \"4\": 2, \"222\": 1.5 } }");
+	snprintf(l_scale, sizeof(l_scale), "{ \"%s\": { \"3\": 0.5, \"187\": 0.25, \"220\": 0 }, \"root\": { \"4\": 2, "
+			"\"222\": 1.5 } }", l_ball ? "Head" : "arm");
 }
 
 /* what the files above say of MD2 frame f: its animation frame, the two sizes, and how far the MD2 is from it */
@@ -976,4 +1020,167 @@ TEST(rm_md5load_tank_commander_skins)
 	l_tank(one, L_TANK "skin.png", L_TANK "pain.png", L_TANK "cskin.png", L_TANK "pain.png");
 	l_tank(none, L_TANK "skin.png", L_TANK "pain.png", L_TANK "skin.png", L_TANK "pain.png");
 	l_tank(nopain, L_TANK "skin.png", "", L_TANK "skin.png", "");
+}
+
+/*
+ * r_md5_round (TASK438): the game's own infantry alone is made round, and
+ * only at a value of 1 or more. At every other value, and for every other
+ * model, a mod's shape or paint included, the frames are the file's to
+ * the byte. Round, the ray-traced scene is given the triangles and the
+ * places that the raster draws.
+ */
+TEST(rm_md5load_round_is_the_games_infantry_when_on)
+{
+	static const char infantry[] = "models/monsters/infantry/tris.md2", soldier[] = "models/monsters/soldier/tris.md2";
+	static const struct
+	{
+		const char *what, *value, *model;
+		int md2, mesh;          /* the byte of each that somebody changed, 0 for none */
+		int round;
+	} c[] = {
+		{ "off", "0", infantry, 0, 0, 0 },
+		{ "on", "1", infantry, 0, 0, 1 },
+		{ "below zero", "-1", infantry, 0, 0, 0 },
+		{ "a half", "0.5", infantry, 0, 0, 0 },
+		{ "a large value", "1e9", infantry, 0, 0, 1 },
+		{ "no number", "nan", infantry, 0, 0, 0 },
+		{ "infinity", "inf", infantry, 0, 0, 1 },
+		{ "on, another monster", "1", soldier, 0, 0, 0 },
+		{ "on, the game's MD2 with a mod's shape", "1", infantry, 0, 1, 0 },
+		{ "on, a mod's MD2 with a mod's shape", "1", infantry, 1, 1, 0 }
+	};
+	static float file[2][6 * (8 + L_BALL_VERTS)], scene[RM_ALIAS_MAX_VERTS][4];
+	static rm_avert_t out[RM_ALIAS_MAX_VERTS];
+	static unsigned short idx[RM_ALIAS_MAX_INDICES];
+	static const float light[3] = { 1, 1, 1 };
+	static byte table[256];
+	static cvar_t round;
+	const long nfile = 8 + L_BALL_VERTS;
+	size_t i;
+	int f;
+
+	s_toldscale = 1;
+	l_scalefile = NULL;
+	l_noskin = 0;
+	l_ball = 1;
+	r_md5_round = &round;
+
+	for (i = 0; i < sizeof(c) / sizeof(c[0]); i++)
+	{
+		const float *pos, *nrm;
+		struct rm_md5_s *md5;
+
+		/* the files once, for the lists, then with their changes */
+		l_unknown();
+		round.value = 0;
+		l_images[0] = (rm_md5_file_t) { L_INF "md5/skin.png", 3, rm_md5_sum(RM_MD5_SUM, "png", 3) };
+		l_images[1] = (rm_md5_file_t) { "models/monsters/soldier/md5/skin.png", 3, l_images[0].sum };
+		l_open(infantry, L_MD2);
+		l_close();
+		l_stock[0].model = infantry;
+		l_stock[1].model = soldier;
+		l_stock[0].size = l_stock[1].size = sizeof(l_file);
+		l_stock[0].sum = l_stock[1].sum = rm_md5_sum(RM_MD5_SUM, &l_file, sizeof(l_file));
+		l_rerelease[0].model = infantry;
+		l_rerelease[1].model = soldier;
+		l_rerelease[0].size = l_rerelease[1].size = (long)(strlen(l_mesh) + strlen(l_anim));
+		l_rerelease[0].sum = l_rerelease[1].sum =
+			rm_md5_sum(rm_md5_sum(RM_MD5_SUM, l_mesh, (long)strlen(l_mesh)), l_anim, (long)strlen(l_anim));
+		l_change[0] = c[i].md2;
+		l_change[1] = c[i].mesh;
+		round.value = (float)atof(c[i].value);
+		l_open(c[i].model, L_MD2);
+		md5 = l_mod.md5;
+
+		if (!md5)
+		{
+			t_fail(__FILE__, __LINE__, "%s: not loaded: %s", c[i].what, l_lines);
+			continue;
+		}
+
+		if ((md5->round.nverts != 0) != c[i].round)
+		{
+			t_fail(__FILE__, __LINE__, "%s: round %ld, wanted %d: %s", c[i].what, md5->round.nverts, c[i].round, l_lines);
+		}
+
+		T_EQ_INT(l_count("r_md5_round: "), c[i].round);
+		T_EQ_INT(md5->nfile, nfile);
+		T_CHECK(c[i].round ? (md5->nverts > nfile) : (md5->nverts == nfile));
+		T_CHECK(c[i].round ? (md5->nindices > 3 * (4 + L_BALL_TRIS)) : (md5->nindices == 3 * (4 + L_BALL_TRIS)));
+		RM_MD5_View(NULL);
+
+		for (f = 0; f < 2; f++)
+		{
+			T_REQUIRE(RM_MD5_Frame(md5, 3 + 100 * f, &pos, &nrm));
+
+			/* the first case is the file's shape; every case that is not round has its bytes */
+			if (i == 0)
+			{
+				T_REQUIRE((RM_MD5_Joints(md5, 3 + 100 * f, NULL) == MD5_OK) &&
+					(RM_MD5_SkinJoints(md5, file[f], file[f] + 3 * nfile, NULL) == MD5_OK));
+				T_EQ_MEM(pos, file[f], (size_t)nfile * 3 * sizeof(float));
+				T_CHECK(nrm == pos + 3 * nfile);
+			}
+
+			if (!c[i].round)
+			{
+				T_EQ_MEM(pos, file[f], (size_t)nfile * 3 * sizeof(float));
+				T_CHECK(nrm == pos + 3 * nfile);
+			}
+		}
+
+		if (c[i].round)
+		{
+			const unsigned short *tris;
+			rm_md5_factors_t fac;
+			rmb_rt_lerp_t l;
+			entity_t e;
+			float mins[3] = { 0, 0, 0 }, maxs[3] = { 0, 0, 0 };
+			long nv, nt, ni, k, got;
+
+			memset(&e, 0, sizeof(e));
+			memset(&l, 0, sizeof(l));
+			e.model = &l_mod;
+			e.frame = 3;
+			e.oldframe = 103;
+			e.backlerp = 0.25f;
+			tris = RM_MD5_Triangles(md5, &nv, &nt);
+			T_EQ_INT(nv, md5->nverts);
+			T_EQ_INT(3 * nt, md5->nindices);
+			l_scene = scene;
+			T_CHECK(RM_MD5_Scene(&e, md5, 1, &l, mins, maxs));
+			l_scene = NULL;
+			T_EQ_INT(l_scene_nv, nv);
+			T_EQ_INT(l_scene_ntris, nt);
+			RM_MD5_Factors(e.flags, e.frame, e.oldframe, e.origin, e.oldorigin, e.angles, e.backlerp, L_MD2, &fac);
+			got = RM_MD5_Emit(md5, &fac, 0, 0, light, 0, table, table, 255, out, RM_ALIAS_MAX_VERTS, idx,
+					RM_ALIAS_MAX_INDICES, &ni);
+			T_EQ_INT(got, nv);
+			T_EQ_INT(ni, 3 * nt);
+			T_EQ_MEM(idx, tris, (size_t)ni * sizeof(idx[0]));
+
+			for (k = 0; k < nv; k++)
+			{
+				const float *n;
+
+				T_REQUIRE(!memcmp(scene[k], out[k].pos, 3 * sizeof(float)));
+
+				/* a normal of its own for every vertex, the new ones too */
+				T_REQUIRE(RM_MD5_Frame(md5, 3, &pos, &nrm));
+				n = nrm + 3 * k;
+				T_REQUIRE(fabsf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2] - 1.0f) < 0.001f);
+			}
+
+			for (k = 0; k < ni; k++)
+			{
+				T_REQUIRE(idx[k] < nv);
+			}
+		}
+
+		l_close();
+	}
+
+	l_ball = 0;
+	r_md5_round = NULL;
+	l_unknown();
 }
