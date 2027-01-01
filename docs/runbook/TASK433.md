@@ -1,7 +1,8 @@
 # TASK433: the light that is in the room now, and a brightness that follows it
 
-Card #1812, a first trial of the look. Both parts are for the Ray traced look (`r_presentation 3`) and off by default:
-`r_rt_adapt` and `r_rt_live`, with their strengths, are in [the list of settings](../../doc/040_cvarlist.md).
+Card #1812. Both parts are for the Ray traced look (`r_presentation 3`) alone, off by default and in no preset:
+`r_rt_adapt` and `r_rt_live`, with their strengths, are in [the list of settings](../../doc/040_cvarlist.md). A view
+that *Enhanced* lends its lights for (TASK426's air) never has either. The owner has not judged the look yet.
 
 ## What was there
 
@@ -24,8 +25,7 @@ Card #1812, a first trial of the look. Both parts are for the Ray traced look (`
 
 ## Returned light
 
-- `rm_rtdir.metal` is unchanged: its text is pinned, and off must stay the same picture. With `r_rt_live` the host
-  asks it for no bounce, and a pass of its own (`rm_rtlive.metal`) adds the returned light before the accumulation.
+- With `r_rt_live` the host asks `rm_rtdir.metal` for no bounce, and a pass of its own (`rm_rtlive.metal`) adds the returned light before the accumulation.
 - Where a ray ends: two of the map's lights and faces, chosen by strength with their odds taken out, and one moving
   light, each with a shadow ray; the sun and the sky; the face's own glow; and a quarter of the stock lightmap in place
   of the later turns. All times the mean colour of the face's texture.
@@ -46,13 +46,37 @@ Card #1812, a first trial of the look. Both parts are for the Ray traced look (`
   0.5. Off, the middle of the wall is cut at a lightmap's brightest in all three channels and turns grey, and only the
   edge shows the pink. The brightness and the soft end are one factor for the three channels. `r_rt_live` makes it orange.
 
-## For whoever lands second with TASK432
+## A pass that reads the view's light
 
 - While either switch is on, the view's light is kept at the brightness / `MTL_RTEXP_HEAD`. A pass that compares that
-  light with the lightmap or with a fixed limit has to scale them by the same factor: the mirror on the metal
-  (`r_detail_shine`) did not, and the metal came out far too bright. `rmb_rtdir_set_scale` hands it the factor.
+  light with the lightmap, with a fixed limit or with a step of the shown picture has to scale by the same factor.
+- The direct light itself was such a pass. Since TASK419 it asks no shadow ray for a light too weak to be seen in the
+  picture, and it took the sixteenth for the picture's light, so it left out sixteen times as much as it may.
+  `rm_rtdir_view_head` now gives it the brightness that is shown beside the one that is stored, and `rm_rtdir.metal`
+  weighs by that (`shown`). With both switches off the value is 0 and the kernel weighs as it did.
+- Of the passes that are here, the air (TASK426) takes the factor out. A later one (the mirror on metal of TASK432)
+  has to be given it.
 
-## Open
+## What holds it
 
-- Speed was not measured under the lock for timings.
-- The contrast and the strengths were judged in five rooms.
+- `tests/metal/rm_rtexp_test.c`, on the host: the card's test of the brightness (the same views at 30 and 120 frames a
+  second, settled within two seconds, inside its two limits, a value that is no number leaves it where it was), the
+  soft end, and the arithmetic of the returned light. 21 mutants are refused.
+- `tests/metal/rm_rtdir_test.c`: what the host asks the kernel for with each switch.
+- `room_view()` and `rooms()` in `tests/metal/rmb_light_probe.m`, on the GPU: with the head room on and the brightness
+  at 1 the picture is the plain one below the soft end; the returned light of a ceiling that a lamp lights, gone with
+  the lamp; a glowing face; the lightmap's share; the meter.
+
+## Pictures
+
+@@PICS433@@
+
+## How fast the brightness moves
+
+@@FIGHT433@@
+
+## Not looked at, and open
+
+@@OPEN433@@
+- The cost at 5120x2880 and whether the look still holds 30 frames a second at half of the width are not measured
+  here; they are with the plan's last ticket.
