@@ -369,9 +369,7 @@ RM_MD5_Load(model_t *mod, const void *file, int filelen)
 		return;
 	}
 
-	own = own && rm_md5_listed(rm_md5_rerelease, mod->name, size + len, rm_md5_sum(sum, buf, len));
-
-	if (own)
+	if (own && rm_md5_listed(rm_md5_rerelease, mod->name, size + len, rm_md5_sum(sum, buf, len)))
 	{
 		ri.FS_FreeFile(buf);
 		RM_MD5_Fallback(mod, RM_MD5_OWN, NULL, NULL);

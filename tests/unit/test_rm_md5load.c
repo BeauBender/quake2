@@ -368,7 +368,7 @@ static struct
 		char name[16];
 		dtrivertx_t v[2];
 	} f[L_MD2];
-} l_md2;
+} l_md2, l_file;    /* the model as it was loaded, and the bytes of its file */
 
 static model_t l_mod;
 static cvar_t l_on;
@@ -437,11 +437,13 @@ l_open(const char *name, int md2_frames)
 	l_anim[strlen(l_anim) - 1] = l_change[2] ? ' ' : '\n';
 	strcpy(l_md2.f[184].name, "attak101");
 	strcpy(l_md2.f[198].name, "attak115");
+	l_file = l_md2;
+	l_md2.f[8].name[15] = 1;    /* a loader may change what it read */
 	memset(&l_mod, 0, sizeof(l_mod));
 	Q_strlcpy(l_mod.name, name, sizeof(l_mod.name));
 	l_mod.type = mod_alias;
 	l_mod.extradata = &l_md2;
-	RM_MD5_Load(&l_mod, &l_md2, (int)sizeof(l_md2));
+	RM_MD5_Load(&l_mod, &l_file, (int)sizeof(l_file));
 }
 
 static void
@@ -553,7 +555,7 @@ TEST(rm_md5load_cache_holds_the_placed_frames)
 	/* two MD2 frames of one animation frame, as the launchers have, in two places */
 	RM_MD5_Free(l_mod.md5);
 	l_mod.md5 = NULL;
-	RM_MD5_Load(&l_mod, &l_md2, (int)sizeof(l_md2));
+	RM_MD5_Load(&l_mod, &l_file, (int)sizeof(l_file));
 	T_CHECK(l_mod.md5 != NULL);
 
 	if (l_mod.md5)
@@ -714,8 +716,8 @@ TEST(rm_md5load_own_models_are_drawn)
 		l_open(infantry, L_MD2);
 		l_close();
 		l_stock[0].model = infantry;
-		l_stock[0].size = sizeof(l_md2);
-		l_stock[0].sum = rm_md5_sum(RM_MD5_SUM, &l_md2, sizeof(l_md2));
+		l_stock[0].size = sizeof(l_file);
+		l_stock[0].sum = rm_md5_sum(RM_MD5_SUM, &l_file, sizeof(l_file));
 		l_rerelease[0].model = infantry;
 		l_rerelease[1].model = soldier;
 		l_rerelease[0].size = l_rerelease[1].size = (long)(strlen(l_mesh) + strlen(l_anim));

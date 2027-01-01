@@ -293,6 +293,23 @@ too. A later start copies only what is missing. What is there already is never
 replaced or removed, be it a model of your own, there or in *baseq2* of your game
 folder, or anything else.
 
+**Which models are drawn in their place.** Only those of the original game, its
+free demo and the three official packs (The Reckoning, Ground Zero and Capture the
+Flag). The game tells them by what is in the file, not by its name. So these are
+drawn as they are:
+
+* a model that a mod brings, or one of your own in *baseq2*, as a file or in a
+  *.pak*. The console says "not a model of the original game".
+* a model for which the re-release has no detailed one, such as the pieces of the
+  dead and the ships.
+
+A mod that brings detailed models of its own, in a folder named *md5* beside its
+model, gets those. Two things the game cannot tell: a mod that only repaints a
+model of the original game gets the re-release's shape with the re-release's
+paint, and an edition of the re-release whose models are other files than those
+of Steam's copy still replaces a mod's model of the same name. Set "fine models"
+to off for such a mod.
+
 **If you had switched "fine models" off before the game found the re-release,** in
 an earlier version (1.0.0) or in this one, the first start that finds it switches
 them on, once. They are also saved as off for those who never touched the
