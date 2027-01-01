@@ -131,8 +131,22 @@ seconds, and a first round that deleted the object alone ran two changes with th
 ## Real starts
 
 `scripts/md5-starts.py starts --take-screen release <new directory>` makes eleven starts of the game in a window of 640x480, each player
-with a home directory of its own, and says for each whether it left what it has to. It has been tried on a stand-in of the game, which
-opens no window, and **not on the game yet**: the screen of this Mac was in use.
+with a home directory of its own, and says for each whether it left what it has to. On the M6 on 2026-12-31, with the build of
+163eaae5b, all eleven did:
+
+| Start | Files | `r_md5` | Models drawn from their MD5 |
+| --- | --- | --- | --- |
+| first, untouched | 614, in 0.18 s | 1 | 25 |
+| later | 614 | 1 | 21 |
+| switched off | 614 | 0 | 0 |
+| later again | 614 | 0 | 0 |
+| off from the first | 0 | 0 | 0 |
+| the start after it | 0 | 0 | 0 |
+| saved by 1.0.0, no folder *rerelease* | 0 | 0 | 0 |
+| the folder is there now | 614, in 0.10 s | 1 | 21 |
+| something in the way of some models | 382 | not read | not read |
+| a full disk ("No space left on device" in the console) | 0 | 1 | 0 |
+| the same with room | 614, in 0.10 s | 1 | 21 |
 
 These were seen before the rework, on an M6, with the scripts that this one replaces:
 
@@ -150,7 +164,6 @@ The last one needs a client that is built for it, so the script does not make it
 
 ## Left
 
-- The two runs of `scripts/md5-starts.py` on the game: the table of the times above, and the starts with the mark.
 - A player whose data is in the write directory, and every iPhone and iPad, still has to use "import models".
 - A program that is killed while it writes a file leaves that one file with a *.tmp* name, as `import_md5` does.
 - A pak that names a file and then another one below it cannot be copied whole: each start then copies the others and removes them
