@@ -117,9 +117,36 @@ rm_md5_why_text(rm_md5_why_t why)
 			return "out of memory";
 		case RM_MD5_OWN:
 			return "not a model of the original game, and the MD5 is the re-release's for that one";
+		case RM_MD5_PAINT:
+			return "painted with a skin that is not the original game's, and the MD5 is the re-release's";
 	}
 
 	return "unknown";
+}
+
+void
+rm_md5_clean(const char *name, char *out, size_t size)
+{
+	size_t n = 0;
+
+	for (; *name && (n + 1 < size); name++)
+	{
+		const int start = !n || (out[n - 1] == '/');
+
+		if (start && (name[0] == '.') && (name[1] == '/'))
+		{
+			name++;
+		}
+		else if (!start || (name[0] != '/'))
+		{
+			out[n++] = *name;
+		}
+	}
+
+	if (size)
+	{
+		out[n] = '\0';
+	}
 }
 
 /* the length of the directory part of name, its last '/' included (0 for none) */

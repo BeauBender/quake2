@@ -43,12 +43,12 @@
 #undef rm_md5_listed
 int rm_md5_listed(const rm_md5_file_t *list, const char *model, long size, unsigned long long sum);
 
-static rm_md5_file_t l_stock[3], l_rerelease[3];
+static rm_md5_file_t l_stock[3], l_rerelease[3], l_images[6];
 
 int
 l_listed(const rm_md5_file_t *list, const char *model, long size, unsigned long long sum)
 {
-	return rm_md5_listed((list == rm_md5_stock) ? l_stock : l_rerelease, model, size, sum);
+	return rm_md5_listed((list == rm_md5_stock) ? l_stock : (list == rm_md5_images) ? l_images : l_rerelease, model, size, sum);
 }
 
 /* ---- the engine ---- */
@@ -57,6 +57,13 @@ static char l_mesh[262144], l_anim[65536], l_scale[512];
 static const char *l_scalefile;         /* NULL: no such file */
 static int l_noskin;
 static const char *const *l_skinfiles;  /* the images of the md5 directory, up to a NULL; NULL: skin.png alone */
+
+typedef struct
+{
+	const char *name, *text;
+} l_file_t;
+
+static const l_file_t *l_painted;       /* the skins and images there are, up to a NULL; NULL: as l_skinfiles says */
 static char l_lines[2048];              /* what the load printed */
 static image_t l_image;
 
@@ -80,6 +87,15 @@ l_load(const char *name, void **buf)
 	else if (!strcmp(name, "models/monsters/infantry/md5/tris.md5scale"))
 	{
 		text = l_scalefile;
+	}
+	else if (l_painted)
+	{
+		int i;
+
+		for (i = 0; l_painted[i].name; i++)
+		{
+			text = strcmp(name, l_painted[i].name) ? text : l_painted[i].text;
+		}
 	}
 	else if (l_skinfiles)
 	{
@@ -153,6 +169,9 @@ rm_alias_color(float l, const float *shadelight, int shell, const unsigned char 
 
 /* the steps of a draw and of the scene after the skinned frames, which no test here takes: tests/metal/rm_md5_test.c does */
 cvar_t *r_lerpmodels, *gl_shadows;
+
+static cvar_t l_retexturing;
+cvar_t *r_retexturing = &l_retexturing;
 
 int
 rmb_ring_open(void)
@@ -393,6 +412,12 @@ l_open(const char *name, int md2_frames)
 	l_md2.h.ofs_skins = offsetof(__typeof__(l_md2), skin);
 	l_md2.h.ofs_frames = offsetof(__typeof__(l_md2), f);
 	strcpy(l_md2.skin[0], "models/monsters/infantry/skin.pcx");
+
+	if (l_painted)
+	{
+		l_md2.h.num_skins = 2;
+		strcpy(l_md2.skin[1], "models/monsters/infantry/pain.pcx");
+	}
 
 	/* the game's own names: two of the tank's four skins are the commander's */
 	if (!strcmp(name, "models/monsters/tank/tris.md2"))
@@ -676,6 +701,20 @@ TEST(rm_md5load_old_import_line)
 	T_EQ_INT(s_toldscale, 0);
 }
 
+#define L_INF "models/monsters/infantry/"
+
+/* no list has a file, as for every other test here */
+static void
+l_unknown(void)
+{
+	l_painted = NULL;
+	l_change[0] = l_change[1] = l_change[2] = 0;
+	l_retexturing.value = 0;
+	memset(l_stock, 0, sizeof(l_stock));
+	memset(l_rerelease, 0, sizeof(l_rerelease));
+	memset(l_images, 0, sizeof(l_images));
+}
+
 /*
  * Whose model is drawn (FIX575). An MD2 of the original game or a pack is
  * drawn from the re-release's MD5, and any MD2 from an MD5 that is not the
@@ -713,6 +752,8 @@ TEST(rm_md5load_own_models_are_drawn)
 		l_change[0] = l_change[1] = l_change[2] = 0;
 		memset(l_stock, 0, sizeof(l_stock));
 		memset(l_rerelease, 0, sizeof(l_rerelease));
+		l_images[0] = (rm_md5_file_t) { L_INF "md5/skin.png", 3, rm_md5_sum(RM_MD5_SUM, "png", 3) };
+		l_images[1] = (rm_md5_file_t) { "models/monsters/soldier/md5/skin.png", 3, l_images[0].sum };
 		l_open(infantry, L_MD2);
 		l_close();
 		l_stock[0].model = infantry;
@@ -739,9 +780,158 @@ TEST(rm_md5load_own_models_are_drawn)
 		l_close();
 	}
 
+	l_unknown();
+}
+
+/* the lists say that all files are the game's and the re-release's: the infantry's, two skins and their two images */
+static void
+l_known(void)
+{
+	static const char *const images[] = { L_INF "skin.pcx", L_INF "pain.pcx", L_INF "md5/skin.png", L_INF "md5/pain.png", L_INF "md5/skin.tga" };
+	int i;
+
 	l_change[0] = l_change[1] = l_change[2] = 0;
-	memset(l_stock, 0, sizeof(l_stock));
-	memset(l_rerelease, 0, sizeof(l_rerelease));
+	l_retexturing.value = 0;
+	l_open(L_INF "tris.md2", L_MD2);
+	l_close();
+	l_stock[0] = (rm_md5_file_t) { L_INF "tris.md2", sizeof(l_file), rm_md5_sum(RM_MD5_SUM, &l_file, sizeof(l_file)) };
+	l_rerelease[0] = (rm_md5_file_t) { L_INF "tris.md2", (long)(strlen(l_mesh) + strlen(l_anim)),
+		rm_md5_sum(rm_md5_sum(RM_MD5_SUM, l_mesh, (long)strlen(l_mesh)), l_anim, (long)strlen(l_anim)) };
+
+	for (i = 0; i < 5; i++)
+	{
+		l_images[i] = (rm_md5_file_t) { images[i], 4, rm_md5_sum(RM_MD5_SUM, "game", 4) };
+	}
+}
+
+/*
+ * Whose paint is drawn (FIX577). A skin that is not the game's, any one
+ * that the game's MD2 names, keeps that MD2, as long as the MD5 beside it
+ * is the re-release's, its images too: paint of somebody's own there is
+ * what they want to see. A .tga or .jpg in a skin's place counts where
+ * r_retexturing draws it. A .png does not: upscale_textures writes those.
+ */
+TEST(rm_md5load_own_paint_is_drawn)
+{
+	static const struct
+	{
+		const char *what;
+		int md2, mesh, retexturing;
+		const char *said;   /* NULL: drawn from the MD5 */
+		l_file_t f[8];      /* beside the game's four, or in the place of one of them: the last of a name counts */
+	} c[] = {
+		{ "the game's", 0, 0, 1, NULL, { { NULL, NULL } } },
+		{ "no skin file at all", 0, 0, 1, NULL, { { L_INF "skin.pcx", NULL }, { L_INF "pain.pcx", NULL } } },
+		{ "a repaint", 0, 0, 0, "MD5 is the re-release's: " L_INF "skin.pcx\n", { { L_INF "skin.pcx", "mine" } } },
+		{ "a repaint of another size", 0, 0, 0, "MD5 is the re-release's: " L_INF "skin.pcx\n", { { L_INF "skin.pcx", "games" } } },
+		{ "a repaint of the second skin", 0, 0, 0, "MD5 is the re-release's: " L_INF "pain.pcx\n", { { L_INF "pain.pcx", "mine" } } },
+		{ "a repaint, and a mesh", 0, 1, 0, NULL, { { L_INF "skin.pcx", "mine" } } },
+		{ "a repaint, and one of the MD5", 0, 0, 0, NULL, { { L_INF "skin.pcx", "mine" }, { L_INF "md5/skin.png", "mine" } } },
+		{ "a repaint of the MD5", 0, 0, 0, NULL, { { L_INF "md5/skin.png", "mine" } } },
+		{ "a .tga that is not drawn", 0, 0, 0, NULL, { { L_INF "skin.tga", "mine" } } },
+		{ "a .tga", 0, 0, 1, "MD5 is the re-release's: " L_INF "skin.pcx\n", { { L_INF "skin.tga", "mine" } } },
+		{ "a .tga over the player's .png", 0, 0, 1, "MD5 is the re-release's", { { L_INF "skin.tga", "mine" }, { L_INF "skin.png", "2x" } } },
+		{ "a .jpg of the second skin", 0, 0, 1, "MD5 is the re-release's: " L_INF "pain.pcx\n", { { L_INF "pain.jpg", "mine" } } },
+		{ "a .jpg under the player's .png", 0, 0, 1, NULL, { { L_INF "skin.jpg", "mine" }, { L_INF "skin.png", "2x" } } },
+		{ "the player's .png", 0, 0, 1, NULL, { { L_INF "skin.png", "2x" }, { L_INF "pain.png", "2x" } } },
+		{ "a repaint and the player's .png of it", 0, 0, 1, "MD5 is the re-release's", { { L_INF "skin.pcx", "mine" }, { L_INF "skin.png", "2x" } } },
+		{ "an MD2", 1, 0, 1, "not a model of the original game", { { NULL, NULL } } },
+		{ "an MD2 and its skin", 1, 0, 1, "not a model of the original game", { { L_INF "skin.pcx", "mine" } } },
+		{ "an MD2 and a repaint of the MD5", 1, 0, 0, NULL, { { L_INF "md5/skin.png", "mine" } } },
+		{ "an MD2 and one of the MD5's second image", 1, 0, 0, NULL, { { L_INF "md5/pain.png", "mine" } } },
+		{ "an MD2, and the re-release has a .tga", 1, 0, 1, "not a model of the original game", { { L_INF "md5/skin.png", NULL }, { L_INF "md5/skin.tga", "game" } } },
+		{ "an MD2 and a .tga over the MD5's", 1, 0, 1, NULL, { { L_INF "md5/skin.tga", "mine" } } },
+		{ "an MD2 and a .tga that is not drawn", 1, 0, 0, "not a model of the original game", { { L_INF "md5/skin.tga", "mine" } } }
+	};
+	l_file_t files[13];
+	size_t i;
+	int k;
+
+	s_toldscale = 1;
+	l_scalefile = NULL;
+	l_noskin = 0;
+
+	for (i = 0; i < sizeof(c) / sizeof(c[0]); i++)
+	{
+		memset(files, 0, sizeof(files));
+		files[0] = (l_file_t) { L_INF "skin.pcx", "game" };
+		files[1] = (l_file_t) { L_INF "pain.pcx", "game" };
+		files[2] = (l_file_t) { L_INF "md5/skin.png", "game" };
+		files[3] = (l_file_t) { L_INF "md5/pain.png", "game" };
+
+		for (k = 0; c[i].f[k].name; k++)
+		{
+			files[4 + k] = c[i].f[k];
+		}
+
+		l_painted = files;
+		l_known();
+		l_change[0] = c[i].md2;
+		l_change[1] = c[i].mesh;
+		l_retexturing.value = c[i].retexturing;
+		l_open(L_INF "tris.md2", L_MD2);
+
+		if (((l_mod.md5 != NULL) != !c[i].said) || !strstr(l_lines, c[i].said ? c[i].said : "MD5 loaded"))
+		{
+			t_fail(__FILE__, __LINE__, "%s: %s", c[i].what, l_lines);
+		}
+
+		T_EQ_INT(l_count("\n"), 1);
+		l_close();
+	}
+
+	l_unknown();
+}
+
+/* a name as a map or a mod may spell it is the model that the filesystem finds under it, for each of the lists (FIX577) */
+TEST(rm_md5load_names_as_the_filesystem_finds_them)
+{
+	static const char *const names[] = {
+		"./" L_INF "tris.md2", "/" L_INF "tris.md2", "models//monsters/./infantry//tris.md2", ".//models/monsters/infantry/./tris.md2"
+	};
+	static l_file_t files[] = {
+		{ L_INF "skin.pcx", "game" }, { L_INF "pain.pcx", "game" }, { L_INF "md5/skin.png", "game" },
+		{ L_INF "md5/pain.png", "game" }, { NULL, NULL }
+	};
+	size_t i;
+	int k;
+
+	s_toldscale = 1;
+	l_scalefile = NULL;
+	l_noskin = 0;
+
+	for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+	{
+		/* the game's, a mod's MD2, a mod's skin */
+		for (k = 0; k < 3; k++)
+		{
+			files[0].text = "game";
+			l_painted = files;
+			l_known();
+			l_change[0] = k == 1;
+			files[0].text = (k == 2) ? "mine" : "game";
+			s_toldscale = 0;
+			l_open(names[i], L_MD2);
+
+			if ((l_mod.md5 != NULL) != !k)
+			{
+				t_fail(__FILE__, __LINE__, "%s, %d: %s", names[i], k, l_lines);
+			}
+
+			/* the frames that have another number in the MD5 go by the name too, and the line on a missing md5scale */
+			if (l_mod.md5)
+			{
+				T_EQ_INT(l_mod.md5->at[187].frame, 220);
+			}
+
+			T_EQ_INT(l_count("run import_md5 again"), !k);
+			T_EQ_INT(l_count(names[i]), k ? 1 : 2);
+			T_EQ_INT(l_count("\n"), k ? 1 : 2);
+			l_close();
+		}
+	}
+
+	l_unknown();
 }
 
 #define L_TANK "models/monsters/tank/md5/"
