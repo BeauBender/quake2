@@ -10,11 +10,13 @@ default.
 
 - `rm_detail.c` makes two pictures, rust and the plate under it, 512x512, that
   tile: the colour's change, two slopes and the height. The bytes of the first
-  three have a mean of exactly 128, so the smaller mips go to "no change". They
-  take about 25 ms, once, at the first view with `r_detail 1`.
-- Two more pictures are the wall's own and made when its texture loads, whatever
-  `r_detail` is: its picture without rivets and seams (128x256), and how rusty
-  each place is, by that picture's colour with a frayed border (512x1024).
+  three have a mean of exactly 128, so the smaller mips go to "no change".
+- Two more pictures are the wall's own: its picture without rivets and seams
+  (128x256), and how rusty each place is, by that picture's colour with a frayed
+  border (512x1024).
+- All four are made at the first view of a level that has the wall, with
+  `r_detail 1`. Before that the image keeps a copy of its picture to make them
+  from. So the setting can be switched in the level.
 - The rivets are a table in `rm_detail.c`, beside the texture's row: their
   middles in the wall's texels. The shader draws them, and the seams, near the
   eye; far away the wall's own painted ones come back. A wall that is added needs
@@ -22,6 +24,27 @@ default.
 - The same picture, read about five times larger, makes the detail stronger and
   weaker from place to place, so that its repeat each 64 units shows less.
 - A detail texel smaller than a pixel fades, and is gone at a quarter of a pixel.
+
+## Which picture gets it
+
+The rivets, the seams and the place for the plain picture are in a table, for one
+picture. Over another picture of that name they would be wrong, so a wall has
+detail only when
+
+- the `.wal` that the game finds under that name is the original game's, by its
+  size and checksum (the rule of [FIX577](FIX577.md)), and
+- what is drawn is that picture or was made from it: averaged to 64x128 it
+  differs from the `.wal` by no more than 5 of 255 in the mean.
+
+The second line is for `r_retexturing`, which takes a `.tga`, `.png` or `.jpg` of
+the same name in its place. What `upscale_textures` writes passes, a mod's own
+picture does not. Of the game's 667 other textures that are large enough, the one
+with the nearest different colours is 7.5 of 255 away; three hold the same
+picture under another name, or nearly. The original game, the mission pack
+*Ground Zero* and the re-release have the same file. The free demo's was not at
+hand; if it is another one, the wall is drawn as ever there.
+
+With `developer 1` the console names a picture of that name that was refused.
 
 ## Each panel its own
 
@@ -43,7 +66,11 @@ size of a texel on the screen.
 ## Where the light comes from
 
 The raster of the G-buffer does the work, in pipelines of its own
-(`rm_gb_detail` in `rm_gbuf.metal`), made when `r_detail` is first on.
+(`rm_gb_detail` in `rm_gbuf.metal`), made when `r_detail` is first on. The looks
+that have it are those of the bloom (`R_BloomLook`): *Enhanced*, *Ray traced*, and
+`r_presentation 0` with a ray-traced layer, which is how the graphics presets
+write *Enhanced*. A level without the wall is drawn by the stock pipelines and
+the stock trace.
 
 - *Enhanced*: the lightmap has no direction. The side to which it gets brighter,
   over one luxel each way, is taken as the light's side, with a slant of at most

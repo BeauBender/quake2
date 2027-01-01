@@ -4092,8 +4092,8 @@ else
 				dup_pre="dup: a repeated function body: common/rm_fresh_unused.h:rm_rts_fresh_term = common/rm_rts_stages.h:rm_rts_px_term (" ;;
 			# a run after lights[k.i[j]]: the statements that follow it in rm_rtdir_direct, under another name
 			rtdirrun) { printf '\nstatic float\nrm_rtdir_fresh_run(float f)\n{\n'
-					awk '/lights\[k\.i\[j\]\];/ { b = 1; next } b && /^\t\traw \+= add;$/ { exit } b { print }' "$rm_dir/rm_rtdir.metal"
-					printf '\t\traw += add;\n}\n'; } >> "${tmp:?}/dup/$dm_f"
+					awk '/lights\[k\.i\[j\]\];/ { b = 1; next } b && /^\t\traw \+= add / { exit } b { print }' "$rm_dir/rm_rtdir.metal"
+					printf '\t\traw += add RM_RTDIR_BUMP(l.pos.xyz - p);\n}\n'; } >> "${tmp:?}/dup/$dm_f"
 				dup_pre="dup: a repeated run of 8 statements: rm_rtdir.metal:rm_rtdir_direct = rm_rtshadow_rs.metal:rm_rtdir_fresh_run (" ;;
 			# a pair on the list twice, with the cap raised to the lines it then holds
 			dupkey) { printf '\nstatic inline float3\n'; cat "${tmp:?}/dup-copy"; } >> "${tmp:?}/dup/$dm_f"
@@ -9046,7 +9046,7 @@ seg 7.99 "; image-quality outputs ${iq:-host test}, $iq_mutants mutants refused 
 say_count() { # <dir>
 	(cd "$1" && grep -c PRINT_ALL ./*.c | sed -n 's|^\./\(.*\):\([1-9][0-9]*\)$|\1 \2|p')
 }
-say_want='rm_detailscene.c 1
+say_want='rm_detailscene.c 2
 rm_draw.c 5
 rm_fxscene.c 1
 rm_image.c 7

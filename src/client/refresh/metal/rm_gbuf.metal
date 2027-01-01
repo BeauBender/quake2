@@ -463,7 +463,7 @@ rm_gb_rivets(thread rm_gb_place &q, constant rm_detail &dt, uint panel, float2 a
 			continue;
 		}
 
-		const float2 c = x / (1.6f * (0.9f + 0.22f * mtl_detail_rand(own, 4)));
+		const float2 c = x / (1.44f + 0.352f * mtl_detail_rand(own, 4));   /* 1.6 units, 0.9 to 1.12 of it */
 		const float r = length(c), e = max(0.05f, pixel * 0.5f);
 
 		if (gone)
@@ -567,7 +567,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	const float4 stock = plain.sample(rm_gb_dsmp, own, gradient2d(uvx, uvy));
 	const float frame = shapes.sample(rm_gb_dsmp, in.uv, gradient2d(uvx, uvy)).a;
 	/* slow changes over the panel, and the fraying of its marks */
-	const float slow = mtl_detail_signed(det.sample(rm_gb_dsmp, in.uv * float2(0.021f, 0.033f) + move, level(0.0f)).a);
+	const float slow = det.sample(rm_gb_dsmp, in.uv * float2(0.021f, 0.033f) + move, level(0.0f)).a;
 	const float fray = mtl_detail_signed(det.sample(rm_gb_dsmp, in.uv * float2(0.5f, 0.35f) + move, level(3.0f)).a);
 
 	const float near = mtl_detail_fade(texels * 0.6f) * mtl_clamp01(dt.shape);
@@ -591,7 +591,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	rm_gb_rivets(q, dt, panel, at, fray, pixel, near);
 
 	/* the whole panel lighter or darker, warmer or colder; this and the share of rust do not fade */
-	const float tone = (0.81f + 0.38f * mtl_detail_rand(panel, 4)) * (1.0f + 0.12f * slow), warm = 0.08f * (2.0f * mtl_detail_rand(panel, 5) - 1.0f);
+	const float tone = (0.81f + 0.38f * mtl_detail_rand(panel, 4)) * (1.0f - 0.12f * 128.0f / 127.0f + slow * (0.12f * 255.0f / 127.0f)), warm = 0.16f * mtl_detail_rand(panel, 5) - 0.08f;
 
 	q.color *= tone * float3(1.0f + warm, 1.0f, 1.0f - warm);
 
