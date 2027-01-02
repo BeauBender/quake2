@@ -110,8 +110,12 @@ place is comes from its rust and the plate's stains.
   bit in each of the two alphas, so the tilt has 7 bits.
 
 As its texels get smaller than the pixels, metal and rust first get one dull
-shine, and that then fades to the stock picture: bright metal beside dark rust
-was a pattern of spots. What is mirrored is held to 0.4 of full light, and the
+shine, and that then fades to none: bright metal beside dark rust was a pattern
+of spots. Rust has a faint shine close up as well. It is whole until about 4
+detail texels share a pixel (330 units from a wall, looked at straight, in a
+picture 1280 wide), and gone at 6.7 (540 units). In *Ray traced* a pixel that has
+lost it packs no tilt, by chance for more and more of them on the way: a polish
+of 0 alone could not be told from near rust. What is mirrored is held to 0.4 of full light, and the
 shine is made to fit under the limit as a whole. Cut channel by channel, the red
 sky of base1 had turned yellow, which is green on blue-grey steel.
 
@@ -148,19 +152,36 @@ panels, by a ray for every 4th pixel each way. The picture's own mean is 34.1,
 | --- | --- | --- | --- |
 | *Enhanced*, `r_detail_shine 0` | -0.4 | -0.7 | -0.9 |
 | *Ray traced*, `r_detail_shine 0` | -0.4 | -0.7 | -1.0 |
-| *Enhanced*, as it is by default | +2.9 | +2.5 | +1.9 |
-| *Ray traced*, as it is by default | +1.9 | +1.1 | +0.5 |
+| *Enhanced*, as it is by default | +2.1 | +1.7 | +1.3 |
+| *Ray traced*, as it is by default | +1.6 | +0.8 | +0.2 |
 
 So the wall itself keeps its colour within 1, and the highlights add to it: in
-the picture the wall is 8 % lighter in *Enhanced* and 2 to 6 % in *Ray traced*.
+the picture the wall is 5 to 6 % lighter in *Enhanced* and 1 to 5 % in *Ray traced*.
 Without them single panels are between 0.77 and 1.21 times as light as
-before, half of them between 0.95 and 1.03; with them up to 1.37 in *Enhanced*
-and 1.65 in *Ray traced*. That is the panels' difference that breaks the repeat.
+before, half of them between 0.95 and 1.03; with them up to 1.35 in *Enhanced*
+and 1.63 in *Ray traced*. That is the panels' difference that breaks the repeat.
+
+**The mean colour far away,** six places 800 units and more before walls of
+`base1`, the wall's pixels from 700 to 1150 units, on less off in 255ths of the
+picture, at the defaults. No map has a view of this wall from 3200 units, so the
+second pair is the same places in a window of 320x180, where a pixel covers what
+it covers from 3200 units at 1280x720:
+
+| | red | green | blue |
+| --- | --- | --- | --- |
+| *Enhanced*, 1280x720 | +0.35 | +0.16 | +0.05 |
+| *Ray traced*, 1280x720 | +0.20 | +0.07 | +0.05 |
+| *Enhanced*, 320x180 | +0.14 | -0.02 | +0.02 |
+| *Ray traced*, 320x180 | +0.05 | -0.00 | +0.04 |
+
+Before the faint shine faded, the red of *Enhanced* was 2.7 and 2.5 too high there, 7 % of the
+wall's light.
 
 **From frame to frame,** the same 689 frames, the mean change between two
 neighbours (the score of `framediff`, as in [TASK419](TASK419.md)), and that of
 the wall's own pixels in the 74 or 75 pairs where the wall is at least 1 % of
-the picture, in 255ths:
+the picture, in 255ths. It was measured before the faint shine faded with the
+distance:
 
 | | picture, off | on | wall, off | on |
 | --- | --- | --- | --- | --- |

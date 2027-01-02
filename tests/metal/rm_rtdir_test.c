@@ -1036,6 +1036,9 @@ test_detail_tilt(void)
 #define DETAIL_SHINE "#define RM_RTDIR_SHINE(sum, e, dir) \\\n\tt.sum += (e) * (t.gain * mtl_detail_gloss(dot(t.bent, normalize(normalize(dir) + normalize(v.eye.xyz - p))), t.polish));\n"
 #define DETAIL_BENT "t.bent = world ? mtl_detail_untilt(normalize(nn.xyz * 2.0f - 1.0f), code.x, code.y) : float3(0.0f);"
 
+#define DETAIL_PLAIN "if (mtl_detail_plain(level, dull, scatter))\n\t\t{\n\t\t\treturn;\n\t\t}"
+#define DETAIL_GAIN "const float gain = dt.shine * mtl_detail_gain(polish, dull);"
+
 static const struct
 {
 	int trace;   /* in rm_rtdir.metal, else in rm_gbuf.metal */
@@ -1051,6 +1054,11 @@ static const struct
 	{ 0, "const float3 wb = (m.nrm * float4(bent, 0.0f)).xyz;", "the tilt is not packed in the world's space" },
 	{ 0, DETAIL_PACK0, "the tilt is not packed on its two axes" },
 	{ 0, DETAIL_PACK1, "the tilt is not packed on its two axes" },
+	{ 1, "t.gain = (world && mtl_detail_packed(code.y)) ? shine * mtl_detail_gain(t.polish, 1.0f) : 0.0f;", "a pixel without a tilt shines" },
+	{ 0, "const float shines = mtl_detail_fade(texels * 0.6f), dull = mtl_detail_dull(shines);", "the shine does not fade" },
+	{ 0, ", apart) * shines;", "the shine does not fade" },
+	{ 0, DETAIL_PLAIN, "the traced shine does not fade" },
+	{ 0, DETAIL_GAIN, "the raster's shine does not fade" },
 	{ 0, DETAIL_RATIO, "the raster's light does not take the bump" },
 	{ 0, DETAIL_MOVING, "the raster's moving lights do not take the bump" },
 	{ 0, "const float3 wall = float3(mtl_detail_back(m.nrm[0].x, m.nrm[0].y, m.nrm[0].z, wn.x, wn.y, wn.z),\n"
@@ -1114,6 +1122,9 @@ test_detail_unit(void)
 		{ "pack-one-axis", 0, "(wn, wb, 1), level >> 1)", "(wn, wb, 0), level >> 1)", "the tilt is not packed on its two axes" },
 		{ "ratio-one", 0, "t.rgb *= (still * (mtl_detail_ratio(dot(n, from), dot(bent, from))", "t.rgb *= (still * (1.0f", "the raster's light does not take the bump" },
 		{ "moving-ratio-one", 0, "bright += add * (mtl_detail_ratio(dot(n, dir), dot(bent, dir))", "bright += add * (1.0f", "the raster's moving lights do not take the bump" },
+		{ "gain-unpacked", 1, "(world && mtl_detail_packed(code.y)) ? shine", "world ? shine", "a pixel without a tilt shines" },
+		{ "plain-left-out", 0, DETAIL_PLAIN, "", "the traced shine does not fade" },
+		{ "dull-never", 0, "mtl_detail_gain(polish, dull);", "mtl_detail_gain(polish, 1.0f);", "the raster's shine does not fade" },
 		{ "panel-in-world", 0, "wall.x, wall.y, wall.z, dot(", "wn.x, wn.y, wn.z, dot(", "a turning door does not keep its panels" },
 	};
 

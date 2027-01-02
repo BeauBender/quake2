@@ -438,5 +438,77 @@ TEST(rm_detail_shines_on_metal_and_hardly_on_rust)
 	}
 
 	T_CHECK(fabsf(mtl_detail_gloss(1.0f, 1.0f) - 1.0f) < 1e-4f);
-	T_CHECK(mtl_detail_gain(1.0f) > 20.0f * mtl_detail_gain(0.0f));
+	T_CHECK(mtl_detail_gain(1.0f, 1.0f) > 20.0f * mtl_detail_gain(0.0f, 1.0f));
+}
+
+/* the raster's sum for a place of polish p at so many detail texels a pixel */
+static float
+t_shine(float p, float texels)
+{
+	const float fade = mtl_detail_fade(texels * 0.6f);
+
+	return mtl_detail_gain(p * fade, mtl_detail_dull(fade));
+}
+
+/* the same as the trace gets it, over the pixels: the mean gain, and how many of them kept their tilt */
+static float
+t_traced(float p, float texels, int *tilts)
+{
+	const float fade = mtl_detail_fade(texels * 0.6f);
+	float sum = 0.0f;
+	int i;
+
+	*tilts = 0;
+
+	for (i = 0; i < 1000; i++)
+	{
+		const float scatter = (float)i / 1000.0f;
+		const int level = (int)(p * fade * 3.0f + scatter);
+
+		if (!mtl_detail_plain(level, mtl_detail_dull(fade), scatter))
+		{
+			(*tilts)++;
+			sum += mtl_detail_gain((float)level / 3.0f, 1.0f);
+		}
+	}
+
+	return sum / 1000.0f;
+}
+
+TEST(rm_detail_shine_is_gone_far_away)
+{
+	static const float polish[] = { 0.0f, 0.1f, 0.4f, 1.0f };
+	int i, k, tilts;
+
+	for (i = 0; i < 4; i++)
+	{
+		float last = 100.0f, traced = 100.0f;
+
+		/* close up as it was: 0.15 on rust, and every pixel has its tilt */
+		T_CHECK(t_shine(polish[i], 1.0f) == 0.15f + 5.0f * polish[i] * polish[i]);
+		T_CHECK(t_traced(polish[i], 1.0f, &tilts) >= 0.15f);
+		T_CHECK(tilts == 1000);
+
+		/* less and less of it */
+		for (k = 10; k <= 80; k++)
+		{
+			const float a = t_shine(polish[i], (float)k / 10.0f), b = t_traced(polish[i], (float)k / 10.0f, &tilts);
+
+			T_CHECK((a <= last) && (b <= traced + 1e-5f));
+			last = a;
+			traced = b;
+		}
+
+		/* and nothing at all, whatever the place is, once 6.7 texels share a pixel: 540 units from a wall in a picture 1280 wide */
+		for (k = 7; k <= 4096; k *= 2)
+		{
+			T_CHECK(t_shine(polish[i], (float)k) == 0.0f);
+			T_CHECK(t_traced(polish[i], (float)k, &tilts) == 0.0f);
+			T_CHECK(tilts == 0);
+		}
+	}
+
+	/* rust keeps its tilts for as long as the small bumps are there, 4 texels a pixel */
+	(void)t_traced(0.0f, 4.0f, &tilts);
+	T_CHECK(tilts == 1000);
 }

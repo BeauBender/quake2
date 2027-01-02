@@ -609,10 +609,11 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	/*
 	 * TASK430: bare metal is polished, less where it is stained, and rust is
 	 * not. As the texels get smaller than the pixels the two first become one
-	 * dull shine, and that fades: bright metal beside dark rust would be a
-	 * pattern of spots.
+	 * dull shine, and that fades to none: bright metal beside dark rust would
+	 * be a pattern of spots.
 	 */
-	const float polish = mix(0.4f, mtl_clamp01((1.0f - q.rust) * (0.9f + mtl_detail_signed(d.r) + 0.3f * q.worn)), apart) * mtl_detail_fade(texels * 0.6f);
+	const float shines = mtl_detail_fade(texels * 0.6f), dull = mtl_detail_dull(shines);
+	const float polish = mix(0.4f, mtl_clamp01((1.0f - q.rust) * (0.9f + mtl_detail_signed(d.r) + 0.3f * q.worn)), apart) * shines;
 
 	t.rgb = q.color * mtl_detail_color(d.r, dt.color * fade);
 
@@ -623,6 +624,12 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 		/* four steps; where it fades, scattered over the pixels, so that no step shows as a line */
 		const float scatter = fract(52.9829189f * fract(dot(floor(in.position.xy), float2(0.06711056f, 0.00583715f))));
 		const int level = int(polish * 3.0f + mix(scatter, 0.5f, apart));
+
+		/* far away no tilt and no shine: the light's alpha stays 0 */
+		if (mtl_detail_plain(level, dull, scatter))
+		{
+			return;
+		}
 
 		t.a = mtl_detail_pack(mtl_detail_tilt(wn, wb, 0), level & 1);
 		light.a = mtl_detail_pack(mtl_detail_tilt(wn, wb, 1), level >> 1);
@@ -650,7 +657,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 
 	/* the highlights: what each light adds to its dull light, in the wall's own colour, as metal has them */
 	const float3 eye = normalize(-p);
-	const float gain = dt.shine * mtl_detail_gain(polish);
+	const float gain = dt.shine * mtl_detail_gain(polish, dull);
 	float moving = 0.0f, bright = 0.0f;
 
 	for (int i = 0; i < int(pl.count); i++)

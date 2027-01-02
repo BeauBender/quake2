@@ -202,12 +202,36 @@ mtl_detail_rough(float polish)
 	return 0.75f - 0.5f * mtl_clamp01(polish);
 }
 
+/* dull is how much of the faint shine that rust has too is there: mtl_detail_dull */
 static inline float
-mtl_detail_gain(float polish)
+mtl_detail_gain(float polish, float dull)
 {
 	const float p = mtl_clamp01(polish);
 
-	return 0.15f + 5.0f * p * p;
+	return 0.15f * dull + 5.0f * p * p;
+}
+
+/*
+ * The faint shine by the distance: whole until the polish has half faded
+ * (fade, which is mtl_detail_fade's), then less, and none where nothing of
+ * the detail's shapes is left. The wall is then the stock picture.
+ */
+static inline float
+mtl_detail_dull(float fade)
+{
+	return mtl_clamp01(2.0f * fade);
+}
+
+/*
+ * Ray traced: whether a pixel packs nothing and so is a wall without detail
+ * to the trace. A polish of 0 alone is near rust as well, which shines
+ * faintly. By chance (scatter, 0 to less than 1) for a share 1 - dull of the
+ * pixels without polish: none close up, all far away.
+ */
+static inline int
+mtl_detail_plain(int level, float dull, float scatter)
+{
+	return (level == 0) && !(scatter < dull);
 }
 
 static inline float
