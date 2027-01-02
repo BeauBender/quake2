@@ -2782,6 +2782,29 @@ keys_child(void *arg)
 	}
 }
 
+/* for the tests of the binding pages (test_menu_press.c): the first start of a player who has saved nothing, in a home of
+   its own, then the end of the game, which writes config.cfg, and the next start, which reads it */
+void
+keys_first_start(const char *home)
+{
+	keys_t c = {.argv = {"quake2"}};
+
+	first_home(va("%s%d", home, (int)getpid()), DEFAULT_1997);
+	stub_key_names = true;
+	stub_write_configuration = cmds_CL_WriteConfiguration;
+	stub_client_cvars();
+	Key_Init();
+	keys_boot(&c);
+}
+
+void
+keys_next_start(void)
+{
+	keys_t c = {.argv = {"quake2"}};
+
+	keys_step(&c, "ends and starts again");
+}
+
 #define AGAIN {"ends and starts again"}
 
 TEST(config_first_start_walks_with_wasd)

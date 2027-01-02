@@ -1841,6 +1841,16 @@ $(TESTDIR)/pad_plug.inc: src/client/input/sdl3.c
 	${Q}mkdir -p $(@D)
 	${Q}sed -n -E '/^static qboolean first_init/,/^static int num_pads_seen/p;/^IN_(Controller_(Init|Shutdown)\(qboolean notify_user\)|TouchShown\(void\))$$/,/^}/{s/^IN_/static void IN_/;p;};/^IN_PadName\(/,/^}/{s/^IN_/static const char *IN_/;p;};/^.. Joysticks that come and go, down to/,/^.. The speeds of joy_sensitivity/{/^.. The speeds/!p;}' $< > $@
 
+# test_key_layouts.c what IN_Update makes of a key and of a character
+$(TESTDIR)/tests/unit/test_key_layouts.o: $(TESTDIR)/key_translate.inc $(TESTDIR)/key_events.inc
+$(TESTDIR)/tests/unit/test_key_layouts.o: TEST_CFLAGS += -I$(TESTDIR) $(SDLCFLAGS)
+$(TESTDIR)/key_translate.inc: src/client/input/sdl3.c
+	${Q}mkdir -p $(@D)
+	${Q}sed -n -E '/^IN_Translate(SDLtoQ2Key|ScancodeToQ2Key)\(/,/^}/{s/^IN_/static int IN_/;p;}' $< > $@
+$(TESTDIR)/key_events.inc: src/client/input/sdl3.c
+	${Q}mkdir -p $(@D)
+	${Q}sed -n '/^\t\t\tcase SDL_EVENT_TEXT_INPUT :/,/^\t\t\tcase SDL_EVENT_WINDOW_FOCUS_LOST:/{/WINDOW_FOCUS_LOST/!p;}' $< > $@
+
 # and test_engine_writes.c what the client writes into a setting by itself, out of files that need SDL
 $(TESTDIR)/tests/unit/test_engine_writes.o: $(TESTDIR)/engine_writes.inc
 $(TESTDIR)/tests/unit/test_engine_writes.o: TEST_CFLAGS += -I$(TESTDIR)
