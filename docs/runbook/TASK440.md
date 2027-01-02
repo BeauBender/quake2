@@ -84,11 +84,17 @@ Small demos recorded at the places below (a still view, then a turning one) and 
 a build of the tree without this change and by this one with the setting at 0, compared byte for byte at 640x360: *Stock*,
 *Retro*, *Enhanced* as the menu writes it, *Ray traced*, and *Ray traced* with `r_rt_air`, `r_rt_adapt`, `r_rt_live`,
 `r_rt_mood` and `r_refract` on. In each, every 10th frame of four places (a pool under the sky, one under lamps, slime, a dry
-room; 47 frames) and every 30th of `demo1` (23): all the same but one. That one is the last frame of the first
-place, drawn after the demo's end; the build without this change does not draw it the same twice either (five runs).
+room; 47 frames) and every 30th of `demo1` (23). All are the same, but for two things that the build without this
+change does not repeat either:
 
-With the setting at 1: *Stock*, *Retro* and *Enhanced* 0 of 25 frames differ from 0. In *Ray traced*, 22 frames each of a
-slime pool, a lava pool and a dry room, with and without the other trials: 0 differ.
+- the last frame of the first place, drawn after the demo's end: that build against itself, five runs, differs there
+  and nowhere else;
+- `demo1` with `r_rt_adapt` on: the brightness follows the real time, not the demo's. One pair of runs was the same, the
+  next differed in 15 of 23 frames, and that build against itself in 11 to 22. With `r_rt_adapt 0` and the other
+  trials on, 0 of 23 differ between the two builds.
+
+With the setting at 1: *Stock*, *Retro* and *Enhanced* are as with 0 (25 frames each, that last frame aside). In *Ray
+traced*, 22 frames each of a slime pool, a lava pool and a dry room, with and without the other trials: 0 differ.
 
 ## Flicker
 
