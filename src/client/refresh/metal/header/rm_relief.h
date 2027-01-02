@@ -126,4 +126,17 @@ int rm_relief_plain(const rm_relief_t *r, const rm_relief_wall_t *wall, const fl
 /* the shape's two leans and its height into red, green and alpha of the picture shapes, which goes with plain */
 void rm_relief_shapes(const rm_relief_t *r, int w, int h, const float *heights, unsigned char *shapes);
 
+/*
+ * The rows 0 to n of a loop, shared over the machine's cores: fn is called
+ * with run of them at a time, from and to, each call on whatever core is
+ * free, and comes back when all are done. No row may read what another
+ * writes: then what is made is the same bytes whatever the number of cores.
+ * Where the system has no way to share them, fn takes them all at once.
+ */
+#define RM_RELIEF_RUN 16    /* rows of texels at a time */
+void rm_relief_rows(int n, int run, void *arg, void (*fn)(void *arg, int from, int to));
+
+/* for the tests: 0 as the caller says; above it, so many rows at a time whatever the caller says; below it, all of them on the caller's thread */
+extern int rm_relief_run;
+
 #endif

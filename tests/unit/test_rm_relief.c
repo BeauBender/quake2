@@ -890,22 +890,74 @@ t_baked(int i, const rm_detail_row_t *row, unsigned long long *sums)
  * bytes: the baking was made cheaper and shared over the cores (I1 of the
  * last review of TASK429), and no byte of any wall changed by it. A row
  * whose look is changed on purpose has a new line here (UPDATE_PINS=1).
+ * And the bytes are the same whatever the number of cores: with all rows
+ * on one thread, with one row of texels at a time for whatever core is
+ * free, with 37 at a time, and as the renderer shares them.
  */
 TEST(rm_relief_every_wall_is_baked_to_the_same_bytes)
 {
+	static const int runs[] = { -1, 1, 37 };
 	t_text_t pin = { NULL, 0, 0 };
 	rm_detail_row_t row;
+	size_t k;
 	int i;
 
 	for (i = 0; rm_detail_row(i, &row); i++)
 	{
-		unsigned long long sums[3];
+		unsigned long long sums[3], other[3];
 
 		t_baked(i, &row, sums);
+
+		for (k = 0; k < sizeof(runs) / sizeof(runs[0]); k++)
+		{
+			rm_relief_run = runs[k];
+			t_baked(i, &row, other);
+			rm_relief_run = 0;
+			T_EQ_MEM(other, sums, sizeof(sums));
+		}
+
 		t_text_printf(&pin, "%s %dx%d shapes %016llx plain %016llx tone %016llx\n", row.name, row.w, row.h, sums[0], sums[1], sums[2]);
 	}
 
 	T_EQ_INT(i, ROWS);
+#if defined(__aarch64__) || defined(__arm64__)
+	/* the sums of a build for Apple's own processors, where the compiler makes one operation of a product and a sum; an Intel Mac's differ in last bits */
 	t_pin("rm-relief-baked", pin.data);
+#endif
 	t_text_free(&pin);
+}
+
+/* rm_relief_rows hands out every row once, whatever the run, and nothing for no rows */
+static void
+t_rows(void *arg, int from, int to)
+{
+	unsigned char *seen = arg;
+	int i;
+
+	for (i = from; i < to; i++)
+	{
+		seen[i]++;
+	}
+}
+
+TEST(rm_relief_rows_are_each_taken_once)
+{
+	static const int runs[] = { 1, 16, 37, 1000, 0, -3 };
+	unsigned char seen[301];
+	size_t k;
+	int i, n;
+
+	for (k = 0; k < sizeof(runs) / sizeof(runs[0]); k++)
+	{
+		for (n = 0; n <= 300; n += 75)
+		{
+			memset(seen, 0, sizeof(seen));
+			rm_relief_rows(n, runs[k], seen, t_rows);
+
+			for (i = 0; i <= 300; i++)
+			{
+				T_EQ_INT(seen[i], i < n);
+			}
+		}
+	}
 }

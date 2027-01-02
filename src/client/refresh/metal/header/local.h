@@ -340,6 +340,7 @@ void R_LightsFor(const entity_t *e, struct rm_plights_s *l);
 void RM_Detail_Init(void);
 void RM_Detail_Shutdown(void);
 void RM_Detail_Begin(int gbuffer);
+void RM_Detail_MapLoaded(void);
 void RM_Detail_Lights(const entity_t *e);
 void RM_Detail_Wall(const image_t *image);
 int RM_Detail_Its(const image_t *image, const unsigned *data, int width, int height);

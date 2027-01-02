@@ -26,12 +26,15 @@
  * =======================================================================
  */
 
+#include <time.h>
+
 #include "header/local.h"
 #include "header/rm_detail.h"
 #include "header/rm_gbuf.h"
 #include "header/rm_gbufscene.h"   /* TASK452: the view's size under a scaler */
 #include "header/rm_material.h"
 #include "header/rm_md5.h"
+#include "header/rm_relief.h"   /* the walls are made several at a time (rm_relief_rows) */
 #include "header/rm_rtdirscene.h"
 #include "header/rm_screenlight.h"
 
@@ -569,42 +572,119 @@ RM_Detail_Free(image_t *image)
 	image->detail = image->detail_plain = 0;
 }
 
-/* the two pictures of each wall that has not got them yet; one that they cannot be made for stays as it is without detail */
+#define DETAIL_AT_ONCE 32    /* walls made at a time; a level of the game has 16 */
+
+typedef struct
+{
+	image_t *image;
+	rm_detail_wall_t own;
+	int made;
+} detail_job_t;
+
+/* some of the walls, each on whatever core is free: rm_detail_wall reads its picture and the tables and writes what it is given */
+static void
+RM_Detail_Bake(void *arg, int from, int to)
+{
+	detail_job_t *jobs = arg;
+	int i;
+
+	for (i = from; i < to; i++)
+	{
+		const image_t *image = jobs[i].image;
+
+		jobs[i].made = rm_detail_wall(image->name, image->detail_rgba, image->upload_width, image->upload_height, &jobs[i].own);
+	}
+}
+
+/*
+ * The two pictures of each wall of this level that has not got them yet; one
+ * that they cannot be made for stays as it is without detail. A wall that an
+ * earlier level left in the list is made when a level has it again. With
+ * developer 1 the log says how many were made and how long it took.
+ */
 static void
 RM_Detail_MakeWalls(void)
 {
-	int i;
+	detail_job_t jobs[DETAIL_AT_ONCE];
+	struct timespec t0, t1;
+	int i = 0, k, n, all = 0;
 
-	for (i = 0; i < numgltextures; i++)
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+
+	while (i < numgltextures)
 	{
-		image_t *image = &gltextures[i];
-		rm_detail_wall_t own;
-
-		if (!image->detail_rgba)
+		for (n = 0; (i < numgltextures) && (n < DETAIL_AT_ONCE); i++)
 		{
-			continue;
+			if (gltextures[i].detail_rgba && (gltextures[i].registration_sequence == registration_sequence))
+			{
+				jobs[n++].image = &gltextures[i];
+			}
 		}
 
-		if (rm_detail_wall(image->name, image->detail_rgba, image->upload_width, image->upload_height, &own))
-		{
-			image->detail = rmb_texture_upload(0, own.shapes, own.sw, own.sh, 1, 0);
-			image->detail_plain = rmb_texture_upload(0, own.plain, own.pw, own.ph, 1, 0);
-			memcpy(image->detail_tone, own.tone, sizeof(image->detail_tone));
-		}
+		rm_relief_rows(n, 1, jobs, RM_Detail_Bake);
+		all += n;
 
-		free(own.shapes);
-		free(own.plain);
+		/* the textures, in the list's order, on the thread that draws */
+		for (k = 0; k < n; k++)
+		{
+			image_t *image = jobs[k].image;
+			rm_detail_wall_t *own = &jobs[k].own;
 
-		if (image->detail && image->detail_plain)
-		{
-			free(image->detail_rgba);
-			image->detail_rgba = NULL;
+			if (jobs[k].made)
+			{
+				image->detail = rmb_texture_upload(0, own->shapes, own->sw, own->sh, 1, 0);
+				image->detail_plain = rmb_texture_upload(0, own->plain, own->pw, own->ph, 1, 0);
+				memcpy(image->detail_tone, own->tone, sizeof(image->detail_tone));
+			}
+
+			free(own->shapes);
+			free(own->plain);
+
+			if (image->detail && image->detail_plain)
+			{
+				free(image->detail_rgba);
+				image->detail_rgba = NULL;
+			}
+			else
+			{
+				R_Printf(PRINT_ALL, "ref_metal: r_detail is off for %s: no memory\n", image->name);
+				RM_Detail_Free(image);
+			}
 		}
-		else
-		{
-			R_Printf(PRINT_ALL, "ref_metal: r_detail is off for %s: no memory\n", image->name);
-			RM_Detail_Free(image);
-		}
+	}
+
+	if (all)
+	{
+		clock_gettime(CLOCK_MONOTONIC, &t1);
+		R_Printf(PRINT_DEVELOPER, "r_detail: %d walls made in %.0f ms\n", all,
+				(double)(t1.tv_sec - t0.tv_sec) * 1e3 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6);
+	}
+}
+
+/*
+ * The level is loaded (RI_EndRegistration): with r_detail on, in a look
+ * that has it, the walls are made now, behind the loading picture, and not
+ * in the first view, where the game would stand still for as long (I1 of
+ * the last review of TASK429). Whether that view has a G-buffer is not known
+ * here: the pictures are made for it all the same. r_detail switched on in
+ * the level makes them in the next view, as before.
+ */
+void
+RM_Detail_MapLoaded(void)
+{
+	if (!walls || !(rm_detail_strength(r_detail->value, 1.0f) > 0.0f) || r_fullbright->value || !R_BloomLook())
+	{
+		return;
+	}
+
+	if (!picture)
+	{
+		RM_Detail_MakePictures();
+	}
+
+	if (picture > 0)
+	{
+		RM_Detail_MakeWalls();
 	}
 }
 
