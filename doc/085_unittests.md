@@ -47,7 +47,10 @@ and the rule of their glass `src/client/refresh/metal/rm_screens.c` (TASK449, th
 `tests/unit/test_rm_screens.c`, which `tests/check-ref-metal.sh` also builds alone for its mutants; its part of
 the scene is in `rm_detailscene.c` and tested there), the classes by which a wall shines
 `src/client/refresh/metal/rm_material.c` (TASK451, the C library alone, tested in
-`tests/unit/test_rm_material.c`; what a draw is told of them is `rm_detailscene.c`'s), the pure part of its shot marks
+`tests/unit/test_rm_material.c`; what a draw is told of them is `rm_detailscene.c`'s), the scene's side of the
+mirror on worn metal `src/client/refresh/metal/rm_gloss.c` (TASK430, included whole by
+`tests/unit/test_rm_detailscene.c` beside `rm_detailscene.c`; its arithmetic is tested in
+`tests/metal/rm_gloss_test.c`), the pure part of its shot marks
 `src/client/refresh/metal/rm_marks.c` (TASK427, the C library alone, tested in
 `tests/unit/test_rm_marks.c`) and the client's side of them `src/client/cl_marks.c`
 (tested in `tests/unit/test_cl_marks.c` on a line through a map that the test

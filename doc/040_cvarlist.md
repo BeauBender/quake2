@@ -2390,16 +2390,16 @@ is.
   frame.
 
 * **r_rt_gloss**: A trial: in the *Ray traced* look of the Metal renderer
-  (`r_presentation 3`), worn metal and trodden floors show a soft, blurred
-  mirror of the room, and each lamp a long soft smear at a slant. `0` (the
+  (`r_presentation 3`), worn metal and trodden floors show a blurred,
+  broken mirror of the room, and each lamp a long smear at a slant. `0` (the
   default) is off and draws the picture as it was; the value is the
   strength, at most `2`, and `1` is the one it was tuned at. A negative
   value or one that is no number counts as `0`. What mirrors is what
   `r_material` calls shiny, a wall's class by its texture's name and the
   polish of each of its texels, and it is read with `r_material 0` too:
   bare metal, pipes, grates and worn floors from a polish of 0.25 on.
-  Rock, concrete, wood, flesh, rust and a wall of no class send no ray;
-  paint only where it is worn. Looked at straight a face mirrors next to
+  Rock, concrete, wood, flesh, rust and a wall of no class send no ray,
+  and painted metal mirrors only faintly. Looked at straight a face mirrors next to
   nothing, looked along a good part of what stands there; it loses as
   much of its dull light, so a room is no lighter for it. A monster or a
   thing is a dark shape in it, water and glass are not its part
