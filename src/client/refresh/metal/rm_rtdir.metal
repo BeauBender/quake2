@@ -104,7 +104,7 @@ struct rm_rtdir_view
 	float4 sun_dir;
 	float4 sun;         /* w: the light's limit (HD6) */
 	float4 sky;
-	float4 bounce;
+	float4 bounce;      /* x: the bounce's scale; y: the exposure the light is shown at, 0 where it is exposure (TASK433) */
 };
 
 static_assert(sizeof(rm_rtdir_view) == 192, "the view is rm_rtdir.h's 192 bytes (rmb_rtdir.m asserts the host's)");
@@ -461,11 +461,12 @@ rm_rtdir_direct(constant rm_rtdir_view &v, float3 p, float3 n, constant packed_f
 	mtl_rtdir_keep_rank(&k);
 
 	mtl_rtdir_walk_t st = mtl_rtdir_begin();
+	const float shown = (v.bounce.y > 0.0f) ? v.bounce.y : v.exposure;
 
 	for (uint j = 0; mtl_rtdir_walk(j, k.n, st.seen); j++)
 	{
 		/* TASK419: the last lights fade out, and none gets a ray that the picture cannot show beside the light found */
-		const float w = (v.show < 2u) ? mtl_rtdir_weight(&k, j, st.found, v.exposure) : 1.0f;
+		const float w = (v.show < 2u) ? mtl_rtdir_weight(&k, j, st.found, shown) : 1.0f;
 
 		if (!(w > 0.0f))
 		{

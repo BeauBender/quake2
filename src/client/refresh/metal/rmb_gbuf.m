@@ -1196,6 +1196,7 @@ rmb_gbuf_resolve(const rm_gb_resolve_t *r)
 		 * resolve itself makes (the AO's) or adds (the shadows' term)
 		 */
 		rv.lim = rm_hdr_light_max(rmb_hdr_on() && (lt != t_light));
+		rv.lim = (rv.lim < io.light_max) ? io.light_max : rv.lim;   /* TASK433 */
 		rv.top = rm_hdr_light_max(rmb_hdr_on());
 
 		/* an effect's resolve (RT3's adds the shadowed dynamic lights where they were traced), else the stock one */
