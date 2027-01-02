@@ -52,7 +52,7 @@ const rm_skin_row_t rm_skin_rows[] = {
 	{ V "blast/md5/skin_glow.png", 256, 256, 0xab32bb12dc759435ull, V "blast/md5/skin.png", NULL, ROW460 },
 	{ V "shotg/skin.pcx", 264, 180, 0xa928d59a9aef1be2ull, NULL, shotg_97, ROW97 },
 	{ V "shotg/md5/skin.png", 256, 256, 0x2377fb4985fe45ecull, NULL, shotg_rr, ROW460 },
-	{ V "shotg/md5/skin_glow.png", 256, 256, 0x997f24f698a98021ull, V "shotg/md5/skin.png", NULL, ROW460 },
+	/* the shotgun's glow picture (256x256, 0x997f24f698a98021) has no row: its display is stripes of one texel, and read smoothed they lost a quarter of their light (the brightest tenth 172 of 255 as it is, 130 with a row); drawn as it is */
 	{ V "shotg2/skin.pcx", 296, 194, 0x9434e526ea62392aull, NULL, shotg2_97, ROW97 },
 	{ V "shotg2/md5/skin.png", 256, 512, 0x1863e3c911c4766cull, NULL, shotg2_rr, ROW460 },
 	{ V "machn/skin.pcx", 300, 194, 0xf8746bc3785c733eull, NULL, machn_97, ROW97 },
