@@ -3287,6 +3287,11 @@ is.
   no view is drawn. Cheat-protected: reset to `0` in multiplayer. Applies
   from the next frame.
 
+* **r_rt_windows**: In *Ray traced* (`r_presentation 3`) of the Metal
+  renderer with `r_rt_water 1`, as that look has it, a window's glass
+  mirrors the room before it. `0` (the default) is the window of
+  before. Not saved. Applies from the next frame.
+
 
 ### The speed measurement
 

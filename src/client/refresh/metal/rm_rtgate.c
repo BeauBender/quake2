@@ -575,6 +575,9 @@ static const char *const rtg_cvars[] = {
 	/* TASK126: the size the reflections trace at, a setting (its effect is off without ray tracing) */
 	"r_rt_water_scale",
 	"r_rt_water_show",
+	/* TASK462: whether a window's glass mirrors the room: a ray of the water's pass for a pixel of glass, read only
+	   under r_presentation 3, and nothing without ray tracing */
+	"r_rt_windows",
 };
 
 #define RTG_NCVARS ((int)(sizeof(rtg_cvars) / sizeof(rtg_cvars[0])))

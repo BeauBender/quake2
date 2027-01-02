@@ -46,6 +46,7 @@ static cvar_t *r_rt_water_reflect;
 static cvar_t *r_rt_water_show;
 static cvar_t *r_rt_water_hits;   /* TASK158: 0 TASK58's screen-space hits, 1 world space (rm_rtw_hits) */
 static cvar_t *r_rt_water_scale;  /* TASK126: the traced size, a fraction of the view's width and height */
+static cvar_t *r_rt_windows;      /* TASK462: a window's glass mirrors the room, in Ray traced alone; 0: nothing */
 static cvar_t *r_rt_stats_ref;
 
 static int rtw_device;      /* rmb_caps_t.raytracing */
@@ -205,6 +206,7 @@ RM_RTW_Init(const rmb_caps_t *caps)
 	r_rt_water_show = ri.Cvar_Get("r_rt_water_show", "0", 0);
 	r_rt_water_hits = ri.Cvar_Get("r_rt_water_hits", "1", CVAR_ARCHIVE);   /* TASK158 */
 	r_rt_water_scale = ri.Cvar_Get("r_rt_water_scale", "1", CVAR_ARCHIVE);   /* TASK126 slice 5 */
+	r_rt_windows = ri.Cvar_Get("r_rt_windows", "0", 0);   /* TASK462 */
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
 	rtw_device = caps->raytracing != 0;
 	rtw_path = rm_rtg_decide(caps->families, caps->raytracing, caps->raytracing_render).path;
