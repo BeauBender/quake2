@@ -1,13 +1,15 @@
 # TASK438: a round head and round forearms, tried on the infantry soldier
 
 Card: TASK438 (#1834). The setting: `r_md5_round` in `doc/040_cvarlist.md`, off by default. The rule: `rm_md5round.c`; where a
-model gets it: `RM_MD5_Load` in `rm_md5.c`. This is a trial on one soldier. The owner looks at the pictures before any other
-monster follows, and the looks with ray tracing are checked on a Mac that traces rays.
+model gets it: `RM_MD5_Load` in `rm_md5.c`. This is a trial on one soldier, and its look was approved before any other monster
+follows: on 2027-01-01 the owner gave the approval of looks to the session on a Mac that traces rays, and that session approved
+this one from a description in words and numbers and from frames that it drew itself ("The looks", below).
 
 ## What it does
 
-With `r_md5_round 1` the infantry soldier's MD5 is loaded with a round head and a round left forearm. Each triangle of a round
-part is cut into four, twice, and the vertices are placed by Loop's rule. The rule runs on each skinned frame's own places: a new
+With `r_md5_round 1` the infantry soldier's MD5 is loaded with a round head and a round left forearm. A triangle of a round
+part is cut into four, twice, so most give sixteen; one with a side that is kept gives fewer. The vertices are placed by Loop's
+rule. The rule runs on each skinned frame's own places: a new
 vertex has no weights of its own, so nothing is made up about how it hangs on the joints, and every frame is right, not only the
 stand. The texture coordinates are fixed at the load: the file's vertices keep theirs, a new vertex has the middle of its side's
 two ends, and the place of a vertex depends on the frame's places alone, so the skin does not swim.
@@ -65,8 +67,29 @@ The bands are heights of the head (50 to 68 percent up, 15 to 32), not lines fou
 `rm_md5round_picture_stays` does the same on the doll's head in five poses: 0.66 texels at most, and 3.8 with the whole move.
 What is left is the difference between "above" along the round normal and "nearest" on a flat triangle.
 
-Two things the change did not touch, which are the file's shape and stay: the crown is flat, because the file's points lie in one
-plane there and the rule keeps the file's points; and at ear height each side of the head has a small point, seen from the front.
+Two things the change did not touch, which are the file's shape and stay. The crown is flat: the file has a shallow cap there,
+0.6 units high over about 4, and the rule keeps the file's points. And at ear height each side of the head has a small point,
+seen from the front: it is the file's own corner (28 degrees at 37 percent of the head's height, the same in both outlines, and
+the cut moves that point by 0.000), and it is also a place where the round part ends, so the rule holds it there as well.
+
+## A head that is folded away
+
+In 45 of the 264 frames (the two deaths with the head shot off) the file's `md5scale` gives the head's joint no size. What is
+left of the head lies within 0.77 units, most of it at one place, and the normals of what the cut makes there are rounding
+errors. Nothing of that is seen, but for a shell: a shell stands four units along each normal, and around such a head it was a
+ball of splinters. A player can meet it: a medic killed while it revives an infantry leaves its red shell on the body.
+
+So a frame is asked which vertices it folds away (`rm_md5_round_fold`): a vertex of the file when the joint that holds most of
+it has a scale of 0 in that frame, and a new vertex when an end of its side is folded. Those get the file's place and the file's
+normal, a new one the middle of its side's two ends' places and normals (`rm_md5_round_folded`). The shell around a triangle
+that is all folded is then a piece of the shell around the file's triangle. A frame that folds nothing is made as before.
+
+The walk over the real model, with the shell on: the area of the shell around the triangles that have a folded corner is, in the
+frame where it is largest, 235.9 square units for the file's shape, 11,858.0 for the round shape before this, and 235.9 now; in
+no folded frame is the round shape's more than the file's, to four decimal places of their ratio. The other 219 frames fold
+nothing. The unit test `rm_md5round_folded_part_has_the_files_shell` holds the round shell to the file's and one part in a
+hundred on a doll whose head hangs on two joints; the hundredth is for the triangles at the neck, which have corners that are
+not folded and stand where the round shape has them.
 
 ## What was measured
 
@@ -74,12 +97,24 @@ plane there and the rule keeps the file's points; and at ear height each side of
 - A program outside the repository skinned every one of the 264 frames of the soldier's animation, made it round and looked for
   sides that lost their other triangle. By the points, the round shape has the 12 open sides the file has and no other. In no
   frame was a vertex apart from the point it belongs to. In 219 frames the sides were also compared by the bytes of their places:
-  the file's own 12 and no other. In the other 45 the file folds the head into one point (the `md5scale` of the head shot off),
-  where places tell nothing apart; the round head is folded into that point with it. With one vertex moved by 0.004 units the
-  program reported open sides, so it sees them.
+  the file's own 12 and no other. In the other 45 the file folds the head away (the `md5scale` of the head shot off): what is
+  left of it lies within 0.77 units, and places tell little apart there; the round head is folded with it. With one vertex moved
+  by 0.004 units the program reported open sides, so it sees them.
 - The unit tests do the same on dolls made in the test, in 24 poses with every joint turned on its own
   (`tests/unit/test_rm_md5round.c`), and `tests/unit/test_rm_md5load.c` holds the setting: off is the file's frames to the byte,
   and so is every model but the game's infantry.
+
+## The looks
+
+- *Stock*: nine pairs, off beside on, from one place in `base1`: front, side and behind from 100 and from 250 units, the head
+  and the forearm close, and five frames of the attack. The head's outline is round from each side, and the face is where it
+  was. The crown is softer and stays flat; the small point at ear height is as it was. The forearm is a little smoother.
+- *Enhanced* and *Ray traced*: on 2027-01-01 a Mac that traces rays drew every frame of `demo1` and `demo2` at `0` and at `1`,
+  at the commit before the shell's fix, and in each look the four places that differ most were looked at: the outline of the
+  head smooth, the light on it without a hard edge, no gap at neck or arm, brow and mouth where they were, the forearm hardly
+  different. The unit test holds besides that the ray-traced scene gets the triangles and places that the raster draws.
+
+The pictures are made from the game's files and are in no commit.
 
 ## Tried and dropped
 
@@ -100,9 +135,12 @@ plane there and the rule keeps the file's points; and at ear height each side of
 
 - The cost. The setting adds 1,396 vertices to each infantry's draw and to its skinned frames, and each skinned frame of one
   now also takes a pass over its 4,330 triangles for the normals; no frame time was taken (moved to #1805 with the other
-  effects).
+  effects). The frame cache's count of work for a view (`RM_MD5C_WORK`) takes the round shape in: its vertices, its triangles
+  twice, and the neighbours that each pass reads (`rm_md5_round_work`).
+- The program that walks the 264 frames of the real model is not in the repository: with its shell areas it is about 160
+  lines of C and a script, more than its use for the next monster was judged worth here. It reads the model from the game data
+  when it runs and holds nothing of it.
 - The sliding of the picture was measured in the bind pose and on the doll's poses, not in each of the 264 frames.
-- *Enhanced* and *Ray traced*: the host test holds that the ray-traced scene gets the triangles and places the raster draws. No
-  picture was taken in these looks.
+- The head's shadow on a wall in *Enhanced* and *Ray traced* was not looked at, on purpose.
 - The upper arms, the fist and the legs are as angular as before, by the card's scope.
 - A crowded view: a round infantry needs more of the frame ring; one without room is drawn from its MD2, as any MD5 is (FIX357).

@@ -1564,7 +1564,8 @@ again on its way to the screen, and the line does not say so.
 
 * **r_md5_round**: A trial, off by default. At `1` or more the Metal
   renderer gives the infantry soldier's MD5 model (`r_md5 1`) a round head
-  and round forearms of flesh: their triangles are cut into sixteen and
+  and round forearms of flesh: their triangles are cut into smaller ones,
+  most into sixteen, and
   laid on a curved surface, frame by frame; the painted picture stays
   where it was. A part is found by the names
   of the model's joints (a joint with `head` in its name, and one with
@@ -1577,7 +1578,8 @@ again on its way to the screen, and the line does not say so.
   game's with a skin of somebody's own are drawn as before, and so is a
   model that would pass one alias draw with its round parts. A value
   below `1`, or one that is no number, is off. Read when a model loads, as
-  `r_md5` is: a change shows after the next `vid_restart` or map. A
+  `r_md5` is: a change shows after `vid_restart` (or on the next map
+  when the infantry was not loaded yet). A
   server can set it. Defaults to `0`. Saved with the configuration.
 
 * **cl_md5_given**: `1` once a start has found the models of the re-release
