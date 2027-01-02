@@ -716,9 +716,10 @@ void rmb_rtdir_set_room(unsigned long n);
 /*
  * TASK450: how much the glass of a monitor mirrors in the views from here
  * on (r_rt_glass; mtl_rtdir_glass's strength), 0 for nothing: the trace then
- * is the one it was.
+ * is the one it was. bright is the brightness the room is shown at
+ * (r_rt_adapt's, 1 without it), which what the glass mirrors takes too.
  */
-void rmb_rtdir_set_glass(float strength);
+void rmb_rtdir_set_glass(float strength, float bright);
 
 /* TASK188 slice 3b: the map's per-triangle table (rm_rtdir_self_table); 1, or 0 when it cannot be made (n 0 keeps none) */
 int rmb_rtdir_set_self(const unsigned *t, unsigned long n);

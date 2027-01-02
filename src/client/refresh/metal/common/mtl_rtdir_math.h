@@ -722,6 +722,14 @@ mtl_rtdir_light(float r, float g, float b, float exposure, float lim)
  */
 #define MTL_RTDIR_GLASS_FRONT 0.05f
 
+/*
+ * A wall in the glass: the mirror's ray finds the face's mean colour, which
+ * is the mean of its picture's file, and the picture is drawn twice as
+ * bright as its file (gl1_intensity 2, as the screens' own numbers take it:
+ * mtl_gb_screen_lit).
+ */
+#define MTL_RTDIR_GLASS_WALL 2.0f
+
 static inline float
 mtl_rtdir_glass(float cosv, float strength)
 {

@@ -995,7 +995,7 @@ RM_RTDir_View(const rm_view_t *view)
 	}
 
 	/* TASK450: the glass of the screens mirrors in the look's own view alone */
-	rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass));
+	rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);
 
 	if (rmb_rtdir_set_tone(((adapt > 0) || live) ? contrast : 0, (unsigned long)w, (unsigned long)h))
 	{
