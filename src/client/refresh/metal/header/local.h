@@ -214,6 +214,8 @@ void RM_ShutdownDraw(void);
 void RM_Flush2D(void);
 /* rm_main.c: ends a pending metal_hdr_probe, as the context is shut down (a restart keeps the statics) */
 void RM_HdrProbeCancel(void);
+/* rm_main.c, TASK443: the rows of the world view's rectangle in the frame, in pixels, whatever size a scaler draws it at */
+int RM_ViewOutRows(void);
 image_t *RDraw_FindPic(const char *name);
 void RDraw_GetPicSize(int *w, int *h, const char *name);
 void RDraw_PicScaled(int x, int y, const char *pic, float factor);

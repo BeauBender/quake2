@@ -1372,7 +1372,7 @@ s/if ((strength > 0.0f) \&\&/if ((strength >= 0.0f) \&\&/
 s/a->time = r_newrefdef.time;/a->time = 0.0f;/
 s/d.count = n;/d.count = n + 1u;/
 s/d.scale = (float)view->vp.h \/ d.height;/d.scale = 1.0f;/
-s/(r_newrefdef.height > view->vp.h) ? r_newrefdef.height : view->vp.h/view->vp.h/
+s/const int rows = RM_ViewOutRows();/const int rows = 0;/
 s/r_rt_dust = ri.Cvar_Get("r_rt_dust", "0", 0);/r_rt_dust = ri.Cvar_Get("r_rt_dust", "1", 0);/
 EOT
 	rm -rf "${tmp:?}/dustsc"

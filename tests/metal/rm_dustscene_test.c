@@ -52,6 +52,15 @@ static int checks, failures;
 
 refimport_t ri;
 refdef_t r_newrefdef;
+
+/* the world view's rectangle in the frame, in pixels: rm_main.c's */
+static int out_rows = 720;
+
+int
+RM_ViewOutRows(void)
+{
+	return out_rows;
+}
 model_t *r_worldmodel;
 vec3_t vpn = { 1.0f, 0.0f, 0.0f };
 static cvar_t zero, dust = { .name = "r_rt_dust" }, strength = { .name = "r_rt_dust_strength" };
@@ -131,7 +140,7 @@ main(void)
 	r_newrefdef.fov_x = 90.0f;
 	r_newrefdef.fov_y = 59.0f;
 	r_newrefdef.time = 33.25f;
-	r_newrefdef.height = 720;
+	out_rows = 720;
 	memset(&a, 0, sizeof(a));
 	a.sigma = 0.0015f;
 	a.strength = 2.0f;
@@ -186,15 +195,15 @@ main(void)
 	}
 
 	/* under a scaler the view is half the picture's size: the picture's own height and focal length, and the scale says so */
-	r_newrefdef.height = 1440;
+	out_rows = 1440;
 	RM_Dust_View(&view, &a);
 	CHECK(!got_null && (got_view.height == 1440.0f) && (got_view.scale == 0.5f));
 	CHECK(fabsf(got_view.focal - 720.0f / tanf(29.5f * (float)M_PI / 180.0f)) < 1.0f);
-	/* a refdef smaller than the view (a picture in more pixels than it has points) is no scaler */
-	r_newrefdef.height = 360;
+	/* a rectangle smaller than the view it is drawn at is no scaler */
+	out_rows = 360;
 	RM_Dust_View(&view, &a);
 	CHECK(!got_null && (got_view.height == 720.0f) && (got_view.scale == 1.0f));
-	r_newrefdef.height = 720;
+	out_rows = 720;
 
 	/* the strength is the player's, held to its end */
 	strength.value = 100.0f;

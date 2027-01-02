@@ -121,9 +121,9 @@ nothing. Its two settings are in `doc/040_cvarlist.md`.
   cannot be drawn finer than the view's pixels has its light spread
   (`mtl_dust_spread`): at half the size a fine speck is 3 pixels of the picture
   wide with a quarter of the light in each. A first version did not, and a
-  scaled view showed fat white specks, like snow. The picture's size is taken
-  from the refdef's height; where that is in points and the view in pixels the
-  scale reads 1 and a scaled view's specks are too bright.
+  scaled view showed fat white specks, like snow. The picture's size is the
+  view's rectangle in the frame, in pixels (`RM_ViewOutRows`, what
+  `metal_view_size` shows as the second size); the refdef's is in points.
 - The scaler has no motion of theirs, so with the temporal scaler a speck takes
   the motion of the wall behind it while the view turns.
 - A speck behind glass or the water's face is drawn before that face and so is
