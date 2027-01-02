@@ -63,6 +63,7 @@
 
 extern id<MTLDevice> rmb_device;
 extern id<MTLCommandQueue> rmb_queue;
+extern rmb_stats_t rmb_counts;
 
 /* the formats of the G-buffer contract: the render-size colour target and the frame (stock), the depth and motion */
 #define RMB_FX_COLOR MTLPixelFormatBGRA8Unorm
@@ -92,6 +93,11 @@ static id<MTLTexture> fx_gb_normal, fx_gb_albedo;   /* the view's G-buffer (rmb_
 static id<MTLTexture> fx_gb_glass;
 static id<MTLComputePipelineState> fx_dn_glass_pipe;   /* rm_fx_dn_inputs_glass, made at the first such view */
 static int fx_dn_glass_bad;
+/* FIX584: the screen's blend of the view being drawn, which waits for the denoised scaler, and its draw over the frame */
+static float fx_blend[4];
+static int fx_blend_waits;
+static id<MTLRenderPipelineState> fx_blend_pipe;
+static int fx_blend_bad;            /* the pipeline could not be made: not tried again until rmb_fx_release */
 static int fx_mode;                 /* the mode of the scaler made, 0 for none */
 static MTLPixelFormat fx_fmt;       /* its colour and output format, the view's and the frame's (rmb_fx_color) */
 static MTLPixelFormat fx_asked_fmt; /* the format of the last rmb_fx_prepare: a change forgets the refusals */
@@ -324,8 +330,114 @@ rmb_fx_release(void)
 	fx_dn_glass_bad = 0;
 	fx_gb_normal = fx_gb_albedo = nil;
 	fx_gb_glass = nil;
+	fx_blend_waits = 0;
+
+	if (fx_blend_pipe)
+	{
+		fx_blend_pipe = nil;
+		rmb_ledger_note(RM_OBJ_STATE, 0);
+	}
+
+	fx_blend_bad = 0;
 	rm_fx_refusal_clear(&fx_refusal);
 	fx_note = RM_FX_NOTE_NONE;
+}
+
+/* the blend of R_PolyBlend's draw (RM_PIPE_COLOR_BLEND), over the frame alone: no depth, no motion */
+static int
+rmb_fx_blend_made(void)
+{
+	if (!fx_blend_pipe && !fx_blend_bad)
+	{
+		@autoreleasepool
+		{
+			MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+			NSError *e = nil;
+
+			d.vertexFunction = [rmb_library() newFunctionWithName:@"rm_vertex_color"];
+			d.fragmentFunction = [rmb_library() newFunctionWithName:@"rm_fragment_color"];
+			d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+			d.colorAttachments[0].blendingEnabled = YES;
+			d.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
+			d.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorSourceAlpha;
+			d.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+			d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+			fx_blend_pipe = (d.vertexFunction && d.fragmentFunction) ? rmb_new_render_pipe(d, &e) : nil;
+
+			if (fx_blend_pipe)
+			{
+				rmb_ledger_note(RM_OBJ_STATE, 1);
+				rmb_counts.pipelines++;
+			}
+			else
+			{
+				fx_blend_bad = 1;
+				fprintf(stderr, "ref_metal: metalfx: a hit's colour stays in the small view, where the denoiser spoils it: its pipeline was not built\n");
+			}
+		}
+	}
+
+	return fx_blend_pipe != nil;
+}
+
+int
+rmb_fx_blend_late(const float *rgba)
+{
+	if (!fx_ready || (fx_mode != RM_FX_DENOISED) || !rmb_fx_blend_made())
+	{
+		return 0;
+	}
+
+	memcpy(fx_blend, rgba, sizeof(fx_blend));
+	fx_blend_waits = 1;
+	return 1;
+}
+
+/* the blend that waits, over rect of the frame and nothing beside it */
+static void
+rmb_fx_blend_draw(id<MTLTexture> frame, const float *rect)
+{
+	static const float corner[4][4] = { { -1, -1, 0, 1 }, { 1, -1, 0, 1 }, { -1, 1, 0, 1 }, { 1, 1, 0, 1 } };
+	struct { float mvp[16], color[4]; } u;   /* rm_shaders.metal's rm_uniforms3d */
+	MTLRenderPassDescriptor *rp;
+	id<MTLRenderCommandEncoder> enc;
+	int i;
+
+	if (!fx_blend_waits)
+	{
+		return;
+	}
+
+	fx_blend_waits = 0;
+	memset(&u, 0, sizeof(u));
+
+	for (i = 0; i < 4; i++)
+	{
+		u.mvp[i * 5] = 1.0f;
+		u.color[i] = fx_blend[i];
+	}
+
+	rp = [MTLRenderPassDescriptor renderPassDescriptor];
+	rp.colorAttachments[0].texture = frame;
+	rp.colorAttachments[0].loadAction = MTLLoadActionLoad;
+	rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+	enc = rmb_frame_open_pass(rp, 0, 0, 0);
+
+	if (!enc)
+	{
+		return;
+	}
+
+	if (rmb_fmt_bind(enc, fx_blend_pipe))
+	{
+		[enc setViewport:(MTLViewport){ rect[0], rect[1], rect[2], rect[3], 0.0, 1.0 }];
+		[enc setVertexBytes:corner length:sizeof(corner) atIndex:0];
+		[enc setVertexBytes:&u length:sizeof(u) atIndex:1];
+		[enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+		rmb_counts.draws++;
+	}
+
+	rmb_frame_close_pass();
 }
 
 /* the scaler of mode at s with colour format f, and its output target; 0, with nothing kept, when one cannot be made */
@@ -521,6 +633,7 @@ void
 rmb_fx_unready(void)
 {
 	fx_ready = 0;
+	fx_blend_waits = 0;   /* FIX584: none is left from an earlier view, whose end never came */
 }
 
 int
@@ -820,7 +933,9 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 			const float rect[4] = { (float)s->ox, (float)s->oy, (float)s->ow, (float)s->oh };
 
 			rmb_dust_fx_late(frame, depth, rect, fx_jx, fx_jy);
-			/* TASK457: and the fire, which it would have taken for the wall's light; over the dust, as in the view */
+			/* FIX584: and the screen's blend, which it would have taken for a light that the surfaces send back */
+			rmb_fx_blend_draw(frame, rect);
+			/* TASK457: and the fire, which it would have taken for the wall's light; over the blend, which its colour holds (rm_burst.c) */
 			rmb_burst_fx_late(frame, depth, rect, fx_jx, fx_jy);
 		}
 	}
@@ -830,7 +945,7 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 
 /*
  * I2 of the last review of TASK457: rmb_fx_upscale gave 0 for a view whose
- * specks and fire were handed on to it (its format changed, its inputs did
+ * specks, blend and fire were handed on to it (its format changed, its inputs did
  * not fit, no command buffer), and the caller stretched the view into rect
  * of the frame in the scaler's place. They are drawn over that, the fire
  * over the specks as in the view, and no jitter is taken out: the stretched
@@ -844,6 +959,7 @@ rmb_fx_unscaled(id<MTLTexture> frame, id<MTLTexture> depth, const float *rect)
 	@autoreleasepool
 	{
 		rmb_dust_fx_late(frame, depth, rect, 0.0f, 0.0f);
+		rmb_fx_blend_draw(frame, rect);   /* FIX584 */
 		rmb_burst_fx_late(frame, depth, rect, 0.0f, 0.0f);
 	}
 }
@@ -883,6 +999,13 @@ rmb_fx_ready(void)
 void
 rmb_fx_unready(void)
 {
+}
+
+int
+rmb_fx_blend_late(const float *rgba)
+{
+	(void)rgba;
+	return 0;
 }
 
 int

@@ -1374,6 +1374,18 @@ R_PolyBlend(void)
 	rmb_draw_color(vtx, 4, rgba, mvp, &r_view.vp, r_cull->value != 0);
 }
 
+/* the blend of a G-buffer view: over the frame after MetalFX's denoiser when that scales the view (FIX584), else R_PolyBlend's draw */
+static void
+R_BlendView(void)
+{
+	float rgba[4];
+
+	if (!rm_polyblend(r_newrefdef.blend, rm_sw_gamma, gl_polyblend->value, rgba) || !rmb_fx_blend_late(rgba))
+	{
+		R_PolyBlend();
+	}
+}
+
 /* the culling planes of a view that goes on into the insets (TASK352); R_SetFrustum's stay for any other */
 static void
 R_ExtendFrustum(void)
@@ -1672,7 +1684,7 @@ R_RenderViewGB(refdef_t *fd, int stencil)
 		R_DrawAlphaSurfaces(&r_view);
 		R_BurstFlush(&r_view, 1);   /* r_burst: and those on the eye's side of them */
 		rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);
-		R_PolyBlend();
+		R_BlendView();
 		R_DrawGlow(&r_view);
 	}
 

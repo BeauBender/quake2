@@ -395,6 +395,16 @@ int rmb_fx_ready(void);
 /* no scaler is prepared: every view begins with it (RM_FX_Begin), so none is left from an earlier one */
 void rmb_fx_unready(void);
 
+/*
+ * FIX584: the screen's blend (rm_polyblend's rgba) of the view being
+ * drawn, handed on to be drawn over the frame after MetalFX's denoiser:
+ * that scaler divides the view by its surfaces' colours, which know of no
+ * blend, so a flash in the view comes out as a wrong light, late and for
+ * many frames. 0, with nothing kept, under any other scaler, under none
+ * and where its pipeline cannot be made: the caller draws it in the view.
+ */
+int rmb_fx_blend_late(const float *rgba);
+
 /* FIX234: the mode of the scaler held (made and not freed since), whatever its sizes; RM_FX_OFF for none */
 int rmb_fx_held(void);
 
@@ -434,7 +444,8 @@ int rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> mo
 /*
  * For rmb_gbuf_view_end, after it stretched a view that rmb_fx_upscale
  * gave 0 for into rect (x, y, width, height) of the frame: what the view
- * handed on to the scaler (TASK443's specks, TASK457's fire) is drawn
+ * handed on to the scaler (TASK443's specks, the screen's blend,
+ * TASK457's fire) is drawn
  * over it, by the view's depth. Nothing where nothing waited.
  */
 void rmb_fx_unscaled(id<MTLTexture> frame, id<MTLTexture> depth, const float *rect);

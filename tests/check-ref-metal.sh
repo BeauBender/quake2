@@ -11322,7 +11322,7 @@ iq_near() { # <file> <anchor line> <lines before> <the line it must hold>
 }
 iq_near rm_main.c "R_AliasPassMode(RM_ALIAS_SHADOW);" 1 "rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);"
 iq_near rm_main.c "R_RenderDlights(&r_view);" 1 "rmb_gbuf_set_forward(MTL_IQ_FWD_OTHER);"
-iq_near rm_main.c "R_PolyBlend();" 1 "rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);" 
+iq_near rm_main.c "R_BlendView();" 1 "rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);" 
 iq_near rm_surf.c "rmb_gbuf_set_forward(rm_gb_fwd_surface(" 1 "RM_DynFlush();"
 iq_near rmb_gbuf.m "rmb_frame_close_pass_keep();" 2 "if (view_region)"
 iq_near rm_gbufscene.c "rmb_gbuf_set_show_proj(" 1 "rmb_gbuf_set_show(rm_gb_show(r_rt_gbuffer_show->value));"
