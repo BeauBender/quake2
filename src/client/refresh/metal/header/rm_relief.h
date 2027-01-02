@@ -37,6 +37,17 @@ enum
 	RM_RELIEF_METAL2_2,
 	RM_RELIEF_LEAD1_2,
 	RM_RELIEF_METL5B_1,
+	RM_RELIEF_GRATE1_4,
+	RM_RELIEF_GRATE1_2,
+	RM_RELIEF_GRATE1_1,
+	RM_RELIEF_GRATE2_7,
+	RM_RELIEF_GRNX2_7,
+	RM_RELIEF_GREEN3_3,
+	RM_RELIEF_BLUM12_1,
+	RM_RELIEF_BLUME6_2,
+	RM_RELIEF_METAL3_2,
+	RM_RELIEF_METAL3_3,
+	RM_RELIEF_ROCKS19_1,
 	RM_RELIEF_COUNT
 };
 
@@ -72,10 +83,12 @@ typedef struct
 	float high;      /* and the highest, over it */
 	float bend;      /* how far a bar is out of line on a panel at the most, in units */
 	float plate;     /* how much of a plate's own marks it takes: dents and scratches */
-	int whole;       /* it runs on without a seam: no panel is told from the next */
+	int whole;       /* it runs on without a seam: no panel is told from the next; MTL_RELIEF_STONE: and it is stone */
 	float rivet;     /* the size of its rivets, of a metal2_1's */
 	float collar;    /* how wide the ring is that a large bolt sits on, from its middle, in units; 0 none */
 	float painted;   /* how high the light places of its picture stand over its dark ones, in units: flakes and folds that no list of shapes has */
+	float folds;     /* the same in a larger size, of stone, which is broken into steps then */
+	int mossy;       /* its moss is only where the wet stays; the rest of it goes */
 } rm_relief_t;
 
 /* a row, NULL outside the table */

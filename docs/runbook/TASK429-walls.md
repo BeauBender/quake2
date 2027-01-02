@@ -1,17 +1,19 @@
 # TASK429, second part: the worked walls
 
-With `r_detail 1` twelve more wall and floor textures, thirteen in all, one of
-them another's picture with painted stripes, show what they are made of up close: grates have room
-between their bars, holes are deep, floor plates lie askew with a groove round
-each, bolts sit on rings. [TASK432](TASK432.md) did the first wall,
+With `r_detail 1` 24 more wall and floor textures, 25 in all, one of them
+another's picture with painted stripes, show what they are made of up close:
+grates have room between their bars, holes are deep, floor plates lie askew with
+a groove round each, bolts sit on rings, rock is broken into faces.
+[TASK432](TASK432.md) did the first wall,
 `e1u1/metal2_1`, and the [first part](TASK429.md) its rivets; that wall is drawn
 as it was. `r_detail 0` is untouched, and no setting was added.
 
 ## Which walls, and why these
 
-The owner named two. The others are the eight textures that fill most of the
+The owner named two. Those with a share are the textures that fill most of the
 picture in `demo1` and `demo2`, counted by rays through a grid of the picture's
-pixels from the recorded views:
+pixels from the recorded views. The rest was asked for after that: what stands
+beside these, a rock outdoors and a grate that is a floor.
 
 | Texture | Share of the picture | What it got |
 |---|---|---|
@@ -27,11 +29,22 @@ pixels from the recorded views:
 | `e2u3/metl5b_1` | 6 % of `demo2` | flakes as the picture has them, bolts on rings |
 | `e1u1/grate2_2` | 1 % of `demo1` | the plate under and over both grates: half of each slot is its |
 | `e2u3/metl10_2` | 1 % of `demo2` | `metal2_2` with stripes: the two share walls |
+| `e2u3/blum12_1` | under 6 % | four plates hung over each other between rails, half slots at either side |
+| `e1u1/metal3_2`, `e1u1/metal3_3` | under 6 % | a plate in a low frame; the first has a joint over its middle |
+| `e2u3/floor2_7` | under 6 % | `floor1_6` with more moss: the grooves are at the same places |
+| `e2u3/green3_3` | under 6 % | four hollows with a rim, deepest at the top |
+| `e2u3/blume6_2` | under 6 % | a stained sheet that goes in under a beam, and a sill |
+| `e1u1/grate1_4` | under 6 % | ten bars between rails, dark behind them |
+| `e1u1/grate1_2` | beside it | the same bars in a wider frame, half slots at either side |
+| `e1u1/grate1_1` | beside it | two plates with five upright slots each |
+| `e1u1/grate2_7` | floor and wall | two rows of short slots, half ones at either side |
+| `e1u1/grnx2_7` | a floor of `base1` | four gratings: six bars across over two along, nothing under them |
+| `e1u1/rocks19_1` | the most seen rock of `base1` to `base3` | faces that lean, broken edges |
 
-Not reached: `blum12_1`, `metal3_2`, `floor2_7`, `green3_3`, `blume6_2`,
-`green0_2`, `grate1_4` and `metal3_3`. They fill under 6 % each. A wall without a row
-stands beside one with a row as it did beside `metal2_1`, and `r_material`
-gives it its shine.
+Left out after a look: `green0_2`, a ceiling of `waste2`. Its nine cut-outs have
+slanted sides, which the list of shapes cannot say, and half of them done would
+look worse than none. A wall without a row stands beside one with a row as it did
+beside `metal2_1`, and `r_material` gives it its shine.
 
 ## A wall as a list of shapes
 
@@ -47,14 +60,30 @@ the setting on:
   some units round it the wall stands out, where it is dark it lies back. So the
   flakes of `metal2_2`, `lead1_2` and `metl5b_1` are the picture's own.
 
+- of a wall of stone (`relief_stone`) the picture says only the large folds. Over
+  them lie flat faces: each place belongs to the nearest of some points, 16
+  units apart and again 8, and lies in that point's own plane, so where two
+  planes meet is a broken edge. Taking steps from the picture's own light and
+  dark instead made it look worm-eaten.
+
 Two pictures come from that, as for the first wall: `shapes` holds the lean in
 red and green, the rust's field in blue and the height in alpha; `plain` is the
 wall's colour without the light and dark that was painted on the shapes. A place
 on a shape or a painted bolt takes the colour of what is level round it, and the
-whole is made so light that the wall with its shade has the picture's light, but
-never lighter than it was: a grate with real gaps is a darker wall.
+whole is made so light that the wall with its shade is as light as the game's
+picture, each colour by itself (`RM_RELIEF_LIFT`): as the gaps of a grate are
+darker than they were painted, its bars are lighter. First each place is made no
+lighter for what is beside it, or a hole would have a pale ring.
 
-Making one of 128x128 takes about a quarter of a second of processor time.
+What stands out takes light from what is beside it (`relief_open`): for each place
+the highest thing in eight directions, up to three and a half units away, and what is above
+counts twice, since most lamps are over the player's head. It is a darker colour in `plain`,
+so it costs no second texture and nothing at the draw, and it is the same
+whichever lamp is on.
+
+Moss of a row that is `mossy` stays where the wet does, on the lower half of a bar
+and in corners, and there not everywhere. The rest of it takes the colour round
+it.
 
 ## How it is drawn
 
@@ -64,10 +93,26 @@ the side. `rm_gb_relief` then shades the place: darker with its depth and black
 from 3.4 units on, rubbed to steel on an edge, dirty in a corner. What was there
 for the first wall goes on top: rust by the panel's share, scratches, bolts, the
 panel's tone. A panel's number also bends the bars by up to half a unit, makes
-one bar lighter than the next, and puts more rust here and less there.
+one bar lighter than the next. Where there is more rust and where less runs on
+over the seams: with a place of its own for each panel the seam was an edge in the
+colour.
 
-`whole` marks the floors and the rust sheet, which run on without a seam: there
-no panel is told from the next.
+The panels of the first wall differ: one is up to a fifth lighter, warmer or more
+rusty than the next. On a floor that is a chessboard, and it was one in an
+earlier state of this. So the later rows' panels (`mtl_relief_own`) are alike
+within 2.5 % and differ in where their rust and their scratches are. On the
+floor of `base2` under a lamp, blocks of 40 by 20 pixels were up to 39 levels
+off the game's own red, and 11 in the mean; now the mean is 4 off in *Ray
+traced*, 2 in the dark, and 1 in *Enhanced*.
+
+`whole` marks the floors, the rust sheet and the rock, which run on without a
+seam: there no panel is told from the next. `MTL_RELIEF_STONE` in it says that no steel
+shows on an edge and nothing shines, and that a fold is no hole. Its faces turn
+from the light by a part of their lean (`MTL_RELIEF_TURN`): turned by all of it,
+those on the far side from a lamp were black, and the rock a third darker than
+its picture.
+
+A scratch ends at a hole and at a joint.
 
 Moss is known by its colour (`mtl_relief_moss`). It is as dull as rust but keeps
 its own colour. Without that the change from rust to steel made the mossy bars
@@ -76,7 +121,7 @@ look like camouflage.
 ## Near and far
 
 All of it fades with the size of a texel on the screen, and where nothing of it
-is left the wall is its stock picture, with the panel's rust and tone.
+is left the wall is its stock picture, with the panel's rust and tone. The two are as light as each other.
 
 *Ray traced* has four steps of polish for a pixel. The first wall scatters them
 over the pixels where they fade; on dark red walls that was a pattern of dots.
@@ -97,9 +142,9 @@ These numbers are computed from the sizes in the code. Nothing here was
 measured.
 
 - **Off (`r_detail 0`).** Each image of the table keeps a copy of its picture, 4
-  bytes for each texel as it was uploaded: 16, 32 or 64 KiB for the game's own
-  pictures, 496 KiB for all thirteen. After a fourfold `upscale_textures` a copy
-  is 16 times that, 7.75 MiB for all thirteen. No texture is made.
+  bytes for each texel as it was uploaded: 16 to 128 KiB for the game's own
+  pictures, 912 KiB for all of them. After a fourfold `upscale_textures` a copy
+  is 16 times that, 14.25 MiB for all of them. No texture is made.
 - **On.** The first view with detail makes two textures for each such image of
   the level and frees its copy (`RM_Detail_MakeWalls`). The shapes have 8
   texels a unit and the plain picture 2, whatever size the picture was
@@ -107,16 +152,17 @@ measured.
 
 | the wall, in units | rows | shapes | plain | both, with mips | the copy |
 | --- | --- | --- | --- | --- | --- |
-| 64 x 64 | 5 | 512 x 512, 1 MiB | 128 x 128, 64 KiB | 1.42 MiB | 16 KiB |
-| 64 x 128 | 3 | 512 x 1024, 2 MiB | 128 x 256, 128 KiB | 2.83 MiB | 32 KiB |
-| 128 x 128 | 5 | 1024 x 1024, 4 MiB | 256 x 256, 256 KiB | 5.67 MiB | 64 KiB |
-| all thirteen | 13 | 31 MiB | 1.94 MiB | 43.9 MiB | 496 KiB |
+| 64 x 64 | 13 | 512 x 512, 1 MiB | 128 x 128, 64 KiB | 1.42 MiB | 16 KiB |
+| 64 x 128 | 4 | 512 x 1024, 2 MiB | 128 x 256, 128 KiB | 2.83 MiB | 32 KiB |
+| 128 x 128 | 7 | 1024 x 1024, 4 MiB | 256 x 256, 256 KiB | 5.67 MiB | 64 KiB |
+| 256 x 128 | 1 | 2048 x 1024, 8 MiB | 512 x 256, 512 KiB | 11.33 MiB | 128 KiB |
+| all twenty-five | 25 | 57 MiB | 3.56 MiB | 80.7 MiB | 912 KiB |
 
 A level makes the textures of the rows it loads, and the table has pictures of
-two units, so no level of the game has all thirteen. The rust and the plate
+two units, so no level of the game has all of them. The rust and the plate
 under it, which all walls share, are two more textures of 512 x 512, 2.67 MiB
 together. While a wall is baked, about three times its shapes are held for a
-moment beside them, 12 MiB for the largest wall, one wall at a time.
+moment beside them, 24 MiB for the largest, the rock, one wall at a time.
 
 ## What is tested
 
@@ -127,18 +173,25 @@ the one its width and height give, another sum is refused. Each row's pictures
 are made from a wall of chance at its own size and at four times that, and come
 out alike. It holds the heights to their range and to the repeat of the picture,
 the holes to their places and their black, a slot that two textures share to one
-depth on both sides of the seam, the painted bolts to being gone, and
-no wall of one colour to being paler than it was. `tests/check-ref-metal.sh`
-builds it alone with 20 mutants, a 33rd rivet in the first row and in the last
+depth on both sides of the seam, half slots to meeting over the picture's edge,
+the painted bolts to being gone, the rock to flat faces with edges between them,
+the place under a shape to less light than the one over it, the moss to the lower half of its bars, and
+every row, walls and floors, to the mean colour of its picture within four levels,
+and but for the first each single panel of it too. `tests/check-ref-metal.sh`
+builds it alone with 32 mutants, a 33rd rivet in the first row and in the last
 among them, and each must be refused by its own line.
 
-How it looks is judged by eye, and the steps into the wall have no test.
+The mean is computed by the test from the two pictures and the shared
+arithmetic, without scratches, bolts and seams; that the shader does the same
+was measured on drawn frames and has no test. How it looks is judged by eye, and the steps into the wall have no test.
 
 ## Left as it is
 
-- `grate1_1`, `grate1_2` and `grate1_4` meet `ggrat4_1` in `base2` at a strip of
-  slots too and have no row: theirs is flat, so from the side the halves of a
-  slot do not meet there. Under and over `grate2_2` they do.
+- `grate1_1`, `grate1_2` and `grate1_4` stand over the slots of `ggrat4_1` in
+  `base2` with a plain edge: in the picture of 1997 too the slot is cut off there.
+  At the seams with `grate2_2` both halves are there and meet.
 - The wall's outline stays flat: a bar does not stand out of a corner.
-- No shape throws a shadow on another. The depth and the corners are darker, from
-  whatever side the light comes.
+- No lamp throws a shape's shadow: the gaps and the corners are darker by the same
+  amount from whatever side the light comes.
+- Close to the mossy bars the moss is under them, and far away the wall is its
+  stock picture, which is greener: on the way to it the wall loses some green.

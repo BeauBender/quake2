@@ -30,10 +30,10 @@
 #include "../../src/client/refresh/metal/common/mtl_relief_math.h"
 
 #define D ((int)MTL_DETAIL_DENSITY)
-#define ROWS 13    /* of the table of rm_detail.c: a new one is counted here */
+#define ROWS 25    /* of the table of rm_detail.c: a new one is counted here */
 
-/* a wall for rm_relief.c alone: of one colour, or with a light disc round each rivet, or light in its left half */
-enum { T_EVEN, T_DISCS, T_HALF };
+/* a wall for rm_relief.c alone: of one colour, or with a light disc round each rivet, or light in its left half, or with upright stripes of moss */
+enum { T_EVEN, T_DISCS, T_HALF, T_MOSS };
 
 typedef struct
 {
@@ -67,6 +67,12 @@ t_color(void *arg, float u, float v, float *rgb)
 	rgb[0] = c;
 	rgb[1] = 0.8f * c;
 	rgb[2] = 0.6f * c;
+
+	if ((t->how == T_MOSS) && (fmodf(u, 4.0f) < 2.0f))
+	{
+		rgb[1] = 1.1f * c;
+		rgb[2] = 0.1f * c;
+	}
 }
 
 /* the heights and the plain picture of row of rm_relief.c on a wall of w x h; the caller frees them */
@@ -232,7 +238,7 @@ TEST(rm_relief_a_draw_is_told_its_shape_and_off_stays_off)
 		if (r)
 		{
 			T_CHECK((d.worn[0] == r->deep) && (d.worn[1] == r->high) && (d.worn[2] == r->bend));
-			T_CHECK((d.worn[3] == r->plate) && (d.worn[4] == (r->whole ? 1.0f : 0.0f)) && (d.worn[5] == r->rivet));
+			T_CHECK((d.worn[3] == r->plate) && (d.worn[4] == (float)r->whole) && (d.worn[5] == r->rivet));
 		}
 		else
 		{
@@ -372,6 +378,158 @@ TEST(rm_relief_slots_go_on_in_the_next_texture)
 	free(plate);
 }
 
+/* half a slot at a wall's left edge and half at its right one are one slot, and the two are the same in each of the textures that stand beside each other */
+TEST(rm_relief_half_slots_meet_over_the_edge)
+{
+	static const int rows[] = { RM_RELIEF_GRATE2_7, RM_RELIEF_GRATE1_2, RM_RELIEF_BLUM12_1 };
+	int i, k;
+
+	for (k = 0; k < 3; k++)
+	{
+		const int w = (k == 2) ? 128 : 64;
+		float *z = t_heights(rows[k], w, w, T_EVEN, NULL);
+
+		for (i = 0; i < w / 64 * 10; i++)
+		{
+			const float slot = 2.8f + ((k == 2) ? 6.4f : 6.45f) * (float)i;
+
+			T_CHECK((t_at(z, w, w, 0.5f, slot) < -3.6f) && (t_at(z, w, w, (float)w - 0.5f, slot) < -3.6f));
+			T_CHECK((t_at(z, w, w, 0.5f, slot + 3.2f) > -0.4f) && (t_at(z, w, w, (float)w - 0.5f, slot + 3.2f) > -0.4f));
+		}
+
+		free(z);
+	}
+}
+
+/* between the bars of a grate there is nothing, and the last bar is there as the first is: grate1_4, and the floor whose bars lie close */
+TEST(rm_relief_grates_are_open_between_their_bars)
+{
+	float *z = t_heights(RM_RELIEF_GRATE1_4, 64, 64, T_EVEN, NULL);
+	int i, k;
+
+	for (i = 0; i < 10; i++)
+	{
+		T_CHECK(t_at(z, 64, 64, 32.0f, 2.8f + 6.45f * (float)i) < -3.6f);
+		T_CHECK(t_at(z, 64, 64, 32.0f, 5.9f + 6.45f * (float)i) > 0.0f);
+	}
+
+	free(z);
+	z = t_heights(RM_RELIEF_GRNX2_7, 64, 64, T_EVEN, NULL);
+
+	for (k = 0; k < 4; k++)
+	{
+		const float u = 32.0f * (float)(k & 1), v = 32.0f * (float)(k >> 1);
+
+		for (i = 0; i < 7; i++)
+		{
+			T_CHECK(t_at(z, 64, 64, u + 7.0f, v + 3.9f + 4.0f * (float)i) < -3.0f);
+			T_CHECK((i > 5) || (t_at(z, 64, 64, u + 7.0f, v + 5.95f + 4.0f * (float)i) > 0.0f));
+			T_CHECK(t_at(z, 64, 64, u + 12.0f, v + 3.9f + 4.0f * (float)i) > -0.8f);
+		}
+	}
+
+	free(z);
+}
+
+/* a wall of stone, of a picture that says nothing of it: flat faces that lean, and between them edges that break off. Hardly any of it stands out from the wall: the eye's line goes in, never out */
+TEST(rm_relief_stone_is_broken_into_faces)
+{
+	const int W = 256 * D, H = 128 * D;
+	float *z = t_heights(RM_RELIEF_ROCKS19_1, 256, 128, T_EVEN, NULL);
+	int edges = 0, flat = 0, lean = 0, out = 0, n = 0, x, y;
+
+	for (y = 2; y < H - 2; y += 2)
+	{
+		for (x = 2; x < W - 2; x += 2)
+		{
+			const float a = z[y * W + x], right = z[y * W + x + 2] - a, left = a - z[y * W + x - 2], step = fabsf(z[y * W + x + 1] - a);
+
+			n++;
+			edges += step > 0.15f;
+			flat += fabsf(right - left) < 0.02f;
+			lean += fabsf(right) > 0.02f;
+			out += a >= 0.0f;
+		}
+	}
+
+	T_CHECK(edges > n / 100);
+	T_CHECK(edges < n / 8);
+	T_CHECK(flat > n / 2);
+	T_CHECK(lean > n / 4);
+	T_CHECK(out < n / 50);
+	T_CHECK(rm_relief(RM_RELIEF_ROCKS19_1)->whole == MTL_RELIEF_STONE);
+	free(z);
+}
+
+/* the mean red of a plain picture of w units across, from u0 to u1 and two rows at v */
+static float
+t_red(const unsigned char *plain, int w, int u0, int u1, float v)
+{
+	float sum = 0.0f;
+	int x, y;
+
+	for (y = 0; y < 2; y++)
+	{
+		for (x = u0 * 2; x < u1 * 2; x++)
+		{
+			sum += plain[(((int)(v * 2.0f) + y) * w * 2 + x) * 4];
+		}
+	}
+
+	return sum / (float)((u1 - u0) * 4);
+}
+
+/* what stands out takes light from what is beside it, and more of it from what is under it: the sheet under the beam of blume6_2, and the plates round the one of blum12_1 */
+TEST(rm_relief_shapes_shade_what_is_beside_them)
+{
+	unsigned char *plain;
+	float *z = t_heights(RM_RELIEF_BLUM12_1, 128, 128, T_EVEN, &plain);
+	const float under = t_red(plain, 128, 30, 100, 38.3f), over = t_red(plain, 128, 30, 100, 30.3f), open = t_red(plain, 128, 30, 100, 52.0f);
+
+	T_CHECK(under < open * 0.9f);
+	T_CHECK(over < open * 0.99f);
+	T_CHECK(under < over);
+	free(plain);
+	free(z);
+}
+
+/* the moss of the mossy grate is on the lower half of its bars, and hardly any on the upper one; another wall keeps what it has */
+TEST(rm_relief_moss_is_where_the_wet_stays)
+{
+	int k, i, x;
+
+	for (k = 0; k < 2; k++)
+	{
+		unsigned char *plain;
+		float *z = t_heights(k ? RM_RELIEF_GGRAT4_2 : RM_RELIEF_GGRAT4_1, 128, 128, T_MOSS, &plain);
+		int upper = 0, lower = 0;
+
+		for (i = 0; i < 13; i++)
+		{
+			for (x = 40; x < 216; x++)
+			{
+				const unsigned char *a = &plain[((64 + i * 12) * 256 + x) * 4], *b = &plain[((69 + i * 12) * 256 + x) * 4];
+
+				upper += mtl_relief_moss(a[0] / 255.0f, a[1] / 255.0f, a[2] / 255.0f) > 0.5f;
+				lower += mtl_relief_moss(b[0] / 255.0f, b[1] / 255.0f, b[2] / 255.0f) > 0.5f;
+			}
+		}
+
+		if (!k)
+		{
+			T_CHECK(lower > 200);
+			T_CHECK(upper * 4 < lower);
+		}
+		else
+		{
+			T_CHECK(upper > 200);
+		}
+
+		free(plain);
+		free(z);
+	}
+}
+
 /* the slats of a grate do not all stand out as far: the mean height of each, over most of its length */
 TEST(rm_relief_slats_stand_out_more_and_less)
 {
@@ -454,24 +612,191 @@ TEST(rm_relief_light_places_stand_out)
 	free(z);
 }
 
-/* no wall is paler for its shape: nowhere is its plain picture lighter than the game's */
-TEST(rm_relief_makes_no_wall_paler)
+/* what a place of a wall has of the height round it, over reach texels of the shapes each way; the shader reads a smaller mip for it */
+static float
+t_round(const rm_detail_wall_t *o, int x, int y, int reach)
 {
+	float sum = 0.0f;
+	int a, b;
+
+	for (b = -2; b <= 2; b++)
+	{
+		for (a = -2; a <= 2; a++)
+		{
+			sum += o->shapes[(((y + b * reach / 2 + o->sh) % o->sh) * o->sw + (x + a * reach / 2 + o->sw) % o->sw) * 4 + 3];
+		}
+	}
+
+	return sum / (25.0f * 255.0f);
+}
+
+/* the mean colour of a panel of a wall close up, in levels, as rm_gb_detail_px colours it, without its scratches, its seam and its rivets */
+static void
+t_panel(const rm_detail_wall_t *o, const rm_detail_t *d, unsigned panel, float *rgb)
+{
+	const int relief = d->on == MTL_RELIEF_ON, later = relief || (d->worn[1] > 0.0f), stone = relief && (d->worn[4] == (float)MTL_RELIEF_STONE);
+	const float all = d->worn[0] + d->worn[1], wide = (relief && (d->worn[2] > 0.0f)) ? 0.2f : 0.08f;
+	const mtl_relief_own_t own = mtl_relief_own(panel, later);
+	int i, k, n = 0;
+
+	rgb[0] = rgb[1] = rgb[2] = 0.0f;
+
+	for (i = 0; i < o->pw * o->ph; i += 3)
+	{
+		const int x = (i % o->pw) * (D / 2) + D / 4, y = (i / o->pw) * (D / 2) + D / 4;
+		const unsigned char *s = &o->shapes[(y * o->sw + x) * 4], *t = &o->plain[i * 4];
+		const float field = MTL_DETAIL_FIELD_BACK(s[2] / 255.0f), level = mtl_detail_rust(field, 0.0f, wide);
+		const float moss = later ? mtl_relief_moss(t[0] / 255.0f, t[1] / 255.0f, t[2] / 255.0f) : 0.0f;
+		const float stain = mtl_detail_rust(field, own.share, wide), rust = stain + moss * (1.0f - stain);
+		const float warm[3] = { 1.0f + own.warm, 1.0f, 1.0f - own.warm };
+		mtl_relief_shade_t shade = { 1.0f, 0.0f, 0.0f };
+
+		if (relief)
+		{
+			const float high = s[3] / 255.0f;
+
+			shade = mtl_relief_shade((d->worn[0] - high * all) * (stone ? MTL_RELIEF_OPEN : 1.0f), (high - t_round(o, x, y, 8)) * all,
+					(high - t_round(o, x, y, 3)) * all, mtl_detail_signed(s[1] / 255.0f) * MTL_RELIEF_STEEP);
+		}
+
+		for (k = 0; k < 3; k++)
+		{
+			const float ratio = o->tone[3 + k];
+			float c = t[k];
+
+			if (!stone)
+			{
+				c *= powf(ratio, 1.8f * (stain - level)) * (1.0f - 0.28f * stain * (1.0f - stain));
+				c += moss * (0.8f * t[k] - c);
+				c *= powf(0.85f * ratio, 0.5f * shade.pit * (1.0f - rust)) * own.tone * warm[k];
+			}
+
+			rgb[k] += c * shade.light;
+		}
+
+		n++;
+	}
+
+	for (k = 0; k < 3; k++)
+	{
+		rgb[k] /= (float)n;
+	}
+}
+
+/*
+ * Every wall and floor of the table is as light as the game's picture of it,
+ * and of its colour: the mean of each, within four levels. So is every single
+ * panel, but those of the first row: that wall's plates differ on purpose.
+ */
+TEST(rm_relief_every_wall_has_the_mean_of_its_picture)
+{
+	rm_detail_row_t row;
+	int i, k, q;
+
+	for (i = 0; rm_detail_row(i, &row); i++)
+	{
+		unsigned char *rgba = malloc((size_t)row.w * (size_t)row.h * 4);
+		float game[3] = { 0.0f, 0.0f, 0.0f }, mean[3] = { 0.0f, 0.0f, 0.0f };
+		rm_detail_wall_t out;
+		rm_detail_t d;
+		char name[64];
+
+		T_REQUIRE(rgba != NULL);
+		snprintf(name, sizeof(name), "textures/%s", row.name);
+
+		for (k = 0; k < row.w * row.h; k++)
+		{
+			/* as dark as the game's walls: steel, and rust in patches */
+			const float c = 30.0f + 30.0f * mtl_detail_rand((unsigned)k, 1);
+			const float rust = (mtl_detail_rand((unsigned)(k / row.w / 8 * 64 + k % row.w / 8), 2) < 0.5f) ? 0.45f : 0.95f;
+
+			rgba[k * 4] = (unsigned char)c;
+			rgba[k * 4 + 1] = (unsigned char)(c * (0.35f + 0.6f * rust));
+			rgba[k * 4 + 2] = (unsigned char)(c * rust);
+			rgba[k * 4 + 3] = 255;
+
+			for (q = 0; q < 3; q++)
+			{
+				game[q] += (float)rgba[k * 4 + q] / (float)(row.w * row.h);
+			}
+		}
+
+		T_REQUIRE(rm_detail_wall(name, rgba, row.w, row.h, &out));
+		memset(&d, 0, sizeof(d));
+		d.on = 1;
+		rm_detail_plate(name, &d);
+
+		for (q = 0; q < 16; q++)
+		{
+			float panel[3];
+
+			t_panel(&out, &d, mtl_detail_hash((unsigned)q + 77u), panel);
+
+			for (k = 0; k < 3; k++)
+			{
+				mean[k] += panel[k] / 16.0f;
+				T_CHECK((i == 0) || (fabsf(panel[k] - game[k]) < 4.0f));
+			}
+		}
+
+		for (k = 0; k < 3; k++)
+		{
+			T_CHECK(fabsf(mean[k] - game[k]) < 4.0f);
+		}
+
+		free(out.plain);
+		free(out.shapes);
+		free(rgba);
+	}
+}
+
+/* what a panel has of its own: the first wall's as they always were, and for a later one so little that two beside each other are one floor */
+TEST(rm_relief_panels_of_a_floor_are_alike)
+{
+	float least = 9.0f, most = 0.0f;
+	unsigned i;
+
+	for (i = 0; i < 4096; i++)
+	{
+		const unsigned panel = mtl_detail_hash(i);
+		const mtl_relief_own_t first = mtl_relief_own(panel, 0), o = mtl_relief_own(panel, 1);
+
+		T_REQUIRE((fabsf(o.share) <= 0.0401f) && (fabsf(o.tone - 1.0f) <= 0.0251f) && (fabsf(o.warm) <= 0.0101f) && (o.slow <= 0.2f));
+		T_REQUIRE((first.share == 0.3f - 0.55f * mtl_detail_rand(panel, 3)) && (first.slow == 1.0f));
+		T_REQUIRE((first.tone == 0.81f + 0.38f * mtl_detail_rand(panel, 4)) && (first.warm == 0.16f * mtl_detail_rand(panel, 5) - 0.08f));
+		least = (o.tone < least) ? o.tone : least;
+		most = (o.tone > most) ? o.tone : most;
+	}
+
+	/* and yet not one as the next */
+	T_CHECK(most - least > 0.04f);
+}
+
+/* a wall is as light as its picture, so its bars are lighter as its gaps are darker, but never by more than eight tenths */
+TEST(rm_relief_makes_no_place_glare)
+{
+	rm_detail_row_t row;
 	int i, x;
 
-	for (i = RM_RELIEF_GGRAT4_2; i <= RM_RELIEF_DIAMONDS; i++)
+	for (i = 0; rm_detail_row(i, &row); i++)
 	{
-		const int w = (i <= RM_RELIEF_GGRAT4_1) ? 128 : 64;
 		unsigned char *plain;
-		float *z = t_heights(i, w, w, T_EVEN, &plain);
+		float *z;
 		int most = 0;
 
-		for (x = 0; x < w * w * 4; x++)
+		if (row.relief == RM_RELIEF_NONE)
+		{
+			continue;
+		}
+
+		z = t_heights(row.relief, row.w, row.h, T_EVEN, &plain);
+
+		for (x = 0; x < row.w * row.h * 4; x++)
 		{
 			most = (plain[x * 4] > most) ? plain[x * 4] : most;
 		}
 
-		T_CHECK((most <= 78) && (most >= 50));   /* 0.3 is 77 */
+		T_CHECK((most <= 138) && (most >= 50));   /* 0.3 is 77 */
 		free(plain);
 		free(z);
 	}

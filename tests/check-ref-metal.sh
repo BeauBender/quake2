@@ -1161,7 +1161,7 @@ if ! { cp tests/unit/test_rm_relief.c "$scr_root/tests/unit/" &&
 	sed -e 's/rm_screens: %d tests/rm_relief: %d tests/' -e 's/^#include <stdio.h>$/&\
 #include <stdlib.h>\
 #include <string.h>/' \
-		-e 's/^		now = 0;$/		if (getenv("T_LEAVE") \&\& strstr(c->name, getenv("T_LEAVE"))) { continue; }\
+		-e 's/^		now = 0;$/		if (getenv("T_LEAVE") \&\& strstr(getenv("T_LEAVE"), c->name)) { continue; }\
 &/' "$scr_root/run.c" > "$scr_root/run429.c"; }; then
 	bad "the worked walls' test and what it reads could not be copied"
 fi
@@ -1182,16 +1182,18 @@ else
 	case $rel in [1-9]*" tests, 0 failed") ;; *) bad "tests/unit/test_rm_relief.c printed no result line"; rel="";; esac
 fi
 # a line a mutant: its name ~ the file ~ what sed does ~ the check that refuses it. The slow test, which makes every
-# wall twice, is left out for them: none of them is refused by it
+# wall twice, is left out for them: none of them is refused by it. So is the one of the means, but for those it refuses
 if [ -n "$rel" ] && [ "$mskip" != 1 ]; then
 	while IFS='~' read -r em ef sed_it eline; do
+		rel_slow="rm_relief_every_wall_is_made_from_both_pictures rm_relief_every_wall_has_the_mean_of_its_picture"
+		case $eline in *"game[k]"*) rel_slow=${rel_slow% *} ;; esac
 		sed "$sed_it" "$rm_dir/$ef" > "$scr_root/src/client/refresh/metal/$ef"
 		if cmp -s "$rm_dir/$ef" "$scr_root/src/client/refresh/metal/$ef"; then
 			bad "the worked walls' mutant ($em) changed nothing"
 		elif ! rel_build; then
 			cat "${tmp:?}/cc.out"
 			bad "the worked walls' mutant ($em) does not compile"
-		elif T_LEAVE=from_both_pictures "$scr_root/t429" > "${tmp:?}/out" 2>&1; then
+		elif T_LEAVE="$rel_slow" "$scr_root/t429" > "${tmp:?}/out" 2>&1; then
 			bad "tests/unit/test_rm_relief.c passes the worked walls' mutant ($em)"
 		elif ! grep -qF -- "$eline" "${tmp:?}/out"; then
 			cat "${tmp:?}/out"
@@ -1218,9 +1220,21 @@ grooves-elsewhere~rm_relief.c~s/{ RM_RELIEF_NET, 8\.4f, /{ RM_RELIEF_NET, 0.4f, 
 bolt-stays-painted~rm_relief.c~s/^		most = (in > most) ? in : most;$/		most = 0.0f * in;/~check failed: abs(bolt[0] - far[0]) < 25
 no-ring~rm_relief.c~s/^	for (i = 0; (r->collar > 0\.0f) \&\& (i < n); i++)$/	for (i = 0; (r->collar > 9.0f) \&\& (i < n); i++)/~check failed: t_at(z, 128, 128, 10.4f + 3.2f, 43.2f) - t_at(z, 128, 128, 10.4f + 7.0f, 43.2f) > 0.2f
 folds-inside-out~rm_relief.c~s/^		const float v = 2\.2f \* (light/		const float v = -2.2f * (light/~check failed: t_at(z, 64, 128, 6.8f
-paler~rm_relief.c~s/^#define RM_RELIEF_MORE 1\.0f$/#define RM_RELIEF_MORE 2.0f/~check failed: (most <= 78) && (most >= 50)
+glares~rm_relief.c~s/^#define RM_RELIEF_MORE 1\.0f$/#define RM_RELIEF_MORE 4.0f/~check failed: (most <= 138) && (most >= 50)
+grate-too-dark~rm_relief.c~s/^#define RM_RELIEF_LIFT 1\.8f$/#define RM_RELIEF_LIFT 1.0f/~check failed: fabsf(mean[k] - game[k]) < 4.0f
+floor-a-chessboard~common/mtl_relief_math.h~s/^#define MTL_RELIEF_TONE 0\.025f$/#define MTL_RELIEF_TONE 0.19f/~check failed: (i == 0) || (fabsf(panel[k] - game[k]) < 4.0f)
+floor-plates-of-rust~common/mtl_relief_math.h~s/^#define MTL_RELIEF_SHARE 0\.04f$/#define MTL_RELIEF_SHARE 0.27f/~required: (fabsf(o.share) <= 0.0401f)
+first-wall-even~common/mtl_relief_math.h~s/^	if (!later)$/	if (later < 0)/~required: (first.share == 0.3f - 0.55f * mtl_detail_rand(panel, 3))
 slant-unbounded~common/mtl_relief_math.h~s/^	return (facing > 0\.25f) ? /	return (facing > 0.001f) ? /~check failed: mtl_relief_slant(0.01f) == 4.0f
 rust-is-moss~common/mtl_relief_math.h~s/mtl_detail_step(0\.86f, 0\.98f, g \/ all)/mtl_detail_step(0.3f, 0.4f, g \/ all)/~check failed: mtl_relief_moss(0.35f, 0.18f, 0.07f) == 0.0f
+half-slot-alone~rm_relief.c~s/{ RM_RELIEF_FLAT, -2\.9f, 1\.6f, 2\.9f, 4\.0f, /{ RM_RELIEF_FLAT, 0.1f, 1.6f, 2.9f, 4.0f, /~check failed: (t_at(z, w, w, 0.5f, slot) < -3.6f)
+last-bar-missing~rm_relief.c~s/^	{ RM_RELIEF_RIB, 5\.8f, 4\.0f, 59\.0f, 7\.9f, 0\.3f, -1\.1f, 0\.3f, 1, 10, /	{ RM_RELIEF_RIB, 5.8f, 4.0f, 59.0f, 7.9f, 0.3f, -1.1f, 0.3f, 1, 9, /~check failed: t_at(z, 64, 64, 32.0f, 5.9f + 6.45f * (float)i) > 0.0f
+stone-without-faces~rm_relief.c~s/0\.6f \* relief_face(low, w, h, 16, /0.0f * relief_face(low, w, h, 16, /;s/0\.25f \* relief_face(low, w, h, 8, /0.0f * relief_face(low, w, h, 8, /~check failed: edges > n / 100
+stone-is-steel~rm_relief.c~s/0\.0f, 0\.0f, MTL_RELIEF_STONE, /0.0f, 0.0f, 1, /~check failed: rm_relief(RM_RELIEF_ROCKS19_1)->whole == MTL_RELIEF_STONE
+no-shade-beside~rm_relief.c~s/^#define RM_RELIEF_SHADOW 0\.75f$/#define RM_RELIEF_SHADOW 0.0f/~check failed: under < open * 0.9f
+light-from-below~rm_relief.c~s/^	static const float part\[8\] = { 2\.0f, 2\.0f, 2\.0f, 1\.0f, 1\.0f, 0\.5f, 0\.5f, 0\.5f };$/	static const float part[8] = { 0.1f, 0.1f, 0.1f, 1.0f, 1.0f, 4.0f, 4.0f, 4.0f };/~check failed: under < over
+moss-everywhere~rm_relief.c~s/^			moss = fall > 0\.2f - wet;$/			moss = fall > -99.0f - wet;/~check failed: upper * 4 < lower
+moss-gone~rm_relief.c~s/^			moss = fall > 0\.2f - wet;$/			moss = fall > 99.0f - wet;/~check failed: lower > 200
 EOF
 fi
 seg 3.17 "; worked walls ${rel:-host test}, $rel_mutants mutants refused"
