@@ -185,7 +185,7 @@ test_picture(void)
 	CHECK(!rm_skin_row("a/skin.pcx", W, W, pic, &sum) && !rm_skin_row(r->name, W, W, pic, &sum) && sum == rm_md5_sum(RM_MD5_SUM, pic, W * W * 4));
 	CHECK(r->w == 256 && r->h == 256 && !rm_skin_row(r->name, r->w, r->h, big, &sum) && sum == rm_md5_sum(RM_MD5_SUM, big, sizeof(big)));
 
-	/* the table: the railgun's three pictures and the twenty skins that are baked (TASK460), each with its size and sum, a glow picture after its skin and of its size, and only of a skin that is not baked; a baked skin's boxes lie in it */
+	/* the table: the railgun's three pictures and the twenty skins that are baked (TASK460), each with its size and sum, a glow picture after its skin and of its size, and only of a skin that is not baked; a baked skin's boxes lie in it, each a hand's or a cloth's */
 	for (r = rm_skin_rows; r->name; r++, rows++)
 	{
 		const rm_skin_row_t *of = r->of ? NAMED(r->of) : NULL;
@@ -199,7 +199,7 @@ test_picture(void)
 		for (b = r->boxes; b && (b->what >= 0); b++)
 		{
 			CHECK(b->x0 >= 0 && b->x0 <= b->x1 && b->x1 < r->w && b->y0 >= 0 && b->y0 <= b->y1 && b->y1 < r->h);
-			CHECK(b->what == (RM_SKIN_SOFT | RM_SKIN_WARM));
+			CHECK(b->what == (RM_SKIN_SOFT | RM_SKIN_WARM) || b->what == RM_SKIN_SOFT);
 		}
 	}
 

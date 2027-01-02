@@ -19,10 +19,11 @@
 #include "header/rm_md5.h"
 
 #define HAND(x0, y0, x1, y1) { x0, y0, x1, y1, RM_SKIN_SOFT | RM_SKIN_WARM }
+#define CLOTH(x0, y0, x1, y1) { x0, y0, x1, y1, RM_SKIN_SOFT }
 #define END { 0, 0, 0, 0, -1 }
 #define V "models/weapons/v_"
 
-/* TASK460: where the hands and arms are, in each skin's own texels (docs/runbook/TASK460.md): the skins of 1997 hold them twice. A glow picture of a skin that is baked has no row: it is drawn as it is */
+/* TASK460: where the hands and arms are, in each skin's own texels (docs/runbook/TASK460.md): the skins of 1997 hold them twice. In a hand's box skin's colours are skin; in a cloth's box, a sleeve, every colour stays as it is painted. A glow picture of a skin that is baked has no row: it is drawn as it is */
 static const rm_skin_box_t blast_97[] = { HAND(4, 57, 147, 130), HAND(151, 57, 295, 130), END };
 static const rm_skin_box_t blast_rr[] = { HAND(0, 183, 160, 255), HAND(3, 27, 33, 62), HAND(165, 234, 205, 249), END };
 static const rm_skin_box_t shotg_97[] = { HAND(0, 138, 125, 179), HAND(132, 138, 257, 178), HAND(168, 43, 202, 60), END };
@@ -36,9 +37,11 @@ static const rm_skin_box_t launch_rr[] = { HAND(0, 6, 68, 169), HAND(0, 173, 160
 static const rm_skin_box_t hyperb_97[] = { HAND(82, 3, 145, 120), HAND(220, 3, 295, 122), END };
 static const rm_skin_box_t hyperb_rr[] = { HAND(62, 120, 135, 255), END };
 static const rm_skin_box_t bfg_97[] = { HAND(14, 93, 98, 188), HAND(122, 94, 209, 188), END };
-static const rm_skin_box_t bfg_rr[] = { HAND(0, 93, 84, 255), END };
-static const rm_skin_box_t handgr_97[] = { HAND(0, 0, 307, 194), END };
-static const rm_skin_box_t handgr_rr[] = { HAND(0, 0, 255, 511), END };
+static const rm_skin_box_t bfg_rr[] = { HAND(0, 93, 84, 255), CLOTH(218, 91, 249, 252), END };
+static const rm_skin_box_t handgr_97[] = { HAND(0, 0, 61, 194), HAND(159, 0, 215, 194), HAND(208, 48, 265, 194), CLOTH(54, 90, 111, 191), END };
+static const rm_skin_box_t handgr_rr[] = { HAND(14, 5, 39, 28), HAND(88, 16, 100, 45), HAND(0, 93, 204, 168), HAND(0, 169, 157, 267),
+	HAND(216, 184, 237, 224), HAND(0, 271, 157, 511), HAND(204, 355, 242, 384), HAND(158, 435, 246, 511), CLOTH(9, 93, 93, 267),
+	CLOTH(207, 280, 241, 302), CLOTH(152, 353, 200, 428), CLOTH(184, 8, 207, 33), END };
 
 const rm_skin_row_t rm_skin_rows[] = {
 	{ V "rail/skin.pcx", 308, 181, 0x65effd2a3d63b19full, NULL, NULL, 0 },
