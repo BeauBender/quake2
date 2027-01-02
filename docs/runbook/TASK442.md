@@ -81,6 +81,32 @@ uploaded by `rmb_rt_hit_frame` (`rmb_rt.m`):
   solidity's bits; and the lines of the two shaders that ask the table. The check refuses 20 scratch mutants of the
   two headers and the two shaders, a shader's by the line that names what it broke.
 - `r_rt_mirror_models` is in the table of `rm_rtgate.c` and in the speed-free list of `tests/unit/test_optimize.c`.
-- Off is the picture of the commit before: the same scenes drawn by both engines in the four looks (*Enhanced* as
-  the menu writes it) are equal byte for byte. The pictures are of game data and stay outside the repository.
-- No GPU probe draws a model in a mirror yet: the probes build a scene of walls alone.
+- Off is the picture of the commit before. Both engines played demo1 with the pin capture (640 x 360, a fixed seed)
+  in *Stock*, *Retro*, *Enhanced* as the menu writes it, *Ray traced*, and *Ray traced* with `r_detail 1`: 688
+  frames in each, 3440 in all, are equal byte for byte, and again with this engine run from the other one's
+  directory. The 689th, the last of a run, is left out: it came out in three ways over the runs, and in two for the
+  unchanged engine alone. demo2 was not compared. The frames are of game data and stay outside the repository.
+- No GPU probe draws a model in a mirror yet: the probes build a scene of walls alone. That a model outside the view
+  is at its place in the mirror is shown by the pictures below alone.
+
+## What the pictures showed
+
+Pairs in base1, the game paused between off and on, on a private sheet: a soldier and a health pack in a shallow
+pool, in the view and just above its top edge; soldiers and an armour before and behind the player at the metal wall
+of [TASK432](TASK432.md); with the detailed models, with `r_rt_adapt` and `r_rt_live`, and with the mood.
+
+- **Water.** With the soldier above the top edge, off leaves a dark outline where his mirror image belongs; on shows
+  him there in his camouflage, feet at the water line and head toward the viewer, and the armour and the soldier on
+  the ledge beside the pool, which the view does not show either. In the look's own water (half a mirror, rippled)
+  that is a broken, warm shape; in a still, full mirror it is a clear picture.
+- **Metal.** The wall is worn and dark, and so is the change: the polished patches beside a soldier take his colour
+  where they were black. At the default shine it is hard to see at all; at `r_detail_shine 4` it is a warm tint.
+- **The light is not right yet in *Ray traced*.** In the still, full mirror the brighter half of the mirrored
+  soldier measured 62, 46, 25 of 255 (red, green, blue) against 46, 38, 28 for the same soldier looked at: brighter
+  and warmer. With the mood both are dimmed alike.
+- **Turning.** Four frames of a turning view over the pool and before the wall, with the bilateral denoiser and with
+  MetalFX's: the mirror image stays under the soldier, with no trail or band that off does not have. Over demo1 and
+  demo2 the step from one frame to the next grows by 0.001 of 255 levels at most with the setting on, under either
+  denoiser; but the demos hardly hold a model in a mirror (a frame changes by 0.08 levels at most), so this says
+  little.
+- **Not drawn:** a rocket, a bolt, an explosion, the pain skin, a door that opens, a deep pool.
