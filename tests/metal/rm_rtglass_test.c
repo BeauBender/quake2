@@ -19,6 +19,7 @@
 #include "common/mtl_rts_math.h"     /* what common/mtl_rtdir_math.h's dynamic lights are written with */
 #include "common/mtl_rtdir_math.h"
 #include "common/mtl_rtw_math.h"     /* TASK459: mtl_rtw_figure */
+#include "common/mtl_burst_math.h"   /* TASK459: mtl_burst_span */
 
 static int checks, failures;
 
@@ -276,6 +277,22 @@ test_relit(void)
 	CHECK(mtl_relit_at(6u, 3u, 7u, 0u) == 0u);
 	CHECK(MTL_RELIT_LIGHT + 3u * MTL_RELIT_SIDES == MTL_RELIT_DONE);
 	CHECK(MTL_RELIT_DONE < MTL_RELIT_STRIDE);
+
+	/* TASK459: the stretch of a mirror's ray in a burst: through it, cut at the ray's end, from the start when inside, else none */
+	CHECK(NEAR(mtl_burst_span(1.0f, -3.0f, 8.0f, 9.0f).t0, 2.0f, 1.0e-5f));
+	CHECK(NEAR(mtl_burst_span(1.0f, -3.0f, 8.0f, 9.0f).t1, 4.0f, 1.0e-5f));
+	CHECK(mtl_burst_span(1.0f, -3.0f, 8.0f, 3.0f).t1 == 3.0f);
+	CHECK(mtl_burst_span(1.0f, -3.0f, 8.0f, 1.5f).t1 == 0.0f);
+	CHECK(mtl_burst_span(1.0f, -3.0f, 8.0f, 1.5f).t0 == 0.0f);
+	CHECK(mtl_burst_span(1.0f, 0.0f, -1.0f, 9.0f).t0 == 0.0f);
+	CHECK(NEAR(mtl_burst_span(1.0f, 0.0f, -1.0f, 9.0f).t1, 1.0f, 1.0e-5f));
+	CHECK(mtl_burst_span(1.0f, 3.0f, 8.0f, 9.0f).t1 == 0.0f);
+	CHECK(mtl_burst_span(1.0f, -3.0f, 12.0f, 9.0f).t1 == 0.0f);
+	CHECK(mtl_burst_span(0.0f, -3.0f, 8.0f, 9.0f).t1 == 0.0f);
+	CHECK(mtl_burst_span(1.0f, -3.0f, 8.0f, 0.0f).t1 == 0.0f);
+	CHECK(mtl_burst_span(t_nan(), -3.0f, 8.0f, 9.0f).t1 == 0.0f);
+	CHECK(mtl_burst_span(1.0f, -3.0f, 8.0f, t_nan()).t1 == 0.0f);
+	CHECK((MTL_BURST_MIRROR_STEPS >= 4) && (MTL_BURST_MIRROR_STEPS <= MTL_BURST_STEPS_FAR));
 
 	/* TASK459: a figure in moving water is mirrored with a part of the ripple's tilt, and with none in still water */
 	CHECK(NEAR(mtl_rtw_figure(0.08f), 0.08f * MTL_RTW_FIGURE, 1.0e-7f));

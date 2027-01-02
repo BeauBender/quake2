@@ -50,4 +50,68 @@ struct rm_mirror_u
 
 static_assert(sizeof(rm_mirror_u) == 464, "rm_burst_list_t's 464 bytes");
 
+#include "rm_burststep.h"
+
+/* a number for the pixel, 0..1, that differs from its neighbours': where along its first step a mirror's ray starts in a burst */
+static float
+rm_mirror_grain(float2 p)
+{
+	return fract(52.9829189f * fract(dot(p, float2(0.06711056f, 0.00583715f))));
+}
+
+/*
+ * TASK459 (r_burst): the fire and smoke of the view's bursts on a mirror's
+ * ray, which leaves from in the unit direction dir and stops after end
+ * units at the first thing it meets. The noise and the colours are the
+ * burst's own (common/mtl_burst_math.h, which rm_fragment_burst marches
+ * with up to MTL_BURST_STEPS samples); here MTL_BURST_MIRROR_STEPS samples
+ * cross the ray's stretch inside each burst (mtl_burst_span), so the fire
+ * stands in the mirror where the burst is, at its size and at its age. rgb
+ * is what the bursts add, a how much they hide of what the ray found
+ * behind them: the pair that the fire's own pass blends with (one, one
+ * minus a). The bursts are laid over each other in the list's order.
+ * Nothing here is a light: the ray's colour alone changes.
+ */
+static float4
+rm_mirror_fire(constant rm_mirror_u &mir, float3 from, float3 dir, float end, float grain)
+{
+	float4 all = float4(0.0f);
+
+	for (uint k = 0u; (k < mir.n) && (k < 4u); k++)
+	{
+		const float3 ro = from + mir.u[k].eye.xyz;
+		const float3 o = float3(dot(mir.u[k].m0.xyz, ro), dot(mir.u[k].m1.xyz, ro), dot(mir.u[k].m2.xyz, ro));
+		const float3 d = float3(dot(mir.u[k].m0.xyz, dir), dot(mir.u[k].m1.xyz, dir), dot(mir.u[k].m2.xyz, dir));
+		const mtl_burst_span_t s = mtl_burst_span(dot(d, d), dot(o, d), dot(o, o) - 1.0f, end);
+		const float age = mir.u[k].eye.w, life = mir.u[k].fwd.w;
+		const float left = mtl_burst_left(age, life);
+		const float flash = mtl_burst_flash(age) * mir.u[k].light.w;
+		const float dt = (s.t1 - s.t0) / float(MTL_BURST_MIRROR_STEPS);
+		float t = s.t0 + dt * grain, trans = 1.0f;
+		float3 sum = float3(0.0f);
+		mtl_burst_rgb_t room;
+
+		if (!(s.t1 > s.t0) || !(left > 0.0f))
+		{
+			continue;
+		}
+
+		room.r = mir.u[k].light.x;
+		room.g = mir.u[k].light.y;
+		room.b = mir.u[k].light.z;
+
+		/* it stops where nothing of what is behind is left to see */
+		for (int i = 0; (i < MTL_BURST_MIRROR_STEPS) && (trans > 0.02f); i++, t += dt)
+		{
+			rm_burst_sample(ro + dir * t, o + d * t, end - t, dt, age, life, mir.u[k].col, mir.u[k].seed, room, flash, left, sum, trans);
+		}
+
+		const float4 f = float4(sum, 1.0f - trans) * mtl_burst_keep(1.0f - trans, left);
+
+		all = float4(all.rgb + (1.0f - all.a) * f.rgb, 1.0f - (1.0f - all.a) * (1.0f - f.a));
+	}
+
+	return all;
+}
+
 #endif

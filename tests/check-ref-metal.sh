@@ -720,6 +720,7 @@ if [ -n "$gl" ] && [ "$mskip" != 1 ]; then
 		case $gf in
 			rtdir) gfile=common/mtl_rtdir_math.h ;;
 			rtw) gfile=common/mtl_rtw_math.h ;;
+			burst) gfile=common/mtl_burst_math.h ;;
 			*) gfile=common/mtl_gbuf_math.h ;;
 		esac
 		rm -rf "${gl_dir:?}/m"
@@ -759,6 +760,9 @@ relit-other-frame~rtdir~s,return ((have == want) && (inst < n)),return ((inst < 
 relit-past-the-count~rtdir~s,return ((have == want) && (inst < n)),return ((have == want)),~mtl_relit_at(7u, 3u, 7u, 3u) == 0u
 figure-whole-tilt~rtw~s,return (amp > 0\.0f) ? amp \* MTL_RTW_FIGURE : 0\.0f;,return (amp > 0.0f) ? amp : 0.0f;,~NEAR(mtl_rtw_figure(0.08f), 0.08f * MTL_RTW_FIGURE, 1.0e-7f)
 figure-no-number~rtw~s,return (amp > 0\.0f) ? amp \* MTL_RTW_FIGURE : 0\.0f;,return amp * MTL_RTW_FIGURE;,~mtl_rtw_figure(-1.0f) == 0.0f
+span-past-the-end~burst~s,s\.t1 = (s\.t1 < end) ? s\.t1 : end;,;,~mtl_burst_span(1.0f, -3.0f, 8.0f, 3.0f).t1 == 3.0f
+span-from-behind~burst~s,s\.t0 = (s\.t0 > 0\.0f) ? s\.t0 : 0\.0f;,;,~mtl_burst_span(1.0f, 0.0f, -1.0f, 9.0f).t0 == 0.0f
+span-left-behind~burst~s,if (!(s\.t1 > s\.t0)),if (0),~mtl_burst_span(1.0f, 3.0f, 8.0f, 9.0f).t1 == 0.0f
 room-is-warm~rtdir~s,(0\.3f \* r + 0\.59f \* g + 0\.11f \* b),(0.59f * r + 0.3f * g + 0.11f * b),~NEAR(mtl_rtdir_glass_grey(0.0f, 1.0f, 0.0f), 0.59f * MTL_RTDIR_GLASS_ROOM, 1.0e-6f)
 glass-adds-colours~gbuf~s,MTL_SQRT(own \* own + mirror \* mirror),(own + mirror),~NEAR(o.r, sqrtf(0.25f * 0.25f + 0.025f * 0.025f), 1.0e-6f)
 sign-lets-the-mirror-through~gbuf~s,return (1\.0f - top) \* (1\.0f - top);,return 1.0f;,~mtl_gb_glass_through(1.0f) == 0.0f
@@ -813,6 +817,11 @@ refresh/metal/rm_rtscene.c~1~R_BurstMirror(fd, all);   /* TASK459 */
 refresh/metal/rm_rtwater.metal~1~if ((mir.models != 0u) && (v.amp > 0.0f))
 refresh/metal/rm_rtwater.metal~1~turb[mtl_rtw_warp_index(dot(p, rm_rtw_f3(ax.s)), v.time)], mtl_rtw_figure(v.amp)), nf);
 refresh/metal/rm_rtwater.metal~1~hit = isect.intersect(ray(o, r3, 0.0f, MTL_RTW_FAR), ias, MTL_RTW_MASK_MAP);
+refresh/metal/rm_rtmirror.h~1~for (uint k = 0u; (k < mir.n) && (k < 4u); k++)
+refresh/metal/rm_rtdir.metal~1~if (mir.n != 0u)
+refresh/metal/rm_rtwater.metal~1~if (mir.n != 0u)
+refresh/metal/rm_rtdir.metal~1~gloss = max(gloss - (1.0f - under) * (t.lamps * (MTL_RTDIR_UNIT * v.exposure)), was);
+refresh/metal/rm_burst.c~1~if (fd && R_BurstOn())
 EOF
 seg 2.06 "; a monitor's glass ${gl:-host test}, $gl_mutants rule mutants refused, $gl_pins lines held and $gl_pmut refused without one"
 

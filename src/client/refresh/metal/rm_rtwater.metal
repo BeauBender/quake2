@@ -1260,6 +1260,9 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 			}
 #endif
 			float4 acc = float4(0.0f, 0.0f, 0.0f, 1.0f);   /* TASK442: the models on the way, and what still gets through */
+#ifndef RM_RTW_RS_TU
+			float stop = MTL_RTW_FAR;   /* TASK459: how far the ray goes to the first model it met */
+#endif
 
 			for (int layer = 0; ; layer++)
 			{
@@ -1337,6 +1340,7 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 					/* TASK459: in the light of the room, not in the stock light of its row */
 					acc.rgb = was.rgb + (acc.rgb - was.rgb) * rm_rtw_relit(hits, relit, mir, hit.instance_id, hit.primitive_id,
 							hit.triangle_barycentric_coord, -r3);
+					stop = min(stop, hit.distance);
 
 					if (rm_rthit_done(acc))
 					{
@@ -1390,6 +1394,25 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 				rc = acc.rgb + acc.a * rc;
 				from = (from == MTL_RTW_MISS) ? (MTL_RTW_LIT | MTL_RTW_WS) : from;
 			}
+
+#ifndef RM_RTW_RS_TU
+			/*
+			 * TASK459 (r_burst): the fire of the view's bursts on the ray's way to the first model or to where the ray
+			 * ended, over what it found. The picture that the ray reads has no fire in it (the fire is drawn after
+			 * the water has read it), so a burst is in the water once.
+			 */
+			if (mir.n != 0u)
+			{
+				const float4 f = rm_mirror_fire(mir, o, r3, min(stop, (hit.type != intersection_type::none) ? hit.distance : MTL_RTW_FAR),
+						rm_mirror_grain(float2(RM_RTW_AT(px))));
+
+				if (f.a > 0.0f)
+				{
+					rc = f.rgb + rc * (1.0f - f.a);
+					from = (from == MTL_RTW_MISS) ? (MTL_RTW_LIT | MTL_RTW_WS) : from;
+				}
+			}
+#endif
 		}
 	}
 

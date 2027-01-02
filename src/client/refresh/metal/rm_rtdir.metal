@@ -998,6 +998,7 @@ struct rm_rtdir_met
 	uint inst;      /* the hit, as the frame's table of models takes it (mtl_rthit_at) */
 	uint prim;
 	float2 bc;
+	float end;      /* TASK459: how far along the ray the last thing it met is, where the walk stopped */
 };
 
 /*
@@ -1028,6 +1029,8 @@ rm_rtdir_mirror_walk(constant rm_rtdir_view &v, ray way, float from, float lean,
 		{
 			return acc.rgb;
 		}
+
+		met.end = hit.distance;   /* TASK459 */
 
 		if (inst[2 * hit.instance_id] == 0xffffffffu)
 		{
@@ -1103,6 +1106,7 @@ struct rm_rtdir_relit
 {
 	float3 light;
 	uint have;      /* 1 once it is traced: a pixel's other rays take it as it is */
+	float end;      /* how far the ray went to the first thing that stopped it or was a model: where a burst's fire on it ends */
 };
 
 /*
@@ -1129,6 +1133,8 @@ rm_rtdir_mirror_seen(constant rm_rtdir_view &v, uint2 px, ray way, float from, f
 	rm_rtdir_met met = { float3(0.0f), 0.0f, 0u, 0u, float2(0.0f) };
 	float3 c = rm_rtdir_mirror_walk(v, way, from, lean, lit, glow, 1.0f, styles, ias, inst, tmat, ntris, self, atlas, verts, idx, g,
 			brec, hits, skins, met);
+
+	r.end = (met.dist > 0.0f) ? met.dist : met.end;   /* TASK459 */
 
 	if ((mir.models != 0u) && (met.dist > 0.0f))
 	{
@@ -1178,7 +1184,7 @@ rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constan
 		device const uint *self, device const ushort *tile, texture2d_array<float> atlas, device const float4 *verts,
 		device const uint *idx, constant rm_rtdir_geom &g, device const uint *brec, float3 bent, float polish,
 		device const uint *hits, constant rm_rthit_skins &skins, device const rm_rtdir_light *lights, device const uint *grid,
-		constant rm_rtdir_dlight *dl, constant rm_mirror_u &mir)
+		constant rm_rtdir_dlight *dl, constant rm_mirror_u &mir, thread float &under)
 {
 	rm_rtdir_relit relit = { float3(0.0f), 0u };
 	const float a = mtl_detail_rough(polish);
@@ -1193,9 +1199,23 @@ rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constan
 	/* never into the wall */
 	dir = (in < 0.02f) ? normalize(dir + n * (0.02f - in)) : dir;
 
-	return rm_rtdir_mirror_seen(v, px, ray(p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k), dir, 0.0f, MTL_RTSUN_RANGE),
+	float3 c = rm_rtdir_mirror_seen(v, px, ray(p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k), dir, 0.0f, MTL_RTSUN_RANGE),
 			distance(p, v.eye.xyz), a * a, (v.bounce.z > 0.0f) ? v.bounce.z : 1.0f, 1.0f,
 			styles, ias, inst, tmat, ntris, self, tile, atlas, verts, idx, g, brec, hits, skins, lights, grid, dl, mir, relit);
+
+	/*
+	 * TASK459 (r_burst): the fire of the view's bursts on the ray's way, over what the ray found behind it, in the
+	 * head room the other colours of the ray have. under is what it leaves of what is behind it.
+	 */
+	if (mir.n != 0u)
+	{
+		const float4 f = rm_mirror_fire(mir, p, dir, (relit.end > 0.0f) ? relit.end : MTL_RTSUN_RANGE, rm_mirror_grain(float2(px)));
+
+		c = f.rgb * ((v.bounce.z > 0.0f) ? v.bounce.z : 1.0f) + c * (1.0f - f.a);
+		under = 1.0f - f.a;
+	}
+
+	return c;
 }
 
 /*
@@ -1399,11 +1419,24 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 				const float3 p = rm_rtdir_position(v, px, d), n = normalize(nn.xyz * 2.0f - 1.0f);
 				const float slant = 1.0f - mtl_clamp01(dot(n, normalize(v.eye.xyz - p)));
 
+				const float3 was = gloss;
+				float under = 1.0f;   /* TASK459: what a burst's fire in the metal leaves of what is behind it */
+
 				const float3 seen = rm_rtdir_mirror(v, px, p, n, styles, ias, inst, tmat, ntris, self, tile, atlas, verts, idx, g, brec,
-						t.bent, t.polish, hits, skins, lights, grid, dl, mir) * (t.gain * (1.0f + 2.0f * slant * slant * slant));
+						t.bent, t.polish, hits, skins, lights, grid, dl, mir, under) * (t.gain * (1.0f + 2.0f * slant * slant * slant));
 
 				/* rusty steel is no looking glass: the room in it stays a modest part, which the head room makes smaller too (TASK433) */
 				gloss += seen * min(1.0f, 0.4f * shine * ((v.bounce.z > 0.0f) ? v.bounce.z : 1.0f) / max(max(seen.r, max(seen.g, seen.b)), 0.0001f));
+
+				/*
+				 * TASK459 (r_burst): a burst's light has its highlight in the metal where the burst's fire now stands in it.
+				 * Not both: under the fire the lamps' highlights give way to it, and the brighter of the two is kept, so
+				 * the fire never makes a hole in its own light.
+				 */
+				if (under < 1.0f)
+				{
+					gloss = max(gloss - (1.0f - under) * (t.lamps * (MTL_RTDIR_UNIT * v.exposure)), was);
+				}
 			}
 
 			/* made to fit as a whole: cut channel by channel, a bright red in it turned yellow, and green on blue-grey steel */
