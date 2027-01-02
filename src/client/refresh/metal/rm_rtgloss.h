@@ -114,8 +114,8 @@ rm_rtgloss_at(constant rm_rtdir_view &v, constant rm_rtgloss_u &gl, float3 p, fl
 	at.blur = mtl_gloss_wet_blur(mtl_gloss_word_blur(word), at.damp);
 	at.lift = mtl_gloss_lift(mean);
 	at.share = mtl_gloss_share(gl.strength, mtl_gloss_wet_polish(mtl_gloss_word_polish(word), at.damp),
-			mtl_gloss_worn(rm_rtgloss_lum(own) / max(mean, 0.02f), mtl_material_stained(own.r, own.g, own.b)),
-			dot(n, normalize(v.eye.xyz - p)));
+			mtl_gloss_worn(rm_rtgloss_lum(own) / max(mean, 0.02f), mtl_material_stained(own.r, own.g, own.b)) *
+			mtl_gloss_stands(n.z), dot(n, normalize(v.eye.xyz - p)));
 	return at;
 }
 
@@ -146,7 +146,8 @@ rm_rtgloss_lamps(constant rm_rtdir_view &v, float3 p, float3 n, float blur, floa
 		const float nl = dot(n, to / max(dist, 0.001f));
 		const float give = mtl_rtdir_reach(l.pos.w, dist, l.spot.w) ? mtl_rtdir_contrib(l.pos.w, dist, nl,
 				-dot(to / max(dist, 0.001f), l.spot.xyz), l.spot.w) : 0.0f;
-		const float3 c = l.color.rgb * float3(styles[(uint)l.color.w & 255u]) * (scale * max(give, 0.0f) *
+		const float fade = (l.spot.w == MTL_RTDIR_EMITTER) ? mtl_gloss_fade(l.pos.w / max(dist * dist, 1.0f)) : 1.0f;
+		const float3 c = l.color.rgb * float3(styles[(uint)l.color.w & 255u]) * (scale * fade * max(give, 0.0f) *
 				mtl_gloss_streak(dot(n, normalize(to / max(dist, 0.001f) + eye)), nl, dot(n, eye), blur));
 
 		if (max(c.r, max(c.g, c.b)) > MTL_GLOSS_FAINT)

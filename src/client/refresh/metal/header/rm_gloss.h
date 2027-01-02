@@ -55,6 +55,7 @@ typedef struct
 #define RM_GLOSS_REACH_PIPE 120.0f
 #define RM_GLOSS_REACH_GRATE 110.0f
 #define RM_GLOSS_BELOW 40.0f   /* a pipe's and a grating's place is this far under them, where their floor is */
+#define RM_GLOSS_APART 0.8f    /* no two places nearer to each other than this share of the later one's reach */
 
 /* a class's word for one of its triangles (mtl_gloss_word); up is the face's normal's z */
 unsigned rm_gloss_class_word(int klass, float up);
@@ -66,7 +67,7 @@ unsigned rm_gloss_class_word(int klass, float up);
  * one sees through take none. The damp places: the corners and the middles
  * of the edges of a liquid's triangles that face up, the middle of a pipe's
  * face and of a grating's that is a floor, RM_GLOSS_BELOW lower; none
- * nearer than half its reach to one before it, MTL_GLOSS_SPOTS at most, in
+ * nearer than RM_GLOSS_APART of its reach to one before it, MTL_GLOSS_SPOTS at most, in
  * the faces' order. A face whose indices or vertices are outside the
  * buffers is left out. The number of damp places, or -1 when out is too
  * small or missing.

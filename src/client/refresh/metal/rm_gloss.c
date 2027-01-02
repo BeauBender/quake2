@@ -41,7 +41,7 @@ rm_gloss_class_word(int klass, float up)
 	return mtl_gloss_word(polish, mtl_gloss_blur(polish), up > 0.7f);
 }
 
-/* one more damp place at p, unless one before it is nearer than half its reach or the table is full */
+/* one more damp place at p, unless one before it is nearer than RM_GLOSS_APART of its reach or the table is full */
 static void
 gloss_spot(unsigned *out, unsigned *n, const float *p, float reach)
 {
@@ -57,7 +57,7 @@ gloss_spot(unsigned *out, unsigned *n, const float *p, float reach)
 		d[1] = at[1] - p[1];
 		d[2] = at[2] - p[2];
 
-		if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < 0.25f * reach * reach)
+		if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < RM_GLOSS_APART * RM_GLOSS_APART * reach * reach)
 		{
 			return;
 		}
@@ -200,6 +200,15 @@ RM_Gloss_Map(const model_t *wm)
 	if ((spots < 0) || !rmb_rtdir_set_gloss_map(words, nwords))
 	{
 		rmb_rtdir_set_gloss_map(NULL, 0);
+	}
+
+	/* with developer 1 the log has, once for a level, where its floors may be damp */
+	for (s = 0; s < spots; s++)
+	{
+		float at[4];
+
+		memcpy(at, &words[2 + 4 * s], sizeof(at));
+		R_Printf(PRINT_DEVELOPER, "r_rt_gloss: %s: damp about %.0f %.0f %.0f, %.0f units\n", wm->name, at[0], at[1], at[2], at[3]);
 	}
 
 	free(faces);

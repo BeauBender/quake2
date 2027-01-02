@@ -52,7 +52,7 @@ mtl_gloss_strength(float v)
  * in the low byte, how blurred its mirror is in the next, and
  * MTL_GLOSS_FLOOR where it is a floor that may be damp.
  */
-#define MTL_GLOSS_SPOTS 96u
+#define MTL_GLOSS_SPOTS 128u
 #define MTL_GLOSS_HEAD (2u + 4u * MTL_GLOSS_SPOTS)
 #define MTL_GLOSS_FLOOR 0x10000u
 
@@ -112,8 +112,8 @@ mtl_gloss_smooth(float polish)
  * step down to MTL_GLOSS_BLUR_FINE at 1. Old steel and a trodden floor
  * show a lamp as a streak and the room as a blur, never a picture.
  */
-#define MTL_GLOSS_BLUR_DULL 0.18f
-#define MTL_GLOSS_BLUR_FINE 0.05f
+#define MTL_GLOSS_BLUR_DULL 0.15f
+#define MTL_GLOSS_BLUR_FINE 0.04f
 #define MTL_GLOSS_BLUR_WET 0.045f
 
 static inline float
@@ -144,6 +144,21 @@ mtl_gloss_worn(float own, float stained)
 	const float f = (0.6f + 0.4f * o) * (1.0f - (1.0f - MTL_GLOSS_STAINED) * mtl_clamp01(stained));
 
 	return (f < MTL_GLOSS_LEAST) ? MTL_GLOSS_LEAST : ((f > MTL_GLOSS_LIGHTEST) ? MTL_GLOSS_LIGHTEST : f);
+}
+
+/*
+ * A floor is trodden smooth and a wall is not: what a face that stands
+ * keeps of its share, by its normal's z (up): all of it from
+ * MTL_GLOSS_LIES on, a floor, and MTL_GLOSS_WALL for a wall and a ceiling.
+ * So a small ledge beside a floor has less than the floor, never more.
+ */
+#define MTL_GLOSS_LIES 0.7f
+#define MTL_GLOSS_WALL 0.55f
+
+static inline float
+mtl_gloss_stands(float up)
+{
+	return (up > MTL_GLOSS_LIES) ? 1.0f : MTL_GLOSS_WALL;
 }
 
 /*
@@ -205,13 +220,16 @@ mtl_gloss_lift(float mean)
 }
 
 /*
- * A lamp's streak. Its shape: 1 where the face's direction is half-way
- * between the lamp and the eye (nh 1), falling as a rough mirror's does
- * with the blur, which on a floor that is looked along is a long streak
- * toward the eye; and stronger as the lamp and the eye are low over the
- * face (nl and nv): the lamp's dull light has the lamp's slant in it, and
- * what a mirror returns has not. MTL_GLOSS_LOW at most; 0 for a lamp
- * behind the face and for what is no number.
+ * A lamp's streak, as a rough mirror returns a small light: over the
+ * lamp's dull light at the place, the share of the facets that stand
+ * half-way between the lamp and the eye (nh, the cosine of the face's
+ * direction and that half-way direction: all of them at 1, falling with
+ * the blur, whose square it is divided by: a finer mirror has a smaller
+ * and a brighter streak), and more as the lamp and the eye are low over
+ * the face (nl and nv): the lamp's dull light has the lamp's slant in it,
+ * and what a mirror returns has not. On a floor that is looked along, that
+ * is a long streak toward the eye. MTL_GLOSS_LOW at most for the slants;
+ * 0 for a lamp behind the face and for what is no number.
  */
 #define MTL_GLOSS_LOW 8.0f
 
@@ -223,11 +241,26 @@ mtl_gloss_streak(float nh, float nl, float nv, float blur)
 	const float low = 4.0f * mtl_clamp01(nl) * mtl_clamp01(nv);
 	const float k = (low * MTL_GLOSS_LOW > 1.0f) ? 1.0f / low : MTL_GLOSS_LOW;
 
-	return ((g > 0.0f) && (nl > 0.0f)) ? g * g * k : 0.0f;
+	return ((g > 0.0f) && (nl > 0.0f) && (a2 > 0.0f)) ? g * g * k / a2 : 0.0f;
 }
 
-/* its strength over the lamp's dull light at the streak's middle, times the place's share and the lift */
-#define MTL_GLOSS_LAMP 3.0f
+/* what the streak is multiplied by besides the place's share and the lift: old steel is no chrome */
+#define MTL_GLOSS_LAMP 1.25f
+
+/*
+ * A lamp's streak ends where its light does, and softly: 1 where the lamp
+ * gives the face at least MTL_GLOSS_FADE steps of the lightmap before the
+ * slants (steps: that light in steps), 0 at one step, where an emissive
+ * face's range ends (MTL_RTDIR_EMIT_CUT). Without it the streak of a far
+ * lamp would end in a line.
+ */
+#define MTL_GLOSS_FADE 6.0f
+
+static inline float
+mtl_gloss_fade(float steps)
+{
+	return mtl_clamp01((steps - 1.0f) * (1.0f / (MTL_GLOSS_FADE - 1.0f)));
+}
 
 /* a lamp whose streak is fainter here than this, in the light's units, gets no ray: the picture cannot show it */
 #define MTL_GLOSS_FAINT (1.0f / 255.0f)
