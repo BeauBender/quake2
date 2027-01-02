@@ -747,27 +747,79 @@ mtl_rtdir_glass(float cosv, float strength)
 
 /*
  * One channel of what the trace writes for a pixel of the glass: the
- * colour c that the mirror's ray found, of which the glass gives back
- * part. The picture's colours are not amounts of light but their square
- * roots, near enough (a screen's gamma): a twentieth of the light is the
- * colour times the root of a twentieth, a little over a fifth. So a body
- * before a black pane is seen, as in a real one, and the same body in a
- * lit display is lost (mtl_gb_glass adds the two as light). Held to
- * MTL_RTDIR_GLASS_TOP, which a lamp in the glass may reach; 0 for what is
- * no number.
+ * channel c of the colour that the mirror's ray found, whose largest
+ * channel is top, of which the glass gives back part. A colour here is an
+ * amount of light, as everywhere in the engine (a wall's is its picture
+ * times the light on it), and a pixel of the glass adds what it mirrors as
+ * the root of light (mtl_gb_glass): so the mirrored colour is the root of
+ * part times the light. A white thing from the front comes back as a
+ * little over a fifth; a dim room keeps more of itself, as the eye that
+ * looks into a black pane makes out what is dark there; and nothing comes
+ * back brighter than it is, which no mirror does. The hue is the thing's:
+ * every channel by the same factor. top is held to MTL_RTDIR_GLASS_TOP,
+ * which a lamp in the glass may reach; 0 for what is no number.
  */
 #define MTL_RTDIR_GLASS_TOP 2.0f
 
 static inline float
-mtl_rtdir_glass_light(float c, float part)
+mtl_rtdir_glass_light(float c, float top, float part)
 {
-	if (!(c > 0.0f) || !(part > 0.0f))
+	if (!(c > 0.0f) || !(top > 0.0f) || !(part > 0.0f))
 	{
 		return 0.0f;
 	}
 
-	c = (c < MTL_RTDIR_GLASS_TOP) ? c : MTL_RTDIR_GLASS_TOP;
-	return MTL_SQRT((part < 1.0f) ? part : 1.0f) * c;
+	if (top > MTL_RTDIR_GLASS_TOP)
+	{
+		c *= MTL_RTDIR_GLASS_TOP / top;
+		top = MTL_RTDIR_GLASS_TOP;
+	}
+
+	c = (c < top) ? c : top;
+	return (part >= top) ? c : c * MTL_SQRT(part / top);
+}
+
+/*
+ * A model in the glass stands in the traced picture's light, which its row
+ * in the frame's table does not have: that is the stock light, the
+ * lightmap's under its feet (stock, one channel of it). traced is the
+ * direct light that the trace finds where the ray met the model, as the
+ * picture shows light, 0 to 1; room is what the room gives back there,
+ * which the direct light lacks: MTL_RTDIR_GLASS_ROOM of the stock light's
+ * grey (mtl_rtdir_glass_grey), the share that the returned light has in a
+ * lit room, without the lightmap's warmth. The factor that the model's
+ * colour in the glass is multiplied by: the light wanted over the light it
+ * has, and 1 where nothing can be said (no stock light, or a light that is
+ * no number).
+ */
+#define MTL_RTDIR_GLASS_ROOM 0.3f
+#define MTL_RTDIR_GLASS_BEFORE 8.0f   /* units before the model that its light is traced from */
+
+static inline float
+mtl_rtdir_glass_grey(float r, float g, float b)
+{
+	return MTL_RTDIR_GLASS_ROOM * (0.3f * r + 0.59f * g + 0.11f * b);
+}
+
+/* a row whose light is the model's own (a blast, a shell, a fullbright one: white or more) is not lit anew */
+static inline int
+mtl_rtdir_glass_lit(float r, float g, float b)
+{
+	return (r < 0.99f) || (g < 0.99f) || (b < 0.99f);
+}
+
+static inline float
+mtl_rtdir_glass_relit(float stock, float traced, float room)
+{
+	float want = traced + room;
+
+	if (!(stock > 0.0f) || !(want >= 0.0f))
+	{
+		return 1.0f;
+	}
+
+	want = (want < 1.0f) ? want : 1.0f;
+	return want / ((stock > 1.0f / 256.0f) ? stock : (1.0f / 256.0f));
 }
 
 #endif

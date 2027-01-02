@@ -914,6 +914,16 @@ rm_rtdir_under(float4 acc, float3 c)
 	return (acc.a < 1.0f) ? acc.rgb + acc.a * c : c;
 }
 
+/* TASK450: the first model that a mirror's ray met, for a caller that lights it anew (rm_rtdir_glass); dist 0: none */
+struct rm_rtdir_met
+{
+	float3 part;    /* what it added to the ray's colour */
+	float dist;     /* how far along the ray */
+	uint inst;      /* the hit, as the frame's table of models takes it (mtl_rthit_at) */
+	uint prim;
+	float2 bc;
+};
+
 /*
  * TASK450: the walk of a mirror's ray from the place p of normal n in the
  * direction dir, for the mirror on metal below and for a monitor's glass
@@ -928,7 +938,7 @@ rm_rtdir_mirror_way(constant rm_rtdir_view &v, float3 p, float3 n, float3 dir, f
 		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
 		device const uint *self, texture2d_array<float> atlas, device const float4 *verts,
 		device const uint *idx, constant rm_rtdir_geom &g, device const uint *brec,
-		device const uint *hits, constant rm_rthit_skins &skins)
+		device const uint *hits, constant rm_rthit_skins &skins, thread rm_rtdir_met &met)
 {
 	intersector<triangle_data, instancing> isect;
 	const uint mask = (hits[0] != 0u) ? MTL_RTW_MASK : MTL_RTAO_MASK;
@@ -949,9 +959,20 @@ rm_rtdir_mirror_way(constant rm_rtdir_view &v, float3 p, float3 n, float3 dir, f
 
 		if (inst[2 * hit.instance_id] == 0xffffffffu)
 		{
+			const float3 was = acc.rgb;
+
 			if (rm_rthit_over(hits, skins, hit.instance_id, hit.primitive_id, hit.triangle_barycentric_coord,
 					(distance(p, v.eye.xyz) + hit.distance) * (2.0f / v.vp.w) + hit.distance * a * a, acc))
 			{
+				if (!(met.dist > 0.0f))
+				{
+					met.part = acc.rgb - was;
+					met.dist = hit.distance;
+					met.inst = hit.instance_id;
+					met.prim = hit.primitive_id;
+					met.bc = hit.triangle_barycentric_coord;
+				}
+
 				if (rm_rthit_done(acc))
 				{
 					return acc.rgb;
@@ -1019,8 +1040,10 @@ rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constan
 
 	/* never into the wall */
 	dir = (in < 0.02f) ? normalize(dir + n * (0.02f - in)) : dir;
+	rm_rtdir_met met = { float3(0.0f), 0.0f, 0u, 0u, float2(0.0f) };
+
 	return rm_rtdir_mirror_way(v, p, n, dir, a, v.exposure, 1.0f, styles, ias, inst, tmat, ntris, self, atlas, verts, idx, g, brec,
-			hits, skins);
+			hits, skins, met);
 }
 
 /*
@@ -1034,15 +1057,23 @@ rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constan
  * its file's, which the picture draws MTL_RTDIR_GLASS_WALL times as bright,
  * a lamp is as bright as the view shows light (its exposure without the
  * head room of TASK433), and all of it is bright times as bright, as the
- * room is with r_rt_adapt. How much of it the glass gives back is
+ * room is with r_rt_adapt (glass.y). How much of it the glass gives back is
  * mtl_rtdir_glass's, by the angle of the view; glass.x is the setting.
+ *
+ * The first model in the glass is in the light that the traced picture
+ * has where the ray met it, not in the lightmap's under its feet
+ * (mtl_rtdir_glass_relit): the direct light there, towards the glass, with
+ * its shadow rays, so the monitor's own glow (TASK455), a shot's flash, the
+ * mood and the adapted brightness are on it as they are on the model that
+ * is looked at. A model with a light of its own (a blast) stays as it is.
  */
 static float3
 rm_rtdir_glass(constant rm_rtdir_view &v, uint2 px, float d, float3 n, float2 glass, constant packed_float3 *styles,
 		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
 		device const uint *self, texture2d_array<float> atlas, device const float4 *verts,
 		device const uint *idx, constant rm_rtdir_geom &g, device const uint *brec,
-		device const uint *hits, constant rm_rthit_skins &skins)
+		device const uint *hits, constant rm_rthit_skins &skins, device const rm_rtdir_light *lights,
+		device const uint *grid, constant rm_rtdir_dlight *dl)
 {
 	const float3 p = rm_rtdir_position(v, px, d);
 	const float3 eye = normalize(v.eye.xyz - p);
@@ -1053,10 +1084,42 @@ rm_rtdir_glass(constant rm_rtdir_view &v, uint2 px, float d, float3 n, float2 gl
 		return float3(0.0f);
 	}
 
-	const float3 seen = glass.y * rm_rtdir_mirror_way(v, p, n, reflect(-eye, n), 0.0f, (v.bounce.y > 0.0f) ? v.bounce.y : v.exposure,
-			MTL_RTDIR_GLASS_WALL, styles, ias, inst, tmat, ntris, self, atlas, verts, idx, g, brec, hits, skins);
+	const float3 dir = reflect(-eye, n);
+	const float shown = (v.bounce.y > 0.0f) ? v.bounce.y : v.exposure;
+	rm_rtdir_met met = { float3(0.0f), 0.0f, 0u, 0u, float2(0.0f) };
+	float3 seen = rm_rtdir_mirror_way(v, p, n, dir, 0.0f, shown, MTL_RTDIR_GLASS_WALL, styles, ias, inst, tmat, ntris, self,
+			atlas, verts, idx, g, brec, hits, skins, met);
+	float3 model = met.part * glass.y;
 
-	return float3(mtl_rtdir_glass_light(seen.r, part), mtl_rtdir_glass_light(seen.g, part), mtl_rtdir_glass_light(seen.b, part));
+	if (met.dist > 0.0f)
+	{
+		const mtl_rthit_at_t row = mtl_rthit_at(hits, met.inst, met.prim, met.bc.x, met.bc.y);
+
+		if (row.known && mtl_rtdir_glass_lit(row.r, row.g, row.b))
+		{
+			rm_rtdir_tally t = { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u };
+
+			t.bent = -dir;
+			t.polish = t.gain = 0.0f;
+			t.lamps = t.sun = float3(0.0f);
+
+			/* a little before the model, so that its own skin does not shade it */
+			const float3 raw = rm_rtdir_direct(v, p + dir * max(met.dist - MTL_RTDIR_GLASS_BEFORE, 0.0f), -dir, styles, ias, inst,
+					tmat, ntris, lights, grid, dl, self, t);
+			const float4 l = rm_rtdir_out(raw, shown, 1.0f);
+			const float room = glass.y * mtl_rtdir_glass_grey(row.r, row.g, row.b);
+
+			model = met.part * float3(mtl_rtdir_glass_relit(row.r, l.r, room), mtl_rtdir_glass_relit(row.g, l.g, room),
+					mtl_rtdir_glass_relit(row.b, l.b, room));
+		}
+	}
+
+	seen = (seen - met.part) * glass.y + model;
+
+	const float top = max(seen.r, max(seen.g, seen.b));
+
+	return float3(mtl_rtdir_glass_light(seen.r, top, part), mtl_rtdir_glass_light(seen.g, top, part),
+			mtl_rtdir_glass_light(seen.b, top, part));
 }
 #endif
 
@@ -1241,6 +1304,9 @@ rm_rtdir_glass_trace(depth2d<float, access::read> depth [[texture(0)]],
 		device const uint *inst [[buffer(3)]],
 		device const uchar *tmat [[buffer(4)]],
 		constant uint &ntris [[buffer(5)]],
+		device const uint *grid [[buffer(7)]],
+		device const rm_rtdir_light *lights [[buffer(9)]],
+		constant rm_rtdir_dlight *dl [[buffer(10)]],
 		device const uint *self [[buffer(11)]],
 		texture2d_array<float> atlas [[texture(7)]],
 		device const float4 *verts [[buffer(13)]],
@@ -1264,7 +1330,7 @@ rm_rtdir_glass_trace(depth2d<float, access::read> depth [[texture(0)]],
 	if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))
 	{
 		light_out.write(float4(rm_rtdir_glass(v, px, d, normalize(nn.xyz * 2.0f - 1.0f), glass, styles, ias, inst, tmat, ntris,
-				self, atlas, verts, idx, g, brec, hits, skins), 1.0f), px);
+				self, atlas, verts, idx, g, brec, hits, skins, lights, grid, dl), 1.0f), px);
 	}
 }
 #endif
