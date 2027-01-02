@@ -1,7 +1,7 @@
 # TASK429, second part: the worked walls
 
-With `r_detail 1` ten more wall and floor textures, and an eleventh that is one of
-them with painted stripes, show what they are made of up close: grates have room
+With `r_detail 1` twelve more wall and floor textures, thirteen in all, one of
+them another's picture with painted stripes, show what they are made of up close: grates have room
 between their bars, holes are deep, floor plates lie askew with a groove round
 each, bolts sit on rings. [TASK432](TASK432.md) did the first wall,
 `e1u1/metal2_1`, and the [first part](TASK429.md) its rivets; that wall is drawn

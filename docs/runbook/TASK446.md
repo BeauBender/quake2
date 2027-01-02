@@ -3,8 +3,13 @@
 Card #1845. Two settings for the Ray traced look (`r_presentation 3`) alone: `r_rt_mood`, 0 or 1, off by default and in
 no preset, and `r_rt_mood_strength`, 0 to 1, 0.75 by default. Their texts are in
 [the list of settings](../../doc/040_cvarlist.md). The numbers behind them are the constants of
-`common/mtl_mood_math.h`, each the value at full strength. The direction was approved on the first round's pictures;
-the second round's, which this page describes, have not been judged.
+`common/mtl_mood_math.h`, each the value at full strength. The ticket names one setting.
+The code has the strength too. It came with the second round: every part of the mood goes up and down with it, so how
+much of the mood there is can be chosen in the game without a new build, and the window room was drawn at 0.5, 0.75 and
+1 that way. The numbers behind the two are constants, as the ticket asks.
+
+The direction was approved on the first round's pictures. The second round, which this page describes, was approved by
+the orchestrator on 2027-01-01. The owner has not answered yet.
 
 ## The rule
 
@@ -161,6 +166,23 @@ with and without the mood; with it the dark is grey where it was brown, and the 
   not dim, while the wall behind it lost a third of its brightness, the explosion's returned light. With a black model
   the number would be near 0.07 (an estimate from those values). To reach 0.179 there the wall would have to keep that
   light, which is the glowing vault again, or the lit air would have to be thinner, which is not this card's.
+
+- **A monster in three dark places, with the mood, `r_rt_live` and `r_rt_adapt` all on against all three off.** The
+  places and the measure are those of [TASK433](TASK433.md): one picture with a soldier and one without; the pixels that
+  differ by more than 6 of 255 are the soldier; over them the mean difference between the two pictures, and the same as a
+  share of the light there (the difference over the sum). Ray traced at 1280x720, no scaler, the mean of three runs:
+
+  | place | share, off | share, on | difference, off | difference, on | behind the soldier, off to on |
+  | --- | --- | --- | --- | --- | --- |
+  | the hall of `base1` (`92 -424 25`, yaw 105) | 0.63 | 0.55 | 14.6 | 22.4 | 16 to 32 |
+  | `base1`, before lamps (`1184 416 -31`, yaw 210) | 0.56 | 0.53 | 16.7 | 31.6 | 20 to 48 |
+  | a corridor of `jail1` (`-2928 -560 49`, yaw 0) | 0.63 | 0.57 | 11.5 | 16.2 | 12 to 22 |
+
+  The share is lower by 0.08, 0.03 and 0.07. The cause is that the dark is lifted for the soldier too, by about half.
+  The difference in the picture's own values grows by half, by nine tenths and by two fifths, since the wall behind the
+  soldier gets about twice as bright. On the pictures the soldier is a dark shape in both, and with all three on the
+  outline is easier to read, most of all in the corridor of `jail1`. That is why it is left so; the owner has not
+  judged it.
 
 - **`r_hdr 1`.** Drawn once: the window room with the switches above, on a display that reports a headroom of 2
   (`r_hdr_headroom`; `r_hdr_peak` 4). The picture that `screenshot` writes is the same room: against the one without

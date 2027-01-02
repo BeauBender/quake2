@@ -61,10 +61,12 @@ not the view weapon, a shell, a beam or a model with a skin of its own (`rm_burs
   (`explode1` .. `explode15`) in tenths of a second, the life the run's length less one, since the client shows the
   frames of a run but the last (`rm_burst_run`). Nothing is kept from frame to frame: the game says where and when at
   each frame, as it does for the model.
-- **Never more than the model.** What is left of the burst (`mtl_burst_left`) is all of it for 0.87 s, then less, and
-  at no age more than the model's own alpha; what a pixel covers is held to it (`mtl_burst_keep`). A monster behind a
-  burst is seen no later than behind the model. So the smoke after the first second is thin: the model's alpha is
-  6/16 there and falls.
+- **Never denser than the model, but wider.** What is left of the burst (`mtl_burst_left`) is all of it for 0.87 s, then
+  less, and at no age more than the model's own alpha; what a pixel hides of the picture behind it is held to that
+  (`mtl_burst_keep`). So at no place is the burst denser than the ball was at that age, and the smoke after the first
+  second is thin: the model's alpha is 6/16 there and falls. The density falls to nothing at the outline. But the
+  outline is not the ball's ("How wide it is"): beside the ball the fire hides something that the ball left free, and a
+  monster that stands there is seen later than with `r_burst 0`.
 - **The picture.** Each pixel of the box walks through the ellipsoid (`rm_fragment_burst`), to the level's depth and
   no further, and stops where nothing behind is left to see: 40 samples for a burst whose radius is a fifth of its
   distance or more, 16 for one under 0.06 of it, all 40 for its first 0.3 s (`mtl_burst_steps`). At a sample: a noise
@@ -141,11 +143,28 @@ shader and the host test share.
   with the other effects that nothing but a setting asks for; `optimize_speed_holds_all_that_the_frame_costs` of the unit
   tests is red without that line.
 
+## How wide it is
+
+The lobes of the burst reach past the ball in most directions. Worked out with the renderer's own arithmetic against
+the triangles of the model's frames: parallel rays from four sides, three seeds, the middle of each tenth of a second,
+nothing in the way. "Fire" is where the burst hides at least half of what the model's alpha at that age would.
+
+| run | age | fire beside the ball, as a share of the ball's own area | its farthest point past the ball's |
+|---|---|---|---|
+| a rocket's (`explode`, `explodb`) | the first tenth | a fifth | 1 to 2 units |
+| | up to 1.2 s | 26 to 69 in 100 | 2 to 14 units |
+| a grenade's (`explodc`) | up to 0.8 s | 14 to 60 in 100 | 2 to 12 units |
+| | 0.8 to 1.3 s | 1.0 to 2.6 times the ball: the model narrows to a stem and the fire does not | 9 to 13 units |
+
+After 1.2 s (a rocket's) and 1.3 s (a grenade's) less than half of the model's alpha is left anywhere. On the sheet of a
+recorded explosion the same is seen: the fire reaches past the ball's outline at the sides and at the top. At the very
+start it is the other way round: in the first sixtieths of a second it is smaller than the ball.
+
 ## What holds it
 
 - `tests/metal/rm_burst_test.c`, run by `tests/check-ref-metal.sh` with 52 mutants of `rm_burstpure.c` and
   `common/mtl_burst_math.h`: the setting by look; which entity is a burst; the runs of the model's frame names; the
-  box, what is refused; each pixel of the box covered once, from five places; never more cover than the game's rule,
+  box, what is refused; each pixel of the box covered once, from five places; never denser than the game's rule,
   written again in the test from `CL_AddExplosions`, at every hundredth of a second; nothing at the rim; an outline
   whose distance from the middle differs by a fifth of the radius and more around it; a picture that changes by less
   than 8 of 100 in 1/60 s over its whole life; heat under the skin that only falls; smoke that is black in a black
@@ -211,10 +230,18 @@ shader and the host test share.
   (37464 bytes). The re-release's files were not read; if they differ, its explosions keep the model.
 - The smoke's lit side is by its distance from the middle and by its height; no lump throws a shadow on another.
 - From arm's length the fire is soft: the noise has four sizes and none finer.
-- The flash's first tenth of a second is over before a frame of 0.1 s shows it: a capture that draws one picture
-  for each of the game's frames begins after it, and it was not looked at in play.
+- **The flash** is over before a frame of 0.1 s shows it. It was looked at since in steps of 1/60 s: a small white core
+  with a yellow edge, smaller than the game's ball, which grows into orange fire within the first tenth of a second.
+  In that bright core, without a scaler, a fine pattern of dots can be seen at the picture's own size: the grain of
+  the rays' start.
+- **The end.** On a film of 30 pictures a second the dark smoke after the fire is hardly seen: an orange haze thins and
+  is gone, while the game's model still stands there as a pale disc.
 - No speed was measured. The cost is 16 to 40 noise samples for each pixel of the burst's box, fewer where it is
   opaque early; a burst that fills the screen is the worst case.
-- The upscalers that read the view's motion (`r_metalfx`) were not tried with it: the fire writes no motion.
+- **The scalers.** A barrel's explosion was drawn with each (`r_metalfx` at half size). With 1 and 2 it is whole, only
+  softer. With 3 and `r_rt_denoiser 2` it is wrong: the lines of the wall behind show through the fire as dark lines and
+  grey blocks, and the fading smoke is smeared and stays longer. The fire writes no motion, and the denoiser is given
+  the wall's colour, normal and depth at its pixels, since the fire is not in the G-buffer; that this is the cause is a
+  guess. Not mended.
 - `TE_EXPLOSION1_BIG`'s model is not in the base game's data and was not seen; the blaster's small burst and the BFG's
   sprite keep their pictures.

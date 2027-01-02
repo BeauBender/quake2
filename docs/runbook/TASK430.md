@@ -169,9 +169,10 @@ differs from the next, in levels of 255, the mean over the picture.
 | `r_metalfx 2` at half size | demo2 | 617 | 1.15 | -0.023 | +1.35 | -1.24 |
 
 In the six runs a frame differs from the next a little less with the setting
-than without, on the mean; the largest rise of one step is 2.7 levels. Eight
-frames in a row of demo1 (531 to 538) were looked at in each variant, and
-nothing swims in them. The other frames were measured and not looked at.
+than without, on the mean; the largest rise of one step is 2.7 levels. Of a
+sheet with eight frames in a row of demo1 (531 to 538) four were looked at, at
+reduced size and in three of its four rows, and nothing swims in them. The
+other frames were measured and not looked at.
 Before the view's own scale was used (above) the mean was a rise, of 0.24
 levels without a scaler.
 
@@ -199,8 +200,9 @@ The host test `tests/metal/rm_gloss_test.c` holds the arithmetic and the
 shader's lines: which class sends rays, the streak's shape on a floor, that
 the texture's part moves by less than a hundredth from one of a picture's 256
 steps to the next, that a damp patch has no hard edge, and that the kernel has
-one test of the strength before its write. `tests/check-ref-metal.sh` runs it
-with 25 mutants of the shader text and 52 of the header, each refused.
+one test of the strength before its write. The test makes 28 mutants of the
+shader's text, and `tests/check-ref-metal.sh` is red when it refuses fewer; the
+check adds 55 mutants of the header, each refused.
 `tests/unit/test_rm_detailscene.c` tests the map's table: a face outside the
 index buffer or with an index past the vertices is left out, a table too small
 is refused, and 200 ponds give the table's 128 places and no more.

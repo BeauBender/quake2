@@ -45,7 +45,8 @@ nothing. Its two settings are in `doc/040_cvarlist.md`.
 
 - **Fine.** A speck is between 1/480 and 1/360 of the picture's height wide
   and never under 1.5 pixels: 1.5 to 2 pixels at 1280x720, 3 to 4 at 2560x1440,
-  6 to 8 at 5120x2880 (`mtl_dust_fine`, `mtl_dust_width`). It keeps its share of
+  6 to 8 at 5120x2880 (`mtl_dust_fine`, `mtl_dust_width`). The ticket asked for
+  "a few" there: these 6 to 8 are what it got, and the test holds them. It keeps its share of
   the picture at every size. A first version had a least width in pixels alone,
   and at 2560x1440 the specks of a beam could hardly be seen: a speck of 1.5
   pixels there has a quarter of the light it has at 1280x720. The near ones are
