@@ -160,7 +160,7 @@ RM_RTAir_View(const rm_view_t *view)
 	a.sigma = mtl_rta_sigma(r_rt_air_density->value);
 	a.strength = mtl_rta_clamp(r_rt_air_strength->value, 0.0f, MTL_RTA_STRENGTH_MAX);
 	a.reach = mtl_rta_clamp(r_rt_air_reach->value, MTL_RTA_REACH_MIN, MTL_RTA_REACH_MAX);
-	a.cool = MTL_MOOD_AIR * R_MoodStrength();   /* TASK446 */
+	a.cool = mtl_mood_cool(MTL_MOOD_AIR, R_MoodStrength());   /* TASK446 */
 
 	/* TASK443: the dust in that air, and how uneven it makes it */
 	RM_Dust_View(view, &a);

@@ -52,7 +52,7 @@
 #endif
 
 /* how far a weakly coloured pixel goes to its grey where the view is bright, and where it is dark */
-#define MTL_MOOD_FADE_LIT 0.4f
+#define MTL_MOOD_FADE_LIT 0.3f
 #define MTL_MOOD_FADE_DARK 0.6f
 
 /* (max - min) / max of a pixel: weakly coloured up to the first, keeping itself from the second on */
@@ -79,7 +79,7 @@
 #define MTL_MOOD_COLD_B 1.2f
 
 /* how much steeper than 1 the dark's brightness rises from black */
-#define MTL_MOOD_LIFT 2.5f
+#define MTL_MOOD_LIFT 3.5f
 
 /* the share of its warmth that the light loses: the sky's, the sun's, the sun's in the air, what walls give back, a model's */
 #define MTL_MOOD_SKY 0.8f
@@ -97,6 +97,13 @@
 
 /* of the room's light that a traced model takes while r_rt_live is on (the stock bounce), what is left: as the walls' */
 #define MTL_MOOD_MODEL_ROOM 0.12f
+
+/*
+ * Of all the light that a traced model has, what is left: the walls behind
+ * it have lost the light that walls give back, and a monster before a lit
+ * wall stays the darker shape that it was.
+ */
+#define MTL_MOOD_MODEL_DIM 0.62f
 
 /* r_rt_mood_strength's default: three quarters of the mood */
 #define MTL_MOOD_STRENGTH 0.75f
@@ -214,7 +221,8 @@ mtl_mood_lift(float n)
 
 	q *= q;
 	q *= q;
-	return n + MTL_MOOD_LIFT * n * q * q;
+	q *= q;
+	return n + MTL_MOOD_LIFT * n * q * q * q;
 }
 
 /*
@@ -237,6 +245,17 @@ static inline float
 mtl_mood_mix(float without, float with, float s)
 {
 	return without + (with - without) * s;
+}
+
+/*
+ * The share of its warmth that a light loses at the strength s, where it
+ * loses k at 1: most of it early, since the cold is the light's more than
+ * the walls' lost colour (0.94 of k at three quarters).
+ */
+static inline float
+mtl_mood_cool(float k, float s)
+{
+	return k * s * (2.0f - s);
 }
 
 #ifndef __METAL_VERSION__
@@ -305,7 +324,7 @@ mtl_mood_light(float r, float g, float b, float k)
 static inline mtl_mood_rgb_t
 mtl_mood_model(float r, float g, float b, float s)
 {
-	mtl_mood_rgb_t o = mtl_mood_light(r, g, b, MTL_MOOD_MODEL * s);
+	mtl_mood_rgb_t o = mtl_mood_light(r, g, b, mtl_mood_cool(MTL_MOOD_MODEL, s));
 	const float gain = 1.0f + (MTL_MOOD_MODEL_GAIN - 1.0f) * s, least = MTL_MOOD_MODEL_FLOOR * s;
 	float y;
 

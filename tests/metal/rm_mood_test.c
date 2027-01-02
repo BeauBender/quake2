@@ -112,8 +112,8 @@ test_walls(void)
 	CHECK(keep(150, 200, 250) == 0.0f);    /* much difference of a bright pixel's channels is not yet a colour */
 	CHECK(keep(0, 0, 0) == 0.0f);
 
-	/* in the light it loses a third of its colour and keeps more than half: rust is still rust beside grey steel */
-	CHECK(chroma(lit) < 0.67f * (170.0f - 85.0f) / 255.0f);
+	/* in the light it loses a quarter of its colour and keeps more than half: rust is still rust beside grey steel */
+	CHECK(chroma(lit) < 0.75f * (170.0f - 85.0f) / 255.0f);
 	CHECK(chroma(lit) > 0.5f * (170.0f - 85.0f) / 255.0f);
 	CHECK(lit.r > lit.b);
 	/* a dark blue that half keeps its colour is not made a light by the lift */
@@ -145,8 +145,11 @@ test_greys(void)
 		last = y;
 	}
 
-	/* a shape of 6 in 255 before a wall of 12: the step between them is more than a third as large again */
-	CHECK(luma(grade(12, 12, 12)) - luma(grade(6, 6, 6)) > 1.35f * 6.0f / 255.0f);
+	/* the foot is lifted: 6 in 255 to more than twice itself, and a wall of 12 stays a sixth further from it than it was */
+	CHECK(luma(grade(6, 6, 6)) > 2.0f * 6.0f / 255.0f);
+	CHECK(luma(grade(12, 12, 12)) - luma(grade(6, 6, 6)) > 1.15f * 6.0f / 255.0f);
+	/* and what is not the foot is not: a monster of 60 before a wall of 95 keeps its distance */
+	CHECK(fabsf(luma(grade(60, 60, 60)) - 60.0f / 255.0f) < 0.004f);
 	/* and the bright is as it was */
 	CHECK(fabsf(luma(grade(230, 230, 230)) - 230.0f / 255.0f) < 0.002f);
 }
@@ -273,6 +276,10 @@ test_strength(void)
 	CHECK(fabsf(mtl_mood_share(0.12f, 1.0f) - 0.12f) < 1e-6f);
 	CHECK(fabsf(mtl_mood_share(0.12f, 0.5f) * mtl_mood_share(0.12f, 0.5f) - 0.12f) < 1e-5f);
 	CHECK(mtl_mood_share(0.0f, 0.5f) == 0.0f);
+	CHECK(mtl_mood_cool(0.8f, 0.0f) == 0.0f);
+	CHECK(fabsf(mtl_mood_cool(0.8f, 1.0f) - 0.8f) < 1e-6f);
+	CHECK(fabsf(mtl_mood_cool(0.8f, 0.5f) - 0.6f) < 1e-6f);
+	CHECK((MTL_MOOD_MODEL_DIM > 0.3f) && (MTL_MOOD_MODEL_DIM < 1.0f));
 	CHECK((MTL_MOOD_MODEL_ROOM > 0.0f) && (MTL_MOOD_MODEL_ROOM <= 0.5f));
 	{
 		const mtl_mood_rgb_t m0 = mtl_mood_model(0.5f, 0.3f, 0.1f, 0.0f), l0 = mtl_mood_light(0.5f, 0.3f, 0.1f, 0.0f);

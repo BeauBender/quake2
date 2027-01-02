@@ -832,8 +832,8 @@ RM_RTDir_View(const rm_view_t *view)
 
 		if (mood > 0.0f)
 		{
-			RM_RTDir_MoodLight(sky, MTL_MOOD_SKY * mood);
-			RM_RTDir_MoodLight(sun, MTL_MOOD_SUN * mood);
+			RM_RTDir_MoodLight(sky, mtl_mood_cool(MTL_MOOD_SKY, mood));
+			RM_RTDir_MoodLight(sun, mtl_mood_cool(MTL_MOOD_SUN, mood));
 		}
 
 		rm_rtdir_view_open(&v, has_sky ? sky : NULL, RM_Effect(r_rt_direct_sky), sun_dir, sun, frame);
@@ -857,6 +857,9 @@ RM_RTDir_View(const rm_view_t *view)
 	 */
 	adapt = dir_lent ? 0 : RM_RTDir_Adapt();
 
+	/* TASK446: with the mood a traced model has less of all its light, as the walls behind it have less */
+	rmb_rtdir_set_model_gain((mood > 0.0f) ? mtl_mood_share(MTL_MOOD_MODEL_DIM, mood) : 1.0f);
+
 	if (rmb_rtdir_set_tone(((adapt > 0) || live) ? contrast : 0, (unsigned long)w, (unsigned long)h))
 	{
 		const float bounce = v.bounce[0], traced = rm_rtdir_view_head(&v, (adapt > 0) ? adapt : 1.0f);
@@ -877,7 +880,7 @@ RM_RTDir_View(const rm_view_t *view)
 		memset(&k, 0, sizeof(k));
 		i = live && rm_rtdir_live(v.show, bounce, traced, RM_Effect(r_rt_live_scale) * ((mood > 0.0f) ? mtl_mood_share(MTL_MOOD_LIVE, mood) : 1.0f),
 				RM_Effect(r_rt_live_lightmap), RM_Effect(r_rt_live_rays), RM_Effect(r_rt_live_smooth), &k);
-		k.cool = MTL_MOOD_BACK * mood;
+		k.cool = mtl_mood_cool(MTL_MOOD_BACK, mood);
 		rmb_rtdir_set_live(i ? &k : NULL, (unsigned long)w, (unsigned long)h);
 	}
 	else
