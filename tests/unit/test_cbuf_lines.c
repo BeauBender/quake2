@@ -636,6 +636,7 @@ key_fate_child(void *arg)
 	T_EQ_INT(fate_of(K_BACKSPACE, true, true), KEYFATE_CHAT);
 	T_EQ_INT(fate_of(K_BACKSPACE, false, true), KEYFATE_ENDS_NOTHING);
 	cls.key_dest = key_console;
+	consolekeys[K_BACKSPACE] = true;   /* as Key_Init has it */
 	T_EQ_INT(fate_of(K_BACKSPACE, true, true), KEYFATE_CONSOLE);
 	T_EQ_INT(fate_of(K_BACKSPACE, false, true), KEYFATE_ENDS_NOTHING);
 }

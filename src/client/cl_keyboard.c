@@ -1283,6 +1283,7 @@ Key_Event(int key, qboolean down, qboolean special)
 	}
 
 	cls.input_time = cls.realtime;
+	key_fate.key = key;
 
 	// evil hack for the joystick key altselector, which turns K_BTN_x into K_BTN_x_ALT
 	// but not in a menu for the touch pad, whose buttons are drawn as what they do there, nor
@@ -1322,6 +1323,7 @@ Key_Event(int key, qboolean down, qboolean special)
 			(key != K_KP_PGDN) &&
 			(key_repeats[key] > 1))
 		{
+			key_fate.what = KEYFATE_REPEAT;
 			return;
 		}
 	}
@@ -1333,6 +1335,7 @@ Key_Event(int key, qboolean down, qboolean special)
 	/* Fullscreen switch through Alt + Return */
 	if (down && keydown[K_ALT] && key == K_ENTER)
 	{
+		key_fate.what = KEYFATE_ENGINE;
 		fullscreen = Cvar_Get("vid_fullscreen", "0", CVAR_ARCHIVE);
 
 		if (!fullscreen->value)
@@ -1352,6 +1355,8 @@ Key_Event(int key, qboolean down, qboolean special)
 	/* Toogle console through Shift + Escape or special K_CONSOLE key */
 	if (key == K_CONSOLE || (keydown[K_SHIFT] && key == K_ESCAPE))
 	{
+		key_fate.what = KEYFATE_TOGGLE;
+
 		if (down)
 		{
 			Con_ToggleConsole_f();
@@ -1384,6 +1389,8 @@ Key_Event(int key, qboolean down, qboolean special)
 	   - closes the chat window	*/
 	if (key == K_ESCAPE && !cls.disable_screen)
 	{
+		key_fate.what = KEYFATE_ESCAPE;
+
 		if (!down)
 		{
 			return;
@@ -1465,10 +1472,13 @@ Key_Event(int key, qboolean down, qboolean special)
 	{
 		kb = keybindings[key];
 
+		key_fate.what = KEYFATE_ENDS_NOTHING;
+
 		if (kb && (kb[0] == '+'))
 		{
 			Com_sprintf(cmd, sizeof(cmd), "-%s %i %i", kb + 1, key, time);
 			Key_AddBindingText(key, cmd);
+			key_fate.what = KEYFATE_ENDS;
 		}
 
 		return;
@@ -1479,6 +1489,7 @@ Key_Event(int key, qboolean down, qboolean special)
 			  !consolekeys[key])))
 	{
 		kb = keybindings[key];
+		key_fate.what = kb ? KEYFATE_RUNS : KEYFATE_UNBOUND;
 
 		if (kb)
 		{
@@ -1514,6 +1525,7 @@ Key_Event(int key, qboolean down, qboolean special)
 	   is processed by Char_Event(). */
 	if (!special)
 	{
+		key_fate.what = KEYFATE_TEXT;
 		return;
 	}
 
@@ -1522,17 +1534,20 @@ Key_Event(int key, qboolean down, qboolean special)
 	{
 		/* Chat */
 		case key_message:
+			key_fate.what = KEYFATE_CHAT;
 			Key_Message(key);
 			break;
 
 		/* Menu */
 		case key_menu:
+			key_fate.what = KEYFATE_MENU;
 			M_Keydown(key);
 			break;
 
 		/* Console */
 		case key_game:
 		case key_console:
+			key_fate.what = KEYFATE_CONSOLE;
 			Key_Console(key);
 			break;
 	}

@@ -45,6 +45,7 @@
 #include "SDL3/SDL_stdinc.h"
 #include "header/input.h"
 #include "header/gyro.h"
+#include "header/keylog.h"
 #include "header/padmap.h"
 #include "header/touch.h"
 #include "../header/keyboard.h"
@@ -915,6 +916,106 @@ qboolean IN_NumpadIsOn()
 
 /* ------------------------------------------------------------------ */
 
+/*
+ * The "Key:" lines of the log (FIX580, developer 1). None in a pin run,
+ * where a print on the screen would change the frames (FIX48).
+ */
+static keylog_t keylog_sdl;	/* the keys down by SDL's events */
+static const char *keyboards_asked = "at the start";	/* the line of the keyboards is due, and when it is from */
+
+SDL_COMPILE_TIME_ASSERT(keylog_keys, SDL_SCANCODE_COUNT == KEYLOG_KEYS);
+
+static const char *
+IN_ScancodeName(int scancode)
+{
+	return SDL_GetScancodeName((SDL_Scancode)scancode);
+}
+
+static qboolean
+IN_KeyTyping(void)
+{
+	return KeyLog_Typing(cls.key_dest, cls.state, cls.key_dest == key_menu && M_TextFieldActive());
+}
+
+/* What the game did with a key event, key_fate; typing: IN_KeyTyping from before it did. */
+static void
+IN_KeyLog(const SDL_KeyboardEvent *k, qboolean typing)
+{
+	char line[KEYLOG_LINE];
+	const keylog_event_t e = {
+		k->down, k->repeat, typing, SDL_TextInputActive(SDL_GetKeyboardFocus()), k->scancode, (int)k->key, k->which,
+		SDL_GetScancodeName(k->scancode), key_fate.what, keybindings[key_fate.key]
+	};
+
+	KeyLog_EventLine(line, sizeof(line), &keylog_sdl, &e);
+
+	if (IN_InputOpen())
+	{
+		Com_DPrintf("%s.\n", line);
+	}
+}
+
+/* The keyboards, once at the start, after a change and at each return to the foreground. */
+static void
+IN_KeyboardsLog(void)
+{
+	char line[KEYLOG_LINE];
+	keylog_boards_t b = {keyboards_asked, 0, -1, -1, -1};
+	SDL_KeyboardID *ids;
+
+	if (!keyboards_asked)
+	{
+		return;
+	}
+
+	keyboards_asked = NULL;
+	ids = SDL_GetKeyboards(&b.count);
+
+#if defined(__APPLE__) && TARGET_OS_IOS
+	{
+		unsigned id;
+		int i;
+
+		IN_KeyboardState(&b.there, &b.handler, &id);
+		b.known = 0;
+
+		for (i = 0; ids && i < b.count; i++)
+		{
+			b.known |= b.there && ids[i] == id;
+		}
+	}
+#endif
+
+	SDL_free(ids);
+	b.text = SDL_TextInputActive(SDL_GetKeyboardFocus());
+	b.typing = IN_KeyTyping();
+	b.held = (const unsigned char *)SDL_GetKeyboardState(NULL);
+	b.name = IN_ScancodeName;
+	KeyLog_BoardsLine(line, sizeof(line), &keylog_sdl, &b);
+
+	if (IN_InputOpen())
+	{
+		Com_DPrintf("%s.\n", line);
+	}
+}
+
+#if defined(__APPLE__) && TARGET_OS_IOS
+/* UIKit has a press, which SDL may drop (keypress.m): on the main thread, before SDL's view gets it. */
+void
+IN_KeyPress(int phase, int scancode, const char *to)
+{
+	static keylog_t keylog_uikit;
+	char line[KEYLOG_LINE];
+
+	KeyLog_PressLine(line, sizeof(line), &keylog_uikit, phase, scancode, IN_ScancodeName(scancode), IN_KeyTyping(), to);
+
+	if (IN_InputOpen())
+	{
+		Com_DPrintf("%s.\n", line);
+	}
+}
+#endif
+
 #if defined(__APPLE__) && TARGET_OS_IPHONE
 qboolean CL_WriteConfiguration(void);
 
@@ -963,6 +1064,7 @@ IN_AppEventWatch(void *userdata, SDL_Event *event)
 
 		case SDL_EVENT_DID_ENTER_FOREGROUND:
 			written = false;
+			keyboards_asked = "back in the foreground";
 			SCR_SetSuspended(false);
 			Com_Printf("App: back in the foreground.\n");
 			break;
@@ -1556,6 +1658,11 @@ IN_Update(void)
 		IN_PointerEvent(&event);
 #endif
 
+		if ((event.type == SDL_EVENT_KEYBOARD_ADDED || event.type == SDL_EVENT_KEYBOARD_REMOVED) && !keyboards_asked)
+		{
+			keyboards_asked = "after a change";
+		}
+
 		switch (event.type)
 		{
 			case SDL_EVENT_MOUSE_WHEEL :
@@ -1624,10 +1731,16 @@ IN_Update(void)
 			case SDL_EVENT_KEY_UP :
 			{
 				qboolean down = (event.type == SDL_EVENT_KEY_DOWN);
+				const qboolean typing = IN_KeyTyping();
+
+				key_fate.what = KEYFATE_NONE;
+				key_fate.key = 0;
 
 #if defined(__APPLE__) && TARGET_OS_IOS
 				if (IN_HardwareKey(&event.key))
 				{
+					key_fate.what = KEYFATE_COMMAND;
+					IN_KeyLog(&event.key, typing);
 					break;
 				}
 #endif
@@ -1688,11 +1801,12 @@ IN_Update(void)
 						}
 						else
 						{
-							Com_DPrintf("Pressed unknown key with SDL_Keycode %d, SDL_Scancode %d.\n", kc, (int)sc);
+							key_fate.what = KEYFATE_UNKNOWN;
 						}
 					}
 				}
 
+				IN_KeyLog(&event.key, typing);
 				break;
 			}
 

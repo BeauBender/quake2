@@ -1226,6 +1226,11 @@ else
 UPSCALE_METALFX_LDLIBS :=
 endif
 
+# What UIKit and GameController say of a key, for the log (FIX580): iOS only.
+ifeq ($(IOS_MODE),1)
+CLIENT_OBJS_ += src/client/input/keypress.o
+endif
+
 ifeq ($(YQ2_OSTYPE), Windows)
 CLIENT_OBJS_ += \
 	src/backends/windows/main.o \

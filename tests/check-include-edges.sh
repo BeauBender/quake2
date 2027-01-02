@@ -75,6 +75,7 @@ root=${1:-.}
 #allow src/client/header/client.h | src/client/vid/header/ref.h | the renderer API and the video layer's API that the client's one header re-exports
 #allow src/client/header/client.h | src/client/vid/header/vid.h | the renderer API and the video layer's API that the client's one header re-exports
 #allow src/client/input/ingate.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
+#allow src/client/input/keylog.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/input/keypreset.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/input/padmap.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share
 #allow src/client/input/pointer.c | src/client/header/client.h | the client's own API, the one header the layers below the frame code share

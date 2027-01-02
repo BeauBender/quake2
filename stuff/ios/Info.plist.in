@@ -28,6 +28,8 @@
 	</array>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.action-games</string>
+	<key>NSPrincipalClass</key>
+	<string>YQ2Application</string>
 	<key>GCSupportedGameControllers</key>
 	<array>
 		<dict>

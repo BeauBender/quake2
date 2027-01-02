@@ -311,7 +311,7 @@ enum
 typedef struct
 {
 	int what;
-	int key;	/* the number it had at the end */
+	int key;	/* as the input code gave it */
 } keyfate_t;
 
 extern keyfate_t	key_fate;

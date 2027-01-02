@@ -88,7 +88,7 @@ void KeyLog_PressLine(char *line, size_t size, keylog_t *l, int phase, int scanc
 		qboolean typing, const char *to);
 void KeyLog_BoardsLine(char *line, size_t size, const keylog_t *l, const keylog_boards_t *b);
 
-/* sdl3.c, for keypress.m: UIKit has a press for to, a class of it; scancode -1 is no key of a keyboard. */
+/* sdl3.c, for keypress.m: UIKit has a press of a keyboard's key, to is the class it goes to. */
 void IN_KeyPress(int phase, int scancode, const char *to);
 
 /* keypress.m, iOS only: what GameController says of the keyboards; *id is the number SDL gives the one it has. */
