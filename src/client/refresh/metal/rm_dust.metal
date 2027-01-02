@@ -112,14 +112,16 @@ rm_vertex_dust(uint vid [[vertex_id]],
 	const float dist = length(p - v.eye.xyz);
 	const float level = floor(m.seed), seed = m.seed - level;
 	const float r = mtl_dust_radius(seed);
-	const float width = mtl_dust_width(r, dist, d.focal, d.height);
+	/* its width in the picture's pixels, and in this view's, which a scaler makes fewer */
+	const float wide = mtl_dust_width(r, dist, d.focal, d.height), width = mtl_dust_drawn(wide, d.scale);
 	/* the air's light at its place, held below white, and paler than the lamp it comes from */
 	const float3 air = lit[iid].rgb;
 	const float top = max(air.r, max(air.g, air.b)), held = mtl_dust_tone(top);
 	const float3 pale = mix(air * (held / max(top, 1.0e-6f)), float3(held), MTL_DUST_PALE);
 	/* and of that the speck's own share: its size, its turn, how far it is, and how much out of focus */
 	const float3 light = min(pale * (d.strength * MTL_DUST_SHOW * mtl_dust_fade(dist, mtl_dust_far((unsigned)level)) * mtl_dust_dim(dist) *
-			mtl_dust_energy(mtl_dust_sharp(r, dist, d.focal), width) * mtl_dust_catch(seed) * mtl_dust_glint(seed, d.time)), float3(1.0f));
+			mtl_dust_energy(mtl_dust_sharp(r, dist, d.focal), wide) * mtl_dust_spread(wide, d.scale, width) * mtl_dust_catch(seed) *
+			mtl_dust_glint(seed, d.time)), float3(1.0f));
 	const float most = max(light.r, max(light.g, light.b));
 	const float2 corner = float2(float(vid & 1u), float(vid >> 1u)) * 2.0f - 1.0f;
 	const float reach = 0.5f * width + 1.0f;
@@ -167,5 +169,5 @@ rm_fragment_dust(rm_dust_varying in [[stage_in]],
 	const float a = 1.0f - smoothstep(max(in.half_width - 1.0f, 0.0f), in.half_width + 1.0f, length(in.at));
 
 	/* added to the picture, and less so just before what the picture shows: it does not cut into a wall */
-	return float4(in.color * (a * mtl_dust_01((len - in.dist) / max(d.soft, 0.001f))), 0.0f);
+	return float4(in.color * (a * mtl_dust_01((len - in.dist) / MTL_DUST_SOFT)), 0.0f);
 }

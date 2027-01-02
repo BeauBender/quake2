@@ -135,12 +135,12 @@ typedef struct
 {
 	float mvp[16];      /* world to clip coordinates, column-major */
 	float target[2];    /* the colour target's size in pixels */
-	float focal;        /* the view's focal length in pixels */
-	float height;       /* the view's height in pixels */
+	float focal;        /* the picture's focal length in its own pixels */
+	float height;       /* the picture's height in its own pixels */
 	float time;
 	float strength;
 	unsigned count;     /* the specks of this view */
-	float soft;         /* a speck this near before a wall is faded out by half */
+	float scale;        /* the size the view is drawn at beside the picture's: 1, or less under a scaler */
 } mtl_dust_view_t;
 
 #ifdef __METAL_VERSION__
@@ -330,6 +330,33 @@ mtl_dust_catch(float seed)
 	const float s = mtl_dust_01(seed);
 
 	return 0.25f + 0.75f * s * s;
+}
+
+/*
+ * The width a speck is drawn with in the pixels of a view that is drawn
+ * at scale of the picture's size (MetalFX): the same share of the picture,
+ * but never under MTL_DUST_FINE of the view's own pixels.
+ */
+static inline float
+mtl_dust_drawn(float width, float scale)
+{
+	const float w = width * scale;
+
+	return (w > MTL_DUST_FINE) ? w : MTL_DUST_FINE;
+}
+
+/*
+ * The share of its light each pixel keeps where a speck is drawn wider
+ * than it is, its light spread over that width: at half the size a fine
+ * speck is twice as wide in the picture and has a quarter of the light in
+ * each pixel. Without this a scaled view shows fat white specks: snow.
+ */
+static inline float
+mtl_dust_spread(float width, float scale, float drawn)
+{
+	const float k = mtl_dust_01(width * scale / drawn);
+
+	return k * k;
 }
 
 /* x without its whole part */

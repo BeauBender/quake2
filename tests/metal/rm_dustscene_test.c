@@ -131,6 +131,7 @@ main(void)
 	r_newrefdef.fov_x = 90.0f;
 	r_newrefdef.fov_y = 59.0f;
 	r_newrefdef.time = 33.25f;
+	r_newrefdef.height = 720;
 	memset(&a, 0, sizeof(a));
 	a.sigma = 0.0015f;
 	a.strength = 2.0f;
@@ -161,7 +162,7 @@ main(void)
 	CHECK((got_view.strength == 1.0f) && (got_view.time == 33.25f) && (got_view.height == 720.0f));
 	CHECK(fabsf(got_view.focal - 360.0f / tanf(29.5f * (float)M_PI / 180.0f)) < 0.5f);
 	CHECK(!memcmp(got_view.mvp, view.mvp, sizeof(view.mvp)));
-	CHECK(got_view.soft == MTL_DUST_SOFT);
+	CHECK(got_view.scale == 1.0f);
 	CHECK(leaf_asks > (int)got_n);
 
 	for (i = 0; i < got_n; i++)
@@ -183,6 +184,17 @@ main(void)
 		RM_Dust_View(&view, &a);
 		CHECK((got_n == n) && !memcmp(first, got, n * sizeof(got[0])));
 	}
+
+	/* under a scaler the view is half the picture's size: the picture's own height and focal length, and the scale says so */
+	r_newrefdef.height = 1440;
+	RM_Dust_View(&view, &a);
+	CHECK(!got_null && (got_view.height == 1440.0f) && (got_view.scale == 0.5f));
+	CHECK(fabsf(got_view.focal - 720.0f / tanf(29.5f * (float)M_PI / 180.0f)) < 1.0f);
+	/* a refdef smaller than the view (a picture in more pixels than it has points) is no scaler */
+	r_newrefdef.height = 360;
+	RM_Dust_View(&view, &a);
+	CHECK(!got_null && (got_view.height == 720.0f) && (got_view.scale == 1.0f));
+	r_newrefdef.height = 720;
 
 	/* the strength is the player's, held to its end */
 	strength.value = 100.0f;

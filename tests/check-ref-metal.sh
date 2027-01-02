@@ -1183,6 +1183,8 @@ s/#define MTL_DUST_WIDE (1.0f \/ 360.0f)/#define MTL_DUST_WIDE (1.0f \/ 90.0f)/
 s/return (k > 0.0f) ? MTL_DUST_LENS \* focal \* k : 0.0f;/return MTL_DUST_LENS * focal * k;/
 s/return k \* MTL_SQRT(k);/return 1.0f + 0.0f * k;/
 s/return 0.25f + 0.75f \* s \* s;/return 1.0f + 0.0f * s;/
+s/return (w > MTL_DUST_FINE) ? w : MTL_DUST_FINE;/return (w > MTL_DUST_FINE) ? w : 2.0f * MTL_DUST_FINE;/
+s/const float k = mtl_dust_01(width \* scale \/ drawn);/const float k = mtl_dust_01(width * scale * scale \/ drawn);/
 s/return 0.65f + 0.35f \* MTL_SIN(time \* (0.6f + 1.4f \*/return 0.65f + 0.35f * MTL_SIN(time * (6.0f + 1.4f */
 s/return 1.0f + amount \* (1.3f \* (a - 0.5f) + 0.7f \* (b - 0.5f));/return 1.0f + amount * (1.3f * a + 0.7f * (b - 0.5f));/
 s/return 1.0f + amount \* (1.3f \* (a - 0.5f) + 0.7f \* (b - 0.5f));/return 1.1f + amount * (1.3f * (a - 0.5f) + 0.7f * (b - 0.5f));/
@@ -1233,6 +1235,8 @@ s/strength = mtl_dust_strength(r_rt_dust_strength->value);/strength = r_rt_dust_
 s/if ((strength > 0.0f) \&\&/if ((strength >= 0.0f) \&\&/
 s/a->time = r_newrefdef.time;/a->time = 0.0f;/
 s/d.count = n;/d.count = n + 1u;/
+s/d.scale = (float)view->vp.h \/ d.height;/d.scale = 1.0f;/
+s/(r_newrefdef.height > view->vp.h) ? r_newrefdef.height : view->vp.h/view->vp.h/
 s/r_rt_dust = ri.Cvar_Get("r_rt_dust", "0", 0);/r_rt_dust = ri.Cvar_Get("r_rt_dust", "1", 0);/
 EOT
 	rm -rf "${tmp:?}/dustsc"

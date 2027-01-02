@@ -81,12 +81,13 @@ RM_Dust_View(const rm_view_t *view, mtl_rta_view_t *a)
 
 		memset(&d, 0, sizeof(d));
 		memcpy(d.mvp, view->mvp, sizeof(d.mvp));
-		d.height = (float)view->vp.h;
+		/* the picture is the refdef's; under a scaler the view is drawn smaller, and a speck keeps its share of the picture */
+		d.height = (float)((r_newrefdef.height > view->vp.h) ? r_newrefdef.height : view->vp.h);
+		d.scale = (float)view->vp.h / d.height;
 		d.focal = 0.5f * d.height / ((ty > 0.01f) ? ty : 0.01f);
 		d.time = r_newrefdef.time;
 		d.strength = strength;
 		d.count = n;
-		d.soft = MTL_DUST_SOFT;
 	}
 
 	rmb_dust_set_view(n ? &d : NULL, motes, n);

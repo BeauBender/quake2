@@ -400,6 +400,18 @@ a_few_pixels_wide(void)
 	CHECK((mtl_dust_tone(1.0e30f) <= 1.0f) && (mtl_dust_tone(1.0e30f) > 0.99f));
 	CHECK((mtl_dust_tone(INFINITY) <= 1.0f) && (mtl_dust_tone(INFINITY) > 0.99f));
 
+	/* a view drawn at the picture's size draws a speck as wide as it is, with all of its light */
+	CHECK(mtl_dust_drawn(2.0f, 1.0f) == 2.0f);
+	CHECK(mtl_dust_spread(2.0f, 1.0f, mtl_dust_drawn(2.0f, 1.0f)) == 1.0f);
+	CHECK(mtl_dust_spread(MTL_DUST_FINE, 1.0f, mtl_dust_drawn(MTL_DUST_FINE, 1.0f)) == 1.0f);
+	/* at half the size a wide one is half as many pixels wide, a fine one no finer than the least, with a quarter of its light */
+	CHECK(mtl_dust_drawn(8.0f, 0.5f) == 4.0f);
+	CHECK(mtl_dust_spread(8.0f, 0.5f, 4.0f) == 1.0f);
+	CHECK(mtl_dust_drawn(MTL_DUST_FINE, 0.5f) == MTL_DUST_FINE);
+	CHECK(mtl_dust_spread(MTL_DUST_FINE, 0.5f, MTL_DUST_FINE) == 0.25f);
+	CHECK(mtl_dust_spread(MTL_DUST_FINE, 0.25f, MTL_DUST_FINE) == 0.0625f);
+	CHECK(mtl_dust_spread(NAN, 0.5f, MTL_DUST_FINE) == 0.0f);
+
 	/* a large one catches more light than a small one, and none catches none */
 	CHECK(mtl_dust_catch(0.0f) > 0.05f);
 	CHECK(mtl_dust_catch(0.95f) > 2.0f * mtl_dust_catch(0.2f));

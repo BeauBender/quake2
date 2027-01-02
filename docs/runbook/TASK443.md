@@ -97,19 +97,27 @@ nothing. Its two settings are in `doc/040_cvarlist.md`.
   past it; none nearer than 14 units; the width at 5120x2880; no grid (the
   places within the cells are even and one axis says nothing of another); the
   haze's mean, range, softness and slowness. `tests/check-ref-metal.sh` runs it
-  and refuses 31 mutants of the header.
+  and refuses 33 mutants of the header.
 - `tests/metal/rm_dustscene_test.c` over `rm_dust.c`, the map and the back end
   stubbed: off changes nothing and gives no speck; on, the specks are in air
-  only; strength 0, an eye under water and no map give none. 11 mutants.
+  only; strength 0, an eye under water and no map give none; the picture's size and
+  the scale of a view under a scaler. 13 mutants.
 - Not tested on the host: the two shaders and `rmb_dust.m`. They are proven by
   the pictures alone.
 
 ## What is left
 
 - The strength is the owner's to name (`r_rt_dust_strength`, default 1).
-- The specks are drawn at the size the view is rendered at, before MetalFX. The
-  scaler has no motion of theirs, so with the temporal scaler a speck takes the
-  motion of the wall behind it while the view turns.
+- The specks are drawn at the size the view is rendered at, before MetalFX. A
+  speck keeps its share of the picture there (`mtl_dust_drawn`), and one that
+  cannot be drawn finer than the view's pixels has its light spread
+  (`mtl_dust_spread`): at half the size a fine speck is 3 pixels of the picture
+  wide with a quarter of the light in each. A first version did not, and a
+  scaled view showed fat white specks, like snow. The picture's size is taken
+  from the refdef's height; where that is in points and the view in pixels the
+  scale reads 1 and a scaled view's specks are too bright.
+- The scaler has no motion of theirs, so with the temporal scaler a speck takes
+  the motion of the wall behind it while the view turns.
 - A speck behind glass or the water's face is drawn before that face and so is
   seen through it, as the air's light is.
 - The explosions, shots and dynamic lights do not light the specks, as they do
