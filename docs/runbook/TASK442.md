@@ -4,7 +4,8 @@ Card #1839. One setting, `r_rt_mirror_models`, 0 by default, not saved and in no
 [the list of settings](../../doc/040_cvarlist.md). With 1, the mirror on polished metal
 ([TASK432](TASK432.md), `rm_rtdir_mirror`, *Ray traced* with `r_detail 1`) and the water (`r_rt_water`, the path of
 `r_rt_water_hits 1`) show the alias models a ray meets: monsters, items, rockets, explosions, also those that the view
-does not show. The owner has not judged the pictures; until then no look has it on.
+does not show. An explosion that `r_burst 1` draws as fire is the exception: while the fire stands in for its model the
+model is in no ray's scene, and the mirrors show neither the ball nor the fire ([TASK457](TASK457.md)). The owner has not judged the pictures; until then no look has it on.
 
 ## What was there before
 
