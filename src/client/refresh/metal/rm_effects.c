@@ -36,8 +36,10 @@
 
 #include "header/local.h"
 #include "header/rm_gbufscene.h"
+#include "header/rm_rtdirscene.h"
 #include "common/mtl_matrix.h"
 #include "common/mtl_bloom_math.h"
+#include "common/mtl_shader_math.h"
 
 /* one draw's vertices and indices: the beam is the largest (a strip of RM_BEAM_VERTS) */
 static rm_avert_t e_verts[RM_BEAM_VERTS];
@@ -447,6 +449,33 @@ R_DrawParticles2(const rm_view_t *view, int n)
 }
 
 /*
+ * TASK428: the light of a particle's place. In the Ray traced look the world
+ * and the models are lifted or lowered by the view's brightness (TASK433,
+ * RM_RTDir_Bright), and so is this light, held as theirs is: by its
+ * strongest channel, its colour kept. bright 0, every other view, is the
+ * stock light as it comes.
+ */
+static void
+R_ParticleLight(const vec3_t origin, float bright, float *light)
+{
+	mtl_rgba_t c;
+
+	R_LightPointAt(origin, light);
+
+	if (bright > 0)
+	{
+		c.r = light[0] * bright;
+		c.g = light[1] * bright;
+		c.b = light[2] * bright;
+		c.a = 1.0f;
+		c = mtl_light_hold(c, 1.0f);
+		light[0] = c.r;
+		light[1] = c.g;
+		light[2] = c.b;
+	}
+}
+
+/*
  * from gl1_main.c: each particle the client sends is read once, into a
  * copy that is checked (rm_particle_ok) and drawn; one past the ring or
  * with a field out of its bound is counted and not drawn
@@ -459,6 +488,7 @@ R_DrawParticlesOf(const rm_view_t *view, int glow)
 	int n, i, k = 0;
 	/* TASK428: smoke, dust and blood take the light of their place; not without a world's light (as R_LightPoint) or under r_fullbright */
 	const int lit = R_SoftOn() && !r_fullbright->value && r_worldmodel && !(r_newrefdef.rdflags & RDF_NOWORLDMODEL);
+	const float bright = lit ? RM_RTDir_Bright() : 0.0f;   /* this frame's: the view is handed over before its raster, and this is drawn after */
 
 	n = rm_particle_count(r_newrefdef.num_particles, &refused);
 	particle_skips = (unsigned long)refused;
@@ -508,7 +538,7 @@ R_DrawParticlesOf(const rm_view_t *view, int glow)
 
 			if (fresh)
 			{
-				R_LightPointAt(p.origin, light);
+				R_ParticleLight(p.origin, bright, light);
 			}
 
 			rm_particle_light(p_in[k].color, light);

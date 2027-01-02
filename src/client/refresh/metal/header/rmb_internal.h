@@ -121,6 +121,7 @@ struct rmb_rtfx_io_s
 	id<MTLTexture> surface;               /* trace: the surface attachment, nil without one */
 	id<MTLTexture> lightmap;              /* the raster's light attachment */
 	id<MTLTexture> light;                 /* the light the resolve reads: lightmap, or a trace's in its place */
+	float light_max;                      /* trace: what that light goes up to, where it is more than the path's limit (TASK433); 0: the path's */
 	id<MTLTexture> target;                /* post: the view's colour target, the resolve's lit result in it */
 	id<MTLRenderCommandEncoder> enc;      /* resolve, show: the resolve's pass; bind: the forward pass; post: open's */
 	const void *resolve;                  /* resolve: the stock resolve's uniforms */

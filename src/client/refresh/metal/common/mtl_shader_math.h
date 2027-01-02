@@ -259,6 +259,36 @@ mtl_light_clamp(float v, float lim)
 }
 
 /*
+ * TASK433: the light of a pixel in the Ray traced look held to lim by its
+ * strongest channel, the others with it, as the stock lightmap is: each
+ * channel cut by itself (mtl_light_clamp, which still takes what is no
+ * number, below 0 or infinite) turns a bright orange lamp, and the floor
+ * before it, yellow. A light that reaches lim nowhere is as it was.
+ */
+static inline mtl_rgba_t
+mtl_light_hold(mtl_rgba_t c, float lim)
+{
+	float m;
+
+	c.r = mtl_light_clamp(c.r, 1.0e30f);
+	c.g = mtl_light_clamp(c.g, 1.0e30f);
+	c.b = mtl_light_clamp(c.b, 1.0e30f);
+	m = (c.r > c.g) ? c.r : c.g;
+	m = (m > c.b) ? m : c.b;
+
+	if (m > lim)
+	{
+		const float k = lim / m;
+
+		c.r = (c.r < m) ? c.r * k : lim;
+		c.g = (c.g < m) ? c.g * k : lim;
+		c.b = (c.b < m) ? c.b * k : lim;
+	}
+
+	return c;
+}
+
+/*
  * mtl_world_lm for the resolve of a view's light (mtl_gb_resolve), its
  * GL_COMBINE clamp at lim (mtl_light_clamp): at 1 the stock function's
  * result. The forward passes call mtl_world_lm, whose clamp stays at 1.
