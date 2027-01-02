@@ -925,7 +925,11 @@ rel_mutants=0
 if ! { cp tests/unit/test_rm_relief.c "$scr_root/tests/unit/" &&
 	cp "$rm_dir/rm_detail.c" "$rm_dir/rm_relief.c" "$scr_root/src/client/refresh/metal/" &&
 	cp src/client/refresh/files/md5.h "$scr_root/src/client/refresh/files/" &&
-	sed 's/rm_screens: %d tests/rm_relief: %d tests/' "$scr_root/run.c" > "$scr_root/run429.c"; }; then
+	sed -e 's/rm_screens: %d tests/rm_relief: %d tests/' -e 's/^#include <stdio.h>$/&\
+#include <stdlib.h>\
+#include <string.h>/' \
+		-e 's/^		now = 0;$/		if (getenv("T_LEAVE") \&\& strstr(c->name, getenv("T_LEAVE"))) { continue; }\
+&/' "$scr_root/run.c" > "$scr_root/run429.c"; }; then
 	bad "the worked walls' test and what it reads could not be copied"
 fi
 rel_build() { # the copy's test, built: 0 when it compiled; its messages in cc.out
@@ -944,7 +948,8 @@ else
 	rel=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_relief: //')
 	case $rel in [1-9]*" tests, 0 failed") ;; *) bad "tests/unit/test_rm_relief.c printed no result line"; rel="";; esac
 fi
-# a line a mutant: its name ~ the file ~ what sed does ~ the check that refuses it
+# a line a mutant: its name ~ the file ~ what sed does ~ the check that refuses it. The slow test, which makes every
+# wall twice, is left out for them: none of them is refused by it
 if [ -n "$rel" ] && [ "$mskip" != 1 ]; then
 	while IFS='~' read -r em ef sed_it eline; do
 		sed "$sed_it" "$rm_dir/$ef" > "$scr_root/src/client/refresh/metal/$ef"
@@ -953,7 +958,7 @@ if [ -n "$rel" ] && [ "$mskip" != 1 ]; then
 		elif ! rel_build; then
 			cat "${tmp:?}/cc.out"
 			bad "the worked walls' mutant ($em) does not compile"
-		elif "$scr_root/t429" > "${tmp:?}/out" 2>&1; then
+		elif T_LEAVE=from_both_pictures "$scr_root/t429" > "${tmp:?}/out" 2>&1; then
 			bad "tests/unit/test_rm_relief.c passes the worked walls' mutant ($em)"
 		elif ! grep -qF -- "$eline" "${tmp:?}/out"; then
 			cat "${tmp:?}/out"
