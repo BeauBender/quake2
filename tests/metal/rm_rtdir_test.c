@@ -1027,6 +1027,166 @@ test_detail_tilt(void)
 	CHECK(flat_good);
 }
 
+/*
+ * TASK429: the rivets' arithmetic, over 400 panels of 29 rivets as the
+ * raster numbers them. Each rivet is its own; the states come in their
+ * shares; the outline is no circle and keeps within its limits, and the head
+ * ends there; the head is a flattened dome, lower than TASK432's part of a
+ * ball; and no place, on it or off it, gives what is no number. Each line's
+ * mutant is in tests/check-ref-metal.sh.
+ */
+static void
+test_detail_rivets(void)
+{
+	static const float places[][2] = {
+		{ 0.0f, 0.0f }, { 1.0e-9f, 0.0f }, { 0.0f, -1.0e-9f }, { 0.5f, 0.5f }, { -0.3f, 0.7f }, { 1.0f, 0.0f }, { 0.0f, -1.0f },
+		{ 0.7071f, 0.7071f }, { 3.0f, -3.0f }, { 40.0f, 1.0e9f }, { NAN, 0.0f }, { 0.2f, NAN }, { INFINITY, 0.0f }, { 0.0f, -INFINITY },
+	};
+	static const float softs[] = { 0.05f, 0.0f, -1.0f, 1.0f, NAN, INFINITY };
+	int states[5] = { 0, 0, 0, 0, 0 }, n = 0, pairs = 0, circles = 0, u, v, i, j, k;
+	int own_good = 1, shape_good = 1, limits_good = 1, ends_good = 1, dome_good = 1, number_good = 1, shares_good;
+	double apart = 0.0;
+
+	for (v = 0; v < 20; v++)
+	{
+		for (u = 0; u < 20; u++)
+		{
+			const unsigned panel = mtl_detail_panel(u - 10, v - 10, 8, 0, 0, 512);
+			float before = 0.0f;
+
+			for (i = 0; i < 29; i++, n++)
+			{
+				const unsigned own = mtl_detail_rivet_own(panel, i);
+				const mtl_detail_rivet_t r = mtl_detail_rivet(own);
+				float least = 9.0f, most = 0.0f, high = 0.0f;
+
+				/* the same again, and not its neighbour's, nor that of its place on the next panel */
+				own_good = own_good && (own == mtl_detail_rivet_own(panel, i)) && (own != mtl_detail_rivet_own(panel, i + 1)) &&
+					(own != mtl_detail_rivet_own(mtl_detail_panel(u - 9, v - 10, 8, 0, 0, 512), i));
+
+				if ((r.state < 0) || (r.state > 4) || (r.state != mtl_detail_rivet_state(own)))
+				{
+					own_good = 0;
+					continue;
+				}
+
+				states[r.state]++;
+				shape_good = shape_good && (r.size >= 1.3f) && (r.size <= 1.9f) && (r.high > 0.1f) && (r.high <= 1.0f) &&
+					(r.crown >= 0.2f) && (r.crown <= 0.85f) && (r.oval >= 0.0f) && (r.lobes >= 0.0f) && (r.chip >= 0.45f);
+
+				if (i > 0)
+				{
+					apart += fabsf(r.size - before);
+					pairs++;
+				}
+
+				before = r.size;
+
+				for (k = 0; k < 64; k++)
+				{
+					const float a = 0.09817477f * (float)k, ux = cosf(a), uy = sinf(a);
+					const float e = mtl_detail_rivet_edge(r, ux, uy);
+					/* with a piece broken off the head ends before its outline, on that side */
+					const mtl_detail_head_t in = mtl_detail_rivet_head(r, own, ux * e * 0.9f, uy * e * 0.9f, 0.05f);
+					const mtl_detail_head_t out = mtl_detail_rivet_head(r, own, ux * e * 1.1f, uy * e * 1.1f, 0.05f);
+
+					least = (e < least) ? e : least;
+					most = (e > most) ? e : most;
+					limits_good = limits_good && (e >= 1.0f - MTL_DETAIL_RIVET_OUT) && (e <= 1.0f + MTL_DETAIL_RIVET_OUT);
+					ends_good = ends_good && (out.in == 0.0f) && ((in.in == 1.0f) || (r.chip < 2.0f)) && (out.way > 1.0f) &&
+						((in.way < 1.0f) || (r.chip < 2.0f));
+				}
+
+				circles += most - least < 0.03f;
+
+				/* how far the middle stands over the outline, of the radius: the side's lean summed from one to the other */
+				for (k = 0; k < 100; k++)
+				{
+					const float way = ((float)k + 0.5f) / 100.0f, lean = mtl_detail_rivet_side(r, way);
+
+					high += lean / 100.0f;
+					/* on the crown a quarter of the foot's lean at most, none steeper than the foot, which is as steep as the rivet says */
+					dome_good = dome_good && (lean >= 0.0f) && (lean <= r.high * 1.0001f) && ((way > r.crown) || (lean <= 0.25f * r.high));
+				}
+
+				dome_good = dome_good && (mtl_detail_rivet_side(r, 0.0f) == 0.0f) && (fabsf(mtl_detail_rivet_side(r, 1.0f) - r.high) < 1.0e-4f) &&
+					(high <= 0.4f) && ((r.state == MTL_DETAIL_RIVET_IS_FLAT) ? (high < 0.1f) : (high > 0.1f));
+
+				for (k = 0; k < (int)(sizeof(places) / sizeof(places[0])); k++)
+				{
+					for (j = 0; j < (int)(sizeof(softs) / sizeof(softs[0])); j++)
+					{
+						const mtl_detail_head_t h = mtl_detail_rivet_head(r, own, places[k][0], places[k][1], softs[j]);
+
+						number_good = number_good && (h.in >= 0.0f) && (h.in <= 1.0f) && (h.way >= 0.0f) && isfinite(h.way) &&
+							(fabsf(h.sx) <= MTL_DETAIL_RIVET_STEEP) && (fabsf(h.sy) <= MTL_DETAIL_RIVET_STEEP) &&
+							(h.crown >= 0.0f) && (h.crown <= 1.0f) && (h.cut >= 0.0f) && (h.cut <= 1.0f);
+					}
+				}
+			}
+		}
+	}
+
+	/* gone, worn flat, rusted over, rubbed bright, as forged: the shares that the header names, within a hundredth */
+	shares_good = near((double)states[0] / n, MTL_DETAIL_RIVET_GONE, 0.01) &&
+		near((double)states[1] / n, MTL_DETAIL_RIVET_FLAT - MTL_DETAIL_RIVET_GONE, 0.01) &&
+		near((double)states[2] / n, MTL_DETAIL_RIVET_RUSTY - MTL_DETAIL_RIVET_FLAT, 0.015) &&
+		near((double)states[3] / n, MTL_DETAIL_RIVET_WORN - MTL_DETAIL_RIVET_RUSTY, 0.015) &&
+		near((double)states[4] / n, 1.0 - MTL_DETAIL_RIVET_WORN, 0.015) && (states[0] > 0) && (states[1] > 0);
+	/* no kin to the next in the row: two such sizes are a third of their range apart */
+	shape_good = shape_good && (pairs > 0) && near(apart / (pairs ? pairs : 1), 0.48 / 3.0, 0.02);
+
+	if (!own_good)
+	{
+		printf("detail: a rivet has not its own number\n");
+	}
+
+	if (!shares_good)
+	{
+		printf("detail: the rivets' states are not in their shares\n");
+	}
+
+	if (!shape_good)
+	{
+		printf("detail: a rivet's shape is not its own\n");
+	}
+
+	if (!limits_good)
+	{
+		printf("detail: a rivet's outline leaves its limits\n");
+	}
+
+	if (circles)
+	{
+		printf("detail: a rivet's outline is a circle\n");
+	}
+
+	if (!ends_good)
+	{
+		printf("detail: a rivet's head does not end at its outline\n");
+	}
+
+	if (!dome_good)
+	{
+		printf("detail: a rivet's head is no flattened dome\n");
+	}
+
+	if (!number_good)
+	{
+		printf("detail: a rivet's head gives what is no number\n");
+	}
+
+	CHECK(n == 11600);
+	CHECK(own_good);
+	CHECK(shares_good);
+	CHECK(shape_good);
+	CHECK(limits_good);
+	CHECK(circles == 0);
+	CHECK(ends_good);
+	CHECK(dome_good);
+	CHECK(number_good);
+}
+
 /* rm_gbuf.metal's and rm_rtdir.metal's lines that make the bump take the light, and the panel the model's: n times each */
 #define DETAIL_RATIO "t.rgb *= (still * (mtl_detail_ratio(dot(n, from), dot(bent, from)) + gain * mtl_detail_gloss(dot(bent, normalize(from + eye)), polish)) +\n\t\t\t\tbright) / all;"
 #define DETAIL_MOVING "bright += add * (mtl_detail_ratio(dot(n, dir), dot(bent, dir)) + gain * mtl_detail_gloss(dot(bent, normalize(normalize(to) + eye)), polish));"
@@ -5254,6 +5414,7 @@ main(int argc, char **argv)
 	test_no_lightmap_kernel();
 	test_detail_unit();
 	test_detail_tilt();
+	test_detail_rivets();
 	test_host_binding();
 	test_open_kernel();
 	test_fit_binding();

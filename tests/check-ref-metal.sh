@@ -1278,7 +1278,58 @@ if [ -n "$rtdir" ] && [ "$mskip" != 1 ]; then
 		fi
 	done
 fi
-seg 7.6 ", $rtdir_detail detail mutants, $rtdir_mutants fit mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
+# TASK429: the rivets' arithmetic in the same header, each rule left out once and refused by the line of
+# test_detail_rivets that is its own: no rivet worn flat, all of a panel with one number, all of one size, the
+# outline a circle, the outline beyond its limits, the head ending at the circle and not at its outline, the
+# crown as steep as the foot, and a place that gives no number: the middle, a blur that is none, a place that
+# is none
+rtdir_rivets=0
+if [ -n "$rtdir" ] && [ "$mskip" != 1 ]; then
+	mkdir -p "${tmp:?}/dirm/inc/common"
+	for dm in states-no-flat rivets-one-number sizes-alike outline-circle outline-wide head-round crown-steep \
+		middle-unguarded blur-unheld place-unguarded; do
+		case $dm in
+			states-no-flat) dline="detail: the rivets' states are not in their shares"
+				sed 's/(s < MTL_DETAIL_RIVET_FLAT) ? MTL_DETAIL_RIVET_IS_FLAT/(s < MTL_DETAIL_RIVET_GONE) ? MTL_DETAIL_RIVET_IS_FLAT/' ;;
+			rivets-one-number) dline="detail: a rivet has not its own number"
+				sed 's/return mtl_detail_hash(panel ^ ((unsigned)i \* 0x27d4eb2du + 77u));/return mtl_detail_hash(panel ^ ((unsigned)i * 0u + 77u));/' ;;
+			sizes-alike) dline="detail: a rivet's shape is not its own"
+				sed 's/r\.size = 1\.38f + 0\.48f \* mtl_detail_rand(own, 4);/r.size = 1.38f + 0.48f * 0.5f;/' ;;
+			outline-circle) dline="detail: a rivet's outline is a circle"
+				sed 's/r\.oval = 0\.025f + 0\.04f \* mtl_detail_rand(own, 11);/r.oval = 0.0f * mtl_detail_rand(own, 11);/' ;;
+			outline-wide) dline="detail: a rivet's outline leaves its limits"
+				sed 's/r\.lobes = 0\.034f \* mtl_detail_rand(own, 12);/r.lobes = 0.34f * mtl_detail_rand(own, 12);/' ;;
+			head-round) dline="detail: a rivet's head does not end at its outline"
+				sed 's|rad = d / mtl_detail_rivet_edge(r, ux, uy);|rad = d;|' ;;
+			crown-steep) dline="detail: a rivet's head is no flattened dome"
+				sed 's|return r\.high \* (0\.2f \* mtl_clamp01(way / r\.crown) + t \* (0\.28f + 0\.52f \* t));|return r.high * (1.0f * mtl_clamp01(way / r.crown) + t * (0.28f + 0.52f * t));|' ;;
+			middle-unguarded) dline="detail: a rivet's head gives what is no number"
+				sed 's|k = (d > 1\.0e-6f) ? 1\.0f / d : 0\.0f;|k = 1.0f / d;|' ;;
+			blur-unheld) dline="detail: a rivet's head gives what is no number"
+				sed 's/const float e = (soft > 0\.02f) ? ((soft < 0\.5f) ? soft : 0\.5f) : 0\.02f;/const float e = soft;/' ;;
+			place-unguarded) dline="detail: a rivet's head gives what is no number"
+				sed 's/if (!(d2 < 64\.0f))/if (d2 >= 64.0f)/' ;;
+		esac < "$rm_dir/common/mtl_detail_math.h" > "${tmp:?}/dirm/inc/common/mtl_detail_math.h"
+		if cmp -s "$rm_dir/common/mtl_detail_math.h" "${tmp:?}/dirm/inc/common/mtl_detail_math.h"; then
+			bad "the rivets' mutant ($dm) changed nothing"
+		# shellcheck disable=SC2086 # flags is a word list
+		elif ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"${tmp:?}/dirm/inc" -I"$rm_dir" \
+			-o "${tmp:?}/dirm/t" tests/metal/rm_rtdir_test.c "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtgate.c" \
+			"$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
+			"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/dirm.out" 2>&1; then
+			cat "${tmp:?}/dirm.out"
+			bad "the rivets' mutant ($dm) does not compile"
+		elif "${tmp:?}/dirm/t" > "${tmp:?}/dirm.out" 2>&1; then
+			bad "tests/metal/rm_rtdir_test.c passes the rivets' mutant ($dm)"
+		elif ! grep -qxF "$dline" "${tmp:?}/dirm.out"; then
+			cat "${tmp:?}/dirm.out"
+			bad "tests/metal/rm_rtdir_test.c refuses the rivets' mutant ($dm) for another reason"
+		else
+			rtdir_rivets=$((rtdir_rivets + 1))
+		fi
+	done
+fi
+seg 7.6 ", $rtdir_detail detail mutants, $rtdir_rivets rivet mutants, $rtdir_mutants fit mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
 
 # TASK435: work that TASK414 and TASK419 leave out, counted on the host (test_counts of rm_rtdir_test.c, which ran with the
 # rest above; "-counts" runs it alone): the cells tried and the lights listed when a map loads, and the shadow rays of a
