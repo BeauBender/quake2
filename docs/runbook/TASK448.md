@@ -76,16 +76,22 @@ so outside the still yard nearly every pixel differs a little and the eye has
 to find the effect.
 
 - **Standing in shallow liquid** (the pit at `-152 1232 -236`, 9 units deep),
-  looking down, with the blaster, the rocket launcher and crouched: a dim,
-  angular shape shows in the surface beside the weapon. It is the body, but its
-  skin cannot be told: seen from steep above the surface mirrors weakly, and
-  the place is dark.
-- **A pool from its edge**: no body in the water. From the edge the mirrored
-  rays go up and away from the player; only who stands in the water, or leans
-  over it, is mirrored. The body's shadow lies on the rim before the feet.
+  looking down, with the blaster, the rocket launcher and crouched: in the
+  first round a dim, angular shape showed in the surface beside the weapon,
+  and its skin could not be told. Since the body has its row in the frame's
+  table of models the same place shows the soldier in its skin, brown and
+  olive, broken by the ripples, beside the weapon (taken as the menu writes
+  *Ray traced*, with `r_rt_mirror_models 1`, `r_detail 1`, `r_rt_gloss 1`,
+  and `r_rt_body 0` against `1`; the two pictures below it as well).
+- **A pool from its edge** (`-580 1134 -187`, looking down 78 degrees): no
+  chest and no head in the water, as the geometry above says; a small piece
+  of the hand and the weapon shows over the water's first strip. The body's
+  shadow lies on the rim before the feet.
 - **Polished metal** (the wall at `-106 -616 -79`): no shape could be told
-  apart from the picture of before, in the first round and in the second,
-  where the body has its row in the table of models: the sheen is faint there.
+  apart from the picture of before, in the first round, in the second, where
+  the body has its row in the table of models, and with `r_rt_gloss 1`, whose
+  rays go the mirror's one walk and meet the body too: the sheen is faint
+  and blurred there.
 - **A lamp behind, and the player's own shot**: with the flash the floor is
   lit all over at `2` as at `0`; the body throws no shadow of the flash. The
   lamp's own shadow at the feet is hard to see in that corridor.
