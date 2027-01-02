@@ -2133,7 +2133,9 @@ is.
   direct sky:`, their rays and the ones that reached the sky, and the
   most rays a pixel traces, 67: 32 for the map's lights, 32 for the
   dynamic lights, one for a light fixture's own light, one sky ray and
-  one sun ray).
+  one sun ray). With `r_rt_adapt` on it adds a line for each view that was
+  measured (`ref_metal: rt direct: brightness`: the brightness, its goal and
+  the view's mean light).
   Default `0`; not saved with the configuration.
 
 * **r_rt_direct_bounce**: The scale of the Metal renderer's one bounce

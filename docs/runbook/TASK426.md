@@ -75,6 +75,12 @@ air stands in the same table, and would ask itself without end.
 - The history starts anew after a view that was left out, a new size, and a jump
   of the eye of 128 units or more.
 
+## Outside the view
+
+With `viewsize` below 100 the picture has a border that is no part of the view. The
+air's light was drawn over it too; both of its passes now leave the pixels that
+have no material, as the resolve does. The GPU probe has the case.
+
 ## Before the sky
 
 Haze before a bright sky veils it and never adds to it: of the air's light and of

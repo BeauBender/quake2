@@ -254,8 +254,8 @@ rm_rta_gather(depth2d<float, access::read> depth [[texture(0)]],
 /*
  * The air's light at pixel px as it goes over the picture, and in a the
  * share of what is behind that it hides. sky: the pixels that show the sky
- * (the G-buffer's material) and no others; else every pixel but those. The
- * rest is left as it is.
+ * (the G-buffer's material) and no others; else every pixel of the view but
+ * those. The rest is left as it is.
  */
 static float4
 rm_rta_light(uint2 px, bool sky, constant rm_rtdir_view &v, constant mtl_rta_view_t &a,
@@ -265,12 +265,13 @@ rm_rta_light(uint2 px, bool sky, constant rm_rtdir_view &v, constant mtl_rta_vie
 	const float2 at = float2(px) / float(MTL_RTA_DIV);
 	const int2 base = int2(floor(at));
 	const float z = depth.read(px);
+	const uint m = mat.read(px).r;
 	float3 dir, sum = float3(0.0f);
 	const float len = rm_rta_ray(v, px, z, a.reach, dir);
 	float total = 0.0f;
 
-	/* the sky is drawn at a depth like a wall's: its material says that it is the sky */
-	if ((mat.read(px).r == MTL_GB_MAT_SKY) != sky)
+	/* outside a view smaller than the picture there is nothing; the sky is drawn at a depth like a wall's: its material says what it is */
+	if ((m == MTL_GB_MAT_NONE) || ((m == MTL_GB_MAT_SKY) != sky))
 	{
 		discard_fragment();
 		return float4(0.0f);
