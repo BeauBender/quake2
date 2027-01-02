@@ -228,9 +228,41 @@ R_BurstDraw(const entity_t *currententity, const model_t *currentmodel, const rm
 }
 
 /*
+ * How many of the view's see-through faces the straight way from one place
+ * to another goes through, by each face's flat polygon as the world's
+ * buffers hold it (rm_burst_crossed over R_AlphaSurfaceAfter's faces).
+ */
+static int
+R_BurstCrossed(const float *from, const float *to)
+{
+	const rm_world_t *w = r_worldmodel ? r_worldmodel->world : NULL;
+	long left = r_worldmodel ? r_worldmodel->numsurfaces : 0;
+	const msurface_t *s;
+	int n = 0;
+
+	if (!w || !w->verts)
+	{
+		return 0;
+	}
+
+	for (s = R_AlphaSurfaceAfter(NULL); s && (left > 0); s = R_AlphaSurfaceAfter(s), left--)
+	{
+		/* the face's corners within the buffer, whatever the map's file said */
+		if ((s->num_vertices < 3) || (s->first_vertex > w->size.verts) || (s->num_vertices > w->size.verts - s->first_vertex))
+		{
+			continue;
+		}
+
+		n += rm_burst_crossed(from, to, w->verts[s->first_vertex].pos, (long)sizeof(w->verts[0]), (int)s->num_vertices);
+	}
+
+	return n;
+}
+
+/*
  * The turn of the view's bursts that wait: side RM_BURST_BEHIND, called
  * after the forward pass's entities and before its see-through faces, says
- * each burst's side by those faces (R_AlphaSurfacesCrossed, the way from
+ * each burst's side by those faces (R_BurstCrossed, the way from
  * the eye to its middle) and draws the ones behind a face; side
  * RM_BURST_BEFORE, called after those faces, draws the others and ends
  * the wait. Each turn from far to near (rm_burst_order). A burst whose
@@ -250,7 +282,7 @@ R_BurstFlush(const rm_view_t *view, int side)
 	{
 		for (i = 0; i < b_n; i++)
 		{
-			b_held[i].side = rm_burst_side(R_AlphaSurfacesCrossed(r_origin, b_held[i].b.centre));
+			b_held[i].side = rm_burst_side(R_BurstCrossed(r_origin, b_held[i].b.centre));
 		}
 	}
 

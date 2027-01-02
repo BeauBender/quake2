@@ -108,7 +108,7 @@ shader and the host test share.
   face behind it is not painted over its thin rim; before this the water and the glass took the fire outside its opaque
   core, with a hard line round the core. The rule is on the processor, one test for a burst and a face: whether the
   straight way from the eye to the burst's middle goes through the face's flat polygon (`rm_burst_crossed`, over the
-  faces `R_DrawAlphaSurfaces` draws next: `R_AlphaSurfacesCrossed`; `rm_burst_side`). It is the same for water and glass,
+  faces `R_DrawAlphaSurfaces` draws next: `R_BurstCrossed`, `R_AlphaSurfaceAfter`; `rm_burst_side`). It is the same for water and glass,
   from above the water and from under it. The fire still stops softly at the level's own depth in either turn.
 - **Half in the water.** The rule goes by the middle. A burst whose middle is on the eye's side of the face is drawn
   whole after it: the part of it that is under the water is not tinted and not bent by the water. One whose middle is
