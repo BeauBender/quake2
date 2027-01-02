@@ -1455,13 +1455,14 @@ rm_fragment_rtw_trans_refract(rm_varying3d in [[stage_in]],
 			has = true;
 			mirror = r.rgb;
 
-			if (!angle)
 			{
-				/* the light that today's mirror adds to the pixel, at the face's stock share: the bend takes none of it away */
+				/* what today's mirror makes of the face's colour */
 				const mtl_rgba_t m = mtl_rtw_blend(c, r.r, r.g, r.b, v.reflect, cls & MTL_RTW_CLASS_FROM);
 
+				/* the light that it adds to the pixel, at the face's stock share: the bend takes none of it away */
 				glint = max(float3(m.r - c.r, m.g - c.g, m.b - c.b), 0.0f) * c.a;
-				/* and where it mirrors what is dark the face is as dark as today's: its foam is no lighter than it was */
+
+				/* and where it mirrors what is dark the face is as dark as today's, in both looks: its foam is no lighter than it was */
 				c.r = min(c.r, m.r);
 				c.g = min(c.g, m.g);
 				c.b = min(c.b, m.b);
@@ -1475,6 +1476,7 @@ rm_fragment_rtw_trans_refract(rm_varying3d in [[stage_in]],
 	{
 		/* the mirror's picture where the waves move it to, if that pixel is the water's too */
 		const uint2 mp = uint2(o.mirror);
+		const float3 plain = o.rgb;
 
 		if ((mp.x < refl.get_width()) && (mp.y < refl.get_height()))
 		{
@@ -1489,6 +1491,8 @@ rm_fragment_rtw_trans_refract(rm_varying3d in [[stage_in]],
 
 		/* by the angle, and what shines from every angle */
 		o.rgb = mix(o.rgb, mirror, mtl_rfr_glint(mtl_rfr_mirror(o.cosi), mtl_rfr_luma(mirror.r, mirror.g, mirror.b)));
+		/* and at a slant the mirror adds no less light than today's does */
+		o.rgb = max(o.rgb, plain + glint * mtl_rfr_veil(o.cosi));
 	}
 	else if (has)
 	{

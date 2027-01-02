@@ -367,8 +367,10 @@ the_rim_is_clear_from_above(void)
 
 	CHECK(mtl_rfr_veil(1.0f) == 0.0f);
 	CHECK(mtl_rfr_veil(0.0f) == 1.0f);
-	CHECK(fabsf(mtl_rfr_veil(0.5f) - 0.25f) < 1.0e-6f);
-	CHECK(mtl_rfr_veil(0.9f) < 0.02f);
+	CHECK(mtl_rfr_veil(0.5f) == 1.0f);
+	CHECK(mtl_rfr_veil(0.9f) < 0.001f);
+	CHECK(mtl_rfr_veil(0.87f) < 0.02f);   /* the middle of a view 60 degrees down: the approved look */
+	CHECK(fabsf(mtl_rfr_veil(0.7f) - 0.5f) < 1.0e-4f);
 	CHECK(mtl_rfr_veil(2.0f) == 0.0f);
 	CHECK(mtl_rfr_veil(-0.5f) == 1.0f);
 	CHECK(mtl_rfr_veil(NAN) == 0.0f);
@@ -378,6 +380,25 @@ the_rim_is_clear_from_above(void)
 		CHECK(mtl_rfr_veil(c) <= last);
 		last = mtl_rfr_veil(c);
 	}
+
+	/* from above: the share and the light that the depth gives; the foam has the stock share at the rim and is not thinner than deep water */
+	CHECK(mtl_rfr_share(0.5f, 0.0f, 0.0f, 0.0f) == mtl_rfr_alpha(0.5f, 0.0f));
+	CHECK(mtl_rfr_share(0.5f, 1.0f, 0.0f, 0.0f) == mtl_rfr_alpha(0.5f, 1.0f));
+	CHECK(mtl_rfr_share(0.5f, 0.0f, 1.0f, 0.0f) == 0.5f);
+	CHECK(fabsf(mtl_rfr_share(0.5f, 1.0f, 1.0f, 0.0f) - MTL_RFR_FULL) < 1.0e-6f);
+	CHECK(mtl_rfr_light(1.0f, 0.0f, 0.0f) == mtl_rfr_dim(1.0f));
+	CHECK(mtl_rfr_light(1.0f, 1.0f, 0.0f) == 1.0f);
+
+	/* at a slant: the stock face, whatever the depth */
+	for (c = 0.0f; c <= 1.0f; c += 0.25f)
+	{
+		CHECK(fabsf(mtl_rfr_share(0.5f, c, 0.0f, 1.0f) - 0.5f) < 1.0e-6f);
+		CHECK(fabsf(mtl_rfr_share(0.5f, c, 1.0f, 1.0f) - 0.5f) < 1.0e-6f);
+		CHECK(fabsf(mtl_rfr_light(c, 0.0f, 1.0f) - 1.0f) < 1.0e-6f);
+	}
+
+	CHECK((mtl_rfr_light(1.0f, 0.0f, 0.5f) > mtl_rfr_dim(1.0f)) && (mtl_rfr_light(1.0f, 0.0f, 0.5f) < 1.0f));
+	CHECK((mtl_rfr_share(0.5f, 1.0f, 0.0f, 0.5f) < MTL_RFR_FULL) && (mtl_rfr_share(0.5f, 1.0f, 0.0f, 0.5f) > 0.5f));
 }
 
 /* out = a * b, column-major, in double */

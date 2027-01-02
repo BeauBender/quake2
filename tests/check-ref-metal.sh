@@ -1324,8 +1324,13 @@ s/return k \* k \* (3.0f - 2.0f \* k);/return 1.0f + 0.0f * k;/
 s/const float k = mtl_rfr_01(under \/ MTL_RFR_SHALLOW);/const float k = mtl_rfr_01(under);/
 s/return mtl_rfr_01((luma - MTL_RFR_FOAM_LO) \/ (MTL_RFR_FOAM_HI - MTL_RFR_FOAM_LO));/return mtl_rfr_01(luma \/ MTL_RFR_FOAM_HI);/
 s/return !(v > 0.0f) ? 0.0f : ((v < 1.0f) ? v : 1.0f);/return (v < 0.0f) ? 0.0f : ((v < 1.0f) ? v : 1.0f);/
-s/return !(cosi >= 0.0f) ? ((cosi < 0.0f) ? 1.0f : 0.0f) : m \* m;/return !(cosi >= 0.0f) ? ((cosi < 0.0f) ? 1.0f : 0.0f) : m;/
-s/return !(cosi >= 0.0f) ? ((cosi < 0.0f) ? 1.0f : 0.0f) : m \* m;/return m * m;/
+s/return !(cosi >= 0.0f) ? ((cosi < 0.0f) ? 1.0f : 0.0f) : k \* k \* (3.0f - 2.0f \* k);/return !(cosi >= 0.0f) ? ((cosi < 0.0f) ? 1.0f : 0.0f) : k;/
+s/return !(cosi >= 0.0f) ? ((cosi < 0.0f) ? 1.0f : 0.0f) : k \* k \* (3.0f - 2.0f \* k);/return k * k * (3.0f - 2.0f * k);/
+s/(1.0f - mtl_rfr_01(cosi) - MTL_RFR_VEIL_LO)/(1.0f - mtl_rfr_01(cosi))/
+s/return own + (alpha - own) \* veil;/return own + (alpha - own) * 0.0f * veil;/
+s/(((alpha > thin) ? alpha : thin) - thin) \* foam;/(alpha - thin) * foam;/
+s/return own + (1.0f - own) \* veil;/return own + (1.0f - own) * 0.0f * veil;/
+s/const float own = dim + (1.0f - dim) \* foam;/const float own = dim + (1.0f - dim) * 0.0f * foam;/
 EOT
 # the view's matrix back to the world: the inverse of common/mtl_matrix.h, which the same test holds
 math_mutants rm_refract_test mtl_matrix.h <<'EOT'

@@ -344,17 +344,46 @@ mtl_rfr_foam(float luma)
 }
 
 /*
- * How much of its stock share the water's own colour keeps by the angle:
- * none seen from straight above, where the rim of a pool is clear, all
- * of it along the surface, where water shows its own face more than
- * its bed. cosi as mtl_rfr_mirror's; no number keeps none.
+ * How much of its stock face the water keeps by the angle: none seen from
+ * above, where the rim of a pool is clear and the depth is dark, all of it
+ * at a slant, where water shows its own face, its foam and what it mirrors
+ * as the stock water does. cosi as mtl_rfr_mirror's; 1 less the cosine is
+ * MTL_RFR_VEIL_LO where the stock face begins and MTL_RFR_VEIL_HI where it
+ * is whole. No number keeps none.
  */
+#define MTL_RFR_VEIL_LO 0.1f
+#define MTL_RFR_VEIL_HI 0.5f
+
 static inline float
 mtl_rfr_veil(float cosi)
 {
-	const float m = 1.0f - mtl_rfr_01(cosi);
+	const float k = mtl_rfr_01((1.0f - mtl_rfr_01(cosi) - MTL_RFR_VEIL_LO) / (MTL_RFR_VEIL_HI - MTL_RFR_VEIL_LO));
 
-	return !(cosi >= 0.0f) ? ((cosi < 0.0f) ? 1.0f : 0.0f) : m * m;
+	return !(cosi >= 0.0f) ? ((cosi < 0.0f) ? 1.0f : 0.0f) : k * k * (3.0f - 2.0f * k);
+}
+
+/*
+ * The share of the pixel that the water's own face takes, seen from above
+ * the surface: by the depth (mtl_rfr_alpha), its foam never less than the
+ * stock share alpha, and at a slant (veil 1) the stock share itself
+ */
+static inline float
+mtl_rfr_share(float alpha, float absorb, float foam, float veil)
+{
+	const float thin = mtl_rfr_alpha(alpha, absorb);
+	const float own = thin + (((alpha > thin) ? alpha : thin) - thin) * foam;
+
+	return own + (alpha - own) * veil;
+}
+
+/* and the light of its own colour: what the depth leaves it (mtl_rfr_dim), all of it for its foam and at a slant */
+static inline float
+mtl_rfr_light(float absorb, float foam, float veil)
+{
+	const float dim = mtl_rfr_dim(absorb);
+	const float own = dim + (1.0f - dim) * foam;
+
+	return own + (1.0f - own) * veil;
 }
 
 /*
@@ -540,15 +569,13 @@ mtl_rfr_look(constant mtl_rfr_view &v, float4 frag, float4 c, float3 dst, textur
 		 * under it, and the line between shallow and deep water does not fray
 		 */
 		const float ab = (water && !below) ? mtl_rfr_absorb(depth) : 0.0f;
-		const float thin = (water && !below) ? mtl_rfr_alpha(c.a, ab) : c.a;
-		/* the foam of the water's picture keeps the share and the light that the stock water gives it */
-		const float foam = (water && !below) ? mtl_rfr_foam(mtl_rfr_luma(c.r, c.g, c.b)) : 0.0f;
-		/* and at a slant the water keeps more of its stock share: its rim is clear seen from above */
-		const float keep = (water && !below) ? max(foam, mtl_rfr_veil(-dot(i, ng))) : 0.0f;
-		const float al = thin + (max(c.a, thin) - thin) * keep;
-		const float dim = mtl_rfr_dim(ab);
+		/* the foam of the water's picture keeps the share and the light that the stock water gives it, and so does all of the face at a slant */
+		const float foam = mtl_rfr_foam(mtl_rfr_luma(c.r, c.g, c.b));
+		const float veil = mtl_rfr_veil(-dot(i, ng));
+		const float al = (water && !below) ? mtl_rfr_share(c.a, ab, foam, veil) : c.a;
+		const float li = (water && !below) ? mtl_rfr_light(ab, foam, veil) : 1.0f;
 
-		o.rgb = c.rgb * ((dim + (1.0f - dim) * foam) * al) + bent * (1.0f - al);
+		o.rgb = c.rgb * (li * al) + bent * (1.0f - al);
 		o.cosi = -dot(i, n);
 		o.mirror = frag.xy;
 
