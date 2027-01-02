@@ -484,6 +484,9 @@ static const char *const rtg_cvars[] = {
 	"r_rt_direct_seed",
 	"r_rt_direct_show",
 	"r_rt_direct_sky",
+	/* TASK443's dust in the light in the air, and its strength: read only while r_rt_air runs; its rays are the air's kind */
+	"r_rt_dust",
+	"r_rt_dust_strength",
 	/* TASK173's preview grey: it replaces a lightmap sample on the G-buffer raster path, which every
 	   Metal GPU runs, and traces nothing itself; left alone, it does nothing where the path is off */
 	"r_rt_flatlight",
