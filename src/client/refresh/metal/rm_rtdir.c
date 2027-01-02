@@ -982,6 +982,10 @@ rm_rtdir_live(unsigned show, float bounce, float k, float scale, float lightmap,
 /* an explosion's light (cl_tempentities.c): it takes the whole of r_rt_live_reach, a smaller one less */
 #define RM_RTDIR_LIVE_BLAST 350.0f
 
+/* how much a ball of fire's power wavers, and how far its middle sways, so its shadows move */
+#define RM_RTDIR_FIRE_WAVER 0.15f
+#define RM_RTDIR_FIRE_SWAY 6.0f
+
 void
 rm_rtdir_live_dlight(rm_rtdir_dlight_t *d, float reach, float strength)
 {
@@ -1001,6 +1005,34 @@ rm_rtdir_live_dlight(rm_rtdir_dlight_t *d, float reach, float strength)
 	d->color[0] *= s;
 	d->color[1] *= s;
 	d->color[2] *= s;
+}
+
+int
+rm_rtdir_live_fire(rm_rtdir_dlight_t *d, float reach, float strength, float time, float *lift)
+{
+	const float steps = time / MTL_RTFIRE_STEP;
+	const float age = mtl_rtfire_age(d->pos[3], d->color[0], d->color[1], d->color[2], steps - floorf(steps));
+	/* two bursts at once do not waver together */
+	const float seed = fabsf(d->pos[0] + 3.0f * d->pos[1] + 7.0f * d->pos[2]) * 0.013f;
+	mtl_rtfire_t f;
+	float s;
+
+	if (age < 0.0f)
+	{
+		return 0;
+	}
+
+	f = mtl_rtfire(age);
+	s = rm_rtdir_hold(strength, 0.0f, MTL_RTLIVE_SCALE_MAX) * (1.0f + RM_RTDIR_FIRE_WAVER * mtl_rtfire_wave(age, seed));
+	d->pos[3] = MTL_RTFIRE_LIGHT * rm_rtdir_hold(reach, 1.0f, MTL_RTLIVE_REACH_MAX);
+	d->color[0] = f.r * s;
+	d->color[1] = f.g * s;
+	d->color[2] = f.b * s;
+	d->color[3] = f.size;
+	lift[0] = RM_RTDIR_FIRE_SWAY * mtl_rtfire_wave(age, seed + 11.0f);
+	lift[1] = RM_RTDIR_FIRE_SWAY * mtl_rtfire_wave(age, seed + 23.0f);
+	lift[2] = f.rise;
+	return 1;
 }
 
 void

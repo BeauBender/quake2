@@ -151,8 +151,8 @@ rm_rtlive_light(constant rm_rtdir_view &v, float3 p, float3 n, uint tri,
 	/* the moving lights: a rocket, an explosion, a muzzle flash */
 	for (uint i = 0u; mtl_rtdir_dlight_walk(i, v.ndlights); i++)
 	{
-		const float w = mtl_rtdir_dlight_add(mtl_rts_v3(p.x, p.y, p.z), mtl_rts_v3(n.x, n.y, n.z),
-				mtl_rts_v3(dl[i].pos.x, dl[i].pos.y, dl[i].pos.z), dl[i].pos.w);
+		const float w = mtl_rtmove_add(mtl_rts_v3(p.x, p.y, p.z), mtl_rts_v3(n.x, n.y, n.z),
+				mtl_rts_v3(dl[i].pos.x, dl[i].pos.y, dl[i].pos.z), dl[i].pos.w, dl[i].color.w);
 
 		s = mtl_rtlive_next(s);
 		moving = mtl_rtlive_offer(moving, i, w, mtl_rtlive_rand(s));

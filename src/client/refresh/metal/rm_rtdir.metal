@@ -60,6 +60,7 @@ using namespace metal::raytracing;
 #include "common/mtl_rtdir_math.h"
 #include "common/mtl_rtsun_math.h"
 #include "common/mtl_rtsky_math.h"
+#include "common/mtl_rtmove_math.h"
 
 /*
  * TASK432: rm_rtdir_detail.metal compiles this file once more, with the
@@ -135,7 +136,7 @@ static_assert(sizeof(rm_rtdir_light) == 48, "rm_rtdir_light_t's 48 bytes");
 struct rm_rtdir_dlight
 {
 	float4 pos;     /* origin, intensity */
-	float4 color;   /* rgb, 0 */
+	float4 color;   /* rgb; the radius of a ball of fire (TASK453), 0 for any other light */
 };
 
 static_assert(sizeof(rm_rtdir_dlight) == 32, "rm_rtdir_dlight_t's 32 bytes");
@@ -338,8 +339,8 @@ rm_rtdir_dyn(constant rm_rtdir_view &v, float3 p, float3 n, float3 o, instance_a
 	for (uint i = 0; mtl_rtdir_dlight_walk(i, v.ndlights); i++)
 	{
 		const rm_rtdir_dlight d = dl[i];
-		const float a = mtl_rtdir_dlight_add(mtl_rts_v3(p.x, p.y, p.z), mtl_rts_v3(n.x, n.y, n.z),
-				mtl_rts_v3(d.pos.x, d.pos.y, d.pos.z), d.pos.w);
+		const float a = mtl_rtmove_add(mtl_rts_v3(p.x, p.y, p.z), mtl_rts_v3(n.x, n.y, n.z),
+				mtl_rts_v3(d.pos.x, d.pos.y, d.pos.z), d.pos.w, d.color.w);
 
 		if (!(a > 0.0f))
 		{

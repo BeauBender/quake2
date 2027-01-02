@@ -722,6 +722,29 @@ RM_RTDir_Measure(float k, float traced)
 	}
 }
 
+/* TASK453: a ball of fire's middle moved along lift, as far as it stays out of the walls: inside one it would light nothing */
+static void
+RM_RTDir_Lift(float *pos, const float *lift)
+{
+	int i, k;
+
+	for (i = 4; (i > 0) && r_worldmodel && r_worldmodel->nodes; i--)
+	{
+		vec3_t to;
+
+		for (k = 0; k < 3; k++)
+		{
+			to[k] = pos[k] + 0.25f * (float)i * lift[k];
+		}
+
+		if (Mod_PointInLeaf(to, r_worldmodel->nodes)->contents != CONTENTS_SOLID)
+		{
+			VectorCopy(to, pos);
+			return;
+		}
+	}
+}
+
 void
 RM_RTDir_View(const rm_view_t *view)
 {
@@ -758,6 +781,7 @@ RM_RTDir_View(const rm_view_t *view)
 	{
 		rm_rtdir_dlight_t dl[MTL_RTDIR_MAX_DLIGHTS];
 		const int nd = r_newrefdef.dlights ? rm_dlight_count(r_newrefdef.num_dlights) : 0;
+		float lift[3];
 		int k = 0;
 
 		for (i = 0; (i < nd) && (k < MTL_RTDIR_MAX_DLIGHTS); i++)
@@ -769,7 +793,11 @@ RM_RTDir_View(const rm_view_t *view)
 				continue;
 			}
 
-			if (live)
+			if (live && rm_rtdir_live_fire(&dl[k], RM_Effect(r_rt_live_reach), RM_Effect(r_rt_live_dlights), r_newrefdef.time, lift))
+			{
+				RM_RTDir_Lift(dl[k].pos, lift);
+			}
+			else if (live)
 			{
 				rm_rtdir_live_dlight(&dl[k], RM_Effect(r_rt_live_reach), RM_Effect(r_rt_live_dlights));
 			}

@@ -49,6 +49,7 @@
 #include "../common/mtl_shader_math.h"
 #include "../common/mtl_rts_math.h"
 #include "../common/mtl_rtdir_math.h"
+#include "../common/mtl_rtmove_math.h"
 #include "../common/mtl_rtsun_math.h"
 #include "../common/mtl_rtsky_math.h"
 #include "../common/mtl_rtexp_math.h"
@@ -93,7 +94,7 @@ int rm_rtdir_show(float v);
 typedef struct
 {
 	float pos[4];       /* origin, intensity */
-	float color[4];     /* the refdef's rgb, 0 */
+	float color[4];     /* the refdef's rgb; the radius of a ball of fire (TASK453), 0 for any other light */
 } rm_rtdir_dlight_t;
 
 /*
@@ -410,6 +411,15 @@ int rm_rtdir_live(unsigned show, float bounce, float k, float scale, float light
  * a negative one, keeps its hue.
  */
 void rm_rtdir_live_dlight(rm_rtdir_dlight_t *d, float reach, float strength);
+
+/*
+ * TASK453: the same for an explosion's light, told by its strength and
+ * colour (mtl_rtfire_age): 1 with d made the ball of fire of its age at the
+ * view's time, and in lift the way from the explosion to the ball's middle,
+ * which the caller adds as far as there is room. 0, d and lift untouched,
+ * for any other light, which is rm_rtdir_live_dlight's.
+ */
+int rm_rtdir_live_fire(rm_rtdir_dlight_t *d, float reach, float strength, float time, float *lift);
 
 /*
  * TASK433: the sun's colour (r_rt_sunscale's, sun[3]) as r_rt_live gives it
