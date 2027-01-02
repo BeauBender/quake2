@@ -235,6 +235,23 @@ R_MD5Motion(const entity_t *cur, const entity_t *e, const dmdl_t *paliashdr, con
 	return extra;
 }
 
+/* TASK424: the strength of a glow picture on an entity of these flags in this view (rm_alias_glow) */
+static float
+R_GlowStrength(int flags)
+{
+	return rm_alias_glow(flags, r_newrefdef.rdflags, R_BloomLook(), r_md5_glow ? r_md5_glow->value : 0.0f);
+}
+
+int
+R_AliasGlows(const entity_t *e)
+{
+	const model_t *m = e->model;
+
+	/* a custom skin draws the MD2; which skin's picture, and whether the MD5 is drawn at all, the draw decides */
+	return m && (m->type == mod_alias) && m->md5 && !e->skin && RM_MD5_HasGlow(m->md5) &&
+		(R_GlowStrength(e->flags) > 0.0f);
+}
+
 /*
  * from gl1_mesh.c and gl1_buffer.c (buf_alias): draws the entity, in the
  * pass whose depth writes are depth_write (gl1's glDepthMask). 0 when a
@@ -440,6 +457,32 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 		}
 
 		RM_GB_WorldMotion(MTL_GB_MAT_WORLD);
+	}
+
+	/*
+	 * TASK424: the glow picture of the MD5's skin on top of the model's light, in the pass after the model's
+	 * (over the resolved image on a G-buffer view): the same vertices, the picture times the strength, added by
+	 * its alpha. Without room in the ring the model stays as it is.
+	 */
+	if ((s_pass_mode != RM_ALIAS_MODEL) && md5)
+	{
+		const float strength = R_GlowStrength(e.flags);
+		const image_t *glow = (strength > 0.0f) ? RM_MD5_Glow(md5, md5skin) : NULL;
+		const size_t room = glow ? RM_MD5_GlowBytes(md5) : 0;
+
+		if (glow && rmb_ring_hold(room))
+		{
+			rmb_alias_draw_t g = d;
+
+			rmb_ring_release(room);
+			g.tex = glow->texnum;
+			g.smp = glow->sampler;
+			g.glow = 1;
+			g.blend = 0;
+			g.depth_write = 0;
+			rm_alias_glow_verts(s_verts, nv, strength);
+			rmb_draw_alias(s_verts, (unsigned)nv, s_idx, (unsigned long)ni, &g, mvp, &view->vp);
+		}
 	}
 
 	/* gl1 draws the shadow after the model, never for a translucent one or the view weapon */

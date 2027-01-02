@@ -874,7 +874,7 @@ the ray-traced scene holds the MD5: that is in the frames of `rt-shadows-md5` an
 ## Left
 
 - The imported `_glow` images (141 of them, `skin_glow.png` beside `skin.png`)
-  are not drawn: nothing in the renderer reads them yet.
+  were not drawn then; [TASK424](TASK424.md) draws them under `r_md5_glow`.
 - Joint-space blending (nlerp of the two frames' joints, then one skinning), if
   the CPU cost shows in a bench.
 - Player models (`players/**/md5/`, not imported by part 2).

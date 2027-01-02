@@ -1487,7 +1487,8 @@ again on its way to the screen, and the line does not say so.
   large models at once, far past the game's own) a model is drawn and
   traced from its MD2 for that frame; the console says so once a map, at
   the first, and `metal_stats 1` counts them. The
-  `_glow` images that come with the MD5 skins are not drawn. Each frame is
+  `_glow` images that come with the MD5 skins are drawn in the Enhanced
+  and Ray traced looks when `r_md5_glow` is set. Each frame is
   drawn in its MD2 frame's pose, where the MD2 has it: poses the re-release
   moved are moved back. A few frames still hold another pose or lack a
   part (four of the parasite's, and the ETF rifle in the hand), and a hit
@@ -1507,6 +1508,26 @@ again on its way to the screen, and the line does not say so.
   In the menu it applies when the page is left, as with a graphics preset
   that changes it.
 
+* **r_md5_glow**: Off (`0`) by default; no look, preset or menu item sets
+  it. When it is above `0`, with `r_md5 1`, in the Enhanced and Ray traced
+  looks (Enhanced also as the menu writes it: `r_presentation 0` with one
+  of `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` on), the
+  parts of a detailed model that its artists marked as giving light (a
+  visor, a lens, the cells of an energy weapon) keep their colour in the
+  dark. The marks are the pictures `<skin>_glow.png` (or `.tga`) that
+  `import_md5` copies beside the MD5 skins: a picture's alpha says where,
+  its colour what. The colour is added on top of the model's light and
+  lights nothing around it. The value is the strength, from `0` (off, the
+  picture as without them) to `1`; a larger value is `1`. A
+  skin with no such picture, or with one that does not load or is not the
+  size of the skin, is drawn as without, and the console says so in one
+  line per skin when the model loads. A shell, a full-bright or see-through
+  model, and a model the goggles draw red show none; the model inside a
+  shell keeps its lit parts. The
+  Stock look without such a layer and the Retro look never draw them, nor does a model drawn from its
+  MD2. The pictures are read when a map starts, so turning it on from `0`
+  applies on the next map, or after `vid_restart`; the strength, and off,
+  apply at once. Saved with the configuration.
 
 * **r_md5_round**: A trial, off by default. At `1` or more the Metal
   renderer gives the infantry soldier's MD5 model (`r_md5 1`) a round head
@@ -1524,6 +1545,7 @@ again on its way to the screen, and the line does not say so.
   below `1`, or one that is no number, is off. Read when a model loads, as
   `r_md5` is: a change shows after the next `vid_restart` or map. A
   server can set it. Defaults to `0`. Saved with the configuration.
+
 * **cl_md5_given**: `1` once a start has found the models of the re-release
   beside the game and switched `r_md5` on (above); `0` (the default) before
   that. With `1` no start changes `r_md5` again, whatever it is. A start with

@@ -3587,6 +3587,30 @@ rm_alias_lit(int flags)
 	return !(flags & (RM_RF_SHELLS | RM_RF_FULLBRIGHT));
 }
 
+float
+rm_alias_glow(int flags, int rdflags, int look, float value)
+{
+	if (!look || !(value > 0.0f) || (flags & (RM_RF_SHELLS | RM_RF_FULLBRIGHT | RM_RF_TRANSLUCENT)) ||
+		((rdflags & RM_RDF_IRGOGGLES) && (flags & RM_RF_IR_VISIBLE)))
+	{
+		return 0.0f;
+	}
+
+	return (value < 1.0f) ? value : 1.0f;
+}
+
+void
+rm_alias_glow_verts(rm_avert_t *v, long nv, float strength)
+{
+	long i;
+
+	for (i = 0; i < nv; i++)
+	{
+		v[i].color[0] = v[i].color[1] = v[i].color[2] = strength;
+		v[i].color[3] = 1.0f;
+	}
+}
+
 /* from gl1_mesh.c, R_DrawAliasModel's lighting information */
 void
 rm_alias_shade(int flags, int rdflags, const float *point, float time, float overbright, float *shadelight)

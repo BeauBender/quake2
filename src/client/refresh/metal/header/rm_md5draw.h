@@ -20,7 +20,7 @@
  * - RM_MD5_Load sets mod->md5, or leaves it NULL with one console line
  *   saying why, from the model and the filelen bytes of its file as they
  *   were read, which say whether it is the original game's (FIX575); RM_MD5_Free frees it (Mod_Free); RM_MD5_Register finds
- *   its skins again for this registration (RI_RegisterModel).
+ *   its skins again for this registration (RI_RegisterModel), and its glow pictures once (TASK424).
  * - A view (RI_RenderFrame) starts with RM_MD5_View: the skinned frames of
  *   the views before it may go (rm_md5cache.h), and no entity is refused.
  * - RM_MD5_Pick is the one decision of what an entity is drawn from, for
@@ -72,10 +72,11 @@ typedef struct
 } rm_md5_factors_t;
 
 extern cvar_t *r_md5, *r_md5_round;
+extern cvar_t *r_md5_glow;
 
 void RM_MD5_Load(model_t *mod, const void *file, int filelen);
 void RM_MD5_Free(struct rm_md5_s *md5);
-void RM_MD5_Register(struct rm_md5_s *md5);
+void RM_MD5_Register(const model_t *mod);
 void RM_MD5_Map(void);
 void RM_MD5_Drawn(const model_t *mod);
 void RM_MD5_View(const refdef_t *fd);
@@ -83,6 +84,10 @@ void RM_MD5_ViewEnd(void);
 const struct rm_md5_s *RM_MD5_Pick(const entity_t *e, const model_t *mod, const image_t **skin);
 const unsigned short *RM_MD5_Triangles(const struct rm_md5_s *md5, long *nverts, long *ntris);
 void RM_MD5_Release(const entity_t *e, int shadow);
+/* TASK424: the glow picture of the skin image RM_MD5_Pick gave, or NULL; the ring's bytes of its draw (the model's vertices and indices) */
+const image_t *RM_MD5_Glow(const struct rm_md5_s *md5, const image_t *skin);
+size_t RM_MD5_GlowBytes(const struct rm_md5_s *md5);
+int RM_MD5_HasGlow(const struct rm_md5_s *md5);   /* 1 when a skin of it has one */
 void RM_MD5_Factors(int flags, int frame, int oldframe, const float *origin, const float *oldorigin,
 		const float *angles, float backlerp, int num_frames, rm_md5_factors_t *l);
 int RM_MD5_Scene(const entity_t *e, const struct rm_md5_s *md5, int mid, rmb_rt_lerp_t *l, float *mins, float *maxs);
