@@ -25,6 +25,7 @@
 #include "../../src/client/refresh/metal/common/mtl_shader_math.h"
 #include "../../src/client/refresh/metal/common/mtl_marks_math.h"
 #include "../../src/client/refresh/metal/common/mtl_detail_math.h"
+#include "../../src/client/refresh/metal/common/mtl_gbuf_math.h"   /* TASK449: a screen's glass */
 
 static rm_marks_t ring;
 static rm_mark_vert_t verts[RM_MARK_MAX * RM_MARK_VERTS];
@@ -1742,6 +1743,169 @@ TEST(rm_marks_a_dent_on_a_wall_with_detail_leaves_a_hole_alone)
 			}
 		}
 	}
+}
+
+/* ---- TASK449: a mark on a screen's glass -------------------------------------------------- */
+
+static const mtl_rgba_t t_glass = { MTL_GB_SCREEN_GLASS_R, MTL_GB_SCREEN_GLASS_G, MTL_GB_SCREEN_GLASS_B, 1.0f };
+
+/* a texel of a screen's picture as its glass has it */
+static mtl_rgba_t
+t_screen(float r, float g, float b)
+{
+	const mtl_rgba_t t = { r, g, b, 1.0f };
+
+	return mtl_gb_screen(t);
+}
+
+/*
+ * No bare metal and no glow: under a mark the display only loses light. In the dead spot it is out, to the glass that
+ * nothing lights; soot dims it; and no part of a mark makes a lit place lighter, whatever the three are.
+ */
+TEST(rm_marks_on_glass_the_display_only_loses_light)
+{
+	static const float lit[][3] = { { 1, 1, 1 }, { 0.9f, 0.1f, 0.05f }, { 0.1f, 0.8f, 0.2f }, { 0.45f, 0.45f, 0.5f }, { 0.2f, 0.5f, 1.0f } };
+	size_t i;
+	int a, b, c;
+
+	for (i = 0; i < sizeof(lit) / sizeof(lit[0]); i++)
+	{
+		const mtl_rgba_t w = t_screen(lit[i][0], lit[i][1], lit[i][2]);
+		const mtl_rgba_t out = mtl_mark_glass(w, t_glass, 1.0f, 0.0f, 0.0f), soot = mtl_mark_glass(w, t_glass, 0.0f, 0.0f, 1.0f);
+		const mtl_rgba_t same = mtl_mark_glass(w, t_glass, 0.0f, 0.0f, 0.0f);
+
+		T_CHECK(w.r + w.g + w.b > 0.5f);   /* the control: it is lit */
+		T_CHECK((same.r == w.r) && (same.g == w.g) && (same.b == w.b));
+		T_CHECK((out.r <= t_glass.r) && (out.g <= t_glass.g) && (out.b <= t_glass.b));
+		T_CHECK(fabsf(soot.r + soot.g + soot.b - (1.0f - MTL_MARK_GLASS_SOOT) * (w.r + w.g + w.b)) < 0.03f);
+
+		for (a = 0; a <= 4; a++)
+		{
+			for (b = 0; b <= 4; b++)
+			{
+				for (c = 0; c <= 4; c++)
+				{
+					const mtl_rgba_t m = mtl_mark_glass(w, t_glass, (float)a / 4.0f, (float)b / 4.0f, (float)c / 4.0f);
+					/* a channel that the picture leaves dark is the unlit glass, and a crack's edge there is as pale as on black glass */
+					const float top[3] = { fmaxf(w.r, t_glass.r * MTL_MARK_CRACK_PALE), fmaxf(w.g, t_glass.g * MTL_MARK_CRACK_PALE),
+						fmaxf(w.b, t_glass.b * MTL_MARK_CRACK_PALE) };
+
+					T_CHECK((m.r <= top[0]) && (m.g <= top[1]) && (m.b <= top[2]) && (m.r >= 0.0f) && (m.g >= 0.0f) && (m.b >= 0.0f));
+					T_CHECK(m.r + m.g + m.b <= w.r + w.g + w.b + 1e-6f);   /* never more light than the display had there */
+				}
+			}
+		}
+	}
+}
+
+/*
+ * It is seen on black glass and on a lit sign. A crack on a lit sign is a dark line, and the dead spot a dark place;
+ * on black glass the dead spot cannot be seen, darker than black is nothing, so there a crack is its pale broken
+ * edge: lighter than the glass round it, and far below any part of a display that is lit.
+ */
+TEST(rm_marks_on_glass_a_crack_shows_on_black_glass_and_on_a_lit_sign)
+{
+	const mtl_rgba_t sign = t_screen(0.9f, 0.75f, 0.2f), dim = t_screen(MTL_GB_SCREEN_HI, MTL_GB_SCREEN_HI, MTL_GB_SCREEN_HI);
+	const mtl_rgba_t black = t_screen(0.0f, 0.0f, 0.0f), dark = t_screen(0.08f, 0.08f, 0.08f);
+	const mtl_rgba_t blacks[2] = { black, dark };
+	mtl_rgba_t c;
+	int i;
+
+	c = mtl_mark_glass(sign, t_glass, 0.0f, 1.0f, 0.0f);
+	T_CHECK(c.r + c.g + c.b < 0.2f * (sign.r + sign.g + sign.b));
+	c = mtl_mark_glass(sign, t_glass, 1.0f, 0.0f, 0.0f);
+	T_CHECK(c.r + c.g + c.b < 0.05f * (sign.r + sign.g + sign.b));
+
+	for (i = 0; i < 2; i++)
+	{
+		const float was = blacks[i].r + blacks[i].g + blacks[i].b;
+
+		T_CHECK(was < 0.12f);   /* the control: nothing is lit there */
+		c = mtl_mark_glass(blacks[i], t_glass, 1.0f, 0.0f, 0.0f);
+		T_CHECK((c.r + c.g + c.b <= was) && (was - (c.r + c.g + c.b) < 0.07f));   /* the dead spot alone: next to nothing */
+		c = mtl_mark_glass(blacks[i], t_glass, 1.0f, 1.0f, 0.0f);
+		T_CHECK(c.r + c.g + c.b > 2.5f * was);                                    /* the crack in it: seen */
+		T_CHECK(c.r + c.g + c.b < 0.4f * (dim.r + dim.g + dim.b));                /* and below the dimmest place that is lit */
+		T_CHECK((c.b > c.r) && (c.r > 0.0f));                                     /* the glass's cool grey, no metal */
+	}
+}
+
+/* how many cracks a walk round the middle crosses, at the distance rad from it */
+static int
+t_cracks(float seed, float reach, float rad)
+{
+	int i, n = 0, in, was = mtl_mark_crack(rad, 0.0f, seed, reach) < MTL_MARK_CRACK_WIDE;
+
+	for (i = 1; i <= 7200; i++)
+	{
+		const float a = 6.2831853f * (float)i / 7200.0f;
+
+		in = mtl_mark_crack(rad * cosf(a), rad * sinf(a), seed, reach) < MTL_MARK_CRACK_WIDE;
+		n += in && !was;
+		was = in;
+	}
+
+	return n;
+}
+
+/*
+ * The shape: MTL_MARK_CRACKS cracks from the middle, apart from each other, each mark's at its own angles; a bullet's
+ * end inside its tile, a blast's run on to the tile's edge. The dead spot is a star and no dot: along a crack it
+ * reaches more than three times as far as between two.
+ */
+TEST(rm_marks_on_glass_the_cracks_are_a_star_and_no_dot)
+{
+	float seed, rad, along, between;
+	int i, k;
+
+	for (i = 0; i < 64; i++)
+	{
+		float longest = 0.0f, d0;
+
+		seed = 0.25f * (float)i;
+		T_EQ_INT(t_cracks(seed, MTL_MARK_CRACK_REACH, 0.3f), MTL_MARK_CRACKS);
+		T_EQ_INT(t_cracks(seed, MTL_MARK_CRACK_REACH, 0.95f), 0);   /* a bullet's are its own tile's */
+		T_EQ_INT(t_cracks(seed, 1.0f, 0.4f), MTL_MARK_CRACKS);
+		T_CHECK(mtl_mark_crack(0.0f, 0.0f, seed, 1.0f) == 0.0f);
+
+		for (rad = 0.0f; rad < 1.0f; rad += 0.01f)
+		{
+			longest = t_cracks(seed, 1.0f, rad) ? rad : longest;
+		}
+
+		T_CHECK(longest > 0.7f);   /* a blast's longest runs on over the glass */
+
+		/* the dead spot: how far it reaches along a crack, and how far at the angle that is farthest from every crack */
+		along = between = 1.0f;
+
+		for (k = 0; k < 720; k++)
+		{
+			const float a = 6.2831853f * (float)k / 720.0f;
+			float far = 0.0f;
+
+			for (rad = 0.0f; rad < 0.6f; rad += 0.002f)
+			{
+				d0 = mtl_mark_crack(rad * cosf(a), rad * sinf(a), seed, MTL_MARK_CRACK_REACH);
+
+				if (!(mtl_mark_star(d0, rad, 1.0f) > 0.0f))
+				{
+					break;
+				}
+
+				far = rad;
+			}
+
+			along = (k == 0) ? far : fmaxf(along, far);
+			between = (k == 0) ? far : fminf(between, far);
+		}
+
+		T_CHECK((along > 0.9f * MTL_MARK_STAR) && (along <= MTL_MARK_STAR) && (between > 0.0f) && (along > 3.0f * between));
+		/* a blast's is half as large, of a tile that is many times a bullet's */
+		T_CHECK(mtl_mark_star(0.0f, 0.4f * MTL_MARK_STAR, 0.5f) > 0.0f);
+		T_CHECK(!(mtl_mark_star(0.0f, 0.6f * MTL_MARK_STAR, 0.5f) > 0.0f));
+	}
+
+	T_CHECK(mtl_mark_crack(0.3f, 0.0f, 1.0f, 1.0f) != mtl_mark_crack(0.3f, 0.0f, 2.0f, 1.0f));   /* each mark's own */
 }
 
 /*
