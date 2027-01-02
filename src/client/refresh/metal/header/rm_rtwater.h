@@ -338,6 +338,30 @@ void rmb_rtw_set_textures(const int *tids, int n, int lmtex, const int *sky);
 void rmb_rtw_set_lights(const float *l, int n);
 
 /*
+ * TASK448: the viewer's own body and the weapon it carries, for the
+ * world-space trace's one ray that looks for them (rm_rtwater.metal's
+ * rm_rtw_body_color): inst the index of each in the frame's instance structure
+ * (~0: none), ntris its triangles, first the float at which its texture
+ * coordinates start in the table of rmb_rtw_set_body_st
+ * (RM_RTBODY_ST_FLOATS a triangle), light the stock light at its feet.
+ * The kernel's rm_rtw_body, 48 bytes.
+ */
+typedef struct
+{
+	unsigned inst[2];
+	unsigned ntris[2];
+	unsigned first[2];
+	unsigned pad[2];
+	float light[4];
+} rm_rtw_body_t;
+
+/* the table of texture coordinates, n floats; NULL or 0 frees it */
+void rmb_rtw_set_body_st(const float *st, unsigned long n);
+
+/* this frame's record and the texture ids of the two skins; NULL: no body */
+void rmb_rtw_set_body(const rm_rtw_body_t *b, const int *tids);
+
+/*
  * TASK179: the effect table's backend rows (rm_rtfx.c): rmb_rtw_mark on
  * io's raster; rmb_rtw_trace, then rmb_rtw_blend in the pass io opens;
  * rmb_rtw_forward_pipe put in io (1 when there is one); rmb_rtw_bind_forward

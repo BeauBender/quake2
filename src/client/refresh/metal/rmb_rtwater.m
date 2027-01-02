@@ -55,6 +55,7 @@
 #include "header/rm_rttemporal.h"   /* TASK110 slice 3a: rmb_rtt_denoise_on */
 #include "header/rmb_internal.h"
 #include "common/mtl_rtw_math.h"
+#include "common/mtl_rtbody_math.h"
 #include "common/mtl_rtd_math.h"
 #include "common/mtl_rtup_math.h"
 
@@ -109,6 +110,9 @@ static id<MTLBuffer> tex_ab;            /* RMB_FRAMES_IN_FLIGHT tables of tex_le
 static NSUInteger tex_len;
 static id<MTLTexture> white2d, white_arr;   /* where an image or the lightmap array is missing */
 static id<MTLBuffer> shade;             /* the map's triangles' shading records (rmb_rtw_set_shade) */
+static id<MTLBuffer> body_st;           /* TASK448: the texture coordinates of the viewer's own body and weapon (rmb_rtw_set_body_st) */
+static rm_rtw_body_t body_view;         /* and where this frame's scene has them (rmb_rtw_set_body) */
+static int body_tids[MTL_RTBODY_MAX];   /* their skins' textures */
 static unsigned long shade_n;
 static int tex_tids[MTL_RTW_TEX_WORLD], tex_n, lm_tid, sky_tids[6], sky_set;
 static float lights[MTL_RTS_MAX_LIGHTS * 8];
@@ -529,6 +533,7 @@ rmb_rtw_close(void)
 		RMB_RTW_SET(counts, nil);
 		RMB_RTW_SET(samples, nil);
 		RMB_RTW_SET(shade, nil);
+		RMB_RTW_SET(body_st, nil);
 		RMB_RTW_SET(blur_pipe, nil);
 		RMB_RTW_SET(t_rblur, nil);
 		RMB_RTW_SET(t_refl_lo, nil);
@@ -762,6 +767,66 @@ rmb_rtw_set_shade(const unsigned *rec, unsigned long n)
 }
 
 void
+rmb_rtw_set_body_st(const float *st, unsigned long n)
+{
+	if (!rtw_open)
+	{
+		return;
+	}
+
+	@autoreleasepool
+	{
+		RMB_RTW_SET(body_st, (st && n && (n <= 0xffffffffUL / sizeof(float))) ? [rmb_device newBufferWithBytes:st
+				length:n * sizeof(float) options:MTLResourceStorageModeShared] : nil);
+	}
+}
+
+void
+rmb_rtw_set_body(const rm_rtw_body_t *b, const int *tids)
+{
+	int k;
+
+	memset(&body_view, 0, sizeof(body_view));
+
+	for (k = 0; k < MTL_RTBODY_MAX; k++)
+	{
+		body_view.inst[k] = 0xffffffffu;
+		body_tids[k] = 0;
+	}
+
+	if (b && tids)
+	{
+		body_view = *b;
+		memcpy(body_tids, tids, sizeof(body_tids));
+	}
+}
+
+/*
+ * TASK448: the body's record and coordinates on the world-space trace, and its skins made resident. Without
+ * coordinates, without room in the table's last places (rmb_rtw_fill_textures) or past the buffer's end, no body.
+ */
+static void
+rmb_rtw_bind_body(id<MTLComputeCommandEncoder> ce, __unsafe_unretained id<MTLTexture> *t)
+{
+	rm_rtw_body_t b = body_view;
+	int k;
+
+	for (k = 0; k < MTL_RTBODY_MAX; k++)
+	{
+		if (!body_st || (tex_n > (int)MTL_RTW_TEX_WORLD - MTL_RTBODY_MAX) || (t[MTL_RTW_TEX_WORLD - 1 - k] == white2d) ||
+			((unsigned long)b.first[k] + (unsigned long)b.ntris[k] * 6ul > body_st.length / sizeof(float)))
+		{
+			b.inst[k] = 0xffffffffu;
+			b.ntris[k] = 0;
+		}
+	}
+
+	[ce setBytes:&b length:sizeof(b) atIndex:18];
+	[ce setBuffer:(body_st ? body_st : counts) offset:0 atIndex:19];
+	[ce useResources:&t[MTL_RTW_TEX_WORLD - MTL_RTBODY_MAX] count:MTL_RTBODY_MAX usage:MTLResourceUsageRead];
+}
+
+void
 rmb_rtw_set_textures(const int *tids, int n, int lmtex, const int *sky)
 {
 	int i;
@@ -987,6 +1052,17 @@ rmb_rtw_fill_textures(__unsafe_unretained id<MTLTexture> *t, int slot)
 		t[MTL_RTW_TEX_SKY + i] = (x && (x.textureType == MTLTextureType2D)) ? x : white2d;
 	}
 
+	/* TASK448: the skins of the viewer's own body and weapon in the world's last two places, where the map leaves them free */
+	for (i = 0; (i < MTL_RTBODY_MAX) && (tex_n <= (int)MTL_RTW_TEX_WORLD - MTL_RTBODY_MAX); i++)
+	{
+		id<MTLTexture> x = (body_tids[i] > 0) ? rmb_texture_for_draw(body_tids[i]) : nil;
+
+		if (x && (x.textureType == MTLTextureType2D))
+		{
+			t[MTL_RTW_TEX_WORLD - 1 - i] = x;
+		}
+	}
+
 	[tex_enc setArgumentBuffer:tex_ab offset:(NSUInteger)slot * tex_len];
 	[tex_enc setTextures:t withRange:NSMakeRange(0, MTL_RTW_TEX_COUNT)];
 	return (lm && (lm.textureType == MTLTextureType2DArray)) ? lm : white_arr;
@@ -1004,6 +1080,7 @@ rmb_rtw_bind_textures(id<MTLComputeCommandEncoder> ce, int slot)
 	[ce useResources:&t[MTL_RTW_TEX_SKY] count:6 usage:MTLResourceUsageRead];
 	[ce useResource:white2d usage:MTLResourceUsageRead];
 	[ce setTexture:lm atIndex:6];
+	rmb_rtw_bind_body(ce, t);   /* TASK448 */
 }
 
 /* a compute encoder on cmd; timed, its start and end sampled at slot's samples first and first + 1 */

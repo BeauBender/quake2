@@ -287,13 +287,6 @@ rm_rt_instances_body(const rm_rt_ent_t *ents, long n, int world, int gunshadow, 
 			continue;
 		}
 
-		/* TASK448: the viewer's own body, only where the level asks for it, and never a brush model */
-		if ((e->flags & RM_RT_RF_VIEWERMODEL) && (!body || (e->kind != RM_RT_ENT_ALIAS)))
-		{
-			excl->weapon++;
-			continue;
-		}
-
 		if (!rm_entity_floats_ok(e->origin, e->oldorigin, e->angles, e->backlerp, e->alpha))
 		{
 			excl->bad++;
@@ -311,7 +304,7 @@ rm_rt_instances_body(const rm_rt_ent_t *ents, long n, int world, int gunshadow, 
 		out[count].ent = i;
 		out[count].carry = 0;
 		out[count].noao = (e->flags & (RM_RF_WEAPONMODEL | RM_RT_RF_VIEWERMODEL)) ? 1 : 0;
-		out[count].body = (e->flags & RM_RT_RF_VIEWERMODEL) ? body : 0;
+		out[count].body = ((e->flags & RM_RT_RF_VIEWERMODEL) && (e->kind == RM_RT_ENT_ALIAS)) ? body : 0;   /* TASK448 */
 		rm_rt_transform(e->origin, e->angles, e->kind == RM_RT_ENT_BRUSH, out[count].xform);
 		count++;
 	}

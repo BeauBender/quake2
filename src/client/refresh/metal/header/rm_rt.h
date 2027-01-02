@@ -204,24 +204,23 @@ void rm_rt_transform(const float *origin, const float *angles, int brush, float 
  * (hand 2, rm_alias_drawn), an entity whose model has no structure
  * (nomodel), and one with a float that is not finite (bad). At most n
  * entities (rm_entity_count) and cap instances. The number of instances.
- * An instance of the view weapon (with gunshadow) has noao 1: AO rays
- * (RT5) pass it. The viewer's own model (RF_VIEWERMODEL, which the
- * client hands over only for the Ray traced look's r_rt_body) is left out
- * and counted with the weapon: see rm_rt_instances_body
- * (RM_RT_RF_VIEWERMODEL is shared.h's RF_VIEWERMODEL, checked in
- * rm_rtaoscene.c).
+ * An instance of the view weapon (with gunshadow) or of the viewer's own
+ * model (RF_VIEWERMODEL, which the client keeps out of the refdef in the
+ * first person) has noao 1: AO rays (RT5) pass it (RM_RT_RF_VIEWERMODEL
+ * is shared.h's RF_VIEWERMODEL, checked in rm_rtaoscene.c).
  */
 #define RM_RT_RF_VIEWERMODEL 0x2
 int rm_rt_instances(const rm_rt_ent_t *ents, long n, int world, int gunshadow, float hand, rm_rt_inst_t *out,
 		int cap, rm_rt_excl_t *excl);
 
 /*
- * TASK448: rm_rt_instances with the viewer's own body (an alias entity
- * with RF_VIEWERMODEL: the body, and the weapon it carries) at the level
- * body, mtl_rtbody_level's: at 0 it is left out and counted with the view
- * weapon in excl, which is what rm_rt_instances does; at 1 and 2 it is an
- * instance with that level in its body field and noao 1. A brush entity
- * with the flag is never the body and is left out at every level.
+ * TASK448: rm_rt_instances with the level body (mtl_rtbody_level's, 0 to
+ * 2) written into the body field of each instance of the viewer's own
+ * body (an alias entity with RF_VIEWERMODEL: the body, and the weapon it
+ * carries). At 0 this is rm_rt_instances, whose instances all have body
+ * 0. A brush entity with the flag is never the body. The list it is
+ * given holds the body only where the scene asks for it
+ * (rm_rtscene.c's RM_RT_BodyTake takes it off the list first).
  */
 int rm_rt_instances_body(const rm_rt_ent_t *ents, long n, int world, int gunshadow, float hand, unsigned body,
 		rm_rt_inst_t *out, int cap, rm_rt_excl_t *excl);
@@ -394,6 +393,13 @@ void rmb_rt_model_free(int mid);
  */
 int rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nlerps, int shadows,
 		rm_rt_frame_stats_t *s);
+
+/*
+ * TASK448: the index, in the instance structure of the last rmb_rt_frame,
+ * of the viewer's own body whose entity is ent (an instance with a body
+ * level); ~0 when that frame has none of it.
+ */
+unsigned rmb_rt_body_instance(int ent);
 
 /*
  * The GPU times (ms) of the timed frames that completed since the last

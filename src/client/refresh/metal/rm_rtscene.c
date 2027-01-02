@@ -43,6 +43,7 @@
 #include "header/rm_rtmodel.h"
 #include "header/rm_rttemporal.h"
 #include "header/rm_rtbody.h"
+#include "header/rm_rtwater.h"      /* TASK448: rmb_rtw_set_body, the mirror's record of the body */
 
 #define RT_MAX_AMODELS 512   /* rm_model.c's MAX_MOD_KNOWN */
 #define RT_TIMES 8192        /* the frames whose GPU times the summary spreads */
@@ -584,6 +585,111 @@ RM_RT_BodyTake(refdef_t *fd)
 	}
 }
 
+/*
+ * TASK448: hands the water's world-space trace the player's own body of
+ * this frame's scene: where its instances are, the texture coordinates of
+ * their triangles (made again when a model changes: a weapon taken in the
+ * hand), their skins as the raster would choose them, and the stock light
+ * at the body's feet. An instance drawn from an MD5 has another triangle
+ * list than its MD2's coordinates are for, and a model whose coordinates
+ * rm_rtbody_st refuses has none: the mirror then shows no such part.
+ */
+static void
+RM_RT_BodyWater(const refdef_t *fd, const rm_rt_inst_t *inst, int n)
+{
+	static float st[MTL_RTBODY_MAX * RM_RT_MD2_MAX_TRIS * RM_RTBODY_ST_FLOATS];
+	static const model_t *made[MTL_RTBODY_MAX];
+	static unsigned ntris[MTL_RTBODY_MAX], first[MTL_RTBODY_MAX];
+	const model_t *now[MTL_RTBODY_MAX] = { NULL, NULL };
+	rm_rtw_body_t b;
+	int tids[MTL_RTBODY_MAX] = { 0, 0 };
+	int i, k = 0, again;
+	vec3_t light = { 1.0f, 1.0f, 1.0f };
+
+	memset(&b, 0, sizeof(b));
+	b.inst[0] = b.inst[1] = 0xffffffffu;
+
+	for (i = 0; (i < n) && (k < MTL_RTBODY_MAX); i++)
+	{
+		const entity_t *e;
+		const image_t *skin, *md5skin;
+
+		if (!inst[i].body)
+		{
+			continue;
+		}
+
+		e = &fd->entities[inst[i].ent];
+
+		if (k == 0)
+		{
+			R_LightPointAt(e->origin, light);
+		}
+
+		if (e->skin)
+		{
+			skin = e->skin;
+		}
+		else
+		{
+			const int si = rm_alias_skin(e->skinnum, (const void *const *)e->model->skins);
+
+			skin = ((si >= 0) && (si < MAX_MD2SKINS)) ? e->model->skins[si] : NULL;
+		}
+
+		/* the MD2's own triangles only: an MD5 in its place has another list */
+		if (skin && (skin->texnum > 0) && !skin->scrap && !RM_MD5_Pick(e, e->model, &md5skin))
+		{
+			now[k] = e->model;
+			tids[k] = skin->texnum;
+			b.inst[k] = rmb_rt_body_instance(inst[i].ent);
+		}
+
+		k++;
+	}
+
+	if (!k)
+	{
+		rmb_rtw_set_body(NULL, NULL);
+		return;
+	}
+
+	again = 0;
+
+	for (i = 0; i < MTL_RTBODY_MAX; i++)
+	{
+		again |= (now[i] != made[i]);
+	}
+
+	if (again)
+	{
+		unsigned at = 0;
+
+		for (i = 0; i < MTL_RTBODY_MAX; i++)
+		{
+			const dmdl_t *h = now[i] ? (const dmdl_t *)now[i]->extradata : NULL;
+
+			made[i] = now[i];
+			first[i] = at;
+			ntris[i] = h ? (unsigned)rm_rtbody_st((const unsigned char *)h, now[i]->extradatasize, h->skinwidth, h->skinheight,
+					h->num_st, h->ofs_st, h->num_tris, h->ofs_tris, st + at, RM_RT_MD2_MAX_TRIS) : 0;
+			at += ntris[i] * RM_RTBODY_ST_FLOATS;
+		}
+
+		rmb_rtw_set_body_st(at ? st : NULL, at);
+	}
+
+	for (i = 0; i < MTL_RTBODY_MAX; i++)
+	{
+		b.ntris[i] = ntris[i];
+		b.first[i] = first[i];
+	}
+
+	VectorCopy(light, b.light);
+	b.light[3] = 1.0f;
+	rmb_rtw_set_body(&b, tids);
+}
+
 /* TASK448: the level at which this frame's scene has the player's own body: r_rt_body's, under the Ray traced look alone */
 static unsigned
 RM_RT_Body(void)
@@ -659,8 +765,7 @@ RM_RT_Frame(const refdef_t *fd)
 			r->kind = RM_RT_ENT_ALIAS;
 
 			/* the model's buffers only for an entity rm_rt_instances can keep */
-			if (!(e->flags & (RF_BEAM | RM_RF_SHELLS)) && (!(e->flags & RF_WEAPONMODEL) || gun) &&
-				(!(e->flags & RF_VIEWERMODEL) || body))
+			if (!(e->flags & (RF_BEAM | RM_RF_SHELLS)) && (!(e->flags & RF_WEAPONMODEL) || gun))
 			{
 				r->model = RM_RT_AliasModel(m);
 			}
@@ -721,6 +826,7 @@ RM_RT_Frame(const refdef_t *fd)
 	}
 
 	rt_scene_ready = 1;
+	RM_RT_BodyWater(fd, inst, body ? n : 0);   /* TASK448: the water's mirror takes the body from here */
 
 	k = rmb_rt_times(ta, ti, RMB_FRAMES_IN_FLIGHT);
 

@@ -66,6 +66,7 @@ using namespace metal::raytracing;
 #include "common/mtl_rtao_math.h"
 #include "common/mtl_rts_math.h"
 #include "common/mtl_rtw_math.h"
+#include "common/mtl_rtbody_math.h"   /* TASK448: the ray that looks for the player's own body */
 
 /* rm_rtwater.h's rm_rtw_view_t */
 struct rm_rtw_view
@@ -98,6 +99,32 @@ struct rm_rtw_texs
 {
 	array<texture2d<float>, MTL_RTW_TEX_COUNT> t [[id(0)]];
 };
+
+/*
+ * TASK448: rm_rtwater.h's rm_rtw_body_t, the player's own body and the
+ * weapon it carries in the frame's instance structure; the compute
+ * world-space trace alone takes it (RM_RTW_BODY_P in rm_rtw_ws_px, _A at
+ * its call), the render stage's copy of that function does not.
+ */
+struct rm_rtw_body
+{
+	uint inst[2];
+	uint ntris[2];
+	uint first[2];
+	uint pad[2];
+	float4 light;
+};
+
+static_assert(sizeof(rm_rtw_body) == 48, "rm_rtw_body_t's 48 bytes");
+
+#ifndef RM_RTW_RS_TU
+#define RM_RTW_BODY 1
+#define RM_RTW_BODY_P constant rm_rtw_body &bd, device const float *bst,
+#define RM_RTW_BODY_A bd, bst,
+#else
+#define RM_RTW_BODY_P
+#define RM_RTW_BODY_A
+#endif
 
 /* rm_rtshadow.h's rm_rts_light_t: the origin and intensity, the colour */
 struct rm_rtw_light
@@ -639,6 +666,42 @@ rm_rtw_shade_face(constant rm_rtw_view &v, constant rm_rtw_texs &texs, texture2d
 	return float3(c.r, c.g, c.b);
 }
 
+#ifdef RM_RTW_BODY
+/*
+ * TASK448: the colour of the player's own body where a mirror's ray met
+ * it, as the stock draw colours a face (mtl_rtw_face_color): its skin's
+ * texel at the hit (the triangle's three corners from the table bst,
+ * RM_RTBODY_ST_FLOATS a triangle, by the hit's weights), in the light at
+ * its feet (bd.light). The skins stand in the world's last two places of
+ * the texture table (rmb_rtw_fill_textures). false where the hit is not
+ * the body's or the weapon's, or past the table: nothing is drawn then.
+ */
+static bool
+rm_rtw_body_color(constant rm_rtw_body &bd, device const float *bst, constant rm_rtw_texs &texs, constant rm_rtw_view &v,
+		uint id, uint prim, float2 bc, thread float3 &out)
+{
+	const uint k = (id == bd.inst[0]) ? 0u : ((id == bd.inst[1]) ? 1u : 2u);
+
+	if ((k > 1u) || (prim >= bd.ntris[k]))
+	{
+		return false;
+	}
+
+	{
+		const uint at = bd.first[k] + 6u * prim;
+		const float2 st = float2(mtl_rtw_bary(bst[at], bst[at + 2u], bst[at + 4u], bc.x, bc.y),
+				mtl_rtw_bary(bst[at + 1u], bst[at + 3u], bst[at + 5u], bc.x, bc.y));
+		const float4 a = texs.t[MTL_RTW_TEX_WORLD - 1u - k].sample(rm_rtw_smp, st, level(0.0f));
+		const mtl_rgba_t c = mtl_rtw_face_color(rm_rtw_rgba(a), rm_rtw_rgba(bd.light), 0u, v.env, v.scale,
+				rm_rtw_rgba(v.warp), rm_rtw_rgba(v.trans), v.fullbright != 0);
+
+		out = float3(c.r, c.g, c.b);
+	}
+
+	return true;
+}
+#endif
+
 /* TASK158: the sky box's texel in world direction d (the box turned back by the sky's rotation) */
 static float3
 rm_rtw_shade_sky(constant rm_rtw_view &v, constant rm_rtw_texs &texs, float3 d)
@@ -995,7 +1058,7 @@ rm_rtw_trace_lo(constant rm_rtw_lo &lo [[buffer(17)]],
  * over (mtl_rtw_ws_next), a hidden brush model shaded.
  */
 RM_RTW_SHARED rm_rtw_px
-rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
+rm_rtw_ws_px(RM_RTW_LO_P RM_RTW_BODY_P uint2 px, bool inside, uint w, uint h,
 		depth2d<float, access::read> depth, texture2d<float, access::read> normal, texture2d<uint, access::read> mat,
 		texture2d<float, access::read> lit, texture2d_array<float> lm, constant rm_rtw_view &v, constant float *turb,
 		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, constant uint &ntris,
@@ -1243,6 +1306,31 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 			{
 				rc = rm_rtw_shade_sky(v, texs, r3);
 			}
+
+#ifdef RM_RTW_BODY
+			/*
+			 * TASK448: the player's own body, which no ray above meets: one more
+			 * ray for it alone (MTL_RTBODY_MASK_MIRROR; while r_rt_body is 0 no
+			 * instance carries the bit and the ray meets nothing, so the colour
+			 * above stands as it is). Nearer than where the ray above ended, the
+			 * body takes that place in the reflection.
+			 */
+			{
+				intersector<triangle_data, instancing> bi;
+				intersection_result<triangle_data, instancing> bh;
+				float3 bc;
+
+				bi.assume_geometry_type(geometry_type::triangle);
+				bh = bi.intersect(ray(o, r3, 0.0f, MTL_RTW_FAR), ias, MTL_RTBODY_MASK_MIRROR);
+
+				if ((bh.type != intersection_type::none) && ((hit.type == intersection_type::none) || (bh.distance < hit.distance)) &&
+					rm_rtw_body_color(bd, bst, texs, v, bh.instance_id, bh.primitive_id, bh.triangle_barycentric_coord, bc))
+				{
+					rc = bc;
+					from = MTL_RTW_LIT | MTL_RTW_WS;
+				}
+			}
+#endif
 		}
 	}
 
@@ -1279,13 +1367,15 @@ rm_rtw_trace_ws_lo(constant rm_rtw_lo &lo [[buffer(17)]],
 		device const uint *shade [[buffer(14)]],
 		constant uint &nshade [[buffer(15)]],
 		device const uint *list [[buffer(16)]],
+		constant rm_rtw_body &bd [[buffer(18)]],
+		device const float *bst [[buffer(19)]],
 		uint tid [[thread_position_in_grid]])
 {
 	const uint w = RM_RTW_PIC(refl, depth).get_width(), h = RM_RTW_PIC(refl, depth).get_height();
 	const bool live = tid < atomic_load_explicit(&counts[RM_RTW_C_LISTED], memory_order_relaxed);
 	const uint2 px = live ? uint2(list[tid] & 0xffffu, list[tid] >> 16) : uint2(0xffffu);
 	const bool inside = live && (px.x < RM_RTW_OUT(w, refl.get_width())) && (px.y < RM_RTW_OUT(h, refl.get_height()));
-	const rm_rtw_px s = rm_rtw_ws_px(RM_RTW_LO_A px, inside, w, h, depth, normal, mat, lit, lm, v, turb, ias, inst,
+	const rm_rtw_px s = rm_rtw_ws_px(RM_RTW_LO_A RM_RTW_BODY_A px, inside, w, h, depth, normal, mat, lit, lm, v, turb, ias, inst,
 			tmat, ntris, verts, idx, g, texs, lights, shade, nshade);
 
 	if (inside)

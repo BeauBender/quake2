@@ -2071,6 +2071,19 @@ is.
   renderer nothing sets it: it keeps its last value, and the menu ignores
   it because the renderer is checked first. Not saved with the configuration.
 
+* **r_rt_body**: In *Ray traced* (`r_presentation 3`) of the Metal
+  renderer, the player's own body, which the first person never draws,
+  is part of the world that mirrors and lamps see. With `1` mirrors show
+  it: the water of `r_rt_water` shows the soldier with the skin and the
+  weapon that other players see, where the player stands and as they
+  turn, and polished metal (`r_detail 1`) shows its shape, dark, as it
+  shows every model. With `2` the lamps, the sun and the light of other
+  shots throw its shadow as well. The eye never sees the body itself,
+  the weapon in the hand takes no shadow from it, and the flash of the
+  player's own shot does not throw it. `0` (the default) is the picture
+  without it. It counts in no other look. It applies from the next
+  frame and is not saved.
+
 * **r_rt_denoiser**: The denoiser of the Metal renderer's ray-traced
   effects (TASK113), saved with the configuration, `1` by default. Read
   as `off` below `1`, `bilateral` from `1` and `MetalFX` from `2`; a
