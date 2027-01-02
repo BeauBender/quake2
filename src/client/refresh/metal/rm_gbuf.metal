@@ -300,26 +300,29 @@ rm_skin_texel(rm_varying_gb in, constant rm_skin_u &sk, texture2d<float> tex, te
 	const float texel = 1.0f / max(max(length(px), length(py)), 1.0e-4f);   /* a texel's width in pixels */
 	const float3 dx = dfdx(in.mpos), dy = dfdy(in.mpos);
 	const float nl = length(in.mnrm);
+	const float3 n = in.mnrm / max(nl, 1.0e-6f), v = normalize(sk.eye.xyz - in.mpos);
+	/* TASK460: a row says that what is taken from pixel to pixel, the relief and the steeper borders, is left out where a place is seen from the side, and a grain where it is drawn out to streaks */
+	const float facing = 1.0f - sk.k.z * (1.0f - mtl_skin_facing(dot(n, v)));
+	const float even = 1.0f - sk.k.z * (1.0f - mtl_skin_even(dot(px, px) + dot(py, py), px.x * py.y - px.y * py.x));
 	float what;
-	const float4 s = rm_skin_colour(rm_skin_smooth(tex, smp, in.uv).rgb, lo, hi, smp, in.uv, sk.k.x, 1.0f, what);
-	/* TASK460: a hand is skin, whatever its colour says: most of the grain and half of the relief gone, and no highlight */
+	const float4 s = rm_skin_colour(rm_skin_smooth(tex, smp, in.uv).rgb, lo, hi, smp, in.uv, sk.k.x * facing, 1.0f, what);
+	/* a hand is skin, whatever its colour says: most of the grain and half of the relief gone, and no highlight */
 	const float soft = mtl_skin_soft(what);
 	const float metal = mtl_skin_metal(s.r, s.g, s.b) * mtl_skin_bare(what);
-	const float grain = mtl_skin_grain(p.x, p.y, metal, texel) * (1.0f - MTL_SKIN_SOFT_GRAIN * soft);
-	const float h = (s.a * (MTL_SKIN_RELIEF - MTL_SKIN_RELIEF * MTL_SKIN_SOFT_RELIEF * soft) + grain) * sk.k.x;   /* in texels */
+	const float grain = mtl_skin_grain(p.x, p.y, metal, texel) * (1.0f - MTL_SKIN_SOFT_GRAIN * soft) * sk.k.y * even;
+	const float h = (s.a * (MTL_SKIN_RELIEF - MTL_SKIN_RELIEF * MTL_SKIN_SOFT_RELIEF * soft) * facing + grain) * sk.k.x;   /* in texels */
 	float3 c = s.rgb * (1.0f + MTL_SKIN_GRAIN_COLOUR * grain * sk.k.x);
 
 	if (nl > 0.0f)
 	{
-		const float3 n = in.mnrm / nl, r1 = cross(dy, n), r2 = cross(n, dx);
+		const float3 r1 = cross(dy, n), r2 = cross(n, dx);
 		const float det = dot(dx, r1);
 		/* a texel's width on the model, by the areas a pixel covers on both */
 		const float unit = sqrt(abs(det) / max(abs(px.x * py.y - px.y * py.x), 1.0e-8f));
 		const float3 nb = normalize(abs(det) * n - sign(det) * unit * (dfdx(h) * r1 + dfdy(h) * r2));
-		const float3 v = normalize(sk.eye.xyz - in.mpos);
 
 		c *= mtl_skin_ratio(dot(n, sk.light.xyz), dot(nb, sk.light.xyz)) *
-			(1.0f + mtl_skin_shine(dot(nb, normalize(sk.light.xyz + v)), metal, sk.k.x));
+			(1.0f + mtl_skin_shine(dot(nb, normalize(sk.light.xyz + v)), metal, sk.k.x) * sk.k.w);
 	}
 
 	return saturate(c);

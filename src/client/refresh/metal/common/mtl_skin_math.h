@@ -31,6 +31,10 @@
 #define MTL_SKIN_GRAIN_COLOUR 0.9f   /* how much a grain's height changes the colour */
 #define MTL_SKIN_SOFT_GRAIN 0.8f     /* the share of the grain that skin and cloth lose (TASK460) */
 #define MTL_SKIN_SOFT_RELIEF 0.5f    /* and of the relief's height */
+#define MTL_SKIN_EVEN_LO 2.25f       /* a texel not much longer than wide on the screen (up to 1.64 times: 1.64 + 1 / 1.64) keeps all of its grain */
+#define MTL_SKIN_EVEN_HI 4.25f       /* and one four times as long (4 + 1/4) none: drawn out so a grain is streaks */
+#define MTL_SKIN_FACING_LO 0.2f      /* a place seen this much from the side (its normal on the line to the eye) has no relief and no steeper border: what is taken from pixel to pixel is stairs there */
+#define MTL_SKIN_FACING_HI 0.5f      /* and from here on all of it */
 
 /* x between 0 and 1; not a number is 0 */
 static inline float
@@ -106,6 +110,22 @@ mtl_skin_bare(float what)
 	return mtl_skin_sat((what - 0.5f) * 2.5f);
 }
 
+/* TASK460: the share of the relief and of the steeper borders kept at a place by how it faces the eye, ndv its normal on the line to the eye, from either side */
+static inline float
+mtl_skin_facing(float ndv)
+{
+	return mtl_skin_smooth(MTL_SKIN_FACING_LO, MTL_SKIN_FACING_HI, (ndv < 0.0f) ? -ndv : ndv);
+}
+
+/* TASK460: the share of the grain kept where a texel is drawn out on the screen: a the sum of the squares of its two sides, det the area between them, either way round; long / short + short / long is a / det, 2 for a square */
+static inline float
+mtl_skin_even(float a, float det)
+{
+	const float d = (det < 0.0f) ? -det : det;
+
+	return 1.0f - mtl_skin_smooth(MTL_SKIN_EVEN_LO, MTL_SKIN_EVEN_HI, a / ((d > 1.0e-12f) ? d : 1.0e-12f));
+}
+
 /* smooth noise from -0.5 to 0.5 at a place that is not negative, one grain to a unit, from a number for each corner of its grid */
 static inline float
 mtl_skin_noise(float x, float y)
@@ -169,7 +189,7 @@ struct rm_skin_u
 {
 	float4 light;       /* to the light, in the model's space, unit length */
 	float4 eye;         /* to the eye from the model's origin, in the model's space */
-	float4 k;           /* x: r_skin_detail, at most MTL_SKIN_MAX */
+	float4 k;           /* x: r_skin_detail, at most MTL_SKIN_MAX; y: the row's share of the grain; z: 1 when the grain fades where a texel is drawn out, and the relief and the steeper borders where a place is seen from the side; w: the row's share of the highlight */
 };
 
 static_assert(sizeof(rm_skin_u) == 48, "rmb_alias_draw_t's skin, 48 bytes");

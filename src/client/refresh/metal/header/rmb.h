@@ -2567,7 +2567,7 @@ typedef struct
 	                           else and with 0 the stock draw */
 	/* TASK437: a skin with detail (rm_skin.c), 0 for none: the textures of its darkest and lightest colours, and rm_skin_u */
 	int skin_lo, skin_hi;
-	float skin[12];         /* to the light and to the eye from the model's origin, in its own space; the strength, three unused */
+	float skin[12];         /* to the light and to the eye from the model's origin, in its own space; the strength, and the row's grain, even and shine (TASK460) */
 	int burst;              /* r_burst: the far faces of a burst's box, drawn with rm_burst.metal and the values of rmb_burst_set; 1 the fire, 2 its depth */
 } rmb_alias_draw_t;
 

@@ -143,6 +143,7 @@ RM_Skin_Draw(const image_t *skin, const entity_t *e, const float (*axes)[3], rmb
 {
 	static const vec3_t light = { 0.36f, 0.48f, 0.8f };   /* to the light of every slope: up in the world, leaning by 37 degrees */
 	const float k = (skin && r_skin_detail) ? r_skin_detail->value : 0.0f;
+	const rm_skin_row_t *row;
 	vec3_t eye;
 	int i;
 
@@ -158,6 +159,10 @@ RM_Skin_Draw(const image_t *skin, const entity_t *e, const float (*axes)[3], rmb
 	d->skin_hi = skin->skin_detail[1]->texnum;
 	memset(d->skin, 0, sizeof(d->skin));
 	d->skin[8] = (k < MTL_SKIN_MAX) ? k : MTL_SKIN_MAX;
+	row = rm_skin_row(skin->name, 0, 0, NULL, NULL);   /* TASK460: the row's own numbers; an image has the two pictures only from a row */
+	d->skin[9] = row ? row->grain : 1.0f;
+	d->skin[10] = row ? row->even : 0.0f;
+	d->skin[11] = row ? row->shine : 1.0f;
 
 	/* into the model's space, as rm_alias_lerp_setup turns a move: forward, left, up */
 	for (i = 0; e && (i < 3); i++)

@@ -21,6 +21,8 @@
 #define HAND(x0, y0, x1, y1) { x0, y0, x1, y1, RM_SKIN_SOFT | RM_SKIN_WARM }
 #define END { 0, 0, 0, 0, -1 }
 #define V "models/weapons/v_"
+#define ROW460 0.35f, 1.0f, 0.25f   /* TASK460: these skins have a texel for up to twice as many pixels as the railgun's, parts drawn out long, and flat faces of bare metal as large as a hand */
+#define ROWCHAIN 0.2f, 1.0f, 0.25f  /* the chaingun's has the fewest texels for its size */
 
 /* TASK460: where the hands and arms are, in each skin's own texels (docs/runbook/TASK460.md): the skins of 1997 hold them twice */
 static const rm_skin_box_t blast_97[] = { HAND(4, 57, 147, 130), HAND(151, 57, 295, 130), END };
@@ -41,37 +43,37 @@ static const rm_skin_box_t handgr_97[] = { HAND(0, 0, 307, 194), END };
 static const rm_skin_box_t handgr_rr[] = { HAND(0, 0, 255, 511), END };
 
 const rm_skin_row_t rm_skin_rows[] = {
-	{ V "rail/skin.pcx", 308, 181, 0x65effd2a3d63b19full, NULL, NULL },
-	{ V "rail/md5/skin.png", 256, 256, 0xf179d9790cace20full, NULL, NULL },
-	{ V "rail/md5/skin_glow.png", 256, 256, 0xceffd5341e8cb6a9ull, V "rail/md5/skin.png", NULL },
-	{ V "blast/skin.pcx", 296, 164, 0xa2cdf8e92d99b32full, NULL, blast_97 },
-	{ V "blast/md5/skin.png", 256, 256, 0x93acdd57b07a57b6ull, NULL, blast_rr },
-	{ V "blast/md5/skin_glow.png", 256, 256, 0xab32bb12dc759435ull, V "blast/md5/skin.png", NULL },
-	{ V "shotg/skin.pcx", 264, 180, 0xa928d59a9aef1be2ull, NULL, shotg_97 },
-	{ V "shotg/md5/skin.png", 256, 256, 0x2377fb4985fe45ecull, NULL, shotg_rr },
-	{ V "shotg/md5/skin_glow.png", 256, 256, 0x997f24f698a98021ull, V "shotg/md5/skin.png", NULL },
-	{ V "shotg2/skin.pcx", 296, 194, 0x9434e526ea62392aull, NULL, shotg2_97 },
-	{ V "shotg2/md5/skin.png", 256, 512, 0x1863e3c911c4766cull, NULL, shotg2_rr },
-	{ V "machn/skin.pcx", 300, 194, 0xf8746bc3785c733eull, NULL, machn_97 },
-	{ V "machn/md5/skin.png", 256, 256, 0x6d40247c0acc3985ull, NULL, machn_rr },
-	{ V "chain/skin.pcx", 264, 164, 0xc54f9ecac56cddd3ull, NULL, NULL },
-	{ V "chain/md5/skin.png", 256, 256, 0x1cd1021f67769198ull, NULL, NULL },
-	{ V "launch/skin.pcx", 248, 194, 0x4b10715b9f3799d4ull, NULL, launch_97 },
-	{ V "launch/md5/skin.png", 256, 256, 0xf1f17ec27d38f0eeull, NULL, launch_rr },
-	{ V "launch/md5/skin_glow.png", 256, 256, 0xff36037b7b36d6f1ull, V "launch/md5/skin.png", NULL },
-	{ V "rocket/skin.pcx", 252, 194, 0x1edfd5db030ab91eull, NULL, NULL },
-	{ V "rocket/md5/skin.png", 256, 256, 0x67bd147bb78d7e33ull, NULL, NULL },
-	{ V "rocket/md5/skin_glow.png", 256, 256, 0xff05b3d5670b9645ull, V "rocket/md5/skin.png", NULL },
-	{ V "hyperb/skin.pcx", 296, 194, 0x9f2d649fa172f0caull, NULL, hyperb_97 },
-	{ V "hyperb/md5/skin.png", 256, 256, 0x7344ec74c73fe64bull, NULL, hyperb_rr },
-	{ V "hyperb/md5/skin_glow.png", 256, 256, 0x3a8fbad2ba8384c3ull, V "hyperb/md5/skin.png", NULL },
-	{ V "bfg/skin.pcx", 216, 195, 0x8318577a7b21a173ull, NULL, bfg_97 },
-	{ V "bfg/md5/skin.png", 256, 256, 0x1391e35911b19f76ull, NULL, bfg_rr },
-	{ V "bfg/md5/skin_glow.png", 256, 256, 0x85913116d79d12a6ull, V "bfg/md5/skin.png", NULL },
-	{ V "handgr/skin.pcx", 308, 195, 0x0c8d2d1941bce4a5ull, NULL, handgr_97 },
-	{ V "handgr/md5/skin.png", 256, 512, 0x0f43e68fd09591e5ull, NULL, handgr_rr },
-	{ V "handgr/md5/skin_glow.png", 256, 512, 0x7c8a0d799b560ec5ull, V "handgr/md5/skin.png", NULL },
-	{ NULL, 0, 0, 0ull, NULL, NULL }
+	{ V "rail/skin.pcx", 308, 181, 0x65effd2a3d63b19full, NULL, NULL, 1.0f, 0.0f, 1.0f },
+	{ V "rail/md5/skin.png", 256, 256, 0xf179d9790cace20full, NULL, NULL, 1.0f, 0.0f, 1.0f },
+	{ V "rail/md5/skin_glow.png", 256, 256, 0xceffd5341e8cb6a9ull, V "rail/md5/skin.png", NULL, 1.0f, 0.0f, 1.0f },
+	{ V "blast/skin.pcx", 296, 164, 0xa2cdf8e92d99b32full, NULL, blast_97, ROW460 },
+	{ V "blast/md5/skin.png", 256, 256, 0x93acdd57b07a57b6ull, NULL, blast_rr, ROW460 },
+	{ V "blast/md5/skin_glow.png", 256, 256, 0xab32bb12dc759435ull, V "blast/md5/skin.png", NULL, ROW460 },
+	{ V "shotg/skin.pcx", 264, 180, 0xa928d59a9aef1be2ull, NULL, shotg_97, ROW460 },
+	{ V "shotg/md5/skin.png", 256, 256, 0x2377fb4985fe45ecull, NULL, shotg_rr, ROW460 },
+	{ V "shotg/md5/skin_glow.png", 256, 256, 0x997f24f698a98021ull, V "shotg/md5/skin.png", NULL, ROW460 },
+	{ V "shotg2/skin.pcx", 296, 194, 0x9434e526ea62392aull, NULL, shotg2_97, ROW460 },
+	{ V "shotg2/md5/skin.png", 256, 512, 0x1863e3c911c4766cull, NULL, shotg2_rr, ROW460 },
+	{ V "machn/skin.pcx", 300, 194, 0xf8746bc3785c733eull, NULL, machn_97, ROW460 },
+	{ V "machn/md5/skin.png", 256, 256, 0x6d40247c0acc3985ull, NULL, machn_rr, ROW460 },
+	{ V "chain/skin.pcx", 264, 164, 0xc54f9ecac56cddd3ull, NULL, NULL, ROWCHAIN },
+	{ V "chain/md5/skin.png", 256, 256, 0x1cd1021f67769198ull, NULL, NULL, ROWCHAIN },
+	{ V "launch/skin.pcx", 248, 194, 0x4b10715b9f3799d4ull, NULL, launch_97, ROW460 },
+	{ V "launch/md5/skin.png", 256, 256, 0xf1f17ec27d38f0eeull, NULL, launch_rr, ROW460 },
+	{ V "launch/md5/skin_glow.png", 256, 256, 0xff36037b7b36d6f1ull, V "launch/md5/skin.png", NULL, ROW460 },
+	{ V "rocket/skin.pcx", 252, 194, 0x1edfd5db030ab91eull, NULL, NULL, ROW460 },
+	{ V "rocket/md5/skin.png", 256, 256, 0x67bd147bb78d7e33ull, NULL, NULL, ROW460 },
+	{ V "rocket/md5/skin_glow.png", 256, 256, 0xff05b3d5670b9645ull, V "rocket/md5/skin.png", NULL, ROW460 },
+	{ V "hyperb/skin.pcx", 296, 194, 0x9f2d649fa172f0caull, NULL, hyperb_97, ROW460 },
+	{ V "hyperb/md5/skin.png", 256, 256, 0x7344ec74c73fe64bull, NULL, hyperb_rr, ROW460 },
+	{ V "hyperb/md5/skin_glow.png", 256, 256, 0x3a8fbad2ba8384c3ull, V "hyperb/md5/skin.png", NULL, ROW460 },
+	{ V "bfg/skin.pcx", 216, 195, 0x8318577a7b21a173ull, NULL, bfg_97, ROW460 },
+	{ V "bfg/md5/skin.png", 256, 256, 0x1391e35911b19f76ull, NULL, bfg_rr, ROW460 },
+	{ V "bfg/md5/skin_glow.png", 256, 256, 0x85913116d79d12a6ull, V "bfg/md5/skin.png", NULL, ROW460 },
+	{ V "handgr/skin.pcx", 308, 195, 0x0c8d2d1941bce4a5ull, NULL, handgr_97, ROW460 },
+	{ V "handgr/md5/skin.png", 256, 512, 0x0f43e68fd09591e5ull, NULL, handgr_rr, ROW460 },
+	{ V "handgr/md5/skin_glow.png", 256, 512, 0x7c8a0d799b560ec5ull, V "handgr/md5/skin.png", NULL, ROW460 },
+	{ NULL, 0, 0, 0ull, NULL, NULL, 0.0f, 0.0f, 0.0f }
 };
 
 const rm_skin_row_t *

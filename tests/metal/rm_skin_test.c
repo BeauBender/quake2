@@ -85,6 +85,13 @@ test_material(void)
 	CHECK(mtl_skin_bare(1.0f) == 1.0f && mtl_skin_bare(0.95f) == 1.0f && mtl_skin_bare(0.75f) == 0.625f && mtl_skin_bare(0.0f) == 0.0f);
 	CHECK(mtl_skin_soft(RM_SKIN_DULL / 255.0f) == 0.0f && mtl_skin_bare(RM_SKIN_DULL / 255.0f) < 0.01f);
 	CHECK(mtl_skin_soft(RM_SKIN_SOFT / 255.0f) == 1.0f && mtl_skin_bare(RM_SKIN_BARE / 255.0f) == 1.0f);
+	/* a texel that is square on the screen, or half again as long as wide, keeps its grain and relief; four times as long, or flat, it has none; which way round it lies is the same */
+	CHECK(mtl_skin_even(2.0f, 1.0f) == 1.0f && mtl_skin_even(3.25f, 1.5f) == 1.0f && mtl_skin_even(2.0f, -1.0f) == 1.0f);
+	CHECK(mtl_skin_even(17.0f, 4.0f) == 0.0f && mtl_skin_even(17.0f, -4.0f) == 0.0f && mtl_skin_even(1.0f, 0.0f) == 0.0f);
+	CHECK(mtl_skin_even(10.0f, 3.0f) > 0.2f && mtl_skin_even(10.0f, 3.0f) < 0.8f);
+	/* a place seen from the front has its relief, from either side of it; seen from the side it has none */
+	CHECK(mtl_skin_facing(1.0f) == 1.0f && mtl_skin_facing(-1.0f) == 1.0f && mtl_skin_facing(MTL_SKIN_FACING_HI) == 1.0f);
+	CHECK(mtl_skin_facing(0.0f) == 0.0f && mtl_skin_facing(MTL_SKIN_FACING_LO) == 0.0f && mtl_skin_facing(-0.1f) == 0.0f && fabsf(mtl_skin_facing(0.35f) - 0.5f) < 1.0e-5f);
 }
 
 /* the grain changes no mean colour, is small, is another on bare metal, and a grain smaller than a few pixels is left out */
@@ -222,6 +229,7 @@ test_picture(void)
 		const rm_skin_row_t *of = r->of ? NAMED(r->of) : NULL;
 
 		CHECK(r->w > 0 && r->h > 0 && r->sum != 0 && NAMED(r->name) == r);
+		CHECK(r->grain > 0.0f && r->grain <= 1.0f && (r->even == 0.0f || r->even == 1.0f) && r->shine > 0.0f && r->shine <= 1.0f);
 		CHECK(!r->of || (of && of < r && !of->of && of->w == r->w && of->h == r->h && !r->boxes));
 
 		for (b = r->boxes; b && (b->what >= 0); b++)
@@ -233,6 +241,9 @@ test_picture(void)
 
 	/* the railgun's three (TASK437), its skins with no box, and the ten other weapons' (TASK460): a skin of 1997 and the re-release's each, and seven glow pictures */
 	CHECK(rows == 30 && !rm_skin_rows[0].boxes && !rm_skin_rows[1].boxes);
+	/* the railgun is drawn as it was: all of the grain and of the highlight, drawn out or not */
+	CHECK(rm_skin_rows[0].grain == 1.0f && rm_skin_rows[1].grain == 1.0f && rm_skin_rows[0].even == 0.0f && rm_skin_rows[1].even == 0.0f);
+	CHECK(rm_skin_rows[0].shine == 1.0f && rm_skin_rows[1].shine == 1.0f);
 	CHECK(NAMED("models/weapons/v_blast/skin.pcx") && NAMED("models/weapons/v_blast/skin.pcx")->boxes && NAMED("models/weapons/v_handgr/md5/skin_glow.png"));
 	CHECK(NAMED("models/weapons/v_chain/md5/skin.png") && !NAMED("models/weapons/v_chain/md5/skin.png")->boxes && !NAMED("models/weapons/v_chain/md5/skin_glow.png"));
 }
