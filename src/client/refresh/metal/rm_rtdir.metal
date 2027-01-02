@@ -833,6 +833,7 @@ rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constan
 	const float u = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 2u)], v.frame, 2u);
 	const float w = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 3u)], v.frame, 3u);
 	const float r = a * a * sqrt(w), turn = 6.2831853f * u;
+	const float part = (v.bounce.z > 0.0f) ? v.bounce.z : 1.0f;   /* TASK433: of a stored light, with the head room */
 	const float3 t0 = normalize(cross((abs(bent.z) < 0.9f) ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f), bent));
 	const float3 facet = normalize(bent + r * (cos(turn) * t0 + sin(turn) * cross(bent, t0)));
 	float3 dir = reflect(normalize(p - v.eye.xyz), facet);
@@ -879,7 +880,7 @@ rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constan
 			if ((slice != MTL_RTSKY_NOLM) && (slice < atlas.get_array_size()) &&
 				rm_rtdir_tri_lm(verts, idx, g, tri, hit.triangle_barycentric_coord, st))
 			{
-				c += atlas.sample(rm_rtdir_lmsmp, st, slice, level(0.0f)).rgb *
+				c += part * atlas.sample(rm_rtdir_lmsmp, st, slice, level(0.0f)).rgb *
 					float3(mtl_rtsky_brec_albedo(rec, 0u), mtl_rtsky_brec_albedo(rec, 1u), mtl_rtsky_brec_albedo(rec, 2u));
 			}
 		}
@@ -984,8 +985,8 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 				const float3 seen = rm_rtdir_mirror(v, px, p, n, styles, ias, inst, tmat, ntris, self, tile, atlas, verts, idx, g, brec,
 						t.bent, t.polish) * (t.gain * (1.0f + 2.0f * slant * slant * slant));
 
-				/* rusty steel is no looking glass: the room in it stays a modest part */
-				gloss += seen * min(1.0f, 0.4f * shine / max(max(seen.r, max(seen.g, seen.b)), 0.0001f));
+				/* rusty steel is no looking glass: the room in it stays a modest part, which the head room makes smaller too (TASK433) */
+				gloss += seen * min(1.0f, 0.4f * shine * ((v.bounce.z > 0.0f) ? v.bounce.z : 1.0f) / max(max(seen.r, max(seen.g, seen.b)), 0.0001f));
 			}
 
 			/* made to fit as a whole: cut channel by channel, a bright red in it turned yellow, and green on blue-grey steel */

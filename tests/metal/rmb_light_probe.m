@@ -371,6 +371,8 @@ rm_rtfx_trace(rmb_rtfx_io_t *io)
 
 /* ---- the view -------------------------------------------------------------------------- */
 
+static double tilt_a = 1, tilt_l = 1;   /* the two alphas that hold a pixel's tilt and polish (TASK430), 1 for none */
+
 /* the G-buffer of a floor facing +z, the world's or opaque water: depth 0.5, light v, albedo a, no motion, in the raster's order; its pass is left open for the marks */
 static void
 gbuffer(double v, double al)
@@ -381,11 +383,11 @@ gbuffer(double v, double al)
 		id<MTLTexture> t;
 		MTLClearColor c;
 	} a[5] = {
-		{ t_albedo, MTLClearColorMake(al, al, al, 1) },
+		{ t_albedo, MTLClearColorMake(al, al, al, tilt_a) },
 		{ t_normal, MTLClearColorMake(0.5, 0.5, 1, 1) },
 		{ t_material, MTLClearColorMake((ceiling == 2) ? MTL_GB_MAT_WATER : MTL_GB_MAT_WORLD, 0, 0, 0) },
 		{ t_motion, MTLClearColorMake(0, 0, 0, 0) },
-		{ t_light, MTLClearColorMake(v, v, v, 1) }
+		{ t_light, MTLClearColorMake(v, v, v, tilt_l) }
 	};
 	int i;
 
@@ -1919,6 +1921,205 @@ rooms(void)
 	CHECK(rmb_rtdir_open(err, sizeof(err)));
 }
 
+/*
+ * The mean light of the small map's lamp, accumulated, one more view of it. head 0: as it is; else shown at brightness
+ * head with the head room (TASK433). *measured: the newest measure, -1 for none; asked for with the head room alone.
+ */
+static float
+seam_view(float head, float *measured)
+{
+	static const float inv[16] = { 512, 0, 0, 0, 0, 512, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 };
+	static const float styles[3 * STYLES] = { 1, 1, 1 };
+	static unsigned seq = 1000;
+	static unsigned char out[SIDE * SIDE * 8];
+	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
+	rm_rt_frame_stats_t fs = { 0 };
+	rmb_rtfx_io_t io = { 0 };
+	rm_rtt_view_t tv;
+	rm_rtdir_view_t v = { .vp = { 0, 0, SIDE, SIDE }, .exposure = 1, .nlights = 1 };
+	float traced = 0, sum = 0;
+	int i;
+
+	memset(&tv, 0, sizeof(tv));
+	tv.seq = ++seq;
+	tv.alpha = 0.9f;
+	rmb_rtt_set_denoise(0);
+	frame_no++;
+	ring_at = 0;
+	cmdbuf = [rmb_queue commandBuffer];
+	CHECK(rmb_rt_frame(&world, 1, NULL, 0, 1, &fs) == 1);
+	memcpy(v.inv, inv, sizeof(inv));
+	CHECK(rmb_rtdir_prepare(SIDE, SIDE));
+	rmb_rtdir_set_dlights(NULL, 0);
+
+	if (head > 0)
+	{
+		traced = rm_rtdir_view_head(&v, head);
+	}
+
+	rmb_rtdir_set_view(&v, styles);
+	CHECK(rmb_rtdir_set_tone((head > 0) ? 1 : 0, SIDE, SIDE) == (head > 0));
+	*measured = -1;
+	(void)rmb_rtdir_meter(traced, measured);
+	CHECK(rmb_rtdir_temporal(&tv, SIDE, SIDE));
+	gbuffer(0.5, 0.5);
+	io.depth = t_depth;
+	io.normal = t_normal;
+	io.material = t_material;
+	io.lightmap = io.light = t_light;
+	rmb_rtdir_fx_trace(&io);
+	light_read(io.light, SIDE, out);
+
+	for (i = 0; i < SIDE * SIDE; i++)
+	{
+		sum += (head > 0) ? (float)((const __fp16 *)out)[4 * i] : ((const unsigned short *)out)[4 * i] / 65535.0f;
+	}
+
+	return sum / (SIDE * SIDE);
+}
+
+/* the floor of a wall with detail and a polish of a third, under a ceiling of lightmap lm, no lamp lit: what it mirrors, the right half's mean */
+static float
+mirror_view(float lm, float head)
+{
+	static const float inv[16] = { 100, 0, 0, 0, 0, 100, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 }, styles[3 * STYLES] = { 0 };
+	static unsigned char out[SIDE * SIDE * 8];
+	const unsigned short g = (unsigned short)(lm * 65535), px[4] = { g, g, g, 65535 };
+	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
+	rm_rtdir_view_t v = { .vp = { 0, 0, SIDE, SIDE }, .eye = { 50, 0, 100, 0 }, .exposure = 1, .nlights = 1 };
+	rm_rt_frame_stats_t fs = { 0 };
+	rmb_rtfx_io_t io = { 0 };
+	float sum = 0;
+	int i;
+
+	[room_atlas replaceRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0 slice:0 withBytes:px bytesPerRow:8 bytesPerImage:8];
+	frame_no++;
+	ring_at = 0;
+	cmdbuf = [rmb_queue commandBuffer];
+	CHECK(rmb_rt_frame(&world, 1, NULL, 0, 1, &fs) == 1);
+	memcpy(v.inv, inv, sizeof(inv));
+	CHECK(rmb_rtdir_prepare(SIDE, SIDE));
+	rmb_rtdir_set_dlights(NULL, 0);
+
+	if (head > 0)
+	{
+		(void)rm_rtdir_view_head(&v, head);
+	}
+
+	rmb_rtdir_set_view(&v, styles);
+	CHECK(rmb_rtdir_set_tone((head > 0) ? 1 : 0, SIDE, SIDE) == (head > 0));
+	(void)rmb_rtdir_temporal(NULL, SIDE, SIDE);
+	view_detail = detail_pack = 1;
+	detail_shine = 1;
+	CHECK(rmb_gbuf_detail_packed());
+	tilt_a = 129.0 / 255;
+	tilt_l = 128.0 / 255;
+	gbuffer(0.5, 0.5);
+	tilt_a = tilt_l = 1;
+	io.depth = t_depth;
+	io.normal = t_normal;
+	io.material = t_material;
+	io.albedo = t_albedo;
+	io.lightmap = io.light = t_light;
+	rmb_rtdir_fx_trace(&io);
+	light_read(io.light, SIDE, out);
+	view_detail = detail_pack = 0;
+
+	for (i = 0; i < SIDE * SIDE; i++)
+	{
+		if ((i % SIDE) >= SIDE / 2)
+		{
+			sum += ((head > 0) ? (float)((const __fp16 *)out)[4 * i] : ((const unsigned short *)out)[4 * i] / 65535.0f) / (SIDE * SIDE / 2);
+		}
+	}
+
+	return sum;
+}
+
+/* TASK433: the head room where it meets what was there before: a history and a measure of another view, and a stored light */
+static void
+seams(void)
+{
+	rm_rtdir_light_t a = { { 0, 0, 60, 900 }, { 0.1f, 0.1f, 0.1f, 0 }, { 0, 0, 0, MTL_RTDIR_NOSPOT } }, b = a;
+	const unsigned rec[2] = { mtl_rtsky_brec_pack(0, 0, 0, MTL_RTSKY_NOLM), mtl_rtsky_brec_pack(255, 255, 255, 0) };
+	MTLTextureDescriptor *td = [MTLTextureDescriptor new];
+	char err[256] = "";
+	float m = 0, old, first, off, on, back, lit[3], at[3][2];
+	int i;
+
+	what = "the switches in the middle of a map";
+	hdr = 0;
+	step = 0;
+	rmb_rtdir_close();
+	CHECK(reopen(NULL, 1, err, sizeof(err)) && rmb_rtdir_open(err, sizeof(err)) && rmb_rtdir_set_lights(&a, 1));
+	CHECK(rmb_gbuf_textures(RM_GB_PATH_GBUFFER, SIDE, SIDE, 0, 0, 0));
+
+	for (i = 0, off = 0; i < 8; i++)
+	{
+		off = seam_view(0, &m);
+	}
+
+	/* the first view on, and the first off again, are as bright as the last before */
+	on = seam_view(1, &m);
+
+	for (i = 0; i < 8; i++)
+	{
+		(void)seam_view(1, &m);
+	}
+
+	back = seam_view(0, &m);
+	CHECK((off > 0.02f) && (fabsf(on - off) < 0.05f * off) && (fabsf(back - off) < 0.05f * off));
+
+	/* a measure of before is none after the switch was off, nor in a new map */
+	what = "a measure of before";
+	(void)seam_view(1, &m);
+	(void)seam_view(1, &m);
+	old = m;
+	(void)seam_view(0, &m);
+	(void)seam_view(1, &first);
+	CHECK((old > 0) && (first == -1));
+	(void)seam_view(1, &m);
+	CHECK(fabsf(m - old) < 0.05f * old);
+	rmb_rtdir_set_view(NULL, NULL);
+	b.color[0] = b.color[1] = b.color[2] = 0.005f;
+	CHECK(rmb_rtdir_set_lights(&b, 1));
+	(void)seam_view(1, &first);
+	CHECK(first == -1);
+	(void)seam_view(1, &m);
+	CHECK((m > 0) && (m < 0.2f * old));
+
+	/* polished metal mirrors the same with the head room: a dark lightmap, and one that the cap holds; twice at brightness 2 */
+	what = "the mirrored lightmap";
+	td.textureType = MTLTextureType2DArray;
+	td.pixelFormat = MTLPixelFormatRGBA16Unorm;
+	td.width = td.height = td.arrayLength = 1;
+	td.storageMode = MTLStorageModeShared;
+	td.usage = MTLTextureUsageShaderRead;
+	room_atlas = [rmb_device newTextureWithDescriptor:td];
+	rmb_rtdir_close();
+	CHECK(reopen(NULL, 2, err, sizeof(err)) && rmb_rtdir_open(err, sizeof(err)) && rmb_rtdir_set_lights(&a, 1) &&
+			rmb_rtdir_set_bounce(rec, 2, 9) && rmb_rtdir_set_self(NULL, 0));
+
+	for (i = 0; i < 3; i++)
+	{
+		static const float lm[3] = { 0.02f, 0.1f, 1 };
+
+		lit[i] = mirror_view(lm[i], 0);
+		at[i][0] = mirror_view(lm[i], 1);
+		at[i][1] = mirror_view(lm[i], 2);
+		CHECK((lit[i] > 0.01f) && (fabsf(at[i][0] - lit[i]) < 0.03f * lit[i]));
+		CHECK((2 * lit[i] > MTL_RTEXP_KNEE) || (fabsf(at[i][1] - 2 * lit[i]) < 0.06f * lit[i]));
+	}
+
+	CHECK((fabsf(lit[1] - 5 * lit[0]) < 0.1f * lit[1]) && (lit[2] < 8 * lit[1]));
+	printf("rmb_light_probe: the head room's seams: off %.4f, the first view on %.4f, the first off %.4f; measured %.4f, in a darker map %.4f; "
+			"a mirrored lightmap %.4f, %.4f, %.4f, with the head room %.4f, %.4f, %.4f, at brightness 2 %.4f, %.4f, %.4f\n", off, on, back,
+			old, m, lit[0], lit[1], lit[2], at[0][0], at[1][0], at[2][0], at[0][1], at[1][1], at[2][1]);
+	rmb_rtdir_close();
+	room_atlas = nil;
+	CHECK(rmb_rtdir_open(err, sizeof(err)));
+}
+
 static void
 counts(const char *off_path, const char *count_path)
 {
@@ -2042,6 +2243,7 @@ main(int argc, char **argv)
 
 			air();
 			rooms();
+			seams();
 
 			/* the check holds that the counts ran; it leaves them out for the mutants that the views above refuse */
 			if ((argc > 3) && argv[3][0])

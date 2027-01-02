@@ -58,8 +58,23 @@ that *Enhanced* lends its lights for (TASK426's air) never has either. The owner
   picture, and it took the sixteenth for the picture's light, so it left out sixteen times as much as it may.
   `rm_rtdir_view_head` now gives it the brightness that is shown beside the one that is stored, and `rm_rtdir.metal`
   weighs by that (`shown`). With both switches off the value is 0 and the kernel weighs as it did.
-- Of the passes that are here, the air (TASK426) is given the view without it (next part). A later one (the mirror on metal of TASK432)
-  has to be given it.
+- Of the passes that are here, the air (TASK426) is given the view without it (next part). The mirror on
+  metal (TASK432) reads a stored light, the lightmap where its ray ends, and holds what it gives under a fixed cap.
+  Both take the factor from `bounce[2]` of the view, where `rm_rtdir_view_head` leaves it (0, which counts as 1, with both
+  switches off). Without it polished metal was up to sixteen times too bright.
+- What was read for the same fault and needs nothing: in `rm_rtdir.metal` the lamps, the sky, the sun, the moving lights
+  and the stock bounce, which go by the view's own scaled values; in `rm_rtlive.metal` the lightmap's share, scaled by
+  the host, and `MTL_RTLIVE_LIMIT`, which is a limit of the shown light; in `rm_rtair.metal` every term, since it is
+  given the plain view; the marks' second draw, which writes a tilt and no light.
+
+## The switches in the middle of a map
+
+- The head room is another scale, so the accumulation starts again when it comes or goes (`thead` in `rmb_rtdir.m`),
+  as it does for another `r_rt_direct_show`. Before, the first view was 12.7 times too bright and healed over 30 frames.
+- A measure that no view has read yet is dropped when a map's lights are set and while `r_rt_adapt` is off. Before, a new
+  map, and the switch turned on again, began at the brightness of what was seen before.
+- Both switches need the tone pass, so `RM_RTDir_View` asks for it before it builds anything for them. Refused, or with
+  `r_rt_adapt_contrast 0`, both are off and the view is the one without them.
 
 ## With light in the air
 
@@ -95,13 +110,16 @@ This part is no switch: it changes *Ray traced* wherever a light is too bright f
   and a haze: with the air on a wall is never lifted more, the view gains no more than the haze itself, and the
   brighter of two rooms stays the brighter one.
 - `tests/metal/rm_rtdir_test.c`: what the host asks the kernel for with each switch.
+- `tests/metal/rm_rtdirscene_test.c`, on the host: what the view, the lights, the brightness and the measure are with
+  the tone pass there and refused. Four mutants are refused.
 - `tests/metal/rm_hdrlight_test.c`: a lamp's colour in each of the four places.
 - `room_view()` and `rooms()` in `tests/metal/rmb_light_probe.m`, on the GPU: with the head room on and the brightness
   at 1 the picture is the plain one below the soft end; the returned light of a ceiling that a lamp lights, gone with
   the lamp; a glowing face; the lightmap's share; the meter, which reads
   more with the air on; the haze in the picture, the same at a brightness of 1 and 4 and less at a half.
   `smooth_grid()` runs the smoothing over stripes of every second pixel: 0.227 of them is left, and with the taps of
-  before all of it.
+  before all of it. `seams()`: a switch turned on and off in the middle of a map, a measure of before, and a mirrored
+  lightmap with the head room and without. Five mutants are refused.
 
 ## Pictures
 
