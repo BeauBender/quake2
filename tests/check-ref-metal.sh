@@ -2969,7 +2969,7 @@ else
 		seam~rm_skinbake.c~bake_paint~(b->own[at] == p);~(b->own[at] != -9);~bmean(col, 100, 136, 108, 136, 4) <= 12.0f
 		flat~rm_skinbake.c~bake_mesh~bake_smooth(BAKE_EDGE_LO, BAKE_EDGE_HI, angle) : 0.0f~1.0f : 0.0f~fabsf(d) <= 3.0f
 		worn~rm_skinbake.c~bake_mesh~(out < 0.0f) ? share : -share~(out < 0.0f) ? -share : share~edge >= inside + 3.0f
-		corner~rm_skinbake.c~bake_ways~(b->side[t][i] > 0.0f) ? b->dv : b->dc~(b->side[t][i] > 0.0f) ? b->dv : b->dv~- 8.0f
+		corner~rm_skinbake.c~bake_ways~(b->side[t][i] > 0.0f) ? b->dv : b->dc~(b->side[t][i] > 0.0f) ? b->dv : b->dv~bmean(col, 112, 16, 123, 31, 0) - 8.0f
 		mean~rm_skinbake.c~bake_means~ + sum[(size_t)b->pc[i] * 4 + k] / sum[(size_t)b->pc[i] * 4 + 3]~~: within
 		piece~rm_skinbake.c~bake_mesh~if (pt[x->t * 3 + x->i] == pt[y->t * 3 + y->i])~if (1)~: within
 		wound~rm_skinbake.c~bake_mesh~if (volume < 0.0)~if (volume < -1.0e30)~far == 0
