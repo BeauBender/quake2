@@ -6721,7 +6721,7 @@ fi
 seg 21.5 "; HDR light ${hdrlight:-host test}, $hl_mutants mutants refused, $hl_pins limit pins, $hl_pmut mutants refused, $hlprobe"
 
 # a door on the host (TASK382): rm_surf.c and rm_warp.c whole, and a back end that counts the draws of a translucent
-# one and sees where gl_zfix is on; four scratch mutants of rm_surf.c must fail it
+# one and sees where gl_zfix is on and whose space a wall's detail has (TASK432); six scratch mutants of rm_surf.c must fail it
 door="" door_mut=0
 door_test() { # <rm_surf.c>: builds and runs it; 99 when it does not compile
 	# shellcheck disable=SC2086 # flags is a word list
@@ -6739,7 +6739,8 @@ else
 	case $door in *", 0 failed") ;; *) bad "tests/metal/rm_door_test.c printed no result line"; door="";; esac
 	if [ "$mskip" != 1 ]; then
 	for door_m in 's/!R_DrawTranslucentFace(w, /0 \&\& &/' 's/d.nowrite = !depth_write;/d.nowrite = depth_write * 0;/' \
-		's/rmb_depth_offset(gl_zfix->value != 0);/;/' 's/rmb_depth_offset(0);/;/'; do
+		's/rmb_depth_offset(gl_zfix->value != 0);/;/' 's/rmb_depth_offset(0);/;/' \
+		's/RM_Detail_Lights(currententity);/;/' 's/RM_Detail_Lights(NULL);/;/'; do
 		sed "$door_m" "$rm_dir/rm_surf.c" > "${tmp:?}/rm_surf_door.c"
 		rc=0
 		door_test "${tmp:?}/rm_surf_door.c" || rc=$?
