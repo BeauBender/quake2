@@ -85,8 +85,38 @@ CL_MarkShotAt(cl_marktrace_t trace, const vec3_t pos, const vec3_t back, cl_mark
 
 	VectorCopy(tr.endpos, hit->at);
 	VectorCopy(tr.plane.normal, hit->normal);
+	VectorClear(hit->way);
 	hit->scale = 1.0f;
 	return 1;
+}
+
+int
+CL_MarkOwn(const vec3_t eye, const vec3_t forward, const vec3_t pos, vec3_t way)
+{
+	float len;
+
+	VectorSubtract(pos, eye, way);
+	len = sqrtf(DotProduct(way, way));
+
+	if (mark_finite(way) && (len > 1.0f) && (DotProduct(way, forward) >= CL_MARK_AIM * len))
+	{
+		VectorScale(way, 1.0f / len, way);
+		return 1;
+	}
+
+	VectorClear(way);
+	return 0;
+}
+
+float
+CL_MarkSize(int kind, int own, const char *gun)
+{
+	if (kind == CL_MARK_BULLET)
+	{
+		return !own ? 0.6f : (gun && strstr(gun, "v_chain")) ? 0.8f : 1.0f;
+	}
+
+	return ((kind == CL_MARK_SHELL) && !own) ? 0.8f : 1.0f;
 }
 
 /*
@@ -185,6 +215,7 @@ CL_MarkBlastAt(cl_marktrace_t trace, const vec3_t pos, cl_markhit_t hits[CL_MARK
 
 		VectorCopy(tr.endpos, hits[n].at);
 		VectorCopy(tr.plane.normal, hits[n].normal);
+		VectorClear(hits[n].way);
 		hits[n].scale = 1.0f - MARK_BLAST_FAR * tr.fraction;
 		n++;
 	}
@@ -203,17 +234,23 @@ CL_MarkText(char *buf, size_t len, int kind, const cl_markhit_t *hit)
 	}
 
 	/* nine digits give a float back to the bit */
-	n = snprintf(buf, len, "r_mark %d %.9g %.9g %.9g %.9g %.9g %.9g %.9g\n", kind, (double)hit->at[0],
+	n = snprintf(buf, len, "r_mark %d %.9g %.9g %.9g %.9g %.9g %.9g %.9g", kind, (double)hit->at[0],
 			(double)hit->at[1], (double)hit->at[2], (double)hit->normal[0], (double)hit->normal[1],
 			(double)hit->normal[2], (double)hit->scale);
 
-	if ((n <= 1) || ((size_t)n >= len))
+	/* the way the shot flew, when somebody knows it */
+	if ((n > 0) && ((size_t)n < len) && DotProduct(hit->way, hit->way))
+	{
+		n += snprintf(buf + n, len - (size_t)n, " %.9g %.9g %.9g", (double)hit->way[0], (double)hit->way[1],
+				(double)hit->way[2]);
+	}
+
+	if ((n <= 0) || ((size_t)n >= len))
 	{
 		buf[0] = '\0';
 		return 0;
 	}
 
-	buf[--n] = '\0';   /* the line's end is not part of it */
 	return n;
 }
 
@@ -279,6 +316,12 @@ CL_MarkShot(int kind, const vec3_t pos, const vec3_t back)
 
 	if (CL_MarkShotAt(CL_MarkTrace, pos, back, &hit))
 	{
+		if ((kind == CL_MARK_BULLET) || (kind == CL_MARK_SHELL))
+		{
+			hit.scale = CL_MarkSize(kind, CL_MarkOwn(cl.refdef.vieworg, cl.v_forward, hit.at, hit.way),
+					cl.configstrings[CS_MODELS + (cl.frame.playerstate.gunindex & (MAX_MODELS - 1))]);
+		}
+
 		CL_MarkSend(kind, &hit);
 	}
 }

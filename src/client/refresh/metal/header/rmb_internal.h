@@ -103,6 +103,8 @@ id<MTLRenderPipelineState> rmb_gbuf_pipe3d(int pipe);
 void rmb_gbuf_bind_motion(id<MTLRenderCommandEncoder> enc, const float *mvp, const rm_viewport_t *vp);
 int rmb_gbuf_bind_world(id<MTLRenderCommandEncoder> enc, int dynamic, unsigned nv);
 int rmb_gbuf_bind_alias(id<MTLRenderCommandEncoder> enc, int pipe, const rm_avert_t *v, unsigned nv);
+/* TASK428: after the stock state of a draw with soft above 0: its fading pipeline and the level's depth; 0 and nothing bound where the view has none */
+int rmb_gbuf_soft_bind(id<MTLRenderCommandEncoder> enc, int pipe, float range);
 void rmb_gbuf_frame_reset(void);
 void rmb_gbuf_release(void);
 
@@ -119,11 +121,13 @@ struct rmb_rtfx_io_s
 	id<MTLTexture> surface;               /* trace: the surface attachment, nil without one */
 	id<MTLTexture> lightmap;              /* the raster's light attachment */
 	id<MTLTexture> light;                 /* the light the resolve reads: lightmap, or a trace's in its place */
+	float light_max;                      /* trace: what that light goes up to, where it is more than the path's limit (TASK433); 0: the path's */
 	id<MTLTexture> target;                /* post: the view's colour target, the resolve's lit result in it */
 	id<MTLRenderCommandEncoder> enc;      /* resolve, show: the resolve's pass; bind: the forward pass; post: open's */
 	const void *resolve;                  /* resolve: the stock resolve's uniforms */
 	size_t resolve_len;
 	int (*open)(rmb_rtfx_io_t *io);       /* post: a pass over target into enc; 0 when none opened */
+	int (*open_albedo)(rmb_rtfx_io_t *io);   /* post: a pass over the albedo into enc, for what is drawn into both (TASK426); 0 when none opened */
 	id<MTLRenderPipelineState> pipe;      /* forward: the pipeline put there */
 };
 

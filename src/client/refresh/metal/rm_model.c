@@ -1090,7 +1090,7 @@ Mod_LoadBrushModel(model_t *mod, void *buffer, int modfilelen)
 		&header->lumps[LUMP_NODES]);
 	Mod_LoadSubmodels(mod, mod_base, &header->lumps[LUMP_MODELS]);
 	mod->numframes = 2; /* regular and alternate animation */
-	RM_RTD_BrushLoaded(mod->name, mod_base, header);   /* the lights and emitters, under r_rt_stats only (TASK187) */
+	RM_RTD_BrushLoaded(mod->name, mod_base, header);   /* the lights and emitters (TASK187), at each load but in Retro without r_rt_stats (TASK426) */
 }
 
 /*

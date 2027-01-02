@@ -87,6 +87,19 @@ static int view_region;
 static float show_a, show_b;
 static int pipes_state;   /* 0 not made, 1 made, -1 failed */
 static id<MTLRenderPipelineState> gbs_pipes[RM_PIPE_3D_COUNT];  /* the raster's with the surface attachment (TASK131) */
+/*
+ * r_particle_soft (TASK428): the copy of the raster's depth that the
+ * forward pass's fading draws read (the pass tests against t_depth
+ * itself, so they cannot read that), made at the first view that wants
+ * it; the pipeline of the blended alias draw (a sprite), made then
+ * too (0 not tried, 1 made, -1 failed); whether the
+ * view being resolved wants it and whether its copy was made; and what
+ * the fragment functions read.
+ */
+static id<MTLTexture> t_sdepth;
+static id<MTLRenderPipelineState> soft_pipe;
+static int soft_pipes_state, soft_want, soft_made, soft_told;
+static struct { float a, b, range, pad; } soft_u;
 static int surf_pipes_state;   /* as pipes_state, made at the first view with the attachment */
 static id<MTLRenderPipelineState> gbd_pipes[2];  /* TASK432: the lightmapped walls' with r_detail, without and with that attachment */
 static int detail_pipes_state;   /* as pipes_state, made at the first view with r_detail */
@@ -94,6 +107,12 @@ static int detail_tex, detail_plate, detail_pack, detail_shapes, detail_plain, d
 static rm_detail_t detail_wall;
 static float detail_shine;     /* TASK430: r_detail_shine, for the trace */
 static rm_plights_t detail_lights;
+/* TASK437: a skin with detail: the forward pass's alias pipeline, its glow picture's, and the raster's without and with the surface */
+static id<MTLRenderPipelineState> gbk_pipes[4];
+static int skin_pipes_state;   /* as pipes_state, made at the first draw of such a skin */
+static bool fn_skin;           /* the functions that are being made are theirs */
+static const rmb_alias_draw_t *skin_d;   /* the alias draw that comes next, when its skin has detail */
+static int skin_bound;         /* rmb_gbuf_pipe3d gave that draw one of the three */
 
 /* the view */
 static int pass_kind, view_path, view_scaled, view_cleared;
@@ -191,6 +210,8 @@ rmb_gbuf_free_textures(void)
 	rmb_gbuf_tex(&t_rcolor, nil);
 	rmb_gbuf_tex(&t_surface, nil);
 	rmb_gbuf_tex(&t_glow_mv, nil);
+	rmb_gbuf_tex(&t_sdepth, nil);
+	soft_made = 0;
 	t_w = t_h = t_path = t_scaled = t_surf = t_region = 0;
 }
 
@@ -290,6 +311,7 @@ rmb_gbuf_fn(NSString *name, int kind, int normals, int atest, int surf, int deta
 	[fc setConstantValue:&a type:MTLDataTypeBool atIndex:4];
 	[fc setConstantValue:&s type:MTLDataTypeBool atIndex:5];
 	[fc setConstantValue:&dt type:MTLDataTypeBool atIndex:6];
+	[fc setConstantValue:&fn_skin type:MTLDataTypeBool atIndex:7];
 	return [rmb_library() newFunctionWithName:name constantValues:fc error:e];
 }
 
@@ -458,7 +480,7 @@ rmb_gbuf_new_motion(int which, NSError **e)
 
 		rmb_gbuf_stock_names(which, &vs, &fs);
 		d.vertexFunction = [rmb_library() newFunctionWithName:vs];
-		d.fragmentFunction = [rmb_library() newFunctionWithName:fs];
+		d.fragmentFunction = [rmb_library() newFunctionWithName:fn_skin ? @"rm_fragment_glow_sharp" : fs];
 		d.colorAttachments[1].writeMask = MTLColorWriteMaskNone;
 	}
 	else
@@ -512,6 +534,120 @@ rmb_gbuf_new_motion(int which, NSError **e)
 	return rmb_new_render_pipe(d, e);
 }
 
+/* TASK428: the forward pass's blended alias pipeline with the fragment function that fades at the level */
+static id<MTLRenderPipelineState>
+rmb_gbuf_new_soft(NSError **e)
+{
+	MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+
+	(void)rmb_gbuf_blend(RM_PIPE_ALIAS_BLEND, d.colorAttachments[0]);
+	d.vertexFunction = [rmb_library() newFunctionWithName:@"rm_vertex_alias"];
+	d.fragmentFunction = [rmb_library() newFunctionWithName:@"rm_fragment_world_color_soft"];
+
+	if (!d.vertexFunction || !d.fragmentFunction)
+	{
+		return nil;
+	}
+
+	d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+	d.colorAttachments[1].pixelFormat = MTLPixelFormatRG16Float;
+	d.colorAttachments[1].writeMask = MTLColorWriteMaskNone;
+	d.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+	d.stencilAttachmentPixelFormat = MTLPixelFormatStencil8;
+	return rmb_new_render_pipe(d, e);
+}
+
+/* says once, until the pipelines are released, why the sprites are drawn as before (scripts/pins.sh holds the line) */
+static void
+rmb_gbuf_soft_off(const char *why)
+{
+	if (!soft_told)
+	{
+		soft_told = 1;
+		fprintf(stderr, "ref_metal: r_particle_soft is off: %s\n", why);
+	}
+}
+
+/* made at the first view that wants it, tried once until the pipelines are released */
+static int
+rmb_gbuf_soft_pipes(void)
+{
+	NSError *e = nil;
+
+	if (!soft_pipes_state)
+	{
+		soft_pipes_state = -1;
+		rmb_gbuf_state(&soft_pipe, rmb_gbuf_new_soft(&e));
+
+		if (soft_pipe)
+		{
+			soft_pipes_state = 1;
+		}
+		else
+		{
+			fprintf(stderr, "ref_metal: r_particle_soft: %s\n", e ? e.localizedDescription.UTF8String : "a function is missing");
+			rmb_gbuf_soft_off("its pipeline was not built");
+		}
+	}
+
+	return soft_pipes_state > 0;
+}
+
+/*
+ * TASK428: between the resolve's passes and the forward pass, the
+ * raster's depth copied for the view's fading draws; 1 when it was. The
+ * copy holds the level and the raster's models, not the forward pass's
+ * own (the view weapon), which the pass's depth test still hides behind.
+ */
+static int
+rmb_gbuf_soft_copy(void)
+{
+	id<MTLCommandBuffer> cmd;
+	id<MTLBlitCommandEncoder> blit;
+
+	if (!soft_want || !t_depth || !rmb_gbuf_soft_pipes())
+	{
+		return 0;
+	}
+
+	if (!t_sdepth || (t_sdepth.width != t_depth.width) || (t_sdepth.height != t_depth.height))
+	{
+		rmb_gbuf_tex(&t_sdepth, rmb_gbuf_new(MTLPixelFormatDepth32Float, (int)t_depth.width, (int)t_depth.height,
+				MTLTextureUsageShaderRead));
+
+		if (!t_sdepth)
+		{
+			rmb_gbuf_soft_off("its copy of the depth was not made");
+			return 0;
+		}
+
+		fprintf(stderr, "ref_metal: r_particle_soft's depth copy %dx%d: %zu bytes by the format, %zu allocated\n",
+				(int)t_depth.width, (int)t_depth.height, (size_t)t_depth.width * (size_t)t_depth.height * 4,
+				rmb_gbuf_alloc(t_sdepth));
+	}
+
+	rmb_frame_close_pass();
+	cmd = rmb_frame_cmd();
+
+	if (!cmd)
+	{
+		return 0;
+	}
+
+	blit = [cmd blitCommandEncoder];
+
+	if (!blit)
+	{
+		return 0;
+	}
+
+	[blit copyFromTexture:t_depth sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
+			sourceSize:MTLSizeMake(t_depth.width, t_depth.height, 1)
+			toTexture:t_sdepth destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
+	[blit endEncoding];
+	return 1;
+}
+
 static id<MTLRenderPipelineState>
 rmb_gbuf_new_simple(NSString *vs, NSString *fs, NSError **e)
 {
@@ -546,10 +682,17 @@ rmb_gbuf_free_pipes(void)
 	rmb_gbuf_state(&show_mv_pipe, nil);
 	rmb_gbuf_state(&show_gb_pipe, nil);
 	rmb_gbuf_state(&show_rg_pipe, nil);
+	rmb_gbuf_state(&soft_pipe, nil);
+	soft_pipes_state = soft_told = 0;
 	surf_pipes_state = 0;
 	rmb_gbuf_state(&gbd_pipes[0], nil);
 	rmb_gbuf_state(&gbd_pipes[1], nil);
 	detail_pipes_state = 0;
+	rmb_gbuf_state(&gbk_pipes[0], nil);
+	rmb_gbuf_state(&gbk_pipes[1], nil);
+	rmb_gbuf_state(&gbk_pipes[2], nil);
+	rmb_gbuf_state(&gbk_pipes[3], nil);
+	skin_pipes_state = 0;
 
 	for (i = 0; i < RMB_DS_COUNT; i++)
 	{
@@ -704,6 +847,37 @@ rmb_gbuf_detail_pipes(void)
 	}
 
 	return detail_pipes_state > 0;
+}
+
+/* TASK437: the pipelines of a skin with detail; failed once, never again in the session (the skin is then drawn as without) */
+static int
+rmb_gbuf_skin_pipes(void)
+{
+	NSError *e = nil;
+
+	if (skin_pipes_state)
+	{
+		return skin_pipes_state > 0;
+	}
+
+	@autoreleasepool
+	{
+		fn_skin = true;
+		rmb_gbuf_state(&gbk_pipes[0], rmb_gbuf_new_motion(RM_PIPE_ALIAS, &e));
+		rmb_gbuf_state(&gbk_pipes[1], rmb_gbuf_new_motion(RM_PIPE_ALIAS_GLOW, &e));
+		rmb_gbuf_state(&gbk_pipes[2], rmb_gbuf_new_raster(RM_PIPE_ALIAS, 0, 0, &e));
+		rmb_gbuf_state(&gbk_pipes[3], rmb_gbuf_new_raster(RM_PIPE_ALIAS, 1, 0, &e));
+		fn_skin = false;
+		skin_pipes_state = (gbk_pipes[0] && gbk_pipes[1] && gbk_pipes[2] && gbk_pipes[3]) ? 1 : -1;
+
+		if (skin_pipes_state < 0)
+		{
+			fprintf(stderr, "ref_metal: r_skin_detail is off: its pipelines were not built: %s\n",
+					e ? e.localizedDescription.UTF8String : "a function is missing");
+		}
+	}
+
+	return skin_pipes_state > 0;
 }
 
 static int
@@ -919,6 +1093,7 @@ rmb_gbuf_view_begin(int path, int rw, int rh, int stencil, const float *clear_rg
 	dyn_n = NULL;
 	fwd_code = MTL_IQ_FWD_NONE;
 	view_region = 0;
+	soft_want = soft_made = 0;   /* TASK428: asked again before each view's resolve */
 
 	if (!color || ((path != RM_GB_PATH_MOTION) && (path != RM_GB_PATH_GBUFFER)) || (rw < 1) || (rh < 1) ||
 		!rmb_gbuf_pipes())
@@ -1000,6 +1175,17 @@ rmb_gbuf_fx_open(rmb_rtfx_io_t *io)
 	return io->enc != nil;
 }
 
+/* the pass of an effect that draws into the albedo what it drew into the picture (TASK426): over the albedo, loaded */
+static int
+rmb_gbuf_fx_open_albedo(rmb_rtfx_io_t *io)
+{
+	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+
+	rmb_gbuf_att(rp, 0, t_albedo, 0);
+	io->enc = rmb_frame_open_pass(rp, 0, 0, 0);
+	return io->enc != nil;
+}
+
 int
 rmb_gbuf_resolve(const rm_gb_resolve_t *r)
 {
@@ -1028,6 +1214,7 @@ rmb_gbuf_resolve(const rm_gb_resolve_t *r)
 		io.resolve = &rv;
 		io.resolve_len = sizeof(rv);
 		io.open = rmb_gbuf_fx_open;
+		io.open_albedo = rmb_gbuf_fx_open_albedo;
 
 		/*
 		 * The ray-traced effects in the table's order (rm_rtfx.c, TASK179).
@@ -1064,6 +1251,7 @@ rmb_gbuf_resolve(const rm_gb_resolve_t *r)
 		 * resolve itself makes (the AO's) or adds (the shadows' term)
 		 */
 		rv.lim = rm_hdr_light_max(rmb_hdr_on() && (lt != t_light));
+		rv.lim = (rv.lim < io.light_max) ? io.light_max : rv.lim;   /* TASK433 */
 		rv.top = rm_hdr_light_max(rmb_hdr_on());
 
 		/* an effect's resolve (RT3's adds the shadowed dynamic lights where they were traced), else the stock one */
@@ -1093,6 +1281,10 @@ rmb_gbuf_resolve(const rm_gb_resolve_t *r)
 		 */
 		io.target = rmb_gbuf_target();
 		rm_rtfx_post(&io);
+
+		/* TASK428: the level's depth for the forward pass's fading draws, when the view has any */
+		soft_made = rmb_gbuf_soft_copy();
+		soft_want = 0;
 
 		/* the forward pass over the resolved image: its depth and motion kept, the stencil cleared as the stock pass's */
 		return rmb_gbuf_open_motion(0, 0, 1);
@@ -1272,6 +1464,19 @@ rmb_gbuf_pipe3d(int pipe)
 	}
 
 	/*
+	 * TASK437: a skin with detail, in the forward pass with the motion (Enhanced draws the weapon in the hand there) or in
+	 * the raster (Ray traced does, its models are traced), and its glow picture; not in the bloom's sources
+	 */
+	skin_bound = skin_d && !glow_target && (((pass_kind == RMB_GB_PASS_RASTER) && (pipe == RM_PIPE_ALIAS)) ||
+		((pass_kind == RMB_GB_PASS_MOTION) && ((pipe == RM_PIPE_ALIAS) || (pipe == RM_PIPE_ALIAS_GLOW)))) &&
+		rmb_gbuf_skin_pipes();
+
+	if (skin_bound)
+	{
+		return gbk_pipes[(pass_kind == RMB_GB_PASS_RASTER) ? (view_surf ? 3 : 2) : (pipe == RM_PIPE_ALIAS_GLOW)];
+	}
+
+	/*
 	 * the rule is rm_rtfx_pipe's (host-tested); an effect's forward pipeline comes back in fx_fwd. TASK425: none for the
 	 * bloom's sources, where water is a cover and the reflection on it is no light of its own
 	 */
@@ -1306,6 +1511,39 @@ rmb_gbuf_set_motion(const rm_gb_uniforms_t *u)
 	{
 		mv_set = 0;
 	}
+}
+
+void
+rmb_gbuf_set_soft(int want, float a, float b)
+{
+	soft_want = want != 0;
+	soft_u.a = a;
+	soft_u.b = b;
+	soft_u.range = soft_u.pad = 0.0f;
+}
+
+int
+rmb_gbuf_soft_bind(id<MTLRenderCommandEncoder> enc, int pipe, float range)
+{
+	id<MTLRenderPipelineState> ps = (pipe == RM_PIPE_ALIAS_BLEND) ? soft_pipe : nil;
+
+	/* only the forward pass of a GBUFFER view whose resolve made the copy */
+	if (!soft_made || (pass_kind != RMB_GB_PASS_MOTION) || (view_path != RM_GB_PATH_GBUFFER) || !t_sdepth || !ps ||
+		!(range > 0.0f))
+	{
+		return 0;
+	}
+
+	/* a float16 variant that was not built: the stock pipeline stays bound, and the draw is the stock one */
+	if (!rmb_fmt_bind(enc, ps))
+	{
+		return 0;
+	}
+
+	soft_u.range = range;
+	[enc setFragmentBytes:&soft_u length:sizeof(soft_u) atIndex:8];
+	[enc setFragmentTexture:t_sdepth atIndex:8];
+	return 1;
 }
 
 void
@@ -1410,6 +1648,12 @@ int
 rmb_gbuf_detail_packed(void)
 {
 	return view_detail && detail_pack;
+}
+
+void
+rmb_gbuf_set_skin(const rmb_alias_draw_t *d)
+{
+	skin_d = (d && d->skin_lo && d->skin_hi) ? d : NULL;
 }
 
 void
@@ -1568,6 +1812,21 @@ rmb_gbuf_bind_alias(id<MTLRenderCommandEncoder> enc, int pipe, const rm_avert_t 
 	rm_gb_avx_t *x;
 	unsigned i;
 	const int opaque = (pipe == RM_PIPE_ALIAS) || (pipe == RM_PIPE_ALIAS_ATEST) || (pipe == RM_PIPE_ALIAS_SHELL);
+
+	/* TASK437: what the pipeline of a skin with detail reads, when rmb_gbuf_pipe3d gave this draw one */
+	if (skin_bound)
+	{
+		id<MTLTexture> lo = rmb_texture_for_draw(skin_d->skin_lo), hi = rmb_texture_for_draw(skin_d->skin_hi);
+
+		if (!lo || !hi)
+		{
+			return 0;
+		}
+
+		[enc setFragmentTexture:lo atIndex:6];
+		[enc setFragmentTexture:hi atIndex:7];
+		[enc setFragmentBytes:skin_d->skin length:sizeof(skin_d->skin) atIndex:7];
+	}
 
 	if (!((pass_kind == RMB_GB_PASS_RASTER) || ((pass_kind == RMB_GB_PASS_MOTION) && opaque)))
 	{

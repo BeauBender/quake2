@@ -147,7 +147,7 @@ test_at(void)
 	}
 }
 
-/* the light the resolve reads: raw x exposure, at most 1 a channel, 0 for NaN, alpha 1 */
+/* the light the resolve reads: raw x exposure, its strongest channel at most 1 and the others with it, 0 for NaN, alpha 1 */
 static void
 test_light(void)
 {
@@ -155,7 +155,7 @@ test_light(void)
 
 	CHECK(near(c.r, 0.5, 1e-6) && near(c.g, 1.0, 1e-6) && near(c.b, 0.25, 1e-6) && (c.a == 1.0f));
 	c = mtl_rtdir_light(0.75f, 3, -1, 2, 1.0f);
-	CHECK((c.r == 1.0f) && (c.g == 1.0f) && (c.b == 0.0f));
+	CHECK(near(c.r, 0.25, 1e-6) && (c.g == 1.0f) && (c.b == 0.0f));
 	c = mtl_rtdir_light(NAN, 0.5f, 0.5f, 1, 1.0f);
 	CHECK((c.r == 0.0f) && near(c.g, 0.5, 1e-6));
 	c = mtl_rtdir_light(0.5f, 0.5f, 0.5f, NAN, 1.0f);
@@ -450,11 +450,12 @@ static const char *const kernel_defines[] = {
 	"\tmtl_rtdir_keep_rank(&k);\n" \
 	"\n" \
 	"\tmtl_rtdir_walk_t st = mtl_rtdir_begin();\n" \
+	"\tconst float shown = (v.bounce.y > 0.0f) ? v.bounce.y : v.exposure;\n" \
 	"\n" \
 	"\tfor (uint j = 0; mtl_rtdir_walk(j, k.n, st.seen); j++)\n" \
 	"\t{\n" \
 	"\t\t\n" \
-	"\t\tconst float w = (v.show < 2u) ? mtl_rtdir_weight(&k, j, st.found, v.exposure) : 1.0f;\n" \
+	"\t\tconst float w = (v.show < 2u) ? mtl_rtdir_weight(&k, j, st.found, shown) : 1.0f;\n" \
 	"\n" \
 	"\t\tif (!(w > 0.0f))\n" \
 	"\t\t{\n" \
@@ -1515,14 +1516,51 @@ static const char *const acc_bindings[] = {
 	"[ce setTexture:t_hist[1 - hist_cur] atIndex:8];", "[ce setTexture:t_key[1 - hist_cur] atIndex:9];",
 };
 
+/* TASK433: the live returned light's textures, and the meter's: neither is the pixel's own lightmap */
+static const char *const live_bindings[] = {
+	"[ce setTexture:depth atIndex:0];", "[ce setTexture:normal atIndex:1];", "[ce setTexture:material atIndex:2];",
+	"[ce setTexture:t_returned atIndex:6];", "[ce setTexture:atlas atIndex:7];", "[ce setTexture:in atIndex:3];",
+	"[ce setTexture:t_returned atIndex:4];", "[ce setTexture:t_live atIndex:5];",
+};
+static const char *const tone_bindings[] = {
+	"[ce setTexture:in atIndex:0];", "[ce setTexture:material atIndex:1];", "[ce setTexture:t_tone atIndex:2];",
+};
+static const char *const meter_bindings[] = { "[ce setTexture:light atIndex:0];", "[ce setTexture:material atIndex:1];",
+	"[ce setTexture:air_light ? air_light : light atIndex:2];" };
+
+/* 1 when the function headed head binds the n textures of pins, each once and no other; its body is then set aside in text */
+static int
+bindings_aside(char *text, const char *head, const char *const *pins, size_t n)
+{
+	fn_t f;
+	size_t i;
+	int ok;
+
+	if (!find_fn(text, head, &f))
+	{
+		return 0;
+	}
+
+	ok = count_in(f.body, f.nbody, "setTexture") == (int)n;
+
+	for (i = 0; i < n; i++)
+	{
+		ok = ok && (count_in(f.body, f.nbody, pins[i]) == 1);
+	}
+
+	memset(text + (f.body - text), ' ', f.nbody);
+	return ok;
+}
+
 /*
  * The host half of the rule, in rmb_rtdir.m's text (src) with its
  * comments taken out: the file binds a compute texture only in
  * rmb_rtdir_trace, the seven known (texture, index) pairs, each once, and
  * none else (setTexture or setTextures anywhere), but in TASK190's
  * rmb_rtdir_accumulate, the accumulation's ten, each once, whose body is
- * then set aside for the rest of the rule. NULL when it holds, else the
- * rule broken.
+ * then set aside for the rest of the rule, and TASK433's rmb_rtdir_live,
+ * rmb_rtdir_meter_encode and rmb_rtdir_tone, likewise. NULL when it holds,
+ * else the rule broken.
  */
 static const char *
 binding_broken(const char *src)
@@ -1559,6 +1597,24 @@ binding_broken(const char *src)
 	}
 
 	memset(text + (acc.body - text), ' ', acc.nbody);
+
+	if (!bindings_aside(text, "static id<MTLTexture>\nrmb_rtdir_live(", live_bindings,
+		sizeof(live_bindings) / sizeof(live_bindings[0])))
+	{
+		return "the live returned light binds a texture beyond its known eight";
+	}
+
+	if (!bindings_aside(text, "static void\nrmb_rtdir_meter_encode(", meter_bindings,
+		sizeof(meter_bindings) / sizeof(meter_bindings[0])))
+	{
+		return "the meter binds a texture beyond its known three";
+	}
+
+	if (!bindings_aside(text, "static id<MTLTexture>\nrmb_rtdir_tone(", tone_bindings,
+		sizeof(tone_bindings) / sizeof(tone_bindings[0])))
+	{
+		return "the tone pass binds a texture beyond its known three";
+	}
 
 	/*
 	 * TASK189 slice 2: the bounce's array the world's (rmb_rtdir_set_bounce's lmtex), bound at index 7 while it
@@ -3672,7 +3728,7 @@ test_sky_sun(void)
 
 	/* the light the resolve reads with the terms: after the exposure, clamped, the terms alone under views 5 and 6 */
 	c = mtl_rtsky_light(half, 0.25f, 0.0f, 0.75f, 0, 1.0f);
-	CHECK(c.r == 0.75f && c.g == 0.5f && c.b == 1.0f && c.a == 1.0f);
+	CHECK(near(c.r, 0.6, 1e-6) && near(c.g, 0.4, 1e-6) && c.b == 1.0f && c.a == 1.0f);
 	c = mtl_rtsky_light(half, 0.25f, 0.0f, 0.75f, 1, 1.0f);
 	CHECK(c.r == 0.25f && c.g == 0.0f && c.b == 0.75f && c.a == 1.0f);
 	c = mtl_rtsky_light(half, NAN, -2.0f, INFINITY, 0, 1.0f);
@@ -4201,6 +4257,76 @@ test_bounce(void)
 
 	/* the scale and the view's field */
 	CHECK(rm_rtdir_bounce_scale(1) == 1 && rm_rtdir_bounce_scale(9) == MTL_RTSKY_BOUNCE_MAX && rm_rtdir_bounce_scale(-1) == 0);
+	/* TASK433: the brightness scales every term of the light once, and at 1, or no number, nothing at all */
+	{
+		rm_rtdir_view_t a, b;
+		mtl_rtlive_t k = { 9, 9, 9, 9 };
+		float *x[] = { &b.exposure, &b.sky[1], &b.sun[2], &b.bounce[0] }, *y[] = { &a.exposure, &a.sky[1], &a.sun[2], &a.bounce[0] };
+		int i;
+
+		memset(&a, 0, sizeof(a));
+		a.exposure = 0.5f;
+		a.sky[1] = 0.25f;
+		a.sun[2] = 0.75f;
+		a.sun[3] = 1.0f;
+		a.bounce[0] = 1.0f;
+		b = a;
+		rm_rtdir_view_adapt(&b, 1.0f);
+		rm_rtdir_view_adapt(&b, 0.0f);
+		rm_rtdir_view_adapt(&b, NAN);
+		CHECK(!memcmp(&a, &b, sizeof(a)));
+		rm_rtdir_view_adapt(&b, 2.0f);
+
+		for (i = 0; i < 4; i++)
+		{
+			CHECK(*x[i] == 2.0f * *y[i]);
+		}
+
+		CHECK(b.sun[3] == 1.0f);
+
+		/* with the head room: every term at a sixteenth of the brightness, and the exposure it is shown at kept beside it */
+		b = a;
+		CHECK((rm_rtdir_view_head(&b, 2.0f) == 2.0f / MTL_RTEXP_HEAD) && (b.bounce[1] == 2.0f * a.exposure) &&
+			(b.bounce[2] == 2.0f / MTL_RTEXP_HEAD));
+
+		for (i = 0; i < 4; i++)
+		{
+			CHECK(*x[i] * MTL_RTEXP_HEAD == 2.0f * *y[i]);
+		}
+
+		b = a;
+		CHECK((rm_rtdir_view_head(&b, NAN) == 1.0f / MTL_RTEXP_HEAD) && (b.bounce[1] == a.exposure));
+		/* the live returned light: no view but the picture and the bounce's own; each parameter in its range */
+		CHECK(!rm_rtdir_live(1, 1, 1, 1, 1, 1, 1, &k) && !rm_rtdir_live(0, 0, 1, 1, 1, 1, 1, &k) &&
+			!rm_rtdir_live(0, 1, 1, NAN, 1, 1, 1, &k) && (k.scale == 9));
+		CHECK(rm_rtdir_live(0, 1, 2, 3, 0.25f, 2, 1, &k) && k.scale == 3 && k.lightmap == 0.5f && k.rays == 2 && k.smooth == 1);
+		CHECK(rm_rtdir_live(7, 1, 1, 99, 7, NAN, NAN, &k) && k.scale == MTL_RTLIVE_SCALE_MAX && k.lightmap == 1 && k.rays == 1 && k.smooth == 0);
+		CHECK(rm_rtdir_live(0, 1, 1, 1, NAN, 99, 0, &k) && k.lightmap == 0 && k.rays == MTL_RTLIVE_RAYS);
+	}
+
+	/* TASK433: a moving light given more reach and strength, an explosion's turned toward orange, another hue kept */
+	{
+		rm_rtdir_dlight_t d = { { 1, 2, 3, 350 }, { 1, 0.5f, 0.5f } }, e = { { 0, 0, 0, 700 }, { 0.25f, 0.5f, 1 } };
+		rm_rtdir_dlight_t n = { { 0, 0, 0, 200 }, { -1, -1, -1 } }, r = { { 0, 0, 0, 175 }, { 1, 0.25f, 0 } };
+		float sun[4] = { 0.1f, 0.05f, 0.2f, 1 }, none[4] = { 0, 0, 0, 0 };
+
+		rm_rtdir_live_dlight(&d, 2, 3);
+		CHECK(d.pos[2] == 3 && d.pos[3] == 700 && d.color[0] == 3 && d.color[1] < 1.5f && d.color[2] < d.color[1] && d.color[2] > 0);
+		rm_rtdir_live_dlight(&e, 99, 2);
+		CHECK(e.pos[3] == 700 * MTL_RTLIVE_REACH_MAX && e.color[0] == 0.5f && e.color[1] == 1 && e.color[2] == 2);
+		/* a rocket's: half the size, a quarter of the added reach, and less red */
+		rm_rtdir_live_dlight(&r, 3, 1);
+		CHECK(r.pos[3] == 175 * 1.5f && r.color[0] == 1 && r.color[1] > 0.3f && r.color[2] > 0);
+		rm_rtdir_live_dlight(&n, NAN, NAN);
+		CHECK(n.pos[3] == 200 && n.color[0] == 0 && n.color[2] == 0);
+		rm_rtdir_live_sun(none, 2);
+		CHECK(none[0] == 0 && none[1] == 0 && none[2] == 0);
+		rm_rtdir_live_sun(sun, NAN);
+		CHECK(sun[0] == 0.1f && sun[2] == 0.2f);
+		rm_rtdir_live_sun(sun, 2);
+		CHECK(fabsf(fmaxf(sun[0], fmaxf(sun[1], sun[2])) - 2) < 1e-5f && sun[1] > 0 && sun[3] == 1);
+		}
+
 	CHECK(rm_rtdir_bounce_scale(NAN) == 0 && rm_rtdir_bounce_scale(INFINITY) == 0 && MTL_RTSKY_BOUNCE_MAX == 4.0f);
 	memset(&v, 0x7f, sizeof(v));
 	rm_rtdir_view_bounce(&v, 0.5f);
