@@ -31,6 +31,8 @@
 #include <strings.h>
 
 #include "header/rm_detail.h"
+#include "common/mtl_shader_math.h"
+#include "common/mtl_gbuf_math.h"   /* what the glass shows of a texel */
 
 /*
  * Where the game's pictures have text: rows of lit texels that stand for
@@ -43,6 +45,7 @@ typedef struct
 	const char *name;   /* as rm_screen_t's */
 	int nstrips;
 	rm_display_strip_t strips[RM_DISPLAY_STRIPS];
+	int soft;           /* its drawings are shaded blots and beams: they stay as soft as the game draws them */
 } display_text_t;
 
 /* a terminal's line: three texels, two of them lit and a shade; a letter is two wide */
@@ -53,24 +56,41 @@ typedef struct
 #define LABEL(x0, y0, x1, y1, pitch) { x0, y0, x1, y1, 1, 2, pitch }
 
 static const display_text_t texts[] = {
-	{ "e1u1/+0comp10_1", 2, { TERM(6, 8, 64, 26), TERM(6, 27, 64, 33) } },
-	{ "e1u1/+1comp10_1", 2, { TERM(6, 6, 64, 21), TERM(6, 22, 64, 34) } },
-	{ "e1u1/+2comp10_1", 2, { TERM(6, 5, 64, 17), TERM(6, 18, 64, 33) } },
-	{ "e1u1/+3comp10_1", 2, { TERM(6, 8, 64, 14), TERM(6, 15, 64, 33) } },
-	{ "e1u1/+4comp10_1", 2, { TERM(6, 6, 64, 9), TERM(6, 10, 64, 34) } },
-	{ "e1u1/comp3_1", 3, { TERM(5, 8, 20, 11), TERM(5, 11, 64, 26), TERM(36, 27, 64, 30) } },
-	{ "e1u1/comp3_3", 2, { CAPTION(6, 8, 20, 9, 1), CAPTION(44, 45, 57, 50, 2) } },
+	{ "e1u1/+0comp10_1", 2, { TERM(6, 8, 64, 26), TERM(6, 27, 64, 33) }, 0 },
+	{ "e1u1/+1comp10_1", 2, { TERM(6, 6, 64, 21), TERM(6, 22, 64, 34) }, 0 },
+	{ "e1u1/+2comp10_1", 2, { TERM(6, 5, 64, 17), TERM(6, 18, 64, 33) }, 0 },
+	{ "e1u1/+3comp10_1", 2, { TERM(6, 8, 64, 14), TERM(6, 15, 64, 33) }, 0 },
+	{ "e1u1/+4comp10_1", 2, { TERM(6, 6, 64, 9), TERM(6, 10, 64, 34) }, 0 },
+	{ "e1u1/comp3_1", 3, { TERM(5, 8, 20, 11), TERM(5, 11, 64, 26), TERM(36, 27, 64, 30) }, 0 },
+	{ "e1u1/comp3_3", 2, { CAPTION(6, 8, 20, 9, 1), CAPTION(44, 45, 57, 50, 2) }, 0 },
 	{ "e1u1/comp3_4", 6, { CAPTION(4, 8, 18, 9, 1), LABEL(52, 9, 60, 13, 2), LABEL(52, 14, 56, 16, 2), LABEL(52, 22, 60, 24, 2),
-		CAPTION(27, 26, 42, 27, 1), LABEL(2, 29, 33, 31, 2) } },
+		CAPTION(27, 26, 42, 27, 1), LABEL(2, 29, 33, 31, 2) }, 0 },
 	{ "e1u1/comp3_7", 6, { CAPTION(5, 8, 19, 9, 1), LABEL(54, 9, 60, 13, 2), LABEL(54, 14, 58, 16, 2), LABEL(54, 22, 60, 24, 2),
-		CAPTION(35, 26, 47, 27, 1), LABEL(4, 29, 36, 31, 2) } },
-	{ "e1u1/comp3_8", 4, { LABEL(6, 8, 20, 10, 2), { 46, 15, 52, 26, 1, 2, 3 }, CAPTION(43, 34, 49, 35, 1), CAPTION(50, 45, 57, 50, 2) } },
-	{ "e1u1/comp5_2", 3, { CAPTION(6, 8, 20, 9, 1), CAPTION(40, 21, 43, 46, 4), CAPTION(44, 45, 57, 50, 2) } },
-	{ "e1u1/comp5_3", 4, { LABEL(6, 8, 20, 10, 2), { 46, 15, 52, 26, 1, 2, 3 }, CAPTION(43, 34, 49, 35, 1), CAPTION(50, 45, 57, 50, 2) } },
-	{ "e1u1/comp5_4", 1, { CAPTION(5, 8, 19, 9, 1) } },
+		CAPTION(35, 26, 47, 27, 1), LABEL(4, 29, 36, 31, 2) }, 0 },
+	{ "e1u1/comp3_8", 4, { LABEL(6, 8, 20, 10, 2), { 46, 15, 52, 26, 1, 2, 3 }, CAPTION(43, 34, 49, 35, 1), CAPTION(50, 45, 57, 50, 2) }, 1 },
+	{ "e1u1/comp5_2", 3, { CAPTION(6, 8, 20, 9, 1), CAPTION(40, 21, 43, 46, 4), CAPTION(44, 45, 57, 50, 2) }, 0 },
+	{ "e1u1/comp5_3", 4, { LABEL(6, 8, 20, 10, 2), { 46, 15, 52, 26, 1, 2, 3 }, CAPTION(43, 34, 49, 35, 1), CAPTION(50, 45, 57, 50, 2) }, 1 },
+	{ "e1u1/comp5_4", 1, { CAPTION(5, 8, 19, 9, 1) }, 0 },
 };
 
 #define TEXTS ((int)(sizeof(texts) / sizeof(texts[0])))
+
+int
+rm_display_soft(int row)
+{
+	const rm_screen_t *s = rm_screen(row);
+	size_t i;
+
+	for (i = 0; s && (i < sizeof(texts) / sizeof(texts[0])); i++)
+	{
+		if (!strcasecmp(s->name, texts[i].name))
+		{
+			return texts[i].soft;
+		}
+	}
+
+	return 0;
+}
 
 int
 rm_display_strips(int row, const rm_display_strip_t **strips)
@@ -251,12 +271,6 @@ rm_display_glyph(int x, int y, int narrow)
 {
 	const unsigned h = display_hash((unsigned)x, (unsigned)y);
 
-	/* a word's texel left over: a narrow letter in every second place, else nothing */
-	if (narrow && (h & 0x10000u))
-	{
-		return -1;
-	}
-
 	return narrow ? (GLYPHS - GLYPHS_NARROW) + (int)(h % GLYPHS_NARROW) : (int)(h % (GLYPHS - GLYPHS_NARROW));
 }
 
@@ -316,8 +330,43 @@ typedef struct
 	const rm_screen_t *s;
 	const unsigned char *texels;
 	const unsigned *palette;
+	const unsigned char *scale;   /* what the upload makes of a byte, or NULL */
 	unsigned char *kind;
 } display_t;
+
+/*
+ * What the glass shows (mtl_gb_screen, as the albedo holds it, 0 to 1) of
+ * the colour rgb of the palette, which the upload brightens first. The
+ * larger picture is in these colours, not in the palette's: the glass makes
+ * much of a bright texel and next to nothing of a dim one, so a sign's thin
+ * strokes, which a pixel from afar holds only a part of, would lose their
+ * light if the glass were made of the pixel; made of the picture, a part of
+ * a stroke is that part of its light, from any distance.
+ */
+static void
+display_glass(const display_t *p, const float *rgb, float *out)
+{
+	mtl_rgba_t t = { 0.0f, 0.0f, 0.0f, 1.0f };
+	float up[3];
+	int c;
+
+	for (c = 0; c < 3; c++)
+	{
+		const int b = (rgb[c] < 0.0f) ? 0 : (rgb[c] > 255.0f) ? 255 : (int)(rgb[c] + 0.5f);
+		const float f = rgb[c] - (float)(int)rgb[c];
+
+		/* between two bytes, between what the upload makes of them */
+		up[c] = p->scale ? (float)p->scale[(int)rgb[c] & 255] * (1.0f - f) + (float)p->scale[(((int)rgb[c] & 255) < 255) ? ((int)rgb[c] & 255) + 1 : 255] * f : (float)b;
+	}
+
+	t.r = up[0] / 255.0f;
+	t.g = up[1] / 255.0f;
+	t.b = up[2] / 255.0f;
+	t = mtl_gb_screen(t);
+	out[0] = (t.r < 1.0f) ? t.r : 1.0f;
+	out[1] = (t.g < 1.0f) ? t.g : 1.0f;
+	out[2] = (t.b < 1.0f) ? t.b : 1.0f;
+}
 
 static const unsigned char *
 display_color(const display_t *p, int x, int y)
@@ -402,7 +451,9 @@ display_text(const display_t *p, const rm_display_strip_t *st, unsigned char *rg
 			for (cx = x; cx < end; cx += st->cw)
 			{
 				const int wide = (end - cx < st->cw) ? end - cx : st->cw;
-				const int glyph = rm_display_glyph(cx, ly, wide < st->cw);   /* -1: the texel left over stays black */
+				const int glyph = rm_display_glyph(cx, ly, wide < st->cw);
+				float light = 0.0f, cover = 0.0f, best = -1.0f, hue[3] = { 0.0f, 0.0f, 0.0f }, dark[3], none[3] = { 0.0f, 0.0f, 0.0f }, stroke, band, most;
+				int texs = 0, pixels = 0, code;
 
 				if (!rgba)
 				{
@@ -420,6 +471,77 @@ display_text(const display_t *p, const rm_display_strip_t *st, unsigned char *rg
 					continue;
 				}
 
+				/* the light that the cell's texels give through the glass, and the brightest of them, whose colour the sign has */
+				for (y = ly; (y < ly + rows) && (y < p->s->h); y++)
+				{
+					for (i = cx; i < cx + wide; i++)
+					{
+						if ((y >= 0) && (p->kind[y * p->s->w + i] & KIND_TEXT))
+						{
+							const unsigned char *t = display_color(p, i, y);
+							const float own[3] = { (float)t[0], (float)t[1], (float)t[2] };
+							float shown[3];
+
+							display_glass(p, own, shown);
+							light += shown[0] + shown[1] + shown[2];
+							texs++;
+
+							if (shown[0] + shown[1] + shown[2] > best)
+							{
+								best = shown[0] + shown[1] + shown[2];
+								memcpy(hue, shown, sizeof(hue));
+							}
+						}
+					}
+				}
+
+				most = (hue[0] > hue[1]) ? ((hue[0] > hue[2]) ? hue[0] : hue[2]) : ((hue[1] > hue[2]) ? hue[1] : hue[2]);
+
+				if (!texs || !(most > 0.0f))
+				{
+					continue;
+				}
+
+				/* how much of the cell the sign and its glow fill, over the pixels that are written */
+				for (j = 0; j < rows * k; j++)
+				{
+					for (i = 0; i < wide * k; i++)
+					{
+						const int tx = cx + i / k, ty = ly + j / k;
+
+						if ((ty < p->s->h) && (p->kind[ty * p->s->w + tx] & KIND_TEXT))
+						{
+							cover += rm_display_stroke(glyph, (float)i + 0.5f, (float)j + 0.5f, (float)(wide * k), (float)(st->ch * k));
+							pixels++;
+						}
+					}
+				}
+
+				/*
+				 * The cell gives the light that its texels gave
+				 * (RM_DISPLAY_LIGHT of it). The strokes are as bright as
+				 * that takes, which is brighter than the texels were, in
+				 * the brightest texel's colour and up to the glass's white
+				 * in that colour. What the strokes cannot carry is a band
+				 * under them, as a tube glows round a bright line, up to
+				 * RM_DISPLAY_BAND of the strokes: a row of texels that is
+				 * all white would be all band, and a sign must be read.
+				 */
+				hue[0] /= most;
+				hue[1] /= most;
+				hue[2] /= most;
+				light = RM_DISPLAY_LIGHT * light / ((float)texs * (hue[0] + hue[1] + hue[2]));
+				cover = pixels ? cover / (float)pixels : 0.0f;
+				stroke = (cover > 0.0f) ? light / cover : 1.0f;
+				stroke = (stroke < 1.0f) ? stroke : 1.0f;
+				band = (cover < 1.0f) ? (light - stroke * cover) / (1.0f - cover) : 0.0f;
+				band = (band > 0.0f) ? ((band < RM_DISPLAY_BAND * stroke) ? band : RM_DISPLAY_BAND * stroke) : 0.0f;
+				display_glass(p, none, dark);
+
+				/* the stroke's width in texels, which says from how far the sign is a sign (mtl_display_sharp) */
+				code = (int)(255.0f * (RM_DISPLAY_BOLD * (float)(((wide < st->ch) ? wide : st->ch) * k) + 0.4f) / (float)k + 0.5f);
+				code = (code < RM_DISPLAY_CODE) ? RM_DISPLAY_CODE : (code > 255) ? 255 : code;
+
 				for (j = 0; j < rows * k; j++)
 				{
 					const int py = (ly - by) * k + j;
@@ -427,21 +549,23 @@ display_text(const display_t *p, const rm_display_strip_t *st, unsigned char *rg
 					for (i = 0; i < wide * k; i++)
 					{
 						const int tx = cx + i / k, ty = ly + j / k, px = (cx - bx) * k + i;
-						const unsigned char *ink = display_ink(p, st, tx, ly);
-						float cover;
+						float v;
 
-						if ((px < 0) || (px >= bw) || (py < 0) || (py >= bh) || (ty >= p->s->h) || !ink ||
+						if ((px < 0) || (px >= bw) || (py < 0) || (py >= bh) || (ty >= p->s->h) ||
 							!(p->kind[ty * p->s->w + tx] & KIND_TEXT))
 						{
 							continue;
 						}
 
-						cover = rm_display_stroke(glyph, (float)i + 0.5f, (float)j + 0.5f, (float)(wide * k), (float)(st->ch * k));
+						v = band + (stroke - band) * rm_display_stroke(glyph, (float)i + 0.5f, (float)j + 0.5f, (float)(wide * k), (float)(st->ch * k));
 
 						for (c = 0; c < 3; c++)
 						{
-							rgba[((size_t)py * (size_t)bw + (size_t)px) * 4 + (size_t)c] = (unsigned char)((float)ink[c] * cover + 0.5f);
+							/* never darker than the glass where nothing is lit */
+							rgba[((size_t)py * (size_t)bw + (size_t)px) * 4 + (size_t)c] = (unsigned char)(255.0f * ((hue[c] * v > dark[c]) ? hue[c] * v : dark[c]) + 0.5f);
 						}
+
+						rgba[((size_t)py * (size_t)bw + (size_t)px) * 4 + 3] = (unsigned char)code;
 					}
 				}
 			}
@@ -502,7 +626,7 @@ rm_display_edges(const unsigned char *mask, int w, int h, int times)
 }
 
 int
-rm_display_picture(int row, const unsigned char *texels, const unsigned *palette, unsigned char *rgba)
+rm_display_picture(int row, const unsigned char *texels, const unsigned *palette, const unsigned char *scale, unsigned char *rgba)
 {
 	display_t p;
 	const rm_display_strip_t *strips;
@@ -510,6 +634,7 @@ rm_display_picture(int row, const unsigned char *texels, const unsigned *palette
 	int x0, y0, x1, y1, w, h, x, y, i, c, nstrips, times = 0;
 	const int k = rm_display_box(row, &x0, &y0, &x1, &y1);
 	unsigned spots, n;
+	float none[3] = { 0.0f, 0.0f, 0.0f }, dead[3];
 
 	if (!k || !texels || !palette || !rgba)
 	{
@@ -524,6 +649,8 @@ rm_display_picture(int row, const unsigned char *texels, const unsigned *palette
 	p.s = rm_screen(row);
 	p.texels = texels;
 	p.palette = palette;
+	p.scale = scale;
+
 	w = (x1 - x0) * k;
 	h = (y1 - y0) * k;
 	p.kind = calloc((size_t)p.s->w * (size_t)p.s->h, 1);
@@ -581,7 +708,7 @@ rm_display_picture(int row, const unsigned char *texels, const unsigned *palette
 		for (x = 0; x < p.s->w; x++)
 		{
 			const int at = y * p.s->w + x;
-			int lit = (p.kind[at] == KIND_GLASS) ? rm_display_lit(display_max(display_color(&p, x, y))) : 0;
+			int lit = ((p.kind[at] == KIND_GLASS) && !rm_display_soft(row)) ? rm_display_lit(display_max(display_color(&p, x, y))) : 0;
 
 			if (lit == 1)
 			{
@@ -629,7 +756,7 @@ rm_display_picture(int row, const unsigned char *texels, const unsigned *palette
 			const float fx = u - (float)tx, fy = v - (float)ty;
 			const int in = edges[(size_t)(y0 * k + y) * (size_t)(p.s->w * k) + (size_t)(x0 * k + x)];
 			unsigned char *out = &rgba[((size_t)y * (size_t)w + (size_t)x) * 4];
-			float sum = 0.0f, col[3] = { 0.0f, 0.0f, 0.0f };
+			float sum = 0.0f, col[3] = { 0.0f, 0.0f, 0.0f }, shown[3];
 
 			for (i = 0; i < 4; i++)
 			{
@@ -653,7 +780,14 @@ rm_display_picture(int row, const unsigned char *texels, const unsigned *palette
 			for (c = 0; c < 3; c++)
 			{
 				/* outside, a share of lit texels is a share of black: the glare ends at a lit edge */
-				out[c] = (unsigned char)((in ? ((sum > 0.0f) ? col[c] / sum : 0.0f) : col[c]) + 0.5f);
+				col[c] = in ? ((sum > 0.0f) ? col[c] / sum : 0.0f) : col[c];
+			}
+
+			display_glass(&p, col, shown);
+
+			for (c = 0; c < 3; c++)
+			{
+				out[c] = (unsigned char)(255.0f * shown[c] + 0.5f);
 			}
 
 			out[3] = (p.kind[(y0 + y / k) * p.s->w + x0 + x / k] & KIND_GLASS) ? 255 : 0;
@@ -668,7 +802,8 @@ rm_display_picture(int row, const unsigned char *texels, const unsigned *palette
 		display_text(&p, &strips[i], rgba, k, x0, y0, w, h);
 	}
 
-	/* a few spots of the raster that are dead: by the glass's size alone, so the frames of a chain have the same */
+	/* a few spots of the raster that are dead, the glass with nothing lit: by the glass's size alone, so the frames of a chain have the same */
+	display_glass(&p, none, dead);
 	spots = (unsigned)((x1 - x0) * (y1 - y0)) / RM_DISPLAY_DEAD;
 
 	for (n = 0; n < spots; n++)
@@ -684,7 +819,10 @@ rm_display_picture(int row, const unsigned char *texels, const unsigned *palette
 			{
 				if ((sx + x < w) && (sy + y < h))
 				{
-					memset(&rgba[((size_t)(sy + y) * (size_t)w + (size_t)(sx + x)) * 4], 0, 3);
+					for (c = 0; c < 3; c++)
+					{
+						rgba[((size_t)(sy + y) * (size_t)w + (size_t)(sx + x)) * 4 + (size_t)c] = (unsigned char)(255.0f * dead[c] + 0.5f);
+					}
 				}
 			}
 		}

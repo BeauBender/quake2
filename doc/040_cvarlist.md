@@ -1403,10 +1403,13 @@ every other line of the console is.
   the display of such a monitor is sharp when one stands before it. `0`
   (the default) is off, `1` on. Where the game's picture has a row of lit
   texels that stands for a line of text, there is a row of small signs in
-  the same colour and of the same length; a bar, a plan, a map or a crest is
-  the same one with a clean outline; the display has a fine raster of lines
-  and a few dead spots. From afar a screen is drawn as `r_screens` alone
-  draws it. The larger pictures are made from the player's own game files
+  the same colour and of the same length, which give the light that the
+  texels gave (a row that is all white gives about three quarters of it); a
+  bar, a plan, a map or a crest is the same one with a clean outline, and a
+  chart of shaded blots stays as soft as it was; the display has a fine
+  raster of lines and a few dead spots. A sign is drawn while its strokes
+  are wider than a pixel and a half, and from there on, and from afar, a
+  screen is drawn as `r_screens` alone draws it. The larger pictures are made from the player's own game files
   when the screens are first seen with the setting on, up to 40 MB of them
   in a map (`docs/runbook/TASK452.md`). Without `r_screens` and in the
   other looks it reads as `0`. It applies from the next frame and is not

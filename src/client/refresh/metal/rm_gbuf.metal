@@ -814,15 +814,16 @@ rm_gb_screen_px(float2 uv, constant rm_detail &dt, thread float4 &albedo, thread
 }
 
 /*
- * TASK452: the texel of a screen's display from its larger picture
- * (r_screens_sharp), before rm_gb_screen_px makes the glass of it. dt.color
+ * TASK452: the pixel of a screen's display from its larger picture
+ * (r_screens_sharp), after rm_gb_screen_px made the glass of the game's
+ * texel: the larger picture is in the glass's colours already
+ * (rm_display_picture), so a part of it is that part of its light. dt.color
  * is the pixels that picture has for a texel of the game's own, 0 without
  * one; dt.tile the game's picture in texels, dt.size the first texel that
- * the larger one shows (rm_display_told). It is read with the detail's
- * sampler, which goes smoothly from one of its sizes to the next whatever
- * the wall's sampler does, so nothing jumps as one walks; from afar the
- * pixel is the game's texel alone (mtl_display_sharp), and up close it has
- * the display's raster.
+ * the larger one shows (rm_display_told); dt.bump the view's pixels in one
+ * of the frame's, under a scaler that fills the frame from fewer. The
+ * picture's alpha is the width of what it draws there, which says up to
+ * where the pixel is the picture's (mtl_display_sharp).
  */
 static void
 rm_gb_display_px(float2 uv, constant rm_detail &dt, texture2d<float> pic, thread float4 &albedo)
@@ -831,13 +832,11 @@ rm_gb_display_px(float2 uv, constant rm_detail &dt, texture2d<float> pic, thread
 	const float2 vx = dfdx(uv) * size, vy = dfdy(uv) * size;   /* in texels of the game's picture */
 	const float seen = sqrt(length(vx) * length(vy));          /* of them, a pixel of the view covers: the mean of across and down, since the sampler takes a slanted view's long side */
 	const float texels = mtl_display_frame(seen, dt.bump);     /* and a pixel of the frame */
-	const float2 dx = vx * (texels / max(seen, 1e-12f)), dy = vy * (texels / max(seen, 1e-12f));
-	const float sharp = mtl_display_sharp(texels);
 	const float2 px = float2(float(pic.get_width()), float(pic.get_height()));
 	const float2 part = dt.color / px;   /* a texel, of the larger picture */
 	float2 at = ((uv - floor(uv)) * size - float2(dt.size_u, dt.size_v)) * part;
 
-	if (!(dt.color > 0.0f) || !(sharp > 0.0f) || (at.x < 0.0f) || (at.y < 0.0f) || (at.x >= 1.0f) || (at.y >= 1.0f))
+	if (!(dt.color > 0.0f) || !(texels < MTL_DISPLAY_FAR) || (at.x < 0.0f) || (at.y < 0.0f) || (at.x >= 1.0f) || (at.y >= 1.0f))
 	{
 		return;
 	}
@@ -845,9 +844,12 @@ rm_gb_display_px(float2 uv, constant rm_detail &dt, texture2d<float> pic, thread
 	/* the picture does not repeat: a pixel at its edge reads nothing of the other edge */
 	at = clamp(at, 0.5f * texels * part, 1.0f - 0.5f * texels * part);
 
-	const float4 p = pic.sample(rm_gb_dsmp, at, gradient2d(dx * part, dy * part));
+	/* read as finely as the frame is, not the view: the scaler makes the frame's pixels of the view's over some frames */
+	const float fine = texels / max(seen, 1e-12f);
+	const float4 p = pic.sample(rm_gb_dsmp, at, gradient2d(vx * (fine * part), vy * (fine * part)));
 
-	albedo.rgb = mix(albedo.rgb, p.rgb * mtl_display_raster((uv.y - floor(uv.y)) * size.y, length(float2(vx.y, vy.y))), sharp * p.a);
+	albedo.rgb = mix(albedo.rgb, p.rgb * mtl_display_raster((uv.y - floor(uv.y)) * size.y, length(float2(vx.y, vy.y))),
+		mtl_display_sharp(texels, p.a) * mtl_display_glass(p.a));
 }
 
 /*
@@ -944,8 +946,8 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 	/* TASK449: the glass of a screen */
 	if (rm_gb_detail && (dt.on == MTL_GB_SCREEN))
 	{
-		rm_gb_display_px(in.uv, dt, shapes, out.albedo);   /* TASK452 */
 		rm_gb_screen_px(in.uv, dt, out.albedo, out.material);
+		rm_gb_display_px(in.uv, dt, shapes, out.albedo);   /* TASK452 */
 	}
 
 	return out;

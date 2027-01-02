@@ -842,14 +842,14 @@ fi
 if [ -n "$dsp" ] && [ "$mskip" != 1 ]; then
 	for dm in far-still-sharp scaler-not-counted raster-beats letter-by-content word-is-a-bar stairs-stay edge-moves glare-is-lit \
 		faint-line-hard dim-edge-soft dead-by-frame no-dead-spot letters-touch no-glow told-the-wrong-place frame-bleeds \
-		brighter-than-the-game; do
+		light-is-lost no-band strokes-as-dim-as-the-ink both-are-seen raster-takes-light soft-is-outlined; do
 		# the file, and the check that refuses it
 		case $dm in
-			far-still-sharp) df=common/mtl_display_math.h dline='check failed: mtl_display_sharp(4.0f) == 0.0f' ;;
+			far-still-sharp) df=common/mtl_display_math.h dline='check failed: mtl_display_sharp(0.4f, 0.4f) == 0.0f' ;;
 			scaler-not-counted) df=common/mtl_display_math.h dline='check failed: mtl_display_frame(0.4f, 0.5f) == 0.2f' ;;
 			raster-beats) df=common/mtl_display_math.h dline='required: mtl_display_raster(v, 1.0f / (MTL_DISPLAY_LINES * 2.0f)) == 1.0f' ;;
 			letter-by-content) df=rm_displays.c dline='check failed: t_word(&p, 5, 8, 6, 1, 1, T_INK) == 0' ;;
-			word-is-a-bar) df=rm_displays.c dline='check failed: t_ink_share(&p, 5, 8, 6, 1, T_INK) < 0.6f' ;;
+			word-is-a-bar) df=rm_displays.c dline='check failed: t_stroke_share(&p, 5, 8, 6, 1) < 0.6f' ;;
 			stairs-stay) df=rm_displays.c dline='check failed: stair <= K / 4' ;;
 			edge-moves) df=rm_displays.c dline='required: in == (x < 3 * K)' ;;
 			glare-is-lit) df=header/rm_detail.h dline='check failed: t_is(t_px(&p, 29, 16, 15, 8), T_BAR)' ;;
@@ -858,15 +858,20 @@ if [ -n "$dsp" ] && [ "$mskip" != 1 ]; then
 			dead-by-frame) df=rm_displays.c dline='a.rgba and b.rgba differ in the first' ;;
 			no-dead-spot) df=rm_displays.c dline='check failed: dead >= 2 * 16' ;;
 			letters-touch) df=rm_displays.c dline='check failed: edge == 0' ;;
-			no-glow) df=header/rm_detail.h dline='check failed: halo >= lit' ;;
+			no-glow) df=header/rm_detail.h dline='check failed: halo * 2 >= lit' ;;
 			told-the-wrong-place) df=rm_displays.c dline='check failed: (d.size[0] == (float)x0) && (d.size[1] == (float)y0)' ;;
 			frame-bleeds) df=rm_displays.c dline='check failed: t_is(t_px(&p, 30, 8, 8, 0), T_BLACK)' ;;
-			brighter-than-the-game) df=rm_displays.c dline='required: p.rgba[i * 4 + c] <= t_colors[T_INK][c] || p.rgba[i * 4 + c] <= t_colors[T_BAR][c]' ;;
+			light-is-lost) df=header/rm_detail.h dline='check failed: (bright >= 0.9f) && (bright <= 1.1f)' ;;
+			no-band) df=rm_displays.c dline='check failed: (bright >= 0.9f) && (bright <= 1.1f)' ;;
+			strokes-as-dim-as-the-ink) df=rm_displays.c dline='check failed: top > t_shown(T_INK2)[0] * 5 / 4' ;;
+			both-are-seen) df=common/mtl_display_math.h dline='check failed: mtl_display_sharp(0.2f, 0.4f) == 1.0f' ;;
+			raster-takes-light) df=common/mtl_display_math.h dline='check failed: fabsf(sum / (float)n - 1.0f) < 0.002f' ;;
+			soft-is-outlined) df=rm_displays.c dline='check failed: between >= p.k / 2' ;;
 		esac
 		case $dm in
-			far-still-sharp) sed 's/^#define MTL_DISPLAY_FAR 0\.4f$/#define MTL_DISPLAY_FAR 50.0f/' ;;
+			far-still-sharp) sed 's/^#define MTL_DISPLAY_STROKE 1\.5f$/#define MTL_DISPLAY_STROKE 0.2f/' ;;
 			scaler-not-counted) sed 's/^	return texels \* (((view > 0\.0f) && (view < 1\.0f)) ? view : 1\.0f);$/	return texels * (((view > 0.0f) \&\& (view < 0.25f)) ? view : 1.0f);/' ;;
-			raster-beats) sed 's/^#define MTL_DISPLAY_RASTER_NONE 3\.0f$/#define MTL_DISPLAY_RASTER_NONE 0.5f/' ;;
+			raster-beats) sed 's/^#define MTL_DISPLAY_RASTER_NONE 0\.0833333f$/#define MTL_DISPLAY_RASTER_NONE 0.6f/' ;;
 			letter-by-content) sed 's/const int glyph = rm_display_glyph(cx, ly, wide < st->cw);/const int glyph = rm_display_glyph(cx + p->texels[ly * p->s->w + cx], ly, wide < st->cw);/' ;;
 			word-is-a-bar) sed 's/^	nstrips = rm_display_strips(row, &strips);$/	nstrips = 0 * rm_display_strips(row, \&strips);/' ;;
 			stairs-stay) sed 's/const int rule = t < times - RM_DISPLAY_TOOTH;/const int rule = 0;/' ;;
@@ -880,7 +885,12 @@ if [ -n "$dsp" ] && [ "$mskip" != 1 ]; then
 			no-glow) sed 's/^#define RM_DISPLAY_GLOW 0\.35f /#define RM_DISPLAY_GLOW 0.0f /' ;;
 			told-the-wrong-place) sed 's/^	d->size\[0\] = (float)x0;$/	d->size[0] = 0.0f;/' ;;
 			frame-bleeds) sed 's/ && (p\.kind\[at\] & KIND_GLASS) && !(p\.kind\[at\] & KIND_TEXT))$/ \&\& !(p.kind[at] \& KIND_TEXT))/' ;;
-			brighter-than-the-game) sed 's/(unsigned char)((float)ink\[c\] \* cover + 0\.5f);/(unsigned char)((float)ink[c] * cover * 1.25f + 0.5f);/' ;;
+			light-is-lost) sed 's/^#define RM_DISPLAY_LIGHT 1\.0f /#define RM_DISPLAY_LIGHT 0.61f /' ;;
+			no-band) sed 's/^				band = (band > 0\.0f) ? ((band < RM_DISPLAY_BAND \* stroke) ? band : RM_DISPLAY_BAND \* stroke) : 0\.0f;$/				band = 0.0f * band;/' ;;
+			strokes-as-dim-as-the-ink) sed 's/^				stroke = (stroke < 1\.0f) ? stroke : 1\.0f;$/				stroke = (stroke < most) ? stroke : most;/' ;;
+			both-are-seen) sed 's/^#define MTL_DISPLAY_HAND 0\.25f$/#define MTL_DISPLAY_HAND 1.4f/' ;;
+			raster-takes-light) sed 's/^	return 1\.0f - depth \* 0\.5f \* MTL_SIN(/	return 1.0f - 0.5f * depth - depth * 0.5f * MTL_SIN(/' ;;
+			soft-is-outlined) sed 's/ && !rm_display_soft(row)) ? rm_display_lit(/ \&\& !(0 * rm_display_soft(row))) ? rm_display_lit(/' ;;
 		esac < "$rm_dir/$df" > "$scr_root/src/client/refresh/metal/$df"
 		if cmp -s "$rm_dir/$df" "$scr_root/src/client/refresh/metal/$df"; then
 			bad "the displays' mutant ($dm) changed nothing"

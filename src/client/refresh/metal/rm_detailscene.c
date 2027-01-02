@@ -342,7 +342,7 @@ RM_Displays_Make(int at)
 	unsigned char *rgba, scale[256];
 	void *buf = NULL;
 	const char *dot;
-	int len, row, w, h, i, k;
+	int len, row, w, h, i;
 
 	screen_sharp[at] = -1;
 	dot = strrchr(image->name, '.');
@@ -354,24 +354,16 @@ RM_Displays_Make(int at)
 	{
 		rgba = malloc((size_t)w * (size_t)h * 4);
 
-		if (rgba && rm_display_picture(row, texels, d_8to24table, rgba))
+		/* as RM_Screens_Light: what the upload makes of a byte of the palette */
+		for (i = 0; i < 256; i++)
 		{
-			/* as RM_Screens_Light: what the upload makes of a byte of the palette */
-			for (i = 0; i < 256; i++)
-			{
-				const float v = (float)i * ((gl1_intensity->value > 1.0f) ? gl1_intensity->value : 1.0f);
+			const float v = (float)i * ((gl1_intensity->value > 1.0f) ? gl1_intensity->value : 1.0f);
 
-				scale[i] = gammatable[(v < 255.0f) ? (int)v : 255];
-			}
+			scale[i] = gammatable[(v < 255.0f) ? (int)v : 255];
+		}
 
-			for (i = 0; i < w * h; i++)
-			{
-				for (k = 0; k < 3; k++)
-				{
-					rgba[(size_t)i * 4 + (size_t)k] = scale[rgba[(size_t)i * 4 + (size_t)k]];
-				}
-			}
-
+		if (rgba && rm_display_picture(row, texels, d_8to24table, scale, rgba))
+		{
 			i = rmb_texture_upload(0, rgba, w, h, 1, 0);
 			screen_sharp[at] = i ? i : -1;
 		}

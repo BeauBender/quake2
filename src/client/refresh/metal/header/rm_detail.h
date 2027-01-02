@@ -198,14 +198,27 @@ void rm_screen_light(int row, const unsigned char *rgba, int w, int h, unsigned 
  *   ends with a narrow letter. Which letter stands in a cell is by the place
  *   of the cell alone (rm_display_glyph), never by what the texels are: two
  *   frames of a chain have the same letter wherever both have one.
- *   What else is in a strip stays dark.
+ *   What else is in a strip stays dark. A letter's cell gives the light
+ *   that its texels gave through the glass (RM_DISPLAY_LIGHT of it): the
+ *   strokes are as bright as that takes, up to the glass's white in the
+ *   texels' colour, and what they cannot carry is a band under them, at the
+ *   most RM_DISPLAY_BAND of the strokes. So a row of texels that is all
+ *   white gives less as signs than it gave as a bar, and every other row
+ *   the same.
  * - Everything else under the glass is the game's picture enlarged. What is
  *   lit keeps a hard outline, in which the steps of a slope are one line
  *   and a corner is cut (rm_display_edges), and inside it the colours of its
  *   texels. Lit is a texel as bright as ink, and a dimmer one beside such a
  *   texel down to RM_DISPLAY_LIT, which is just over the glare that is
  *   painted into a tube (rm_display_lit). All else, the dark of the glass
- *   and a faint line by itself, stays as soft as the game draws it.
+ *   and a faint line by itself, stays as soft as the game draws it, and so
+ *   does all of a screen whose drawings are shaded blots and beams
+ *   (rm_display_soft): an outline of those follows the texels' steps.
+ * - The picture is in the colours that the glass shows, not the palette's
+ *   (rm_display_picture), and its alpha says how wide the thing is that is
+ *   drawn there: the shader shows a sign while its stroke is wider than a
+ *   pixel and a half of the frame, and the game's own texel from there on
+ *   (common/mtl_display_math.h).
  * - One spot for every RM_DISPLAY_DEAD texels of glass is dead: a cell of
  *   the raster (RM_DISPLAY_LINES of them a texel, each way), some of them
  *   four.
@@ -215,7 +228,10 @@ void rm_screen_light(int row, const unsigned char *rgba, int w, int h, unsigned 
 #define RM_DISPLAY_STRIPS 8
 #define RM_DISPLAY_INK 48
 #define RM_DISPLAY_LIT 36
-#define RM_DISPLAY_BOLD 0.16f   /* a stroke's width, of the shorter side of its cell */
+#define RM_DISPLAY_BOLD 0.19f   /* a stroke's width, of the shorter side of its cell */
+#define RM_DISPLAY_LIGHT 1.0f   /* of the light of a sign's texels, its cell gives */
+#define RM_DISPLAY_BAND 0.5f    /* of its strokes' light, the band under a sign at the most */
+#define RM_DISPLAY_CODE 64      /* the least that a sign's pixel says of its stroke's width, of 255 for a texel */
 #define RM_DISPLAY_GLOW 0.35f   /* a stroke's light in the tube round it, of the stroke's own, at its edge */
 #define RM_DISPLAY_REACH 0.35f  /* and how far out it ends, of the shorter side of the cell */
 #define RM_DISPLAY_LINES 4
@@ -255,7 +271,7 @@ int rm_display_lit(int m);
  */
 unsigned char *rm_display_edges(const unsigned char *mask, int w, int h, int times);
 
-/* how many letters there are, wide ones or narrow ones, and the one of the cell whose first texel is x, y; -1 for a narrow cell that stays empty */
+/* how many letters there are, wide ones or narrow ones, and the one of the cell whose first texel is x, y */
 int rm_display_glyphs(int narrow);
 int rm_display_glyph(int x, int y, int narrow);
 
@@ -265,11 +281,22 @@ float rm_display_stroke(int glyph, float x, float y, float w, float h);
 /*
  * The picture of the screen of row, RGBA, rm_display_size's, from the first
  * picture of its .wal (texels, rm_screen_header's) in the colours of
- * palette, as bright as the palette has them. Its alpha is 255 under the
- * glass and 0 where the box holds some of the frame. 0, and rgba is not
- * written, without memory or for a row that there is not.
+ * palette as the glass shows them (mtl_gb_screen of what the upload makes
+ * of them: scale is what it makes of a byte, 256 of them, or NULL for the
+ * byte itself), so the picture is mixed into the glass and not into the
+ * texel. A sign's cell gives the light that its texels give through the
+ * glass: its strokes are brighter than the texels were, up to the glass's
+ * white in the texel's colour, and what they cannot carry is a band under
+ * them. The alpha is 0 where the box holds some of
+ * the frame, and under the glass the width of what is drawn there, of 255
+ * for a texel: a sign's stroke, at least RM_DISPLAY_CODE, and 255 for the
+ * rest (mtl_display_sharp reads it). 0, and rgba is not written, without
+ * memory or for a row that there is not.
  */
-int rm_display_picture(int row, const unsigned char *texels, const unsigned *palette, unsigned char *rgba);
+int rm_display_picture(int row, const unsigned char *texels, const unsigned *palette, const unsigned char *scale, unsigned char *rgba);
+
+/* the screen of row has shaded drawings with no outline, which stay as soft as the game draws them */
+int rm_display_soft(int row);
 
 /*
  * What a draw of the screen of row is told of its display's picture, in

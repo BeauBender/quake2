@@ -30,6 +30,7 @@
 #include "test.h"
 #include "../../src/client/refresh/metal/common/mtl_shader_math.h"
 #include "../../src/client/refresh/metal/common/mtl_display_math.h"
+#include "../../src/client/refresh/metal/common/mtl_gbuf_math.h"
 #include "../../src/client/refresh/metal/header/rm_detail.h"
 
 /* the palette of the pictures here: black, an ink, a bar's colour, a glare under what is lit, a second ink, a dim edge */
@@ -99,7 +100,7 @@ t_make(t_pic_t *p)
 	p->rgba = malloc((size_t)p->w * (size_t)p->h * 4);
 	T_REQUIRE(p->rgba != NULL);
 	memset(p->rgba, 0x5a, (size_t)p->w * (size_t)p->h * 4);
-	T_REQUIRE(rm_display_picture(p->row, p->texels, p->palette, p->rgba));
+	T_REQUIRE(rm_display_picture(p->row, p->texels, p->palette, NULL, p->rgba));
 }
 
 /* the pixel i, j of the texel x, y */
@@ -112,17 +113,34 @@ t_px(const t_pic_t *p, int x, int y, int i, int j)
 	return ((px >= 0) && (px < p->w) && (py >= 0) && (py < p->h)) ? &p->rgba[((size_t)py * (size_t)p->w + (size_t)px) * 4] : none;
 }
 
+/* what the picture holds for a colour of the palette: the glass's (mtl_gb_screen) */
+static const unsigned char *
+t_shown(int index)
+{
+	static unsigned char shown[T_COLORS][3];
+	mtl_rgba_t t = { (float)t_colors[index][0] / 255.0f, (float)t_colors[index][1] / 255.0f, (float)t_colors[index][2] / 255.0f, 1.0f };
+
+	t = mtl_gb_screen(t);
+	shown[index][0] = (unsigned char)(255.0f * ((t.r < 1.0f) ? t.r : 1.0f) + 0.5f);
+	shown[index][1] = (unsigned char)(255.0f * ((t.g < 1.0f) ? t.g : 1.0f) + 0.5f);
+	shown[index][2] = (unsigned char)(255.0f * ((t.b < 1.0f) ? t.b : 1.0f) + 0.5f);
+	return shown[index];
+}
+
 static int
 t_is(const unsigned char *px, int index)
 {
-	return !memcmp(px, t_colors[index], 3);
+	return !memcmp(px, t_shown(index), 3);
 }
 
 /*
  * The word whose first texel is x, y: n texels, in cells cw wide and ch
  * high, in the colour of index. How many of its pixels are not what
  * rm_display_stroke says of the letter that rm_display_glyph names for the
- * cell's place; a dead spot's black is none of them.
+ * cell's place: the texel's colour, as bright as the cell's strokes where
+ * the letter covers the pixel, as the cell's band where it does not, and
+ * between the two by how much it covers. A dead spot's black is none of
+ * them.
  */
 static int
 t_word(const t_pic_t *p, int x, int y, int n, int cw, int ch, int index)
@@ -133,7 +151,9 @@ t_word(const t_pic_t *p, int x, int y, int n, int cw, int ch, int index)
 	{
 		const int wide = (x + n - cx < cw) ? x + n - cx : cw;
 		const int glyph = rm_display_glyph(cx, y, wide < cw);
+		float stroke, band, most = -1.0f, least = 2.0f, red1 = 0.0f, red0 = 0.0f;
 
+		/* the cell's strokes and its band, from the two pixels that the letter covers most and least */
 		for (j = 0; j < ch * p->k; j++)
 		{
 			for (i = 0; i < wide * p->k; i++)
@@ -141,9 +161,38 @@ t_word(const t_pic_t *p, int x, int y, int n, int cw, int ch, int index)
 				const unsigned char *px = t_px(p, cx, y, i, j);
 				const float cover = rm_display_stroke(glyph, (float)i + 0.5f, (float)j + 0.5f, (float)(wide * p->k), (float)(ch * p->k));
 
+				if (!t_is(px, T_BLACK))
+				{
+					red1 = (cover > most) ? (float)px[0] : red1;
+					most = (cover > most) ? cover : most;
+					red0 = (cover < least) ? (float)px[0] : red0;
+					least = (cover < least) ? cover : least;
+				}
+			}
+		}
+
+		if (!(most > least + 0.5f))
+		{
+			wrong++;
+			continue;
+		}
+
+		stroke = (red1 - red0) / (most - least);   /* more than the band by this */
+		band = red0 - stroke * least;
+		stroke += band;
+		wrong += !(stroke > band) || (band < -1.0f);
+
+		for (j = 0; j < ch * p->k; j++)
+		{
+			for (i = 0; i < wide * p->k; i++)
+			{
+				const unsigned char *px = t_px(p, cx, y, i, j);
+				const float cover = rm_display_stroke(glyph, (float)i + 0.5f, (float)j + 0.5f, (float)(wide * p->k), (float)(ch * p->k));
+				const float v = band + (stroke - band) * cover;
+
 				for (c = 0; c < 3; c++)
 				{
-					if ((px[c] != (unsigned char)((float)t_colors[index][c] * cover + 0.5f)) && (px[0] || px[1] || px[2]))
+					if ((fabsf((float)px[c] - v * (float)t_shown(index)[c] / (float)t_shown(index)[0]) > 2.0f) && ((float)px[c] > (float)t_shown(T_BLACK)[c] + 1.0f || v * (float)t_shown(index)[c] / (float)t_shown(index)[0] > (float)t_shown(T_BLACK)[c] + 1.0f))
 					{
 						wrong++;
 						break;
@@ -156,7 +205,7 @@ t_word(const t_pic_t *p, int x, int y, int n, int cw, int ch, int index)
 	return wrong;
 }
 
-/* the share of the texels from x, y, n wide and rows high, that is a stroke: half as bright as the ink of index, or more */
+/* the share of the texels from x, y, n wide and rows high, that is lit: half as bright as the ink of index, or more */
 static float
 t_ink_share(const t_pic_t *p, int x, int y, int n, int rows, int index)
 {
@@ -166,12 +215,114 @@ t_ink_share(const t_pic_t *p, int x, int y, int n, int rows, int index)
 	{
 		for (i = 0; i < n * p->k; i++)
 		{
-			lit += t_px(p, x, y, i, j)[0] * 2 >= t_colors[index][0];
+			lit += t_px(p, x, y, i, j)[0] * 2 >= t_shown(index)[0] + 2 * t_shown(T_BLACK)[0];
 		}
 	}
 
 	return (float)lit / (float)(n * p->k * rows * p->k);
 }
+
+/* the share of them that is a stroke: nearly as bright as the brightest pixel there */
+static float
+t_stroke_share(const t_pic_t *p, int x, int y, int n, int rows)
+{
+	int i, j, lit = 0, most = 1;
+
+	for (j = 0; j < rows * p->k; j++)
+	{
+		for (i = 0; i < n * p->k; i++)
+		{
+			most = (t_px(p, x, y, i, j)[0] > most) ? t_px(p, x, y, i, j)[0] : most;
+		}
+	}
+
+	for (j = 0; j < rows * p->k; j++)
+	{
+		for (i = 0; i < n * p->k; i++)
+		{
+			lit += t_px(p, x, y, i, j)[0] * 10 >= most * 9;
+		}
+	}
+
+	return (float)lit / (float)(n * p->k * rows * p->k);
+}
+
+/* what the glass shows of a pixel of these bytes, as the albedo holds it (mtl_gb_screen) */
+static void
+t_glass(const float *rgb, float *out)
+{
+	mtl_rgba_t t = { rgb[0] / 255.0f, rgb[1] / 255.0f, rgb[2] / 255.0f, 1.0f };
+
+	t = mtl_gb_screen(t);
+	out[0] = (t.r < 1.0f) ? t.r : 1.0f;
+	out[1] = (t.g < 1.0f) ? t.g : 1.0f;
+	out[2] = (t.b < 1.0f) ? t.b : 1.0f;
+}
+
+/*
+ * The light of the texels from x, y, n wide and rows high, in a frame whose
+ * pixel covers step pixels of the larger picture each way, which is step /
+ * k texels (under 1: a pixel of the picture is 1 / step pixels of the frame
+ * high, and the raster is seen): with the larger picture (ours) as
+ * rm_gbuf.metal mixes it in by common/mtl_display_math.h, or without.
+ */
+static float
+t_seen(const t_pic_t *p, int x, int y, int n, int rows, float step, int ours)
+{
+	const int block = (step >= 1.0f) ? (int)step : 1, zoom = (step >= 1.0f) ? 1 : (int)(1.0f / step + 0.5f);
+	const float texels = step / (float)p->k;
+	const int w = rm_screen(p->row)->w;
+	float sum = 0.0f;
+	int bi, bj, i, j, c, z;
+
+	for (bj = 0; bj < rows * p->k; bj += block)
+	{
+		for (bi = 0; bi < n * p->k; bi += block)
+		{
+			float own[3] = { 0.0f, 0.0f, 0.0f }, pic[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, glass[3], sharp;
+			int count = 0;
+
+			for (j = bj; (j < bj + block) && (j < rows * p->k); j++)
+			{
+				for (i = bi; (i < bi + block) && (i < n * p->k); i++, count++)
+				{
+					const unsigned char *t = (const unsigned char *)&p->palette[p->texels[(y + j / p->k) * w + x + i / p->k]];
+
+					for (c = 0; c < 4; c++)
+					{
+						own[c % 3] += (c < 3) ? (float)t[c] : 0.0f;
+						pic[c] += (float)t_px(p, x, y, i, j)[c];
+					}
+				}
+			}
+
+			for (c = 0; c < 4; c++)
+			{
+				own[c % 3] = (c < 3) ? own[c] / (float)count : own[c % 3];
+				pic[c] /= (float)count;
+			}
+
+			sharp = ours ? mtl_display_sharp(texels, pic[3] / 255.0f) * mtl_display_glass(pic[3] / 255.0f) : 0.0f;
+			t_glass(own, glass);
+
+			for (z = 0; z < zoom; z++)
+			{
+				const float line = mtl_display_raster((float)y + ((float)bj + ((float)z + 0.5f) / (float)zoom) / (float)p->k, texels);
+
+				/* the glass of the game's texel, and the larger picture, which is the glass's colours already, mixed into it */
+				for (c = 0; c < 3; c++)
+				{
+					const float mixed = glass[c] + (pic[c] / 255.0f * line - glass[c]) * sharp;
+
+					sum += (float)count / (float)zoom * ((mixed < 1.0f) ? mixed : 1.0f);
+				}
+			}
+		}
+	}
+
+	return sum;
+}
+
 
 /* ---- the table ------------------------------------------------------------------------------ */
 
@@ -269,7 +420,7 @@ TEST(rm_displays_size_and_what_a_draw_is_told)
 TEST(rm_displays_a_letter_goes_by_its_place)
 {
 	const int wide = rm_display_glyphs(0), narrow = rm_display_glyphs(1);
-	int used[64], x, y, i, same = 0, empty = 0, most = 0;
+	int used[64], x, y, i, same = 0, most = 0;
 
 	T_REQUIRE((wide >= 24) && (wide <= 60) && (narrow >= 2) && (wide + narrow <= 64));
 	memset(used, 0, sizeof(used));
@@ -281,11 +432,10 @@ TEST(rm_displays_a_letter_goes_by_its_place)
 			const int g = rm_display_glyph(x, y, 0), n = rm_display_glyph(x, y, 1);
 
 			T_REQUIRE((g >= 0) && (g < wide));
-			T_REQUIRE((n == -1) || ((n >= wide) && (n < wide + narrow)));
+			T_REQUIRE((n >= wide) && (n < wide + narrow));
 			T_EQ_INT(rm_display_glyph(x, y, 0), g);
 			used[g]++;
-			used[(n < 0) ? 63 : n]++;
-			empty += n < 0;
+			used[n]++;
 			same += (g == rm_display_glyph(x + 2, y, 0)) + (g == rm_display_glyph(x, y + 3, 0));
 		}
 	}
@@ -303,7 +453,6 @@ TEST(rm_displays_a_letter_goes_by_its_place)
 
 	T_CHECK(most < 2 * 256 * 128 / wide);
 	T_CHECK(same < 2 * 2 * 256 * 128 / wide);
-	T_CHECK((empty > 256 * 128 / 4) && (empty < 256 * 128 * 3 / 4));
 }
 
 /* a letter stays inside its cell with room to the next, is neither a speck nor a block, has a faint light round it, and is no other of the table */
@@ -343,7 +492,7 @@ TEST(rm_displays_a_letter_is_strokes_in_its_cell)
 			T_CHECK(edge == 0);
 			T_CHECK(lit * 50 >= w * h);
 			T_CHECK(lit * 100 <= w * h * 55);
-			T_CHECK(halo >= lit);                   /* the light round the strokes: more pixels have some of it than are a stroke */
+			T_CHECK(halo * 2 >= lit);               /* the light round the strokes: half as many pixels have some of it as are a stroke, or more */
 			T_CHECK(light <= (float)lit * 3.0f);    /* and it is no second letter */
 		}
 
@@ -473,14 +622,14 @@ TEST(rm_displays_picture_has_letters_for_text_and_edges_for_the_rest)
 	t_fill(&p, 0, 0, 64, 8, T_BAR);             /* the frame over the glass is bright */
 	t_make(&p);
 
-	/* all of it is under the glass, and no byte is brighter than the brightest texel's */
+	/* all of it is under the glass, so every pixel says how wide what it draws is; and no byte is brighter than the brightest texel's, which the glass shows as white */
 	for (i = 0; i < p.w * p.h; i++)
 	{
-		T_REQUIRE(p.rgba[i * 4 + 3] == 255);
+		T_REQUIRE(p.rgba[i * 4 + 3] >= RM_DISPLAY_CODE);
 
 		for (c = 0; c < 3; c++)
 		{
-			T_REQUIRE(p.rgba[i * 4 + c] <= t_colors[T_INK][c] || p.rgba[i * 4 + c] <= t_colors[T_BAR][c]);
+			T_REQUIRE(p.rgba[i * 4 + c] <= t_shown(T_INK)[0]);
 		}
 	}
 
@@ -488,7 +637,7 @@ TEST(rm_displays_picture_has_letters_for_text_and_edges_for_the_rest)
 	T_CHECK(t_word(&p, 5, 8, 6, 1, 1, T_INK) == 0);
 	T_CHECK(t_word(&p, 13, 8, 1, 1, 1, T_INK2) == 0);
 	T_CHECK(t_ink_share(&p, 5, 8, 6, 1, T_INK) > 0.08f);
-	T_CHECK(t_ink_share(&p, 5, 8, 6, 1, T_INK) < 0.6f);
+	T_CHECK(t_stroke_share(&p, 5, 8, 6, 1) < 0.6f);
 	T_CHECK(t_ink_share(&p, 4, 8, 1, 1, T_GLARE) == 0.0f);
 	T_CHECK(t_ink_share(&p, 11, 8, 2, 1, T_GLARE) == 0.0f);
 
@@ -514,11 +663,11 @@ TEST(rm_displays_picture_has_letters_for_text_and_edges_for_the_rest)
 	}
 
 	T_CHECK(steps >= 3);
-	T_CHECK(t_px(&p, 43, 15, 8, 8)[0] == t_colors[T_GLARE][0]);
+	T_CHECK(t_px(&p, 43, 15, 8, 8)[0] == t_shown(T_GLARE)[0]);
 
 	/* the glare beside the bar is no part of it: the bar is its own colour up to its last pixel, and the glare no brighter for it */
 	T_CHECK(t_is(t_px(&p, 29, 16, 15, 8), T_BAR));
-	T_CHECK(t_px(&p, 30, 16, 0, 8)[0] <= t_colors[T_GLARE][0]);
+	T_CHECK(t_px(&p, 30, 16, 0, 8)[0] <= t_shown(T_GLARE)[0]);
 	T_CHECK(t_is(t_px(&p, 30, 16, 8, 8), T_GLARE));
 
 	/* the dim texel beside the second bar is its edge: inside the outline in its own colour, and black right outside */
@@ -538,7 +687,7 @@ TEST(rm_displays_picture_has_letters_for_text_and_edges_for_the_rest)
 	free(p.rgba);
 }
 
-/* a terminal's line: letters two texels wide over its lit rows and its shade, a narrow one or none for the texel left over */
+/* a terminal's line: letters two texels wide over its lit rows and its shade, a narrow one for the texel left over */
 TEST(rm_displays_picture_of_a_terminals_line)
 {
 	t_pic_t p;
@@ -553,9 +702,9 @@ TEST(rm_displays_picture_of_a_terminals_line)
 	T_CHECK(t_word(&p, 6, 8, 5, 2, 3, T_INK) == 0);
 	T_CHECK(t_word(&p, 20, 11, 4, 2, 3, T_INK2) == 0);
 	T_CHECK(t_ink_share(&p, 6, 8, 4, 3, T_INK) > 0.15f);
-	T_CHECK(t_ink_share(&p, 6, 8, 4, 3, T_INK) < 0.6f);
+	T_CHECK(t_stroke_share(&p, 6, 8, 4, 3) < 0.6f);
 
-	/* the shade's own colour is nowhere: a cell is black but for its letter */
+	/* the shade's own colour is nowhere: a cell is its letter and the band under it, in the ink's colour */
 	for (j = 0; j < 3 * p.k; j++)
 	{
 		for (i = 0; i < 5 * p.k; i++)
@@ -564,9 +713,128 @@ TEST(rm_displays_picture_of_a_terminals_line)
 		}
 	}
 
-	/* the texel left over: the narrow letter of its place, or nothing */
+	/* the texel left over: the narrow letter of its place */
 	narrow = rm_display_glyph(10, 8, 1);
-	T_CHECK((narrow < 0) == (t_ink_share(&p, 10, 8, 1, 3, T_GLARE) == 0.0f));
+	T_CHECK(narrow >= rm_display_glyphs(0));
+	T_CHECK(t_ink_share(&p, 10, 8, 1, 3, T_GLARE) > 0.0f);
+	free(p.rgba);
+}
+
+/*
+ * A sign gives the light that the bar gave which it replaces: summed over
+ * the strip, through the glass, 0.9 to 1.1 of the texels' from right in
+ * front of it (the raster is seen) to where a texel is a pixel, the
+ * hand-over to the game's own bar included. Its strokes are brighter than
+ * the texels were where those were dim, in the texels' own colour, and no
+ * brighter than what the glass shows as white.
+ */
+TEST(rm_displays_a_sign_gives_the_light_of_its_bar)
+{
+	static const float steps[] = { 0.25f, 0.5f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 8.0f, 12.0f, 16.0f };
+	t_pic_t p;
+	size_t n;
+	int i, j, top = 0, yellow = 0, signs = 0;
+
+	t_begin(&p, "textures/e1u1/+0comp10_1.wal");   /* glass (0, 3) to (64, 37); lines of three texels from (6, 8) on */
+	T_EQ_INT(p.k, 16);
+	t_fill(&p, 6, 8, 31, 10, T_INK);               /* a line as bright as the glass shows anything */
+	t_fill(&p, 6, 10, 31, 11, T_GLARE);            /* and its shade */
+	t_fill(&p, 6, 14, 26, 16, T_INK2);             /* a dim line */
+	t_make(&p);
+
+	for (n = 0; n < sizeof(steps) / sizeof(steps[0]); n++)
+	{
+		const float bright = t_seen(&p, 6, 8, 25, 3, steps[n], 1) / t_seen(&p, 6, 8, 25, 3, steps[n], 0);
+		const float dim = t_seen(&p, 6, 14, 20, 3, steps[n], 1) / t_seen(&p, 6, 14, 20, 3, steps[n], 0);
+
+		T_CHECK((bright >= 0.9f) && (bright <= 1.1f));
+		T_CHECK((dim >= 0.9f) && (dim <= 1.1f));
+		signs += mtl_display_sharp(steps[n] / (float)p.k, t_px(&p, 6, 8, 8, 8)[3] / 255.0f) == 1.0f;
+	}
+
+	/* of those distances some show the signs alone and the last ones the bars alone */
+	T_CHECK(signs >= 3);
+	T_CHECK(mtl_display_sharp(8.0f / (float)p.k, t_px(&p, 6, 8, 8, 8)[3] / 255.0f) == 0.0f);
+	T_CHECK(t_seen(&p, 6, 8, 25, 3, 16.0f, 1) == t_seen(&p, 6, 8, 25, 3, 16.0f, 0));
+
+	/* the dim line: strokes brighter than its texels are through the glass, and as orange as those */
+	for (j = 0; j < 3 * p.k; j++)
+	{
+		for (i = 0; i < 20 * p.k; i++)
+		{
+			const unsigned char *px = t_px(&p, 6, 14, i, j);
+
+			top = (px[0] > top) ? px[0] : top;
+			yellow += (px[0] > 2 * t_shown(T_BLACK)[0] + 8) && (abs(px[1] * t_shown(T_INK2)[0] - px[0] * t_shown(T_INK2)[1]) > 2 * t_shown(T_INK2)[0]);
+		}
+	}
+
+	T_CHECK(top > t_shown(T_INK2)[0] * 5 / 4);
+	T_CHECK(yellow == 0);
+	free(p.rgba);
+
+	/*
+	 * A caption is one row of texels, all of them lit: as white as the
+	 * glass shows anything, its signs cannot give all of that light and be
+	 * signs. They give what the strokes and the band under them can, which
+	 * is less; a dimmer caption's give all of it.
+	 */
+	t_begin(&p, "textures/e1u1/comp3_4.wal");   /* a caption's strip from (4, 8) to (18, 9) */
+	t_fill(&p, 5, 8, 11, 9, T_INK);
+	t_make(&p);
+
+	for (n = 0; n < sizeof(steps) / sizeof(steps[0]); n++)
+	{
+		const float white = t_seen(&p, 5, 8, 6, 1, steps[n], 1) / t_seen(&p, 5, 8, 6, 1, steps[n], 0);
+
+		T_CHECK((white >= 0.7f) && (white <= 1.1f));
+	}
+
+	free(p.rgba);
+	t_begin(&p, "textures/e1u1/comp3_4.wal");
+	t_fill(&p, 5, 8, 11, 9, T_INK2);
+	t_make(&p);
+
+	for (n = 0; n < sizeof(steps) / sizeof(steps[0]); n++)
+	{
+		const float dim = t_seen(&p, 5, 8, 6, 1, steps[n], 1) / t_seen(&p, 5, 8, 6, 1, steps[n], 0);
+
+		T_CHECK((dim >= 0.9f) && (dim <= 1.1f));
+	}
+
+	free(p.rgba);
+}
+
+/* a screen whose drawings are shaded blots and beams gets no outline for them: they stay as soft as the game draws them, and its labels are signs all the same */
+TEST(rm_displays_soft_drawings_stay_soft)
+{
+	t_pic_t p;
+	int i, between = 0;
+
+	T_CHECK(rm_display_soft(rm_screen_row("textures/e1u1/comp3_8.wal")));
+	T_CHECK(rm_display_soft(rm_screen_row("textures/e1u1/comp5_3.wal")));
+	T_CHECK(!rm_display_soft(rm_screen_row("textures/e1u1/comp3_4.wal")));
+	T_CHECK(!rm_display_soft(rm_screen_row("textures/e1u1/basemap.wal")));
+	T_CHECK(!rm_display_soft(-1));
+	T_CHECK(!rm_display_soft(rm_screen_count()));
+
+	t_begin(&p, "textures/e1u1/comp3_8.wal");   /* a label's strip from (6, 8) to (20, 10) */
+	t_fill(&p, 20, 20, 30, 23, T_BAR);          /* a beam, in no strip */
+	t_fill(&p, 6, 8, 12, 9, T_INK);             /* a word of the label */
+	t_make(&p);
+
+	/* down across the beam's edge the colour changes over a texel's height, not from one pixel to the next */
+	for (i = 0; i < 2 * p.k; i++)
+	{
+		const unsigned char *px = t_px(&p, 25, 19, 8, i);
+
+		between += !t_is(px, T_BAR) && !t_is(px, T_BLACK);
+	}
+
+	T_CHECK(between >= p.k / 2);
+	T_CHECK(t_is(t_px(&p, 25, 21, 8, 8), T_BAR));
+	T_CHECK(t_ink_share(&p, 6, 8, 6, 2, T_INK) > 0.08f);
+	T_CHECK(t_stroke_share(&p, 6, 8, 6, 2) < 0.6f);
 	free(p.rgba);
 }
 
@@ -633,11 +901,11 @@ TEST(rm_displays_picture_refuses_what_is_no_screen)
 
 	t_begin(&p, "textures/e1u1/comp5_4.wal");
 	memset(out, 0x5a, sizeof(out));
-	T_EQ_INT(rm_display_picture(-1, p.texels, p.palette, out), 0);
-	T_EQ_INT(rm_display_picture(rm_screen_count(), p.texels, p.palette, out), 0);
-	T_EQ_INT(rm_display_picture(p.row, NULL, p.palette, out), 0);
-	T_EQ_INT(rm_display_picture(p.row, p.texels, NULL, out), 0);
-	T_EQ_INT(rm_display_picture(p.row, p.texels, p.palette, NULL), 0);
+	T_EQ_INT(rm_display_picture(-1, p.texels, p.palette, NULL, out), 0);
+	T_EQ_INT(rm_display_picture(rm_screen_count(), p.texels, p.palette, NULL, out), 0);
+	T_EQ_INT(rm_display_picture(p.row, NULL, p.palette, NULL, out), 0);
+	T_EQ_INT(rm_display_picture(p.row, p.texels, NULL, NULL, out), 0);
+	T_EQ_INT(rm_display_picture(p.row, p.texels, p.palette, NULL, NULL), 0);
 	T_CHECK((out[0] == 0x5a) && (out[15] == 0x5a));
 	T_EQ_INT(rm_display_lit(RM_DISPLAY_LIT - 1), 0);
 	T_EQ_INT(rm_display_lit(RM_DISPLAY_LIT), 1);
@@ -650,33 +918,57 @@ TEST(rm_displays_picture_refuses_what_is_no_screen)
 
 /* ---- the rule that the shader shares -------------------------------------------------------- */
 
-/* from afar nothing of the larger picture is in a pixel, up close all of it, and between the two it only falls */
+/* a sign is a sign while its stroke is wider than a pixel and a half, and the game's bar from there on; from afar nothing of the larger picture is in a pixel */
 TEST(rm_displays_from_afar_the_pixel_is_the_games_own)
 {
-	float t, last = 1.0f;
+	static const float widths[3] = { 0.25f, 0.4f, 1.0f };
+	float t, last;
+	int i;
 
-	T_CHECK(mtl_display_sharp(MTL_DISPLAY_FAR) == 0.0f);
-	T_CHECK(mtl_display_sharp(4.0f) == 0.0f);
-	T_CHECK(mtl_display_sharp(1e30f) == 0.0f);
-	T_CHECK(mtl_display_sharp(MTL_DISPLAY_NEAR) == 1.0f);
-	T_CHECK(mtl_display_sharp(0.0f) == 1.0f);
-	T_CHECK(mtl_display_sharp(0.001f) == 1.0f);
-	T_CHECK(MTL_DISPLAY_FAR <= 0.5f);   /* a texel is two pixels of the view there, and the game's own picture shows all of it */
+	/* a stroke of 0.4 texels: two pixels wide it is the picture's alone, one pixel wide the game's alone */
+	T_CHECK(mtl_display_sharp(0.2f, 0.4f) == 1.0f);
+	T_CHECK(mtl_display_sharp(0.4f, 0.4f) == 0.0f);
+	T_CHECK(mtl_display_sharp(0.5f, 0.4f) == 0.0f);
+	T_CHECK(mtl_display_sharp(0.0f, 0.4f) == 1.0f);
+	T_CHECK(mtl_display_sharp(0.001f, 0.4f) == 1.0f);
+	/* the frame round the glass says no width: never */
+	T_CHECK(mtl_display_sharp(0.0f, 0.0f) == 0.0f);
+	T_CHECK(mtl_display_sharp(0.001f, 0.0f) == 0.0f);
+	/* an outline is a texel wide, and no pixel that covers MTL_DISPLAY_FAR texels has any of it */
+	T_CHECK(mtl_display_sharp(MTL_DISPLAY_FAR, 1.0f) == 0.0f);
+	T_CHECK(mtl_display_sharp(4.0f, 1.0f) == 0.0f);
+	T_CHECK(mtl_display_sharp(1e30f, 1.0f) == 0.0f);
+	T_CHECK(mtl_display_sharp(0.5f, 1.0f) == 1.0f);
+	T_CHECK(MTL_DISPLAY_FAR * (MTL_DISPLAY_STROKE - MTL_DISPLAY_HAND) >= 1.0f);
+	T_CHECK(MTL_DISPLAY_FAR <= 1.0f);   /* a texel is a pixel there, and the game's own picture shows all of it */
+	T_CHECK(mtl_display_sharp(NAN, 1.0f) == 0.0f);
+	T_CHECK(mtl_display_sharp(0.2f, NAN) == 0.0f);
 
-	for (t = 0.0f; t < 1.0f; t += 0.001f)
+	for (i = 0; i < 3; i++)
 	{
-		const float s = mtl_display_sharp(t);
+		for (t = 0.0f, last = 1.0f; t < 1.0f; t += 0.001f)
+		{
+			const float s = mtl_display_sharp(t, widths[i]);
 
-		T_REQUIRE((s >= 0.0f) && (s <= 1.0f) && (s <= last));
-		last = s;
+			T_REQUIRE((s >= 0.0f) && (s <= 1.0f) && (s <= last));
+			last = s;
+		}
+
+		T_CHECK(last == 0.0f);
 	}
+
+	/* a pixel at the glass's edge is part frame: it says less than the least width */
+	T_CHECK(mtl_display_glass(0.0f) == 0.0f);
+	T_CHECK(mtl_display_glass(MTL_DISPLAY_LEAST) == 1.0f);
+	T_CHECK(mtl_display_glass(1.0f) == 1.0f);
+	T_CHECK(mtl_display_glass(0.5f * MTL_DISPLAY_LEAST) == 0.5f);
+	T_CHECK(fabsf(MTL_DISPLAY_LEAST - (float)RM_DISPLAY_CODE / 255.0f) < 0.002f);
 
 	T_CHECK(mtl_display_step(0.0f, 1.0f, NAN) == 0.0f);
 
 	/* under a scaler that makes the frame of several views, it is the frame's pixel that counts */
 	T_CHECK(mtl_display_frame(0.4f, 0.5f) == 0.2f);
-	T_CHECK(mtl_display_sharp(mtl_display_frame(0.3f, 0.5f)) == 1.0f);
-	T_CHECK(mtl_display_sharp(0.3f) < 1.0f);
+	T_CHECK(mtl_display_sharp(mtl_display_frame(0.4f, 0.5f), 0.4f) == 1.0f);
 	T_CHECK(mtl_display_frame(0.4f, 1.0f) == 0.4f);
 	T_CHECK(mtl_display_frame(0.4f, 0.0f) == 0.4f);
 	T_CHECK(mtl_display_frame(0.4f, -0.5f) == 0.4f);
@@ -695,7 +987,7 @@ TEST(rm_displays_raster_is_gone_before_it_beats)
 	{
 		const float near = mtl_display_raster(v, 1.0f / (MTL_DISPLAY_LINES * 8.0f));
 
-		T_REQUIRE(mtl_display_raster(v, 1.0f / (MTL_DISPLAY_LINES * MTL_DISPLAY_RASTER_NONE)) == 1.0f);
+		T_REQUIRE(mtl_display_raster(v, MTL_DISPLAY_RASTER_NONE) == 1.0f);
 		T_REQUIRE(mtl_display_raster(v, 1.0f / (MTL_DISPLAY_LINES * 2.0f)) == 1.0f);
 		T_REQUIRE(mtl_display_raster(v, MTL_DISPLAY_FAR) == 1.0f);
 		T_REQUIRE(mtl_display_raster(v, 0.0f) == 1.0f);
@@ -704,11 +996,11 @@ TEST(rm_displays_raster_is_gone_before_it_beats)
 		sum += near;
 	}
 
-	T_CHECK(MTL_DISPLAY_RASTER_NONE >= 3.0f);
-	T_CHECK(hi <= 1.0f);
-	T_CHECK(hi > 0.999f);
-	T_CHECK(fabsf(lo - (1.0f - MTL_DISPLAY_RASTER)) < 0.001f);
-	T_CHECK(fabsf(sum / (float)n - (1.0f - 0.5f * MTL_DISPLAY_RASTER)) < 0.002f);
+	T_CHECK(MTL_DISPLAY_RASTER_NONE * MTL_DISPLAY_LINES * 3.0f <= 1.0001f);   /* gone while a line is still three pixels high */
+	/* a line is darker by as much as what is between two is brighter: the raster takes no light */
+	T_CHECK(fabsf(hi - (1.0f + 0.5f * MTL_DISPLAY_RASTER)) < 0.001f);
+	T_CHECK(fabsf(lo - (1.0f - 0.5f * MTL_DISPLAY_RASTER)) < 0.001f);
+	T_CHECK(fabsf(sum / (float)n - 1.0f) < 0.002f);
 	/* MTL_DISPLAY_LINES lines a texel: the same place a texel further down */
 	T_CHECK(fabsf(mtl_display_raster(0.3f, 0.01f) - mtl_display_raster(1.3f, 0.01f)) < 0.001f);
 	T_CHECK(fabsf(mtl_display_raster(0.3f, 0.01f) - mtl_display_raster(0.3f + 1.0f / MTL_DISPLAY_LINES, 0.01f)) < 0.001f);
