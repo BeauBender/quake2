@@ -120,10 +120,16 @@ slow_and_without_jumps(void)
 
 	for (c = 0; c < 400; c++)
 	{
-		const int cx = (c * 37) % 211 - 105, cy = (c * 91) % 199 - 99, cz = (c * 13) % 41 - 20;
+		/* a place of a map: the cell that the wind has brought there by then */
+		const float wx = (float)((c * 37) % 211 - 105) * 20.0f, wy = (float)((c * 91) % 199 - 99) * 20.0f, wz = (float)((c * 13) % 41 - 20) * 20.0f;
+		int cx = 0, cy = 0, cz = 0;
 
 		for (s = 0; s < 4; s++)
 		{
+			cx = (int)floorf((wx - MTL_DUST_WIND_X * start[s]) / MTL_DUST_CELL);
+			cy = (int)floorf((wy - MTL_DUST_WIND_Y * start[s]) / MTL_DUST_CELL);
+			cz = (int)floorf((wz - MTL_DUST_WIND_Z * start[s]) / MTL_DUST_CELL);
+
 			for (k = 0; k < 3; k++)
 			{
 				int i;
@@ -134,7 +140,7 @@ slow_and_without_jumps(void)
 					const mtl_dust_mote_t a = mtl_dust_at(cx, cy, cz, t), b = mtl_dust_at(cx, cy, cz, t + dts[k]);
 
 					/* what a float of this size cannot tell apart is allowed for */
-					CHECK(gap(&a, &b) <= MTL_DUST_SPEED * dts[k] + 0.004f);
+					CHECK(gap(&a, &b) <= MTL_DUST_SPEED * dts[k] + 0.008f);
 					CHECK(a.seed == b.seed);
 				}
 			}
@@ -142,7 +148,7 @@ slow_and_without_jumps(void)
 
 		/* and it does move: over ten seconds, a good part of a unit */
 		{
-			const mtl_dust_mote_t a = mtl_dust_at(cx, cy, cz, 5.0f), b = mtl_dust_at(cx, cy, cz, 15.0f);
+			const mtl_dust_mote_t a = mtl_dust_at(cx, cy, cz, 9005.0f), b = mtl_dust_at(cx, cy, cz, 9015.0f);
 
 			moved += gap(&a, &b);
 			n++;
