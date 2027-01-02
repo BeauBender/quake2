@@ -7196,7 +7196,7 @@ int main(void) { int n = 0; for (; cases; cases = cases->next, n++) { cases->fn(
 EOT
 marks_test() { # <rm_marks.c>: builds and runs it; 99 when it does not compile
 	# shellcheck disable=SC2086 # flags is a word list
-	cco $flags -DDEDICATED_ONLY '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I. -I"$rm_dir" -I"$rm_dir/header" -o "${tmp:?}/marks_test" \
+	cco $flags -Wno-sign-compare -Wno-missing-field-initializers -DDEDICATED_ONLY '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I. -I"$rm_dir" -I"$rm_dir/header" -o "${tmp:?}/marks_test" \
 		"${tmp:?}/marks_main.c" tests/unit/test_rm_marks.c "$1" -lm > "${tmp:?}/out" 2>&1 || return 99
 	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/marks_test" > "${tmp:?}/out" 2>&1
 }

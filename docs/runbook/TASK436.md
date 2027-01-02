@@ -28,8 +28,8 @@ Lighter piled up to white; when only the first mark of a place might lighten, th
   no dent: from about 100 bullets in one place the oldest were drawn as a blaster's burn, and the black spots were back.
   The rest is now a millionth at the least (`RM_MARK_WORN_MIN`), which shows no form and stays a dent. The test's 200
   hits within 0, 1 and 4 units keep the darkest limits of the 30 (`rm_marks_a_worn_out_dent_is_no_burn`), and
-  `tests/check-ref-metal.sh` holds that it refuses the rule without the floor. Looked at: 200 shots of the machine gun at one spot from 56 units, in
-  *Enhanced*: two black blots before, worn metal now.
+  `tests/check-ref-metal.sh` holds that it refuses the rule without the floor. Looked at: 200 shots of the
+  machine gun at one spot from 56 units, in *Enhanced*: black blots before, worn metal now.
 - **A slant.** The message of a hit carries no direction. The client takes a bullet's or a pellet's hit within 16
   degrees of the middle of the view for the player's own (`CL_MarkOwn`; the super shotgun's widest pellet is at 14.6)
   and gives the way from the eye to the hit as three more arguments of `r_mark`. A shot at less than 53 degrees to the
