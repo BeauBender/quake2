@@ -56,6 +56,18 @@ TEST(hidpi_not_wanted_at_0)
 	T_CHECK(!GLimp_HighDPIWanted(-0.0f, "cocoa"));
 }
 
+/* FIX578: what the camera of a Mac covers, in the picture's pixels: never less than it does */
+TEST(hidpi_inset_of_a_window_in_pixels)
+{
+	T_EQ_INT(GLimp_InsetPixels(33, 982, 1964), 66);
+	T_EQ_INT(GLimp_InsetPixels(33, 982, 982), 33);
+	T_EQ_INT(GLimp_InsetPixels(33, 982, 720), 25);	/* 24.2 */
+	T_EQ_INT(GLimp_InsetPixels(0, 982, 1964), 0);	/* a window */
+	T_EQ_INT(GLimp_InsetPixels(-1, 982, 1964), 0);
+	T_EQ_INT(GLimp_InsetPixels(33, 0, 1964), 0);
+	T_EQ_INT(GLimp_InsetPixels(33, 982, 0), 0);
+}
+
 TEST(hidpi_not_wanted_on_other_drivers)
 {
 	static const char *const others[] = {

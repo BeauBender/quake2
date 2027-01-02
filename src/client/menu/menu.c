@@ -190,27 +190,6 @@ M_FieldToCvar(const menufield_s *f, const char *var_name)
 		(f->generic.touched && Cmd_TextIsPlain(f->buffer)) ? TEXT_PLAYER : f->by_server);
 }
 
-static void
-M_Banner(const menuframework_s *m)
-{
-	const char *name = m->banner;
-	int w, h;
-	float scale;
-	menurect_t in;
-
-	if (!name)
-	{
-		return;
-	}
-
-	Menu_Frame(m, &in);
-
-	scale = SCR_GetMenuScale();
-
-	Draw_GetPicSize(&w, &h, name);
-	Draw_PicScaled(in.x + in.w / 2 - (w * scale) / 2, in.y + in.h / 2 - (110 * scale), name, scale);
-}
-
 void
 M_ForceMenuOff(void)
 {
@@ -598,7 +577,6 @@ Default_MenuKey(menuframework_s *m, int key)
 void
 Default_MenuDraw(menuframework_s *m)
 {
-	M_Banner(m);
 	Menu_Draw(m);
 	Menu_DrawPopup(320, 240, &m_popup);
 }
@@ -2509,10 +2487,10 @@ Options_Update(void)
 	const vidplat_t platform = VidRules_Platform();
 	/* what opens a page: Enter, a tap on its name, or on a Vision Pro a pinch on it */
 	const int opens = (platform == VIDPLAT_IOS) ? 1 : (platform == VIDPLAT_VISIONOS) ? 2 : 0;
-	static const char *const mouse_help[] = { "Enter: invert look, run, key layouts",
-		"tap name: invert look, run, layouts", "pinch name: invert look, run, layouts" };
-	static const char *const no_mouse[] = { "no mouse; Enter: run, key layouts",
-		"no mouse; tap name: run, key layouts", "no mouse; pinch name: run, key layouts" };
+	static const char *const mouse_help[] = { "mouse speed; Enter: WASD, run, layouts",
+		"mouse speed; tap name: WASD, layouts", "mouse speed; pinch name: WASD, layouts" };
+	static const char *const no_mouse[] = { "no mouse; Enter: WASD, run, key layouts",
+		"no mouse; tap name: WASD, run, layouts", "no mouse; pinch name: WASD, run, layouts" };
 	static const char *const pad_help[] = { "its look speed; Enter: buttons, rumble",
 		"look speed; tap name: buttons, rumble", "look speed; pinch name: buttons, rumble" };
 	static const char *const own_help[] = { "set one by one; Enter: buttons, rumble",
@@ -3278,7 +3256,7 @@ M_UpscaleRows(int y)
 }
 
 /*
- * MOUSE AND KEYS (TASK384), behind "mouse speed..." of the options menu,
+ * MOUSE AND KEYS (TASK384), behind "mouse and keys..." of the options menu,
  * with the key layouts (TASK337 slice 3; the presets of keypreset.h). A
  * choice of one plans it (KeyPreset_Plan) and opens the confirm page, which lists every change before anything is written, a
  * screenful at a time ("earlier" and "later" move it: items, so that a
@@ -3399,7 +3377,7 @@ KeyPreset_TextTop(void)
 	const float scale = SCR_GetMenuScale();
 	float ppp = 1.0f;
 	const int n = IN_TouchOverlay(list, TOUCH_MAX_DRAW, &ppp);
-	int i, y = 16;
+	int i, y = Q_max(16, (int)ceilf(GLimp_TopInset() / scale) + 2);
 
 	for (i = 0; i < n; i++)
 	{
@@ -3423,7 +3401,7 @@ KeyPreset_Layout(int top, qboolean draw)
 	const keyplan_t *p = &s_keypreset_shown;
 	const int bottom = s_keypreset_confirm_menu.y - 10;
 	char line[512];
-	int i, y = KeyPreset_TextTop() + 12, range;	/* under the title */
+	int i, y = KeyPreset_TextTop() + 18, range;	/* under the title */
 
 	Com_sprintf(line, sizeof(line), (p->num == 1) ? "%s: %d change, none made yet" :
 		p->num ? "%s: %d changes, none made yet" :
@@ -3814,7 +3792,6 @@ Options_MenuInit(void)
 	s_options_menu.banner = "m_banner_options";
 	s_options_menu.nitems = 0;
 	s_options_menu.layout = Options_Layout;
-	Menu_Layout(&s_options_menu);
 
 	s_options_sfxvolume_slider.generic.type = MTYPE_SLIDER;
 	s_options_sfxvolume_slider.generic.x = 0;
@@ -3855,7 +3832,7 @@ Options_MenuInit(void)
 	s_options_sensitivity_slider.generic.type = MTYPE_SLIDER;
 	s_options_sensitivity_slider.generic.x = 0;
 	s_options_sensitivity_slider.generic.y = (y += 10);
-	s_options_sensitivity_slider.generic.name = "mouse speed...";
+	s_options_sensitivity_slider.generic.name = "mouse and keys...";
 	s_options_sensitivity_slider.generic.open = MouseKeysFunc;
 	s_options_sensitivity_slider.cvar = "sensitivity";
 	s_options_sensitivity_slider.minvalue = 0;
@@ -3931,6 +3908,7 @@ Options_MenuInit(void)
 	s_options_console_action.generic.callback = ConsoleFunc;
 	s_options_console_action.generic.statusbar = "for typed commands";
 	Menu_AddItem(&s_options_menu, (void *)&s_options_console_action);
+	Menu_Layout(&s_options_menu);
 
 	ControlsSetMenuItemValues();
 	s_options_reset_refused = false;
@@ -4336,6 +4314,9 @@ M_Credits_Draw(menuframework_s *m)
 {
 	int i, y;
 	float scale = SCR_GetMenuScale();
+	const int top = GLimp_TopInset();
+	/* a line slides over the edge of a window, and never into a camera, the corners or the home bar (FIX578) */
+	const qboolean low = VidRules_Platform() == VIDPLAT_IOS, high = low || top > 0;
 
 	/* draw the credits */
 	for (
@@ -4348,7 +4329,7 @@ M_Credits_Draw(menuframework_s *m)
 		int j, stringoffset = 0;
 		int bold = false;
 
-		if (y <= -8)
+		if ((y <= -8) || (high && (int)(y * scale) < top) || (low && (y + 8) * scale > viddef.height))
 		{
 			continue;
 		}
@@ -5121,7 +5102,6 @@ LoadGame_MenuInit(void)
 	s_loadgame_menu.banner = "m_banner_load_game";
 	s_loadgame_menu.nitems = 0;
 	s_loadgame_menu.layout = LoadGame_Layout;
-	Menu_Layout(&s_loadgame_menu);
 
 	m_loadsave_owner = &s_loadgame_menu;
 	Create_Savestrings();
@@ -5177,6 +5157,7 @@ LoadGame_MenuInit(void)
 		Menu_AddItem(&s_loadgame_menu, &s_loadgame_actions[i + 1]);
 	}
 
+	Menu_Layout(&s_loadgame_menu);
 	Menu_SetStatusBar(&s_loadgame_menu, m_loadsave_statusbar);
 }
 
@@ -5300,7 +5281,6 @@ SaveGame_MenuInit(void)
 	s_savegame_menu.banner = "m_banner_save_game";
 	s_savegame_menu.nitems = 0;
 	s_savegame_menu.layout = SaveGame_Layout;
-	Menu_Layout(&s_savegame_menu);
 
 	m_loadsave_owner = &s_savegame_menu;
 	Create_Savestrings();
@@ -5329,6 +5309,8 @@ SaveGame_MenuInit(void)
 
 		Menu_AddItem(&s_savegame_menu, &s_savegame_actions[i + 1]);
 	}
+
+	Menu_Layout(&s_savegame_menu);
 
 	Menu_SetStatusBar(&s_savegame_menu, m_loadsave_statusbar);
 }
@@ -6803,7 +6785,6 @@ AddressBook_MenuInit(void)
 	s_addressbook_menu.banner = "m_banner_addressbook";
 	s_addressbook_menu.nitems = 0;
 	s_addressbook_menu.layout = AddressBook_Layout;
-	Menu_Layout(&s_addressbook_menu);
 
 	for (i = 0; i < NUM_ADDRESSBOOK_ENTRIES; i++)
 	{
@@ -6826,6 +6807,8 @@ AddressBook_MenuInit(void)
 
 		Menu_AddItem(&s_addressbook_menu, f);
 	}
+
+	Menu_Layout(&s_addressbook_menu);
 }
 
 static void
@@ -7316,9 +7299,9 @@ PlayerConfig_Layout(menuframework_s *m)
 {
 	const float scale = SCR_GetMenuScale();
 
-	m->x = viddef.width / 2 - 95 * scale;
+	m->x = viddef.width / 2 - 112 * scale;	/* the 19 letters of the last row end in the middle, where the model's box begins */
 	m->y = viddef.height / (2 * scale) - 97;
-	s_player_icon_bitmap.generic.x = ((viddef.width / scale - 95) / 2) - 87;
+	s_player_icon_bitmap.generic.x = ((viddef.width / scale - 95) / 2) - 104;
 	s_player_icon_bitmap.generic.y = ((viddef.height / (2 * scale))) - 72;
 	s_player_model_title.generic.x = -8 * scale;
 	s_player_model_box.generic.x = -56 * scale;
@@ -7382,7 +7365,6 @@ PlayerConfig_MenuInit(void)
 	s_player_config_menu.nitems = 0;
 	s_player_config_menu.layout = PlayerConfig_Layout;
 	s_player_config_menu.title = "Player setup";
-	Menu_Layout(&s_player_config_menu);
 
 	s_player_name_field.generic.type = MTYPE_FIELD;
 	s_player_name_field.generic.name = "name";
@@ -7465,6 +7447,7 @@ PlayerConfig_MenuInit(void)
 	Menu_AddItem(&s_player_config_menu, &s_player_rate_title);
 	Menu_AddItem(&s_player_config_menu, &s_player_rate_box);
 	Menu_AddItem(&s_player_config_menu, &s_player_download_action);
+	Menu_Layout(&s_player_config_menu);
 
 	return true;
 }
@@ -7513,6 +7496,8 @@ PlayerConfig_ModelDraw(void)
 	char scratch[MAX_QPATH];
 	int i, curTime;
 	const char *mdlname, *imgname;
+	/* the lines of the box: 21, or what is free above the help line, which is one less under a notch at the largest size */
+	const int lines = Q_min(21, (int)((viddef.height / scale - 18 - (s_player_config_menu.y + 15) + 0.5f) / 8) - 2);
 
 	SelectedModelSkin(&mdlname, &imgname);
 	if (!mdlname || !imgname)
@@ -7522,10 +7507,10 @@ PlayerConfig_ModelDraw(void)
 
 	memset(&refdef, 0, sizeof(refdef));
 
-	refdef.x = viddef.width / 2;
-	refdef.y = viddef.height / 2 - 72 * scale;
+	refdef.x = viddef.width / 2 + 8 * scale;
+	refdef.y = (s_player_config_menu.y + 20) * scale;	/* level with the icon, but for the 5 units that the help line needs */
 	refdef.width = 144 * scale;
-	refdef.height = 168 * scale;
+	refdef.height = lines * 8 * scale;
 	refdef.fov_x = 40;
 	refdef.fov_y = CalcFov(refdef.fov_x, (float)refdef.width, (float)refdef.height);
 	refdef.time = cls.realtime * 0.001f;
@@ -7588,9 +7573,9 @@ PlayerConfig_ModelDraw(void)
 	refdef.lightstyles = NULL;
 	refdef.rdflags = RDF_NOWORLDMODEL;
 
-	M_DrawTextBox(((int)(refdef.x) * (320.0F / viddef.width) - 8),
-	  (int)((viddef.height / 2) * (240.0F / viddef.height) - 77),
-	  refdef.width / (8 * scale), refdef.height / (8 * scale));
+	/* in the middle 320 by 240 units: their right half, beside "download options..." */
+	M_DrawTextBox(160, s_player_config_menu.y + 15 - (int)((viddef.height / scale - 240) / 2),
+	  144 / 8, lines);	/* not from refdef's pixels, which are cut: at a scale with a fraction that is a row less */
 	refdef.height += 4 * scale;
 
 	R_RenderFrame(&refdef);
@@ -7689,9 +7674,18 @@ M_Quit_Draw(menuframework_s *m)
 {
 	int w, h;
 	float scale = SCR_GetMenuScale();
+	menurect_t in;
 
+	/* whole, below the camera of a Mac (FIX578) */
+	Menu_Frame(m, &in);
 	Draw_GetPicSize(&w, &h, "quit");
-	Draw_PicScaled((viddef.width - w * scale) / 2, (viddef.height - h * scale) / 2, "quit", scale);
+
+	if (h * scale > in.h && in.h > 0)
+	{
+		scale = (float)in.h / h;
+	}
+
+	Draw_PicScaled((viddef.width - w * scale) / 2, in.y + (in.h - h * scale) / 2, "quit", scale);
 }
 
 static void

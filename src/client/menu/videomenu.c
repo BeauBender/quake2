@@ -3867,9 +3867,7 @@ SliderInit(menuslider_s *s, const char *name, const char *cvar, float min, float
 static void
 VideoMenu_Init(void)
 {
-	/* 34: at the smallest virtual height, 240, up to 19 rows (190 units; a Mac has 15 and four gaps) are then clear of
-	   the banner above (the first row at 42 or below) and of the status bar below (the last above 232) */
-	int y = 34;
+	int y = 34;	/* lower than the middle, under the banner; Menu_Fit does the rest */
 	const qboolean metal = VidRules_Renderer(VID_RunningRenderer()) == VIDREF_METAL;
 
 	if (!vid_renderer)
@@ -3966,6 +3964,7 @@ VideoMenu_Init(void)
 
 	s_video_menu.nitems = 0;
 	s_video_menu.banner = "m_banner_video";
+	s_video_menu.title = "Video";	/* on a Mac the smallest virtual height, 240, has no room for the picture */
 
 	/* the graphics preset (TASK354), and what belongs to it */
 	GfxInit(y);

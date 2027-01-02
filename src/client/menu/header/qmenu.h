@@ -74,8 +74,8 @@ typedef struct _tag_menuframework
 	void *items[64];
 
 	const char *banner;
-	const char *title;	/* a line of text above the first row, on a page with no banner */
-	int titlegap;	/* the units from it to the first row, where the page has more between them; 0: Menu_TitleGap's */
+	const char *title;	/* a line of text above the first row, on a page with no banner, or with no room for it */
+	int titlegap;	/* the units from it to the first row, where the page has text of its own between them; 0: Menu_Fit's */
 	const char *statusbar;
 
 	void (*draw)(struct _tag_menuframework *m);
@@ -98,6 +98,12 @@ typedef struct _tag_menuframework
 	int placed_width, placed_height;
 	float placed_scale;
 	menurect_t placed_frame;	/* and the rectangle that it lies in (Menu_Frame) */
+	int placed_pic;	/* and the height of the banner's picture, which another game directory or renderer may change */
+
+	/* the title as Menu_Fit placed it, in units: whether it is the banner, its height, 0 for none, and its top */
+	qboolean title_pic;
+	int title_high;
+	float title_y;
 } menuframework_s;
 
 typedef struct
@@ -208,7 +214,6 @@ void Menu_Layout(menuframework_s *menu);
    smallest panel, and as far left as that allows, the view beside it left clear */
 void Menu_LayoutColumns(menuframework_s *menu);
 void Menu_LayoutLeft(menuframework_s *menu);
-int Menu_TitleGap(const menuframework_s *menu);
 void Menu_FollowWindow(menuframework_s *menu);
 
 /*

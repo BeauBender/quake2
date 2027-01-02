@@ -80,11 +80,14 @@ void GLimp_ShutdownGraphics(void);
 void GLimp_GrabInput(qboolean grab);
 float GLimp_GetRefreshRate(void);
 qboolean GLimp_GetDesktopMode(int *pwidth, int *pheight);
+/* the pixels at the top of the screen that the camera of a Mac covers, for the menus (FIX578) */
+int GLimp_TopInset(void);
 int GLimp_GetFrameworkVersion(void);
 
 /* The high pixel density decisions of the window code (glimp_hidpi.c). */
 qboolean GLimp_HighDPIWanted(float highdpiaware, const char *driver);
 qboolean GLimp_DrawableInPixels(qboolean highdpi, int fullscreen, float r_mode);
+int GLimp_InsetPixels(int points, int window_h, int drawable_h);
 
 /* uikit only: forces fullscreen 2 and r_mode -2 (the screen's own size), true when it did. */
 qboolean GLimp_OwnScreenOnly(const char *driver, int *fullscreen, float *r_mode);
