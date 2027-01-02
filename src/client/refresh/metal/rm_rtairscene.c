@@ -33,6 +33,7 @@
 #include "header/rm_rtfx.h"
 #include "header/rm_rtdirscene.h"
 #include "header/rm_rtair.h"
+#include "header/rm_dust.h"
 #include "common/mtl_bloom_math.h"
 #include "common/mtl_mood_math.h"
 
@@ -55,6 +56,7 @@ RM_RTAir_Init(const rmb_caps_t *caps)
 	r_rt_air_reach = ri.Cvar_Get("r_rt_air_reach", "1024", 0);
 	air_device = caps->raytracing != 0;
 	air_opened = air_refused = air_active = 0;
+	RM_Dust_Init();
 }
 
 void
@@ -159,6 +161,9 @@ RM_RTAir_View(const rm_view_t *view)
 	a.strength = mtl_rta_clamp(r_rt_air_strength->value, 0.0f, MTL_RTA_STRENGTH_MAX);
 	a.reach = mtl_rta_clamp(r_rt_air_reach->value, MTL_RTA_REACH_MIN, MTL_RTA_REACH_MAX);
 	a.cool = R_MoodOn() ? MTL_MOOD_AIR : 0.0f;   /* TASK446 */
+
+	/* TASK443: the dust in that air, and how uneven it makes it */
+	RM_Dust_View(view, &a);
 
 	if ((a.sigma > 0.0f) && (a.strength > 0.0f))
 	{

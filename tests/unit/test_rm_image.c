@@ -58,6 +58,7 @@
 #define RM_Detail_Its t_rmi_Detail_Its
 #define RM_Detail_Keep t_rmi_Detail_Keep
 #define RM_Detail_Free t_rmi_Detail_Free
+#define RM_Screens_Its t_rmi_Screens_Its
 
 #include "../../src/client/refresh/metal/rm_image.c"
 
@@ -213,6 +214,18 @@ RM_Detail_Its(const image_t *image, const unsigned *data, int width, int height)
 	return t_has_detail && (image->type == it_wall);
 }
 
+/* TASK449: asked beside it, with the same picture */
+static int t_screen_asked;
+
+void
+RM_Screens_Its(const image_t *image, const unsigned *data, int width, int height)
+{
+	(void)image;
+	(void)width;
+	(void)height;
+	t_screen_asked = *(const byte *)data;
+}
+
 void
 RM_Detail_Keep(image_t *image, const unsigned *data, int width, int height)
 {
@@ -358,14 +371,16 @@ TEST(rm_a_walls_detail_is_asked_before_the_intensity)
 	R_InitImages();
 	t_has_detail = 1;
 
-	t_asked = t_kept = -1;
+	t_asked = t_kept = t_screen_asked = -1;
 	t_upload(it_wall, 64, 128);
 	T_CHECK((t_asked == 40) && (t_kept == 80));
+	T_EQ_INT(t_screen_asked, 40);   /* TASK449: the screens are asked with the picture before its change too */
 
-	t_asked = t_kept = -1;
+	t_asked = t_kept = t_screen_asked = -1;
 	t_mode = RM_PRES_RETRO;
 	t_upload(it_wall, 64, 128);
 	T_CHECK((t_asked == -1) && (t_kept == -1));
+	T_EQ_INT(t_screen_asked, -1);
 
 	t_mode = RM_PRES_STOCK;
 	t_has_detail = 0;

@@ -108,8 +108,10 @@ typedef struct
 	float strength;
 	float reach;
 	float keep;         /* the history's share of the next picture, 0 to start anew */
+	float haze;         /* TASK443: how uneven the air is (mtl_dust_haze's amount), 0 for the even air */
+	float time;         /* TASK443: the time its clouds are drawn at, in seconds */
 	float cool;         /* TASK446: the share of its warmth that the sun's light in the air loses (mtl_mood_light), 0 without the mood */
-	float pad[3];
+	float pad;
 } mtl_rta_view_t;
 
 #ifdef __METAL_VERSION__
