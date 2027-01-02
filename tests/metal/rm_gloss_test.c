@@ -117,6 +117,11 @@ test_classes(void)
 		CHECK(!mtl_gloss_sends(mtl_gloss_share(MTL_GLOSS_MOST, rm_material_shine(none[i])->mid, MTL_GLOSS_LIGHTEST, 0.0f)));
 	}
 
+	/* a floor of concrete that is a quarter damp sends one, a dry one none */
+	p = rm_material_shine(RM_MATERIAL_CONCRETE)->mid;
+	CHECK(mtl_gloss_sends(mtl_gloss_share(1.0f, mtl_gloss_wet_polish(p, 0.25f), 1.0f, 0.3f)));
+	CHECK(!mtl_gloss_sends(mtl_gloss_share(1.0f, mtl_gloss_wet_polish(p, 0.0f), 1.0f, 0.3f)));
+
 	/* at strength 1, looked along: a share that sends; with the setting off none; a floor of them that is looked at from above hardly any */
 	for (i = 0; i < 5; i++)
 	{

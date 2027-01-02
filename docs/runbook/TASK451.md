@@ -66,9 +66,9 @@ drew before, to the byte (below).
   (`mtl_gloss_sends`), behind one test of that setting.
 - **The distance.** The polish is whole to 600 units from the eye and gone at
   1200. Beyond that nothing is packed and the pixel is the stock one.
-- **The wall with a row of its own** in `rm_detail.c` (`e1u1/metal2_1`) keeps its
-  detail where `r_detail 1` gives it; where it has none it is a wall of its
-  class. `r_material` switches no part of `r_detail` on.
+- **A wall with a row of its own** in `rm_detail.c` (`e1u1/metal2_1`, and 24 more
+  since TASK429) keeps its detail where `r_detail 1` gives it; where it has none
+  it is a wall of its class. `r_material` switches no part of `r_detail` on.
 - `r_fullbright`, a look without the trace, and a view without the attachments
   have none of it. Nothing is made until the setting is on in a level.
 

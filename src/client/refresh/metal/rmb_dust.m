@@ -215,6 +215,7 @@ rmb_dust_fx_draw(rmb_rtfx_io_t *io, const void *dv)
 	const unsigned n = lit_count;
 
 	lit_count = 0;
+	late_count = 0;   /* those of an older view that no scaler and no stretch has asked for */
 
 	if (!n || !dust_open || !ring || !dv || !io || !io->enc || !io->depth || !io->target)
 	{

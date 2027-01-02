@@ -15,8 +15,8 @@ off by default, and off is the picture as it was, to the byte.
 - **The glass** round it, where the picture is dark, is nearly black and cool,
   (0.012, 0.014, 0.018) of 1, never quite black. A fifth of the brightness of
   the game's own picture stays in it as a trace, so the glare that the artist
-  painted into a tube is still faintly there and the pane is no hole. It has no
-  mirror yet (TASK450).
+  painted into a tube is still faintly there and the pane is no hole. What it
+  mirrors is TASK450's (`r_rt_glass`).
 - **The frame** is the wall it was and is lit by the room.
 - **A shot** (`r_marks`) cracks the glass. A mark's bare metal or a burn's glow
   would shine by itself there, since the pixel is the display's own light, and

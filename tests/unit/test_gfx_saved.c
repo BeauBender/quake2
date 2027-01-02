@@ -55,6 +55,7 @@
 #define Key_DefaultPadBinds gs_Key_DefaultPadBinds
 #define Key_Init gs_Key_Init
 #define Key_KeynumToString_Joy gs_Key_KeynumToString_Joy
+#define Key_LetGo gs_Key_LetGo
 #define Key_MarkAllUp gs_Key_MarkAllUp
 #define Key_IsTheAnswer gs_Key_IsTheAnswer
 #define Key_PadAutoBind gs_Key_PadAutoBind

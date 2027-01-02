@@ -432,6 +432,14 @@ void rmb_fx_release(void);
 int rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion, id<MTLTexture> frame);
 
 /*
+ * For rmb_gbuf_view_end, after it stretched a view that rmb_fx_upscale
+ * gave 0 for into rect (x, y, width, height) of the frame: what the view
+ * handed on to the scaler (TASK443's specks, TASK457's fire) is drawn
+ * over it, by the view's depth. Nothing where nothing waited.
+ */
+void rmb_fx_unscaled(id<MTLTexture> frame, id<MTLTexture> depth, const float *rect);
+
+/*
  * TASK113 slice 2: the G-buffer's normal (rgb10a2, 0 to 1 for -1 to 1,
  * alpha 0 where none was written) and albedo (rgba8) of the view being
  * ended, read by the denoised scaler only. Set before rmb_fx_upscale; nil

@@ -214,7 +214,7 @@ M_ForceMenuOff(void)
 	m_menudepth = 0;
 
 	cls.key_dest = key_game;
-	Key_MarkAllUp();
+	Key_LetGo();
 	Cvar_Set("paused", "0");
 }
 
@@ -1157,13 +1157,20 @@ M_BindKey(int key, char *command, int scope)
 	Cbuf_InsertText(cmd);
 }
 
+/* True while a page waits for a key: each one is the answer then, those too that do something else over a menu (Key_Event) */
+qboolean
+M_KeyWanted(void)
+{
+	return menukeyitem_bind && cls.key_dest == key_menu;
+}
+
 /* The end of a wait on a page for the keyboard, and a word where the key was one that "bind" refuses. */
 static void
 M_EndWaitFor(menuframework_s *m, int key)
 {
 	M_EndWait(m);
 
-	if (key == '^' || key == '~' || key == '`')
+	if (key == '^' || key == '~' || key == '`' || key == K_CONSOLE)
 	{
 		Menu_SetStatusBar(m, "that key cannot be bound, ENTER to retry");
 	}
@@ -1267,7 +1274,7 @@ Keys_MenuKey(menuframework_s *m, int key)
 	if (menukeyitem_bind)
 	{
 		// Any key/button except from the game controller and escape keys
-		if ((key != K_ESCAPE) && (key != '`') && (key < K_JOY_FIRST_BTN))
+		if ((key != K_ESCAPE) && (key != '`') && (key != K_CONSOLE) && (key < K_JOY_FIRST_BTN))
 		{
 			M_BindKey(key, bindnames[item->generic.localdata[0]][0], KEYS_KEYBOARD_MOUSE);
 		}
@@ -1391,7 +1398,7 @@ MultiplayerKeys_MenuKey(menuframework_s *m, int key)
 	if (menukeyitem_bind)
 	{
 		// Any key/button but the escape ones
-		if ((key != K_ESCAPE) && (key != '`'))
+		if ((key != K_ESCAPE) && (key != '`') && (key != K_CONSOLE))
 		{
 			M_BindKey(key, multiplayer_key_bindnames[item->generic.localdata[0]][0], KEYS_ALL);
 		}

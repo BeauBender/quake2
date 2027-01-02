@@ -2531,8 +2531,8 @@ is.
   counts as `0`. What answers is decided by a wall's class, which is
   taken from its texture's name as `r_material` takes it, and it needs
   neither `r_material` nor `r_detail`: bare metal, pipes, grates, worn
-  floors and painted metal. Rock, concrete, wood, flesh and a wall of no
-  class send no ray. A stain or rust in the texture makes a place answer
+  floors and painted metal. Rock, wood, flesh and a wall of no class
+  send no ray, and concrete sends one only from a damp floor. A stain or rust in the texture makes a place answer
   a little less, and a wall answers about half as much as a floor. Near
   water, under pipes and under gratings a floor may have damp patches, a
   few metres wide with soft edges, darker and a clearer mirror; lava has
@@ -2540,7 +2540,8 @@ is.
   the damp places of a level at its first view with it on. Looked at
   straight a face mirrors next to nothing; it loses as much of its dull light as it
   mirrors, so a room is no lighter for it. A monster or a thing is a dark
-  shape in the blurred picture, water and glass are not its part
+  shape in the blurred picture, or stands there in its skin with
+  `r_rt_mirror_models 1`; water and glass are not its part
   (`r_rt_water`), and the sun and a shot's flash draw no streak. The
   other looks and a device without ray tracing have none of it. It is in
   no graphics preset, the speed measure holds it at `0`, and it is read

@@ -40,7 +40,7 @@ and in full from 0.6 (`mtl_gloss_smooth`). With TASK451's table that is:
 | grate | 0.47 | 0.69 |
 | worn floor | 0.45 | 0.61 |
 | painted metal | 0.32 | 0.10 |
-| concrete | 0.14 | none |
+| concrete | 0.14 | none, but a damp floor of it sends one |
 | rock, flesh, wood, no class | 0 | none |
 
 **The texture's part** is a gentle change and no switch (`mtl_gloss_worn`): a
@@ -110,8 +110,8 @@ With `developer 1` the console lists the places when the table is made.
 - The sun and a shot's flash draw no streak: the streaks are of the lamps in
   the light grid.
 - Water and glass are not its part (`r_rt_water`, `r_refract`).
-- A window's glass does not mirror by its angle: that is moved to another
-  card.
+- A window's glass does not mirror by its angle: that is not
+  built, and the line for it stays open in the ticket (#1804).
 
 ## The places
 

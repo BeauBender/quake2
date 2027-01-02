@@ -92,7 +92,7 @@ the larger picture, so it is the same light with the setting on.
   picture of one row of `rm_screens.c`'s table from the texels of its `.wal`
   and the palette: the box round the glass's rectangles, 16 pixels for each
   texel, or 8 for a picture with a side over 64 texels (the map of the
-  installation, 128 by 128). Its colours are the glass's: what
+  installation, 256 by 128). Its colours are the glass's: what
   `mtl_gb_screen` makes of a colour of the palette after the upload's
   intensity and gamma, which the caller gives as a table of 256 bytes.
 - **Where text is** is a second table there, written by hand from the
@@ -231,9 +231,10 @@ In this window the terminal is bars on both sides for the whole walk: at its
 end a texel is two and a half pixels, and a sign needs 4.3. So the table is
 of the far side of the hand-over only. There the setting changes a frame by
 0.06 levels in the mean and 0.16 at the most, and no step is larger with it:
-from afar nothing flickers that did not. Signs in motion, and the hand-over
-in motion, were not measured; that takes the same demo in a window of 1280
-by 720.
+from afar nothing flickers that did not. The same walk in a window of 1280 by
+720, where the signs are drawn and the hand-over is passed, was measured
+later: over 567 frames the mean step from one to the next is 0.600 levels
+with the setting and 0.582 without.
 
 ### Why frames of demo1 differ as the menu writes it
 

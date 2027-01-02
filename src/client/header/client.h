@@ -695,6 +695,8 @@ void M_Covered (void);
    end a run of the upscaler, unless the loading picture is over the menu (FIX513) */
 void M_UnseenPress (int key);
 qboolean M_TextFieldActive (void);
+qboolean M_BoxOpen (void);	/* a message box lies over the page */
+qboolean M_KeyWanted (void);	/* the page waits for a key to bind */
 void M_Draw (void);
 /* TASK331: the menu's upscale progress page is the page drawn (SCR_DrawUpscale then stands aside) */
 qboolean M_UpscalePageShown (void);

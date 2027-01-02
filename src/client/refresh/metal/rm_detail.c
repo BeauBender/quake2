@@ -493,13 +493,14 @@ detail_color(const unsigned char *rgba, int w, int h, int row, float u, float v,
 	const float x = u / (float)detail_textures[row].w * (float)w - 0.5f, y = v / (float)detail_textures[row].h * (float)h - 0.5f;
 	const float fx = x - floorf(x), fy = y - floorf(y);
 	const int ix = (int)floorf(x), iy = (int)floorf(y);
+	const int xs[2] = { (ix % w + w) % w, ((ix + 1) % w + w) % w }, ys[2] = { (iy % h + h) % h, ((iy + 1) % h + h) % h };
 	int k, i;
 
 	out[0] = out[1] = out[2] = 0.0f;
 
 	for (k = 0; k < 4; k++)
 	{
-		const int px = ((ix + (k & 1)) % w + w) % w, py = ((iy + (k >> 1)) % h + h) % h;
+		const int px = xs[k & 1], py = ys[k >> 1];
 		const float part = ((k & 1) ? fx : 1.0f - fx) * ((k >> 1) ? fy : 1.0f - fy);
 
 		for (i = 0; i < 3; i++)
@@ -649,6 +650,85 @@ detail_from(void *arg, float u, float v, float *rgb)
 	detail_color(f->rgba, f->w, f->h, f->row, u, v, rgb);
 }
 
+/* what the rows of rm_detail_wall read and write: each row its own places (rm_relief_rows) */
+typedef struct
+{
+	const rm_detail_wall_t *out;
+	float *field, *noise;   /* noise: the part of the field that is noise, of a square of SIDE texels at the most, which it repeats with */
+	int row, nw;
+} detail_field_t;
+
+static void
+detail_noise_rows(void *arg, int from, int to)
+{
+	const detail_field_t *d = arg;
+	int x, y;
+
+	for (y = from; y < to; y++)
+	{
+		for (x = 0; x < d->nw; x++)
+		{
+			d->noise[y * d->nw + x] = 0.9f * (detail_octaves(x, y, 40, 4, 11u) - 0.5f);
+		}
+	}
+}
+
+/* how rusty: the plain wall's own colour says it, a little round the place or the corners of its texels stay, and noise frays it */
+static void
+detail_field_rows(void *arg, int from, int to)
+{
+	const detail_field_t *d = arg;
+	const rm_detail_wall_t *out = d->out;
+	const int row = d->row;
+	float *field = d->field;
+	int x, y, i;
+
+	for (y = from; y < to; y++)
+	{
+		for (x = 0; x < out->sw; x++)
+		{
+			const float u = ((float)x + 0.5f) / MTL_DETAIL_DENSITY, v = ((float)y + 0.5f) / MTL_DETAIL_DENSITY;
+			float f = d->noise[(y & (SIDE - 1)) * d->nw + (x & (SIDE - 1))], c[3];
+
+			for (i = 0; i < 4; i++)
+			{
+				detail_color(out->plain, out->pw, out->ph, row, u + ((i & 1) ? 0.6f : -0.6f), v + ((i >> 1) ? 0.6f : -0.6f), c);
+				f += 0.25f * detail_rusty(c);
+			}
+
+			field[y * out->sw + x] = f;
+		}
+	}
+}
+
+static void
+detail_shapes_rows(void *arg, int from, int to)
+{
+	const detail_field_t *d = arg;
+	const rm_detail_wall_t *out = d->out;
+	const int row = d->row;
+	int x, y;
+
+	for (y = from; y < to; y++)
+	{
+		for (x = 0; x < out->sw; x++)
+		{
+			const float *f = d->field;
+			const int W = out->sw, H = out->sh;
+			unsigned char *t = &out->shapes[(y * W + x) * 4];
+			float across, down, rivet;
+			int which;
+
+			detail_frame(row, ((float)x + 0.5f) / MTL_DETAIL_DENSITY, ((float)y + 0.5f) / MTL_DETAIL_DENSITY, &across, &down, &rivet, &which);
+			t[0] = detail_byte(MTL_DETAIL_FIELD_SLOPE * 0.5f * (f[y * W + (x + 1) % W] - f[y * W + (x + W - 1) % W]));
+			t[1] = detail_byte(MTL_DETAIL_FIELD_SLOPE * 0.5f * (f[((y + 1) % H) * W + x] - f[((y + H - 1) % H) * W + x]));
+			t[2] = (unsigned char)(255.0f * mtl_clamp01(MTL_DETAIL_FIELD(f[y * W + x])) + 0.5f);
+			across = (across > down) ? across : down;
+			t[3] = (unsigned char)(255.0f * ((across > rivet) ? across : rivet) + 0.5f);
+		}
+	}
+}
+
 int
 rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm_detail_wall_t *out)
 {
@@ -658,7 +738,7 @@ rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm_det
 	rm_relief_wall_t wall = { 0, 0, detail_from, &from, NULL, 0, 0.0f };
 	double sum[2][3] = { { 0 } }, part[2] = { 0 };
 	float *field, *heights = NULL;
-	int x, y, i, k;
+	int nw, nh, i, k;
 
 	memset(out, 0, sizeof(*out));
 
@@ -678,7 +758,9 @@ rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm_det
 	out->sh = detail_textures[row].h * (int)MTL_DETAIL_DENSITY;
 	out->plain = malloc((size_t)out->pw * (size_t)out->ph * 4);
 	out->shapes = malloc((size_t)out->sw * (size_t)out->sh * 4);
-	field = malloc((size_t)out->sw * (size_t)out->sh * sizeof(*field));
+	nw = (out->sw < SIDE) ? out->sw : SIDE;
+	nh = (out->sh < SIDE) ? out->sh : SIDE;
+	field = malloc(((size_t)out->sw * (size_t)out->sh + (size_t)nw * (size_t)nh) * sizeof(*field));
 
 	if (relief && out->plain)
 	{
@@ -735,41 +817,13 @@ rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm_det
 		out->tone[3 + k] = (r < 0.2f) ? 0.2f : (r > 4.0f) ? 4.0f : r;
 	}
 
-	/* how rusty: the plain wall's own colour says it, a little round the place or the corners of its texels stay, and noise frays it */
-	for (y = 0; y < out->sh; y++)
+	/* the field, whose noise is made once for the square it repeats with, and then the shapes by it */
 	{
-		for (x = 0; x < out->sw; x++)
-		{
-			const float u = ((float)x + 0.5f) / MTL_DETAIL_DENSITY, v = ((float)y + 0.5f) / MTL_DETAIL_DENSITY;
-			float f = 0.9f * (detail_octaves(x & (SIDE - 1), y & (SIDE - 1), 40, 4, 11u) - 0.5f), c[3];
+		detail_field_t d = { out, field, field + (size_t)out->sw * (size_t)out->sh, row, nw };
 
-			for (i = 0; i < 4; i++)
-			{
-				detail_color(out->plain, out->pw, out->ph, row, u + ((i & 1) ? 0.6f : -0.6f), v + ((i >> 1) ? 0.6f : -0.6f), c);
-				f += 0.25f * detail_rusty(c);
-			}
-
-			field[y * out->sw + x] = f;
-		}
-	}
-
-	for (y = 0; y < out->sh; y++)
-	{
-		for (x = 0; x < out->sw; x++)
-		{
-			const float *f = field;
-			const int W = out->sw, H = out->sh;
-			unsigned char *t = &out->shapes[(y * W + x) * 4];
-			float across, down, rivet;
-			int which;
-
-			detail_frame(row, ((float)x + 0.5f) / MTL_DETAIL_DENSITY, ((float)y + 0.5f) / MTL_DETAIL_DENSITY, &across, &down, &rivet, &which);
-			t[0] = detail_byte(MTL_DETAIL_FIELD_SLOPE * 0.5f * (f[y * W + (x + 1) % W] - f[y * W + (x + W - 1) % W]));
-			t[1] = detail_byte(MTL_DETAIL_FIELD_SLOPE * 0.5f * (f[((y + 1) % H) * W + x] - f[((y + H - 1) % H) * W + x]));
-			t[2] = (unsigned char)(255.0f * mtl_clamp01(MTL_DETAIL_FIELD(f[y * W + x])) + 0.5f);
-			across = (across > down) ? across : down;
-			t[3] = (unsigned char)(255.0f * ((across > rivet) ? across : rivet) + 0.5f);
-		}
+		rm_relief_rows(nh, RM_RELIEF_RUN, &d, detail_noise_rows);
+		rm_relief_rows(out->sh, RM_RELIEF_RUN, &d, detail_field_rows);
+		rm_relief_rows(out->sh, RM_RELIEF_RUN, &d, detail_shapes_rows);
 	}
 
 	if (relief)

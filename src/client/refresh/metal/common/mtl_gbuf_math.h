@@ -253,8 +253,8 @@ mtl_gb_screen(mtl_rgba_t t)
  * add as light does, which for the picture's colours is the root of the
  * sum of their squares, and a lit pixel of the display lets less of the
  * mirror through (mtl_gb_glass_through): a lit display keeps its brightness
- * (at half, a model at its full brightness behind it adds a hundredth and a
- * half, a sign at its full brightness nothing), and the black glass beside
+ * (at half, a model at its full brightness behind it adds six hundredths, one
+ * at half brightness one and a half, a sign at its full brightness nothing), and the black glass beside
  * it shows the room.
  * Without a mirror's light (the setting off, a channel at 0 or no number)
  * the colour is the glass's own, bit for bit.

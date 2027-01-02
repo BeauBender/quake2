@@ -1458,6 +1458,9 @@ rmb_gbuf_view_end(const rm_viewport_t *src, const rm_viewport_t *dst)
 		[enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
 		rmb_counts.draws++;
 	}
+
+	/* the scaler gave nothing: what the view handed on to it, the fire of an explosion, is drawn over the stretched view */
+	rmb_fx_unscaled(color, t_depth, (const float[4]){ (float)dst->x, (float)dst->y, (float)dst->w, (float)dst->h });
 }
 
 /* ---- what the draws of rmb_encode.m ask -------------------------------------------- */
