@@ -590,6 +590,11 @@ RM_RT_Carried(void)
  * them. lerps are the frame's, one an alias instance in inst's order, as
  * RM_RT_Skin left them: skin at 0 or more is an instance of the detailed
  * model. Off, or with no effect that reads it, the frame has no table.
+ *
+ * TASK448: the player's own body and the weapon it carries (an instance
+ * with a level in body, r_rt_body) have their rows whatever
+ * r_rt_mirror_models says, and with that at 0 they alone: a mirror's ray
+ * meets them by their own mask bit, and this is their skin and light.
  */
 static void
 RM_RT_Hits(const refdef_t *fd, const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps)
@@ -597,10 +602,16 @@ RM_RT_Hits(const refdef_t *fd, const rm_rt_inst_t *inst, int n, const rmb_rt_ler
 	static rm_rthit_inst_t say[RM_RT_MAX_INSTANCES];
 	static unsigned st[MTL_RTHIT_TRI * (RM_ALIAS_MAX_INDICES / 3)];
 	const long cap = (long)(sizeof(st) / sizeof(st[0]));
+	const int all = r_rt_mirror_models && (RM_Effect(r_rt_mirror_models) > 0);
 	refdef_t keep;
-	int i, k = 0;
+	int i, k = 0, own = 0;
 
-	if (!r_rt_mirror_models || !(RM_Effect(r_rt_mirror_models) > 0) || (!RM_RTW_Wanted() && !RM_RTDir_Wanted()))
+	for (i = 0; i < n; i++)
+	{
+		own |= (inst[i].body != 0);
+	}
+
+	if ((!all && !own) || (!RM_RTW_Wanted() && !RM_RTDir_Wanted()))
 	{
 		rmb_rt_hits(NULL, 0);
 		return;
@@ -629,7 +640,7 @@ RM_RT_Hits(const refdef_t *fd, const rm_rt_inst_t *inst, int n, const rmb_rt_ler
 		e = &fd->entities[inst[i].ent];
 		mod = e->model;
 
-		if ((inst[i].noao & 1u) || (l->mid <= 0))
+		if ((inst[i].body ? 0 : (!all || (inst[i].noao & 1u))) || (l->mid <= 0))
 		{
 			continue;
 		}
