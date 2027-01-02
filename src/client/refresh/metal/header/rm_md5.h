@@ -317,8 +317,8 @@ void rm_md5_normal_lerp(const float *n, const float *on, float backlerp, float *
  * meets there what it met.
  */
 #define RM_MD5_ROUND_LEVELS 2
-#define RM_MD5_ROUND_HARD 0.5f
-#define RM_MD5_ROUND_FOLD (1.0f / 256.0f)   /* a joint's scale in a frame, up to which its part is folded away */          /* the cosine of the hard angle, 60 degrees */
+#define RM_MD5_ROUND_HARD 0.5f               /* the cosine of the hard angle, 60 degrees */
+#define RM_MD5_ROUND_FOLD (1.0f / 256.0f)   /* a joint's scale in a frame, up to which its part is folded away */
 
 /*
  * Whether a joint of the model carries a round part, by the names in the
