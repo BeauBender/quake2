@@ -400,9 +400,12 @@ a_few_pixels_wide(void)
 	/* from the knee up the curve of a beam: twice the knee's light shows four fifths, three times nine tenths */
 	CHECK(mtl_dust_tone(2.0f * MTL_DUST_KNEE) == 0.8f);
 	CHECK(mtl_dust_tone(3.0f * MTL_DUST_KNEE) == 0.9f);
-	/* below it two powers faster: at half the knee's light a tenth of the knee's speck, at a third less than a fortieth */
-	CHECK(fabsf(mtl_dust_tone(0.5f * MTL_DUST_KNEE) - 0.05f) < 1.0e-6f);
-	CHECK(mtl_dust_tone(MTL_DUST_KNEE / 3.0f) < 0.0125f);
+	/* below it with the eighth power: at half the knee's light a hundred-and-sixtieth of the knee's speck, at four fifths a fifth */
+	CHECK(fabsf(mtl_dust_tone(0.5f * MTL_DUST_KNEE) - 0.003125f) < 1.0e-7f);
+	CHECK(mtl_dust_tone(MTL_DUST_KNEE / 3.0f) < 0.0002f);
+	CHECK((mtl_dust_tone(0.8f * MTL_DUST_KNEE) > 0.09f) && (mtl_dust_tone(0.8f * MTL_DUST_KNEE) < 0.11f));
+	/* and without a step at the knee */
+	CHECK(mtl_dust_tone(0.999f * MTL_DUST_KNEE) > 0.49f);
 	CHECK((mtl_dust_tone(1.0e30f) <= 1.0f) && (mtl_dust_tone(1.0e30f) > 0.99f));
 	CHECK((mtl_dust_tone(INFINITY) <= 1.0f) && (mtl_dust_tone(INFINITY) > 0.99f));
 
