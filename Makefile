@@ -961,7 +961,8 @@ REFMETAL_AIRS_ := \
 	src/client/refresh/metal/rm_rtpdenoise.air \
 	src/client/refresh/metal/rm_rtmodel.air \
 	src/client/refresh/metal/rm_rtmtemporal.air \
-	src/client/refresh/metal/rm_rtair.air
+	src/client/refresh/metal/rm_rtair.air \
+	src/client/refresh/metal/rm_dust.air
 REFMETAL_AIRS := $(patsubst %,$(BUILDDIR)/ref_metal/%,$(REFMETAL_AIRS_))
 
 $(REFMETAL_AIRS) : $(BUILDDIR)/ref_metal.math-$(REFMETAL_MATH_MODE).mode
@@ -1262,6 +1263,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_marksscene.o \
 	src/client/refresh/metal/rm_metalfx.o \
 	src/client/refresh/metal/rm_fxscene.o \
+	src/client/refresh/metal/rm_material.o \
 	src/client/refresh/metal/rm_md5.o \
 	src/client/refresh/metal/rm_md5cache.o \
 	src/client/refresh/metal/rm_md5pure.o \
@@ -1287,9 +1289,12 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_rtmodel.o \
 	src/client/refresh/metal/rm_rtmodelscene.o \
 	src/client/refresh/metal/rm_rtairscene.o \
+	src/client/refresh/metal/rm_dust.o \
 	src/client/refresh/metal/rm_rtwater.o \
 	src/client/refresh/metal/rm_rtwaterscene.o \
 	src/client/refresh/metal/rm_scrap.o \
+	src/client/refresh/metal/rm_screenlight.o \
+	src/client/refresh/metal/rm_screenlightscene.o \
 	src/client/refresh/metal/rm_screens.o \
 	src/client/refresh/metal/rm_sdl.o \
 	src/client/refresh/metal/rm_skin.o \
@@ -1309,6 +1314,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rmb_rtdir.o \
 	src/client/refresh/metal/rmb_rtmodel.o \
 	src/client/refresh/metal/rmb_rtair.o \
+	src/client/refresh/metal/rmb_dust.o \
 	src/client/refresh/metal/rmb_rtwater.o \
 	src/client/refresh/metal/common/mtl_matrix.o \
 	src/client/refresh/metal/common/mtl_ring.o \
@@ -1751,10 +1757,12 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/refresh/metal/common/mtl_matrix.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_detail.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_marks.o \
+	$(TESTDIR)/src/client/refresh/metal/rm_material.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5cache.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5pure.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_pure.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_displays.o \
+	$(TESTDIR)/src/client/refresh/metal/rm_screenlight.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_screens.o \
 	$(TESTDIR)/src/client/refresh/files/surf.o \
 	$(patsubst %.c,$(TESTDIR)/%.o,$(TEST_SRCS))
@@ -1784,6 +1792,7 @@ $(TESTDIR)/tests/unit/test_rm_model.o : src/client/refresh/metal/rm_model.c src/
 $(TESTDIR)/tests/unit/test_rm_image.o : src/client/refresh/metal/rm_image.c
 $(TESTDIR)/tests/unit/test_rm_marksscene.o : src/client/refresh/metal/rm_marksscene.c
 $(TESTDIR)/tests/unit/test_rm_detailscene.o : src/client/refresh/metal/rm_detailscene.c
+$(TESTDIR)/tests/unit/test_rm_screenlightscene.o : src/client/refresh/metal/rm_screenlightscene.c
 
 # test_imgsize.c includes these whole, and the .d files of these objects do not list them (-MMD tracks the
 # included headers, not the .c files that are included whole)

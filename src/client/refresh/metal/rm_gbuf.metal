@@ -52,6 +52,7 @@ using namespace metal;
 #include "common/mtl_gbuf_math.h"
 #include "common/mtl_rtp_math.h"   /* FIX219: the G-buffer depth and normal tests (mtl_rtp_below1, mtl_rtp_above_half) */
 #include "common/mtl_detail_math.h"   /* TASK432: a wall's detail up close */
+#include "common/mtl_material_math.h" /* TASK451: a wall's shine by its class */
 #include "common/mtl_iq_math.h"    /* TASK110 slice 3a: the region and linear depth views */
 #include "common/mtl_skin_math.h"  /* TASK437: a skin's detail up close */
 #include "common/mtl_display_math.h"   /* TASK452: a screen's display, sharp */
@@ -344,9 +345,10 @@ struct rm_detail
 	packed_float3 ratio;
 	int nrivets;
 	packed_float2 rivets[32];
+	float worn_mid, worn_spread, worn_stain, worn_level, worn_width, worn_tint;   /* TASK451: rm_material_wall's numbers */
 };
 
-static_assert(sizeof(rm_detail) == 328, "rm_detail_t's 328 bytes");
+static_assert(sizeof(rm_detail) == 352, "rm_detail_t's 352 bytes");
 
 constexpr sampler rm_gb_dsmp(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
 
@@ -848,6 +850,41 @@ rm_gb_display_px(float2 uv, constant rm_detail &dt, texture2d<float> pic, thread
 	albedo.rgb = mix(albedo.rgb, p.rgb * mtl_display_raster((uv.y - floor(uv.y)) * size.y, length(float2(vx.y, vy.y))), sharp * p.a);
 }
 
+/*
+ * TASK451: a wall without detail of its own, in Ray traced: how polished
+ * its place is, from its class's numbers and its own picture. A texel that
+ * is lighter than the blurred level of the picture is an edge or a worn
+ * place and shines more, a darker one is dirt, and a stain is dull. The wall is
+ * level, so the light's alpha says only that it is one of these, and the
+ * albedo's has the polish (common/mtl_material_math.h). A place without
+ * polish packs nothing, and the trace sees the wall that it ever saw.
+ */
+static void
+rm_gb_material_px(rm_varying_gb in, constant rm_detail &dt, texture2d<float> tex, thread float4 &t, thread float4 &light)
+{
+	if (!dt.pack || dt.on || !(dt.worn_mid + dt.worn_spread > 0.0f))
+	{
+		return;
+	}
+
+	/* the picture round the texel, and the texel a little blurred where it is large on the screen: a worn place has a slope and no edge */
+	const float3 around = tex.sample(rm_gb_dsmp, in.uv, level(dt.worn_level)).rgb;
+	const float2 across = in.uv * float2(float(tex.get_width()), float(tex.get_height()));
+	const float3 soft = mix(t.rgb, tex.sample(rm_gb_dsmp, in.uv, level(min(dt.worn_level, MTL_MATERIAL_SOFT))).rgb,
+				mtl_material_blurs(max(length(dfdx(across)), length(dfdy(across)))));
+	const float wear = mtl_material_ease(mtl_material_wear(rm_gb_lum(soft), rm_gb_lum(around)));
+	/* metal's highlight has the metal's colour: a light texel does not shine towards white */
+	const float even = mtl_material_even(max(t.r, max(t.g, t.b)), max(around.r, max(around.g, around.b)), dt.worn_tint);
+	const float polish = mtl_material_pack(mtl_material_polish(dt.worn_mid, dt.worn_spread, dt.worn_stain, wear,
+				mtl_material_stained(soft.r, soft.g, soft.b)) * even * mtl_material_far(length(in.pt.xyz)));
+
+	if (polish > 0.0f)
+	{
+		t.a = polish;
+		light.a = mtl_material_code(int(dt.worn_width));
+	}
+}
+
 fragment rm_gb_out
 rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 		constant rm_uniforms_lm &l [[buffer(1), function_constant(rm_gb_lm)]],
@@ -885,6 +922,7 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 	if (rm_gb_detail)
 	{
 		rm_gb_detail_px(in, dt, pl, m, det, shapes, plate, plain, lm, lsmp, l.slice, t, light);
+		rm_gb_material_px(in, dt, tex, t, light);
 	}
 
 	if (rm_gb_skin)

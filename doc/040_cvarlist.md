@@ -1411,6 +1411,24 @@ every other line of the console is.
   in a map (`docs/runbook/TASK452.md`). Without `r_screens` and in the
   other looks it reads as `0`. It applies from the next frame and is not
   saved.
+* **r_material**: A trial: in the *Ray traced* look of the Metal renderer
+  each wall takes the lamps' light by what it is made of. Bare metal,
+  painted metal, pipes, grates and worn floors get highlights that move
+  with the view, wide on a rough surface and narrow on a smooth one; the
+  worn, lighter places of a wall shine more than its rust, its moss and
+  its dirt, and what shines is a little darker beside its highlight.
+  On bare metal, pipes and grates a highlight has the metal's own colour:
+  a light speck of the picture does not shine towards white.
+  Concrete hardly shines; rock, flesh, wood and a texture whose name is in
+  no family stay as they are. `0` (the default) is off, `1` is on, and a
+  value up to `2` makes it stronger. The class comes from the texture's
+  name, by a table of name families in `rm_material.c`; with
+  `developer 1` the log has a line `r_material: <texture>: <class>` for
+  each wall texture of a level, at the first view with the setting on. The
+  wall that `r_detail` gives detail of its own keeps that. `r_detail_shine`
+  scales the highlights. The shine fades between 600 and 1200 units from
+  the eye, and it sends no ray. The other looks read the setting as `0`.
+  It applies from the next frame and is not saved.
 
 The `r_metalfx*` cvars choose the MetalFX upscaler of the Metal
 renderer's 3D view (decision 0011), a development option for comparing
@@ -2284,6 +2302,26 @@ is.
   as `0`. The ray's noise moves each frame unless `r_rt_direct_seed`
   fixes it. Read each frame. Saved with the configuration.
 
+* **r_rt_dust**: Dust in the light in the air. With `r_rt_air 1`, small
+  specks drift slowly through the air and catch its light: they are seen
+  in a shaft of light and near a lamp, and hardly at all in the dark. The
+  air itself is a little thicker here and thinner there, in wide soft
+  clouds that move slowly. `0` (the default) is off, `1` on. It is a part
+  of `r_rt_air` and does nothing without it, so it is in the same looks
+  only: *Ray traced*, and *Enhanced* however it is written. A speck is
+  between 1/480 and 1/360 of the picture's height wide (6 to 8 pixels at
+  5120x2880, 1.5 to 2 at 1280x720), none is drawn nearer to the eye than 14 units or further
+  than 440, and a view has at most 6144 of them. There are none in water
+  and none for an eye under water, and under the open sky the sun lights
+  none, where they would be stars before the sky (a lamp there still
+  does). They are the renderer's alone: the game, the network and a
+  savegame know nothing of them, and the same place and time show the
+  same specks. Like `r_rt_dust_strength` it applies from the next frame
+  and is not saved.
+
+* **r_rt_dust_strength**: With `r_rt_dust 1`, how bright the specks are,
+  `0` (none, and the air stays uneven) to `8`. The default is `1`.
+
 * **r_rt_flatlight**: A preview and debug setting of the Metal renderer
   (TASK173): with a level from `0` to `1`, every lightmap sample of the
   world is replaced by that uniform grey, while every ray-traced term
@@ -2440,6 +2478,18 @@ is.
   so that every pixel's motion is that of a known turn (shown with
   `r_rt_gbuffer_show 4`). `0` (the default) uses the real last frame.
   Applies from the next frame.
+
+* **r_rt_screens**: With `r_screens 1`, how much light a monitor gives
+  what stands right before it, in the look *Ray traced*: its own frame,
+  the floor at its foot and whoever stands there get a weak light in the
+  colour of its display, and nothing more than 104 units away gets any.
+  `0` (the default) is none, `1` the light it is made for, up to `4`. A
+  monitor whose picture is dark gives none, a sign that blinks fades with
+  its picture, and one that the map itself marks as a light is left as it
+  is. The light is as bright as the display, whatever `r_rt_adapt` makes of
+  the room's, and is not in the light in the air (`r_rt_air`) or in the
+  returned light (`r_rt_live`). The other looks read it as `0`. It applies
+  from the next frame and is not saved.
 
 * **r_rt_shadows**: When set to `1`, the Metal renderer gives the dynamic
   lights (muzzle flashes, explosions, rockets in flight) ray-traced shadows
@@ -2688,7 +2738,7 @@ is.
   is counted twice. The sky's colour is the mean of the sky box's five
   upper faces, scaled so its brightest channel is full. The sun's
   direction is the map's line of `scripts/rt/sun-angles.txt`, which the
-  renderer is built with, or else `r_rt_sun_angles`. A map whose sky
+  renderer is built with (its low one with `r_rt_sun_low`), or else `r_rt_sun_angles`. A map whose sky
   faces are under 2 % of its face area is drawn as with the setting off,
   and nothing is traced, built or kept for the sun on it (the renderer
   prints the map's share once). Needs a GPU with ray
@@ -2712,6 +2762,27 @@ is.
   the next frame.
   In the menu it is "sun height" and "sun direction" of "Ray tracing: amounts".
   In the menu it applies at once.
+
+* **r_rt_sun_low**: With `1` a map that has a row with the word `low` in
+  `scripts/rt/sun-angles.txt` takes that row's direction for the sun: a
+  sun that stands low, where the sky of the map shows one, so that light
+  falls in flat through the openings and the shadows are long. It counts
+  for the sun of *Ray traced* and for `r_rt_sun`, and for the shafts of
+  `r_rt_air`. Five maps have such a row: `base1`, `base2`, `base3`,
+  `ware1` and `ware2`; every other map stays as it is. `0` (the default)
+  reads no such row. It applies from the next frame and is not saved.
+
+* **r_rt_sun_soft**: In *Ray traced* (`r_presentation 3`) of the Metal
+  renderer, how wide the sun is, in degrees across, `0` to `12`. A wide
+  sun makes a shadow that is sharp where the thing stands and softer the
+  farther it falls: with `3` the edge is half a unit wide after 10 units
+  and 26 after 500. `0` (the default) is a sun without a width, whose
+  shadows are sharp everywhere. A pixel that faces the sun traces four
+  rays to it in place of one, to other points each frame, and the accumulation
+  (`r_rt_temporal`, or the denoised scaler, `r_rt_denoiser`) makes the
+  soft edge of them; with `r_rt_denoiser 0` the edge is grain. The sun of
+  the other looks (`r_rt_sun`) does not read it. It applies from the next
+  frame and is not saved.
 
 * **r_rt_sun_sky**: Read only, set by the Metal renderer: `1` when the map
   in view has enough sky for `r_rt_sun` (at least 2 % of the world's

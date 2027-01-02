@@ -214,6 +214,8 @@ void RM_ShutdownDraw(void);
 void RM_Flush2D(void);
 /* rm_main.c: ends a pending metal_hdr_probe, as the context is shut down (a restart keeps the statics) */
 void RM_HdrProbeCancel(void);
+/* rm_main.c, TASK443: the rows of the world view's rectangle in the frame, in pixels, whatever size a scaler draws it at */
+int RM_ViewOutRows(void);
 image_t *RDraw_FindPic(const char *name);
 void RDraw_GetPicSize(int *w, int *h, const char *name);
 void RDraw_PicScaled(int x, int y, const char *pic, float factor);
@@ -342,6 +344,8 @@ int RM_Detail_Metal(const image_t *image, float *rgb);
 void RM_Screens_Its(const image_t *image, const unsigned *data, int width, int height);
 int RM_Screens_Glows(const image_t *image);
 int RM_Screens_Light(const image_t *image);
+int RM_Screens_On(void);   /* TASK455 */
+int RM_Screens_Glow(const image_t *image, float *glow);
 /* gl1's lightspot: where the last R_LightPoint met a node (the alias shadows) */
 const float *R_LightSpot(void);
 void R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color);

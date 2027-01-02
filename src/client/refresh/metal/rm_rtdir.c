@@ -833,6 +833,19 @@ rm_rtdir_view_open(rm_rtdir_view_t *v, const float *sky, float sky_scale, const 
 }
 
 void
+rm_rtdir_view_soft(rm_rtdir_view_t *v, float degrees)
+{
+	if (!isfinite(degrees) || !(degrees > 0))
+	{
+		v->sun_dir[3] = 0;
+		return;
+	}
+
+	degrees = (degrees < MTL_RTDIR_SUN_WIDTH_MAX) ? degrees : MTL_RTDIR_SUN_WIDTH_MAX;
+	v->sun_dir[3] = (float)tan((double)degrees * M_PI / 360.0);
+}
+
+void
 rm_rtdir_view_bounce(rm_rtdir_view_t *v, float scale)
 {
 	v->bounce[0] = rm_rtdir_bounce_scale(scale);

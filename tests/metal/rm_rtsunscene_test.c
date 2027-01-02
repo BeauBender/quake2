@@ -62,6 +62,7 @@ static cvar_t c_cull, c_novis, c_lockpvs, c_fullbright, c_znear;
 cvar_t *r_cull = &c_cull, *r_novis = &c_novis, *r_lockpvs = &c_lockpvs, *r_fullbright = &c_fullbright, *gl_znear = &c_znear;
 
 static char angles[32];             /* r_rt_sun_angles */
+static float low;                   /* r_rt_sun_low */
 static float cull_x = 1e9f, cull_z = 1e9f;   /* the frustum: a box that begins at this x, or this z, or beyond is outside */
 static byte *sees;                  /* clusters x clusters: b is in a's visibility set */
 static int nclusters, rows;         /* rows: the visibility rows asked for */
@@ -89,7 +90,7 @@ t_cvar(const char *name, const char *value, int flags)
 	snprintf(names[i], sizeof(names[i]), "%s", name);
 	pool[i].name = names[i];
 	pool[i].string = !strcmp(name, "r_rt_sun_angles") ? angles : (char *)value;
-	pool[i].value = !strcmp(name, "r_rt_sun") ? 1.0f : (float)atof(value);
+	pool[i].value = !strcmp(name, "r_rt_sun") ? 1.0f : !strcmp(name, "r_rt_sun_low") ? low : (float)atof(value);
 	return &pool[i];
 }
 
@@ -576,6 +577,64 @@ test_water(void)
 	}
 }
 
+/* 1 when the layers' sun (RM_RTSun_View) and the direct light's (RM_RTSun_Primary) both stand at pitch yaw */
+static int
+sun_stands(float pitch, float yaw)
+{
+	float want[3], dir[3], sun[3];
+	int i, ok = 1;
+
+	rm_rtsun_dir(pitch, yaw, want);
+	(void)no_sky("33 77");
+	RM_RTSun_Primary(dir, sun);
+
+	for (i = 0; i < 3; i++)
+	{
+		ok = ok && handed && (got.dir[i] == want[i]) && (dir[i] == want[i]);
+	}
+
+	return ok;
+}
+
+/* TASK447: the table's low row of a map counts while r_rt_sun_low is on, for both suns; a map without a row keeps its own */
+static void
+test_low(void)
+{
+	static rm_rtsun_entry_t t[RM_RTSUN_MAPNAME];
+	static char text[65536];
+	FILE *f = fopen("scripts/rt/sun-angles.txt", "rb");
+	const rm_rtsun_entry_t *base1, *low1, *low2;
+	int n, nbad, first;
+
+	CHECK(f != NULL);
+	n = f ? (int)fread(text, 1, sizeof(text) - 1, f) : 0;
+	text[n] = 0;
+
+	if (f)
+	{
+		fclose(f);
+	}
+
+	n = rm_rtsun_table_parse(text, t, RM_RTSUN_MAPNAME, &nbad, &first);
+	base1 = rm_rtsun_table_find(t, n, "base1");
+	low1 = rm_rtsun_table_find_low(t, n, "base1");
+	low2 = rm_rtsun_table_find_low(t, n, "base2");
+	CHECK(base1 && low1 && low2);
+
+	for (low = 0; base1 && low1 && low2 && (low < 2); low++)
+	{
+		start();
+		map_load("base1", 4);
+		CHECK(low ? sun_stands(low1->pitch, low1->yaw) : sun_stands(base1->pitch, base1->yaw));
+		map_load("base2", 4);
+		CHECK(low ? sun_stands(low2->pitch, low2->yaw) : sun_stands(33, 77));
+		map_load("nowhere", 4);
+		CHECK(sun_stands(33, 77));
+	}
+
+	low = 0;
+}
+
 int
 main(void)
 {
@@ -590,6 +649,7 @@ main(void)
 	test_entities();
 	test_bound();
 	test_water();
+	test_low();
 
 	free(slot.leafs);
 	free(sees);

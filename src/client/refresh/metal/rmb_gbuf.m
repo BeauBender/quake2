@@ -52,7 +52,7 @@
 
 _Static_assert(sizeof(rm_gb_avx_t) == 32, "rm_gbuf.metal's rm_gb_avx, 32 bytes");
 _Static_assert(sizeof(rm_gb_uniforms_t) == 208, "rm_gbuf.metal's rm_uniforms_mv, 208 bytes");
-_Static_assert(sizeof(rm_detail_t) == 328, "rm_gbuf.metal's rm_detail, 328 bytes");
+_Static_assert(sizeof(rm_detail_t) == 352, "rm_gbuf.metal's rm_detail, 352 bytes");
 _Static_assert(sizeof(rm_gb_resolve_t) == 16, "rm_uniforms_resolve's 16 bytes (rm_gbuf.metal, rm_rtshadow.metal)");
 
 /* rmb_device.m */

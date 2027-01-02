@@ -484,6 +484,9 @@ static const char *const rtg_cvars[] = {
 	"r_rt_direct_seed",
 	"r_rt_direct_show",
 	"r_rt_direct_sky",
+	/* TASK443's dust in the light in the air, and its strength: read only while r_rt_air runs; its rays are the air's kind */
+	"r_rt_dust",
+	"r_rt_dust_strength",
 	/* TASK173's preview grey: it replaces a lightmap sample on the G-buffer raster path, which every
 	   Metal GPU runs, and traces nothing itself; left alone, it does nothing where the path is off */
 	"r_rt_flatlight",
@@ -511,6 +514,8 @@ static const char *const rtg_cvars[] = {
 	"r_rt_motion",
 	/* a check of the motion images, the raster path's */
 	"r_rt_motion_test",
+	/* TASK455: the strength of the light that the game's screens give the room, read only while the direct light runs */
+	"r_rt_screens",
 	/* RT3's dynamic-light shadows (TASK55): a ray each light and pixel */
 	"r_rt_shadows",
 	/* TASK126: the size the shadows trace at, a setting (its effect is off without ray tracing) */
@@ -528,10 +533,14 @@ static const char *const rtg_cvars[] = {
 	   (RM_RTSun_Show needs sun_active) */
 	"r_rt_sun_angles",
 	/* TASK126: the size the sun traces at, a setting (its effect is off without ray tracing) */
+	/* TASK447: whether the sun takes a map's low row of the table, read only where a sun is traced */
+	"r_rt_sun_low",
 	"r_rt_sun_scale",
 	"r_rt_sun_show",
 	/* FIX416: read-only report of whether the map in view has sky for the sun, for the menu: it traces nothing */
 	"r_rt_sun_sky",
+	/* TASK447: the sun's width, which spreads the one sun ray of the direct light: read only while that runs */
+	"r_rt_sun_soft",
 	"r_rt_sunfloor",
 	"r_rt_sunscale",
 	/* RT7's temporal accumulation (TASK59): it blends what the effects traced and traces no ray itself;
