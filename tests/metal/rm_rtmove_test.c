@@ -101,7 +101,7 @@ test_curve(void)
 		was = f;
 	}
 
-	CHECK(was.r < 0.01f);
+	CHECK(was.r < 0.01f && mtl_rtfire(12.5f).r > 0.01f);
 	/* over with the sprite: no light after it, or before it, or for no age */
 	CHECK(mtl_rtfire(MTL_RTFIRE_END).r == 0 && mtl_rtfire(15).size == 0 && mtl_rtfire(-1).r == 0 && mtl_rtfire(NAN).size == 0);
 	CHECK(MTL_RTFIRE_END <= 14);

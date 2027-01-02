@@ -1257,16 +1257,16 @@ s/	if ((r != 1.0f) || (g != 0.5f)/	if ((r != 1.0f) || (g < 0.0f)/
 s/!(whole <= (float)MTL_RTFIRE_STEPS)/(whole < 0.0f)/
 s/!(off > -0.01f)/!(off > -0.9f)/
 s/while ((i < 5) /while ((i < 4) /
-s/if (!(age >= 0.0f) ||/if ((age < 0.0f) ||/
+s/if (!(age >= 0.0f) ||/if (/
 s/	f.g = v\[1\] \* v\[2\];/	f.g = v[2];/
 s/sum += ((w \& 1) ? -bow : bow)/sum += bow/
 s/const float x = t \* \(.*\) + seed \* .*;/const float x = t * \1 + 0.0f * seed;/
 s/if (!(h > 0.0f) ||/if (!(h > -99.0f) ||/
 s/ \* (1.0f - x) \* (1.0f - x);/;/
 s/ \/ (d2 + size \* size) / \/ (100.0f * MTL_RTS_SQRT(d2) + size * size) /
-s/ \* ((h + soft) \/ (MTL_RTS_SQRT(d2) + soft))//
+s/((h + soft) \/ /((MTL_RTS_SQRT(d2) + soft) \/ /
 s/return (size > 0.0f) ? mtl_rtfire_add/return (size < 0.0f) ? mtl_rtfire_add/
-s/return (size > 0.0f) ? MTL_RTFIRE_RETURN : 1.0f;/return MTL_RTFIRE_RETURN;/
+s/return (size > 0.0f) ? MTL_RTFIRE_RETURN : 1.0f;/return (size > 0.0f) ? MTL_RTFIRE_RETURN : MTL_RTFIRE_RETURN;/
 EOT
 seg 7.3 "; moving lights ${math_said:-host test}, $math_mut mutants refused"
 
