@@ -95,13 +95,22 @@ rm_burst_grain(float2 p)
 	return fract(52.9829189f * fract(dot(p, float2(0.06711056f, 0.00583715f))));
 }
 
-fragment float4
-rm_fragment_burst(rm_burst_varying in [[stage_in]],
-		constant rm_burst_u &u [[buffer(8)]],
-		depth2d<float> scene [[texture(8)]])
+/*
+ * The fire and the smoke along the ray of a fragment whose place on the
+ * box is from, pixel its place in the picture. walls is where along the
+ * ray the level stands, at each of taps places of the pixel, and shares
+ * what each place has of it: one place where the depth is of the pass's
+ * own size (rm_fragment_burst), the four around the pixel where it is a
+ * smaller view's (rm_fragment_burst_late). Each place has its own sum
+ * and the samples are made once for all. What the burst adds, and what it
+ * leaves of the picture behind it (the pipeline blends one, one minus
+ * alpha).
+ */
+static float4
+rm_burst_walk(float3 from, float2 pixel, constant rm_burst_u &u, float4 walls, float4 shares, const int taps)
 {
 	const float3 ro = u.eye.xyz;
-	const float3 rd = normalize(in.from - ro);
+	const float3 rd = normalize(from - ro);
 	const float3 o = float3(dot(u.m0.xyz, ro), dot(u.m1.xyz, ro), dot(u.m2.xyz, ro));
 	const float3 d = float3(dot(u.m0.xyz, rd), dot(u.m1.xyz, rd), dot(u.m2.xyz, rd));
 	const float qa = dot(d, d), qb = dot(o, d), qc = dot(o, o) - 1.0f;
@@ -113,9 +122,11 @@ rm_fragment_burst(rm_burst_varying in [[stage_in]],
 	/* fewer samples for a burst that is small in the picture: its radius over its distance */
 	const int steps = mtl_burst_steps(1.0f / (max(length(u.eye.xyz), 1.0f) *
 			max(min(length(u.m0.xyz), min(length(u.m1.xyz), length(u.m2.xyz))), 1.0e-6f)), age);
-	float t0, t1, dt, t, trans = 1.0f, level, along, wall = 1.0e30f;
-	float3 sum = float3(0.0f);
-	int i;
+	float t0, t1, dt, t, most = 1.0f, wall = walls[0];
+	float trans[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	float3 sum[4] = { float3(0.0f), float3(0.0f), float3(0.0f), float3(0.0f) };
+	float4 out = float4(0.0f);
+	int i, k;
 
 	room.r = u.light.x;
 	room.g = u.light.y;
@@ -129,15 +140,13 @@ rm_fragment_burst(rm_burst_varying in [[stage_in]],
 	t0 = max((-qb - sqrt(disc)) / qa, 0.0f);
 	t1 = (-qb + sqrt(disc)) / qa;
 
-	/* the level's distance along the view's direction, so along this ray */
-	level = mtl_soft_dist(scene.read(uint2(in.position.xy)), u.a, u.b);
-	along = dot(rd, u.fwd.xyz);
-
-	if ((level > 0.0f) && (along > 1.0e-4f))
+	/* no further than the level, where the pixel sees the farthest */
+	for (k = 1; k < taps; k++)
 	{
-		wall = level / along;
-		t1 = min(t1, wall);
+		wall = max(wall, walls[k]);
 	}
+
+	t1 = min(t1, wall);
 
 	if (!(t1 > t0))
 	{
@@ -145,17 +154,96 @@ rm_fragment_burst(rm_burst_varying in [[stage_in]],
 	}
 
 	dt = (t1 - t0) / float(steps);
-	t = t0 + dt * rm_burst_grain(in.position.xy);
+	t = t0 + dt * rm_burst_grain(pixel);
 
 	/* it stops where nothing of what is behind is left to see */
-	for (i = 0; (i < steps) && (trans > 0.02f); i++, t += dt)
+	for (i = 0; (i < steps) && (most > 0.02f); i++, t += dt)
 	{
 		/* at ro + rd * t from the middle, in units, which is o + d * t in the ellipsoid */
-		rm_burst_sample(ro + rd * t, o + d * t, wall - t, dt, age, life, u.col, u.seed, room, flash, left, sum, trans);
+		const rm_burst_lit_t l = rm_burst_lit(ro + rd * t, o + d * t, age, life, u.col, u.seed, room, flash);
+
+		if (!(l.dens > 0.0f))
+		{
+			continue;
+		}
+
+		most = 0.0f;
+
+		for (k = 0; k < taps; k++)
+		{
+			const float dens = l.dens * mtl_burst_touch(walls[k] - t);   /* it thins before the level */
+
+			if (dens > 0.0f)
+			{
+				const float cover = mtl_burst_cover(dens, l.fire, dt, left);
+
+				sum[k] += trans[k] * cover * l.colour;
+				trans[k] *= 1.0f - cover;
+			}
+
+			/* a place whose level is behind has something left to hide */
+			if (walls[k] > t)
+			{
+				most = max(most, trans[k]);
+			}
+		}
 	}
 
-	/* what the burst adds, and what it leaves of the picture behind it (the pipeline blends one, one minus alpha) */
-	return float4(sum, 1.0f - trans) * mtl_burst_keep(1.0f - trans, left);
+	for (k = 0; k < taps; k++)
+	{
+		out += shares[k] * (float4(sum[k], 1.0f - trans[k]) * mtl_burst_keep(1.0f - trans[k], left));
+	}
+
+	return out;
+}
+
+fragment float4
+rm_fragment_burst(rm_burst_varying in [[stage_in]],
+		constant rm_burst_u &u [[buffer(8)]],
+		depth2d<float> scene [[texture(8)]])
+{
+	/* the level's distance along the view's direction, so along this ray */
+	const float along = dot(normalize(in.from - u.eye.xyz), u.fwd.xyz);
+	const float wall = mtl_burst_level(scene.read(uint2(in.position.xy)), u.a, u.b, along);
+
+	return rm_burst_walk(in.from, in.position.xy, u, float4(wall), float4(1.0f, 0.0f, 0.0f, 0.0f), 1);
+}
+
+/*
+ * The fire after a scaler, over the picture at its own size (TASK457,
+ * under MetalFX's denoiser: rmb_burst_fx_late): the same walk, with no
+ * depth test of a pass, so the small view's depth says both what the
+ * level hides and what stands in the view weapon's range
+ * (mtl_burst_wall), at the four places around the pixel, each with its
+ * share: the burst ends softly at an edge of that depth. The screen's
+ * blend is under the fire already, so the fire takes it here.
+ */
+fragment float4
+rm_fragment_burst_late(rm_burst_varying in [[stage_in]],
+		constant rm_burst_u &u [[buffer(8)]],
+		constant mtl_burst_late_t &l [[buffer(9)]],
+		depth2d<float> scene [[texture(8)]])
+{
+	const float along = dot(normalize(in.from - u.eye.xyz), u.fwd.xyz);
+	const float2 s = float2(mtl_burst_late_at(in.position.x, l.at[0], l.from[0], l.deep),
+			mtl_burst_late_at(in.position.y, l.at[1], l.from[1], l.deep));
+	const float2 first = floor(s);
+	const float2 part = s - first;
+	const int2 last = int2(int(scene.get_width()) - 1, int(scene.get_height()) - 1);
+	float4 walls, shares, out;
+	int k;
+
+	for (k = 0; k < 4; k++)
+	{
+		const int2 p = clamp(int2(first) + int2(k & 1, k >> 1), int2(0), last);
+
+		walls[k] = mtl_burst_wall(scene.read(uint2(p)), u.a, u.b, along);
+		shares[k] = mtl_burst_share(part.x, part.y, k);
+	}
+
+	out = rm_burst_walk(in.from, in.position.xy, u, walls, shares, 4);
+	return float4(mtl_burst_under(out.r, out.a, l.blend[0], l.blend[3]), mtl_burst_under(out.g, out.a, l.blend[1], l.blend[3]),
+			mtl_burst_under(out.b, out.a, l.blend[2], l.blend[3]), out.a);
 }
 
 struct rm_burst_depth_out

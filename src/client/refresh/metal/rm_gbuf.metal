@@ -686,13 +686,24 @@ rm_gb_relief_look(float2 uv, float2 tangent, constant rm_detail &dt, texture2d<f
  * bar or a part of one, which is lighter or darker than the next.
  */
 static void
-rm_gb_relief(thread rm_gb_place &q, constant rm_detail &dt, float4 shape, float2 round, float grit, float bar, float near)
+rm_gb_relief(thread rm_gb_place &q, constant rm_detail &dt, float4 shape, float2 round, float grit, float bar, float near, bool stone)
 {
 	const float2 lean = float2(mtl_detail_signed(shape.r), mtl_detail_signed(shape.g)) * MTL_RELIEF_STEEP;
 	const float deep = rm_gb_relief_deep(shape.a, dt);
-	const mtl_relief_shade_t s = mtl_relief_shade(deep, rm_gb_relief_deep(round.x, dt) - deep, rm_gb_relief_deep(round.y, dt) - deep, lean.y);
+	const mtl_relief_shade_t s = mtl_relief_shade(stone ? MTL_RELIEF_OPEN * deep : deep, rm_gb_relief_deep(round.x, dt) - deep, rm_gb_relief_deep(round.y, dt) - deep, lean.y);
 
 	q.slope = lean * near;
+
+	if (stone)
+	{
+		/* a broken edge is the rock's own colour, fresh: lighter, and not everywhere */
+		q.color *= s.light * (1.0f + 0.3f * s.edge * mtl_clamp01(0.4f + grit));
+		q.dull = 1.0f;
+		/* most faces lean, and one that turns from the lamp as far as it leans is black: so many of them made the rock a third darker than its picture */
+		q.slope *= MTL_RELIEF_TURN / (1.0f + length(lean));
+		return;
+	}
+
 	rm_gb_stain(q, dt, 0.5f * s.pit * near);
 
 	/* steel shows on the edges, in flecks and runs: the rust has gone from them first */
@@ -780,8 +791,9 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 
 	const float2 dx2 = dfdx(uv), dy2 = dfdy(uv), fine = uv * flip + move.yx * 7.0f + (relief ? (own - in.uv) * float2(dt.tile_s, dt.tile_t) : float2(0.0f));
 	const float pixel = max(length(dfdx(in.uv * size)), length(dfdy(in.uv * size)));
-	/* from nearly clean to heavily rusted */
-	const float share = (!relief ? 0.3f : (dt.worn_stain > 0.0f) ? 0.17f : 0.04f) - (!relief ? 0.55f : (dt.worn_stain > 0.0f) ? 0.45f : 0.3f) * mtl_detail_rand(panel, 3);
+	/* from nearly clean to heavily rusted; TASK429: a later wall's panels are alike in that, or a floor of them is a chessboard */
+	const mtl_relief_own_t each = mtl_relief_own(panel, later);
+	const float share = each.share;
 
 	const float4 shape = shapes.sample(rm_gb_dsmp, own, gradient2d(uvx, uvy));
 	const float4 stock = plain.sample(rm_gb_dsmp, own, gradient2d(uvx, uvy));
@@ -791,8 +803,8 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	const float fray = mtl_detail_signed(det.sample(rm_gb_dsmp, in.uv * float2(0.5f, 0.35f) + move, level(3.0f)).a);
 
 	const float apart = mtl_detail_fade(texels * 1.6f);
-	/* TASK429: the places of a shape's rust are those of its picture, so each panel has more and less of it at places of its own */
-	const float field = MTL_DETAIL_FIELD_BACK(shape.b) + (relief ? 0.8f * (det.sample(rm_gb_dsmp, in.uv * float2(0.11f, 0.13f) + move, level(1.0f)).a - 128.0f / 255.0f) : 0.0f), wide = mix(0.35f, (relief && (dt.worn_stain > 0.0f)) ? 0.2f : 0.08f, apart);
+	/* TASK429: the places of a shape's rust are those of its picture, so each panel has more and less of it at places of its own, and that runs on from one to the next, or the seam would be an edge in the colour */
+	const float field = MTL_DETAIL_FIELD_BACK(shape.b) + (relief ? 0.8f * (det.sample(rm_gb_dsmp, in.uv * float2(0.31f, 0.37f), level(1.0f)).a - 128.0f / 255.0f) : 0.0f), wide = mix(0.35f, (relief && (dt.worn_stain > 0.0f)) ? 0.2f : 0.08f, apart);
 	rm_gb_place q;
 
 	/* the surface: rust by the panel's share. Far away the picture's own rust stays, more or less of it */
@@ -813,10 +825,19 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	q.rust = mix(q.rust, 1.0f, moss);
 	q.slope *= 1.0f - moss;
 
+	const bool stone = relief && (dt.worn_width > float(MTL_RELIEF_STONE) - 0.5f);
+
+	if (stone)
+	{
+		/* as rough and as dull as rust everywhere, in its own colour */
+		q.color = stock.rgb;
+		q.rust = 1.0f;
+	}
+
 	if (relief)
 	{
 		/* far away the wall is its own picture, with this panel's rust on it */
-		const float3 stained = t.rgb * pow(float3(dt.ratio), float3(1.8f * (1.0f - moss) * (q.rust - mtl_detail_rust(MTL_DETAIL_FIELD_BACK(shape.b), 0.0f, wide))));
+		const float3 stained = stone ? t.rgb : t.rgb * pow(float3(dt.ratio), float3(1.8f * (1.0f - moss) * (q.rust - mtl_detail_rust(MTL_DETAIL_FIELD_BACK(shape.b), 0.0f, wide))));
 
 		const float seen = log2(max(pixel * MTL_DETAIL_DENSITY, 1.0f));
 		const float2 round = float2(shapes.sample(rm_gb_dsmp, own, level(max(MTL_RELIEF_ROUND, seen + 1.5f))).a,
@@ -824,9 +845,10 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 
 		rm_gb_relief(q, dt, shape, round,
 			mtl_detail_signed(det.sample(rm_gb_dsmp, fine * 0.5f, gradient2d(dx2 * 0.5f, dy2 * 0.5f)).a),
-			mtl_clamp01(8.0f * dt.worn_stain) * mtl_detail_signed(det.sample(rm_gb_dsmp, own * float2(0.07f, 3.1f) + move, level(1.0f)).a), near);
+			mtl_clamp01(8.0f * dt.worn_stain) * mtl_detail_signed(det.sample(rm_gb_dsmp, own * float2(0.07f, 3.1f) + move, level(1.0f)).a), near, stone);
 		q.color = mix(stained, q.color, near);
-		rm_gb_panel_marks(q, dt, panel, at, fray, pixel, near * dt.worn_level);
+		/* a scratch ends where the metal does, at a hole and at a joint */
+		rm_gb_panel_marks(q, dt, panel, at, fray, pixel, near * dt.worn_level * (1.0f - mtl_detail_step(0.3f, 0.7f, rm_gb_relief_deep(shape.a, dt))));
 	}
 	else
 	{
@@ -839,9 +861,10 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	rm_gb_rivets(q, dt, det, panel, at, fray, pixel, near);
 
 	/* the whole panel lighter or darker, warmer or colder; this and the share of rust do not fade */
-	const float tone = (0.81f + 0.38f * mtl_detail_rand(panel, 4)) * (1.0f - 0.12f * 128.0f / 127.0f + slow * (0.12f * 255.0f / 127.0f)), warm = 0.16f * mtl_detail_rand(panel, 5) - 0.08f;
+	const float tone = each.tone * (1.0f - each.slow * (0.12f * 128.0f / 127.0f) + slow * each.slow * (0.12f * 255.0f / 127.0f)), warm = each.warm;
 
-	q.color *= tone * float3(1.0f + warm, 1.0f, 1.0f - warm);
+	/* stone is many faces that lie together: none is told from the next */
+	q.color *= stone ? float3(1.0f) : tone * float3(1.0f + warm, 1.0f, 1.0f - warm);
 
 	const float4 d = mix(plate.sample(rm_gb_dsmp, fine, gradient2d(dx2, dy2)), det.sample(rm_gb_dsmp, fine, gradient2d(dx2, dy2)), q.rust);
 	/* read far larger, by a factor that never lines up with the tiles */

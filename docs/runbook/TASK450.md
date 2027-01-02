@@ -65,6 +65,15 @@ the room's factor stays 1, a model has its own part, and it stands in at
 least half light (below). The same two patches are now 51 42 33 and
 77 58 34 at `1`.
 
+**A shot glass.** A mark on a screen's glass (TASK449) writes into the alpha
+of the pixel's light what the glass has left of its mirror, and the glass's
+pass takes its mirror times it. A crack mirrors nothing and so cuts the
+mirror's picture, the dead spot keeps three tenths (`MTL_GB_GLASS_DEAD`), a
+mark that fades gives the mirror back, and two marks multiply
+(`mtl_gb_glass_broken`, `mtl_gb_glass_whole`). On a glass that alpha is no
+wall's tilt (the raster writes 1 there), and the marks' level pass leaves a
+glass alone.
+
 ## The light of a model in the glass
 
 A model's row in the table has the stock light under its feet. The first
@@ -195,8 +204,8 @@ from the kernel of before.
   (never brighter than the thing, the hue kept), a model's part, the glass's
   pixel without a mirror bit for bit at each of the 256 values, what a lit
   pixel lets through, and the model's new light with its least.
-  `tests/check-ref-metal.sh` runs it with 15 mutants of the two headers and
-  holds 22 lines that put the rules to use, each refused when it is gone.
+  `tests/check-ref-metal.sh` runs it with 20 mutants of the two headers and
+  holds 28 lines that put the rules to use, each refused when it is gone.
 - `tests/metal/rm_rtdirscene_test.c`: what the glass's pass is handed for a
   view: the setting's strength, the brightness of the view when the view
   follows it and 1 when not, and nothing in a view that is lent; three

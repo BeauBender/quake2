@@ -747,14 +747,24 @@ shows: "The picture beside the rows" in [`030_configuration.md`](030_configurati
   needs no `vid_restart`.
   In the menu it applies at once.
 
-* **r_msaa_samples**: Full scene anti aliasing samples. The number of
-  samples depends on the GPU driver, most drivers support at least `2`,
-  `4` and `8` samples. If an invalid value is set, the value is reverted
-  to the highest number of samples supported. Anti aliasing is expensive and can lead to a huge performance hit, so
-  try setting it to a lower value if the framerate is too low.
-  Only a renderer library of your own can use it, so it is not in the
-  menu. Read as the renderer starts, so a change needs `vid_restart`.
-  The Metal renderer does not use it.
+* **r_msaa_samples**: How many samples each pixel of the 3D view has,
+  which smooths the edges of walls, monsters, items and the weapon. `0`
+  (the default) is off, and so is `1`; `2` and `4` are the usual numbers.
+  A GPU without the number that is set uses the next lower one that it
+  has, and the console says so. More samples cost speed: try a lower
+  value, or `0`, if the framerate is too low. Read as the renderer starts,
+  so a change needs `vid_restart`. It is not in the menu.
+  The value is saved: a `2` or more that an older version saved, where
+  Metal did not read it, takes effect at the next start.
+  The Metal renderer uses it in the look *Stock*. The status bar, the
+  console, the menus and the player model in them are drawn as at `0`,
+  and so is a whole view that has any of these on: the look *Ray traced*
+  or *Retro* (`r_presentation` `3` or `2`), a ray-traced layer that runs
+  (`r_rt_shadows`, `r_rt_sun`, `r_rt_ao` or `r_rt_water`, which is how the
+  menu writes *Enhanced*), `r_metalfx`, `r_rt_motion`, `r_rt_gbuffer`,
+  `r_hdr`, or an `r_bloom` that draws. The console then says once why.
+  The inside of a texture, a picture with holes included, is not
+  smoothed.
 
 * **r_videos_unfiltered**: If set to `1`, don't use bilinear texture
   filtering on videos (defaults to `0`).
@@ -1342,11 +1352,13 @@ every other line of the console is.
 * **r_detail**: A trial: a wall shows its material up close: bare metal with
   fine scratches, crusted rust with a few pits, worn rivets and clean seams,
   which take the light from the side it comes from. `0` (the
-  default) is off, `1` on. Thirteen textures have it: of `e1u1` `metal2_1`,
-  `metal2_4`, `metal3_5`, `ggrat4_1`, `ggrat4_2`, `grate2_2`, `grate2_5` and `floor3_1`, of
-  `e2u3` `metal2_2`, `metl10_2`, `metl5b_1`, `lead1_2` and `floor1_6`. The grates
-  have room between their bars, holes are deep, and the floor plates have
-  grooves. A texture has it only with the original game's picture or one that
+  default) is off, `1` on. Twenty-five textures have it: of `e1u1` `metal2_1`,
+  `metal2_4`, `metal3_2`, `metal3_3`, `metal3_5`, `ggrat4_1`, `ggrat4_2`, `grate1_1`,
+  `grate1_2`, `grate1_4`, `grate2_2`, `grate2_5`, `grate2_7`, `grnx2_7`, `floor3_1` and
+  `rocks19_1`, of `e2u3` `metal2_2`, `metl10_2`, `metl5b_1`, `lead1_2`, `blum12_1`,
+  `blume6_2`, `green3_3`, `floor1_6` and `floor2_7`. The grates
+  have room between their bars, holes are deep, the floor plates have
+  grooves, and the rock is broken into faces. A texture has it only with the original game's picture or one that
   `upscale_textures` made from that: a mod's own picture of that name is drawn
   as it is. Only the looks *Enhanced* and *Ray traced* of the Metal
   renderer have it; the others read it as `0`. It is made by the game's own
@@ -2145,8 +2157,9 @@ is.
   is part of the world that mirrors and lamps see. With `1` mirrors show
   it: the water of `r_rt_water` shows the soldier with the skin and the
   weapon that other players see, where the player stands and as they
-  turn, and polished metal (`r_detail 1`) shows its shape, dark, as it
-  shows every model. With `2` the lamps, the sun and the light of other
+  turn, and polished metal (`r_detail 1` or `r_rt_gloss`) and a
+  monitor's glass (`r_rt_glass`) show it in its skin. With `2` the
+  lamps, the sun and the light of other
   shots throw its shadow as well. The eye never sees the body itself,
   the weapon in the hand takes no shadow from it, and the flash of the
   player's own shot does not throw it. `0` (the default) is the picture
@@ -2498,7 +2511,9 @@ is.
   whole, as bright as it is, and stands in at least half light, so that
   it is seen at first glance in a dark corner too. A lit sign of the
   display is as bright as without the mirror and hides what is mirrored
-  behind it; the black glass between the signs shows it. A larger value
+  behind it; the black glass between the signs shows it. Where a shot
+  has broken the glass (`r_marks 1`), a crack mirrors nothing and the
+  dead spot three tenths. A larger value
   mirrors that many times more of the room, never more than a full
   mirror. `0` (the default) is the picture without it. It counts in no
   other look and not in the development views of the light
@@ -2524,7 +2539,8 @@ is.
   the damp places of a level at its first view with it on. Looked at
   straight a face mirrors next to nothing; it loses as much of its dull light as it
   mirrors, so a room is no lighter for it. A monster or a thing is a dark
-  shape in the blurred picture, water and glass are not its part
+  shape in the blurred picture, or stands there in its skin with
+  `r_rt_mirror_models 1`; water and glass are not its part
   (`r_rt_water`), and the sun and a shot's flash draw no streak. The
   other looks and a device without ray tracing have none of it. It is in
   no graphics preset, the speed measure holds it at `0`, and it is read
@@ -2605,7 +2621,8 @@ is.
   own skin and, in *Ray traced*, in the light that it has in the room,
   less what the surface takes. In moving water a figure keeps its
   outline: it ripples a quarter as much as the room around it. The weapon in
-  the hand and the player's own body are not mirrored, and a see-through
+  the hand is not mirrored, the player's own body is `r_rt_body`'s, and a
+  see-through
   model is see-through in the mirror. On worn metal a monster is a dark,
   coloured shape, as the room is there. `0`, the default, is the picture
   without it: metal mirrors a model as black, and water mirrors only the

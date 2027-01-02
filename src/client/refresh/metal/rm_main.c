@@ -27,7 +27,8 @@
  * the sprites, beams and null models, the flash blobs and the stencil
  * clear of the shadows (N8, section 23). Entry points not implemented yet are
  * valid no-ops that count their calls. R_SetMode and SetMode_impl are
- * from gl1_main.c, without the MSAA retry (ref_metal has no MSAA).
+ * from gl1_main.c, without the MSAA retry: a window has nothing to do with
+ * the samples here, which are the 3D pass's own (rm_msaa.c, TASK360).
  *
  * =======================================================================
  */
@@ -846,6 +847,7 @@ RI_Init(void)
 		return false;
 	}
 
+	RM_MSAA_Init();   /* r_msaa_samples and the 3D pass's pipelines for it (TASK360) */
 	R_InitParticles();    /* gl1's R_SetDefaultState: the point state, gl1_pointparameters taken */
 	R_InitImages();   /* runs R_TextureMode: the flags RI_BeginFrame tests start clear */
 	RM_ClearTextureModeFlags();
@@ -1947,6 +1949,7 @@ RI_RenderFrame(refdef_t *fd)
 	 */
 	path = RM_GB_Choose(fd);
 	R_PixelLightsView(path != RM_GB_PATH_GBUFFER);
+	rmb_msaa_next(RM_MSAA_View(fd, path));
 
 	if (path != RM_GB_PATH_FORWARD)
 	{

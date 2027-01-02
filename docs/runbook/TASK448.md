@@ -123,10 +123,10 @@ the instance rule at level 0 was put back to `rm_rt_instances` as it was.
   every bit of before, which ray meets which level, the list's tail up to the
   largest list, the carried light's box, and the instances with the level,
   where every other instance is as without the body. `tests/check-ref-metal.sh`
-  runs it with 16 mutants of its three files, and holds 16 lines that put the
+  runs it with 21 mutants of its three files, and holds 17 lines that put the
   rule to use (the rays' masks, the water's mask, the body's rows in the
   table), each refused when it is gone.
-- `tests/unit/test_cl_entities.c`, ten tests `cl_viewer_body_*`: the level by
+- `tests/unit/test_cl_entities.c`, eleven tests `cl_viewer_body_*`: the level by
   look, the place under the eye, behind the list, the pitch, only free places,
   none in the other looks, not kept over a frame, the invisible state and the
   trails as before, a dead player's turn, no shell.
@@ -142,4 +142,7 @@ the instance rule at level 0 was put back to `rm_rt_instances` as it was.
   body.
 - The sky's light and the returned light pass the body, so under an open sky
   its shadow is only the sun's.
+- Of the player's models the body and the second one (`modelindex2`, the
+  weapon in the hand) are taken along: a third or a fourth (a flag carried in
+  a mod) is not in the mirror and throws no shadow.
 - With 127 entities in the list the weapon is left out, with 128 the body too.

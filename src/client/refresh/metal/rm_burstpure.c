@@ -212,6 +212,12 @@ rm_burst_side(int crossed)
 	return (crossed > 0) ? RM_BURST_BEHIND : RM_BURST_BEFORE;
 }
 
+int
+rm_burst_when(int side, int denoised)
+{
+	return (denoised && (side == RM_BURST_BEFORE)) ? RM_BURST_LATE : side;
+}
+
 /* the length of a frame's name without its trailing digits, at most 16 */
 static int
 rm_burst_stem(const unsigned char *name)

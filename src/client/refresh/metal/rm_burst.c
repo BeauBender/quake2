@@ -38,6 +38,7 @@
 #include "header/local.h"
 #include "header/rm_gbuf.h"
 #include "header/rm_burst.h"
+#include "header/rm_metalfx.h"
 #include "header/rm_md5.h"
 
 static rm_avert_t b_verts[RM_BURST_VERTS];
@@ -96,9 +97,10 @@ R_BurstView(const rm_view_t *view)
 {
 	int i, n;
 
-	/* nothing waits from a view whose forward pass was left out */
+	/* nothing waits from a view whose forward pass was left out, nor for a scaler that did not run */
 	b_n = 0;
 	b_hold = 0;
+	rmb_burst_late_drop();
 
 	if (!R_BurstOn())
 	{
@@ -214,12 +216,18 @@ R_BurstMirror(const refdef_t *fd, int models)
 	rmb_rtw_mirror(&l);
 }
 
-/* the fire and the depth of its opaque part for b, which stands in for e; 0 where the fire cannot be drawn */
+/*
+ * The fire and the depth of its opaque part for b, which stands in for e;
+ * 0 where the fire cannot be drawn. late (rm_burst_when's RM_BURST_LATE):
+ * the fire is handed on to be drawn after the scaler and nothing is drawn
+ * here; where that cannot be, it is drawn here as ever.
+ */
 static int
-R_BurstPaint(const rm_burst_t *b, const entity_t *from, const rm_view_t *view)
+R_BurstPaint(const rm_burst_t *b, const entity_t *from, const rm_view_t *view, int late)
 {
 	entity_t e = *from;
 	vec3_t light, centre;
+	float blend[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 	rm_burst_u_t u;
 	rmb_alias_draw_t d;
 	int nv, ni;
@@ -237,6 +245,20 @@ R_BurstPaint(const rm_burst_t *b, const entity_t *from, const rm_view_t *view)
 	rm_burst_uniform(b, r_origin, vpn, light, 1.0f, &u);
 	u.a = view->proj[10];
 	u.b = view->proj[14];
+
+	if (late)
+	{
+		const float vp[4] = { (float)view->vp.x, (float)view->vp.y, (float)view->vp.w, (float)view->vp.h };
+
+		/* R_PolyBlend's, which is laid over the view after this turn and so is under a fire that is drawn later */
+		(void)rm_polyblend(r_newrefdef.blend, rm_sw_gamma, gl_polyblend->value, blend);
+
+		if (rmb_burst_late_keep(&u, b_verts, b_idx, ni, view->mvp, vp, blend))
+		{
+			return 1;
+		}
+	}
+
 	rmb_burst_set(&u);
 
 	memset(&d, 0, sizeof(d));
@@ -289,7 +311,7 @@ R_BurstDraw(const entity_t *currententity, const model_t *currentmodel, const rm
 		return 1;
 	}
 
-	return R_BurstPaint(&b, currententity, view);
+	return R_BurstPaint(&b, currententity, view, 0);
 }
 
 /*
@@ -331,11 +353,16 @@ R_BurstCrossed(const float *from, const float *to)
  * the eye to its middle) and draws the ones behind a face; side
  * RM_BURST_BEFORE, called after those faces, draws the others and ends
  * the wait. Each turn from far to near (rm_burst_order). A burst whose
- * fire cannot be drawn is drawn as its model, in its turn.
+ * fire cannot be drawn is drawn as its model, in its turn. Under
+ * MetalFX's denoiser the second turn draws nothing into the view: its
+ * bursts are handed on, in the same order, for after the scaler
+ * (rm_burst_when, rmb_burst_fx_late).
  */
 void
 R_BurstFlush(const rm_view_t *view, int side)
 {
+	/* TASK457: MetalFX's denoiser scales this view, as rmb_dust_fx_draw asks it for TASK443's specks */
+	const int denoised = rmb_fx_ready() && (rmb_fx_held() == RM_FX_DENOISED);
 	int i, n;
 
 	if (!b_hold)
@@ -364,7 +391,7 @@ R_BurstFlush(const rm_view_t *view, int side)
 
 		rmb_gbuf_set_forward(rm_gb_fwd_entity(h->e->flags));   /* the region view's mark, as at its place in the list */
 
-		if (!R_BurstPaint(&h->b, h->e, view))
+		if (!R_BurstPaint(&h->b, h->e, view, rm_burst_when(h->side, denoised) == RM_BURST_LATE))
 		{
 			b_model = 1;
 			(void)R_DrawAliasModel(h->e, h->m, view, !(h->e->flags & RF_TRANSLUCENT));

@@ -140,7 +140,9 @@
 #     view (common/mtl_retro_tex.h, TASK185). tests/metal/rm_bloom_test.c holds the bloom's arithmetic
 #     (common/mtl_bloom_math.h, TASK425), tests/metal/rm_glow_test.c what the scene draws for it, and
 #     tests/metal/rmb_look_probe.m draws its pass on the GPU, and a wall with r_detail in the raster look and a model's
-#     glow in its three views (FIX582, docs/runbook/FIX582.md). The gate's
+#     glow in its three views (FIX582, docs/runbook/FIX582.md).
+#     tests/metal/rm_msaa_test.c holds which view has how many samples (rm_msaa.c, TASK360), and
+#     tests/metal/rmb_msaa_probe.m draws with them on the GPU. The gate's
 #     table of the r_rt_* cvars is then held to the sources: every
 #     Cvar_Get("r_rt_ name of src/client/refresh/metal's .c and .m files
 #     (a call over several lines included) must have a row, every row
@@ -637,13 +639,18 @@ shadow-bit-is-the-water's~math~s,MTL_RTBODY_MASK_SHADOW 0x80u,MTL_RTBODY_MASK_SH
 one-bit-for-both~math~s,MTL_RTBODY_MASK_SHADOW 0x80u,MTL_RTBODY_MASK_SHADOW 0x40u,~MTL_RTBODY_MASK_MIRROR != MTL_RTBODY_MASK_SHADOW
 level-1-shadows~math~s,((level == 1u) ? MTL_RTBODY_MASK_MIRROR : 0u),((level == 1u) ? 0xc0u : 0u),~mtl_rtbody_inst_mask(1) == MTL_RTBODY_MASK_MIRROR
 weapon-takes-the-shadow~math~s,return own ? mask,return (own \& 0u) ? mask,~(mtl_rtbody_shadow_ray(MTL_RTAO_MASK, 1) & m) == 0
+walk-keeps-the-wide-mask~math~s,return models ? mask : narrow;,return (models | 1u) ? mask : narrow;,~mtl_rtbody_walk(0x08u, 0, 0x04u) == 0x04u
+walk-never-wide~math~s,return models ? mask : narrow;,return (models \& 0u) ? mask : narrow;,~mtl_rtbody_walk(0x08u, 1, 0x04u) == 0x08u
 mirror-sees-the-body-alone~math~s,return mask | MTL_RTBODY_MASK_MIRROR;,return (mask \& 0u) | MTL_RTBODY_MASK_MIRROR;,~mtl_rtbody_mirror_ray(old) == (old | MTL_RTBODY_MASK_MIRROR)
 own-shot-throws-it~math~s,MTL_RTBODY_REACH 40\.0f,MTL_RTBODY_REACH 20.0f,~hypotf(18.0f, 16.0f) + 30.0f < 16.0f + MTL_RTBODY_REACH
 lamps-carried~math~s,MTL_RTBODY_REACH 40\.0f,MTL_RTBODY_REACH 400.0f,~MTL_RTBODY_REACH <= 48.0f
 tail-of-three~body~s,(k < MTL_RTBODY_MAX) &&,(k < MTL_RTBODY_MAX + 1) \&\&,~rm_rtbody_tail(&e[0].flags, sizeof(e[0]), 8) == MTL_RTBODY_MAX
 another-flag~body~s,RM_RTBODY_RF_VIEWERMODEL 0x2,RM_RTBODY_RF_VIEWERMODEL 0x4,~RM_RTBODY_RF_VIEWERMODEL == RM_RT_RF_VIEWERMODEL
 box-shrunk~body~s,mins\[i\] -= MTL_RTBODY_REACH,mins[i] += MTL_RTBODY_REACH,~(mins[0] == -16.0f - MTL_RTBODY_REACH)
-brush-is-a-body~rt~s,((e->flags & RM_RT_RF_VIEWERMODEL) && (e->kind == RM_RT_ENT_ALIAS)) ? body : 0;,(e->flags \& RM_RT_RF_VIEWERMODEL) ? body : 0;,~(b[i].noao == a[i].noao) && (b[i].body == 0)
+brush-is-a-body~rt~s,((e->flags & RM_RT_RF_BODY) && (e->kind == RM_RT_ENT_ALIAS)) ? body : 0;,(e->flags \& RM_RT_RF_BODY) ? body : 0;,~(b[i].noao == a[i].noao) && (b[i].body == 0)
+servers-flag-is-the-body~rt~s,((e->flags & RM_RT_RF_BODY) && (e->kind,((e->flags \& RM_RT_RF_VIEWERMODEL) \&\& (e->kind,~(b[i].noao == a[i].noao) && (b[i].body == 0)
+servers-flag-meets-the-corner-shade~rt~s,(RM_RF_WEAPONMODEL | RM_RT_RF_VIEWERMODEL)) ? 1 : 0;,(RM_RF_WEAPONMODEL | RM_RT_RF_BODY)) ? 1 : 0;,~(a[5].noao == 0) && (a[6].noao == 1)
+servers-flag-is-a-tail~body~s,stride) & RM_RTBODY_RF_BODY)),stride) \& RM_RTBODY_RF_VIEWERMODEL)),~rm_rtbody_tail(&e[0].flags, sizeof(e[0]), RM_MAX_ENTITIES) == 0
 world-without-a-level~rt~/out\[count\]\.body = 0;/d~(b[i].noao == a[i].noao) && (b[i].body == 0)
 level-lost~rt~s,(e->kind == RM_RT_ENT_ALIAS)) ? body : 0;,(e->kind == RM_RT_ENT_ALIAS)) ? body * 0u : 0;,~b[i].body == level
 EOF
@@ -667,7 +674,8 @@ while IFS='~' read -r pf pn ptext; do
 	fi
 done <<'EOF'
 refresh/metal/rm_rtdir.metal~4~mtl_rtbody_shadow_ray(MTL_RTAO_MASK, t.own)
-refresh/metal/rm_rtdir.metal~1~isect.intersect(way, ias, mtl_rtbody_mirror_ray(mask));
+refresh/metal/rm_rtdir.metal~1~isect.intersect(way, ias, mtl_rtbody_mirror_ray(mtl_rtbody_walk(mask, (uint)(v.sky.w > 0.0f), MTL_RTAO_MASK)));
+refresh/metal/rm_rtdirscene.c~1~v.sky[3] = RM_RT_HitsModels() ? 1.0f : 0.0f;
 refresh/metal/rm_rtmodel.metal~1~t.own = ((f & MTL_RTM_WEAPON) != 0u) ? 1u : 0u;
 refresh/metal/rm_rtmtemporal.metal~1~t.own = ((f & MTL_RTM_WEAPON) != 0u) ? 1u : 0u;
 refresh/metal/rm_rtwater.metal~1~#define RM_RTW_WS_MASK mtl_rtbody_mirror_ray(MTL_RTW_MASK)
@@ -677,7 +685,7 @@ refresh/metal/rm_rtscene.c~1~own |= (inst[i].body != 0);
 refresh/metal/rm_rtscene.c~1~if ((inst[i].body ? 0 : (!all || (inst[i].noao & 1u))) || (l->mid <= 0))
 refresh/metal/rmb_rt.m~1~desc[j].mask = mtl_rtbody_inst_mask(inst[i].body);
 refresh/metal/rm_main.c~1~RM_RT_BodyTake(&view);
-refresh/metal/rm_mesh.c~1~if (currententity->flags & RF_VIEWERMODEL)
+refresh/metal/rm_mesh.c~1~if (currententity->flags & RM_RT_RF_BODY)
 refresh/metal/rm_rtscene.c~1~rm_rtbody_reach(mins, maxs);
 refresh/metal/rm_rtscene.c~1~mtl_rtbody_level(RM_Effect(r_rt_body), RM_PresentationMode() == RM_PRES_RTPRIMARY)
 cl_view.c~1~CL_AddViewerBody(r_entities, cl.refdef.num_entities, MAX_ENTITIES)
@@ -765,6 +773,11 @@ span-from-behind~burst~s,s\.t0 = (s\.t0 > 0\.0f) ? s\.t0 : 0\.0f;,;,~mtl_burst_s
 span-left-behind~burst~s,if (!(s\.t1 > s\.t0)),if (0),~mtl_burst_span(1.0f, 3.0f, 8.0f, 9.0f).t1 == 0.0f
 room-is-warm~rtdir~s,(0\.3f \* r + 0\.59f \* g + 0\.11f \* b),(0.59f * r + 0.3f * g + 0.11f * b),~NEAR(mtl_rtdir_glass_grey(0.0f, 1.0f, 0.0f), 0.59f * MTL_RTDIR_GLASS_ROOM, 1.0e-6f)
 glass-adds-colours~gbuf~s,MTL_SQRT(own \* own + mirror \* mirror),(own + mirror),~NEAR(o.r, sqrtf(0.25f * 0.25f + 0.025f * 0.025f), 1.0e-6f)
+crack-mirrors-on~gbuf~s,return (crack > dead) ? crack : dead;,return dead;,~mtl_gb_glass_broken(0.0f, 1.0f) == 1.0f
+dead-spot-mirrors-nothing~gbuf~s,dead \*= 1\.0f - MTL_GB_GLASS_DEAD;,,~NEAR(mtl_gb_glass_broken(1.0f, 0.0f), 1.0f - MTL_GB_GLASS_DEAD, 1.0e-6f)
+dead-spot-mirrors-on~gbuf~s,MTL_GB_GLASS_DEAD 0\.3f,MTL_GB_GLASS_DEAD 0.9f,~(MTL_GB_GLASS_DEAD > 0.1f) && (MTL_GB_GLASS_DEAD < 0.6f)
+faded-mark-still-breaks~gbuf~s,return had \* (1\.0f - broken \* much);,return had * (1.0f - broken);,~mtl_gb_glass_whole(1.0f, 1.0f, 0.0f) == 1.0f
+marks-do-not-add-up~gbuf~s,return had \* (1\.0f - broken \* much);,return 1.0f - broken * much;,~NEAR(mtl_gb_glass_whole(mtl_gb_glass_whole(1.0f, 0.5f, 1.0f), 0.5f, 1.0f), 0.25f, 1.0e-6f)
 sign-lets-the-mirror-through~gbuf~s,return (1\.0f - top) \* (1\.0f - top);,return 1.0f;,~mtl_gb_glass_through(1.0f) == 0.0f
 off-not-the-bits~gbuf~s,return (mirror > 0\.0f) ? MTL_SQRT(own \* own + mirror \* mirror) : own;,return MTL_SQRT(own * own + mirror * mirror);,~mtl_gb_glass1(a, t_nan()) == a
 EOF
@@ -805,6 +818,12 @@ refresh/metal/rmb_rtdir.m~1~if (!(glass_part[0] > 0.0f))
 refresh/metal/rmb_rtdir.m~1~[ce setBytes:glass_part length:sizeof(glass_part) atIndex:22];
 refresh/metal/rm_rtdirscene.c~1~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);
 refresh/metal/rm_gbuf.metal~1~o_alb.write(float4(glass ? saturate(color.read(gid).rgb) : alb.read(gid).rgb, 1.0f), gid);
+refresh/metal/rm_marks.metal~1~broken = mtl_gb_glass_broken(dead, crack);
+refresh/metal/rm_marks.metal~1~out.light = float4(second.rgb, (mat == MTL_GB_MAT_GLASS) ? mtl_gb_glass_whole(second.a, broken, c.a) : second.a);
+refresh/metal/rm_marks.metal~1~if ((mat == MTL_GB_MAT_GLASS) || !(in.dent > 0.0f) ||
+refresh/metal/rmb_marks.m~2~d.colorAttachments[4].writeMask = MTLColorWriteMaskAlpha;
+refresh/metal/rm_rtdir.metal~1~const float whole = mtl_gb_glass_whole(base.read(px).a, 0.0f, 0.0f);
+refresh/metal/rm_rtdir.metal~1~light_out.write(float4(whole * rm_rtdir_glass(v, px, d,
 refresh/metal/rmb_rtdir.m~1~rmb_fx_set_glass(material);   /* the MetalFX denoiser is told the glass's whole colour (rm_fx_dn_inputs_glass) */
 refresh/metal/rmb_metalfx.m~1~id<MTLComputePipelineState> glass = rmb_fx_dn_glass(s, color);
 refresh/metal/rm_rtdirscene.c~1~r_rt_glass = ri.Cvar_Get("r_rt_glass", "0", 0);
@@ -1187,7 +1206,7 @@ if ! { cp tests/unit/test_rm_relief.c "$scr_root/tests/unit/" &&
 	sed -e 's/rm_screens: %d tests/rm_relief: %d tests/' -e 's/^#include <stdio.h>$/&\
 #include <stdlib.h>\
 #include <string.h>/' \
-		-e 's/^		now = 0;$/		if (getenv("T_LEAVE") \&\& strstr(c->name, getenv("T_LEAVE"))) { continue; }\
+		-e 's/^		now = 0;$/		if (getenv("T_LEAVE") \&\& strstr(getenv("T_LEAVE"), c->name)) { continue; }\
 &/' "$scr_root/run.c" > "$scr_root/run429.c"; }; then
 	bad "the worked walls' test and what it reads could not be copied"
 fi
@@ -1208,16 +1227,18 @@ else
 	case $rel in [1-9]*" tests, 0 failed") ;; *) bad "tests/unit/test_rm_relief.c printed no result line"; rel="";; esac
 fi
 # a line a mutant: its name ~ the file ~ what sed does ~ the check that refuses it. The slow test, which makes every
-# wall twice, is left out for them: none of them is refused by it
+# wall twice, is left out for them: none of them is refused by it. So is the one of the means, but for those it refuses
 if [ -n "$rel" ] && [ "$mskip" != 1 ]; then
 	while IFS='~' read -r em ef sed_it eline; do
+		rel_slow="rm_relief_every_wall_is_made_from_both_pictures rm_relief_every_wall_has_the_mean_of_its_picture"
+		case $eline in *"game[k]"*) rel_slow=${rel_slow% *} ;; esac
 		sed "$sed_it" "$rm_dir/$ef" > "$scr_root/src/client/refresh/metal/$ef"
 		if cmp -s "$rm_dir/$ef" "$scr_root/src/client/refresh/metal/$ef"; then
 			bad "the worked walls' mutant ($em) changed nothing"
 		elif ! rel_build; then
 			cat "${tmp:?}/cc.out"
 			bad "the worked walls' mutant ($em) does not compile"
-		elif T_LEAVE=from_both_pictures "$scr_root/t429" > "${tmp:?}/out" 2>&1; then
+		elif T_LEAVE="$rel_slow" "$scr_root/t429" > "${tmp:?}/out" 2>&1; then
 			bad "tests/unit/test_rm_relief.c passes the worked walls' mutant ($em)"
 		elif ! grep -qF -- "$eline" "${tmp:?}/out"; then
 			cat "${tmp:?}/out"
@@ -1244,9 +1265,21 @@ grooves-elsewhere~rm_relief.c~s/{ RM_RELIEF_NET, 8\.4f, /{ RM_RELIEF_NET, 0.4f, 
 bolt-stays-painted~rm_relief.c~s/^		most = (in > most) ? in : most;$/		most = 0.0f * in;/~check failed: abs(bolt[0] - far[0]) < 25
 no-ring~rm_relief.c~s/^	for (i = 0; (r->collar > 0\.0f) \&\& (i < n); i++)$/	for (i = 0; (r->collar > 9.0f) \&\& (i < n); i++)/~check failed: t_at(z, 128, 128, 10.4f + 3.2f, 43.2f) - t_at(z, 128, 128, 10.4f + 7.0f, 43.2f) > 0.2f
 folds-inside-out~rm_relief.c~s/^		const float v = 2\.2f \* (light/		const float v = -2.2f * (light/~check failed: t_at(z, 64, 128, 6.8f
-paler~rm_relief.c~s/^#define RM_RELIEF_MORE 1\.0f$/#define RM_RELIEF_MORE 2.0f/~check failed: (most <= 78) && (most >= 50)
+glares~rm_relief.c~s/^#define RM_RELIEF_MORE 1\.0f$/#define RM_RELIEF_MORE 4.0f/~check failed: (most <= 138) && (most >= 50)
+grate-too-dark~rm_relief.c~s/^#define RM_RELIEF_LIFT 1\.8f$/#define RM_RELIEF_LIFT 1.0f/~check failed: fabsf(mean[k] - game[k]) < 4.0f
+floor-a-chessboard~common/mtl_relief_math.h~s/^#define MTL_RELIEF_TONE 0\.025f$/#define MTL_RELIEF_TONE 0.19f/~check failed: (i == 0) || (fabsf(panel[k] - game[k]) < 4.0f)
+floor-plates-of-rust~common/mtl_relief_math.h~s/^#define MTL_RELIEF_SHARE 0\.04f$/#define MTL_RELIEF_SHARE 0.27f/~required: (fabsf(o.share) <= 0.0401f)
+first-wall-even~common/mtl_relief_math.h~s/^	if (!later)$/	if (later < 0)/~required: (first.share == 0.3f - 0.55f * mtl_detail_rand(panel, 3))
 slant-unbounded~common/mtl_relief_math.h~s/^	return (facing > 0\.25f) ? /	return (facing > 0.001f) ? /~check failed: mtl_relief_slant(0.01f) == 4.0f
 rust-is-moss~common/mtl_relief_math.h~s/mtl_detail_step(0\.86f, 0\.98f, g \/ all)/mtl_detail_step(0.3f, 0.4f, g \/ all)/~check failed: mtl_relief_moss(0.35f, 0.18f, 0.07f) == 0.0f
+half-slot-alone~rm_relief.c~s/{ RM_RELIEF_FLAT, -2\.9f, 1\.6f, 2\.9f, 4\.0f, /{ RM_RELIEF_FLAT, 0.1f, 1.6f, 2.9f, 4.0f, /~check failed: (t_at(z, w, w, 0.5f, slot) < -3.6f)
+last-bar-missing~rm_relief.c~s/^	{ RM_RELIEF_RIB, 5\.8f, 4\.0f, 59\.0f, 7\.9f, 0\.3f, -1\.1f, 0\.3f, 1, 10, /	{ RM_RELIEF_RIB, 5.8f, 4.0f, 59.0f, 7.9f, 0.3f, -1.1f, 0.3f, 1, 9, /~check failed: t_at(z, 64, 64, 32.0f, 5.9f + 6.45f * (float)i) > 0.0f
+stone-without-faces~rm_relief.c~s/0\.6f \* relief_face(low, w, h, 16, /0.0f * relief_face(low, w, h, 16, /;s/0\.25f \* relief_face(low, w, h, 8, /0.0f * relief_face(low, w, h, 8, /~check failed: edges > n / 100
+stone-is-steel~rm_relief.c~s/0\.0f, 0\.0f, MTL_RELIEF_STONE, /0.0f, 0.0f, 1, /~check failed: rm_relief(RM_RELIEF_ROCKS19_1)->whole == MTL_RELIEF_STONE
+no-shade-beside~rm_relief.c~s/^#define RM_RELIEF_SHADOW 0\.75f$/#define RM_RELIEF_SHADOW 0.0f/~check failed: under < open * 0.9f
+light-from-below~rm_relief.c~s/^	static const float part\[8\] = { 2\.0f, 2\.0f, 2\.0f, 1\.0f, 1\.0f, 0\.5f, 0\.5f, 0\.5f };$/	static const float part[8] = { 0.1f, 0.1f, 0.1f, 1.0f, 1.0f, 4.0f, 4.0f, 4.0f };/~check failed: under < over
+moss-everywhere~rm_relief.c~s/^			moss = fall > 0\.2f - wet;$/			moss = fall > -99.0f - wet;/~check failed: upper * 4 < lower
+moss-gone~rm_relief.c~s/^			moss = fall > 0\.2f - wet;$/			moss = fall > 99.0f - wet;/~check failed: lower > 200
 EOF
 fi
 seg 3.17 "; worked walls ${rel:-host test}, $rel_mutants mutants refused"
@@ -1813,10 +1846,10 @@ s/return side < -MTL_RFR_EDGE;/return side < MTL_RFR_EDGE;/
 s/return side < -MTL_RFR_EDGE;/return !(side >= -MTL_RFR_EDGE);/
 s/if (!mtl_rtt_finite(d) || !mtl_rtt_finite(at))/if (!mtl_rtt_finite(at))/
 s/d = (d > most) ? most : ((d < -most) ? -most : d);/d = (d > most) ? d : ((d < -most) ? d : d);/
-s/return at + d \* mtl_rfr_border(at, lo, hi, MTL_RFR_BORDER \* most);/return at + d;/
+s/return at + d \* mtl_rfr_border(at, lo, hi, MTL_RFR_BORDER \* most);/return at + d * ((hi < lo) ? 0.0f : 1.0f);/
 s/return at + d \* mtl_rfr_border(at, lo, hi, MTL_RFR_BORDER \* most);/return (at + d < lo) ? lo : ((at + d > hi) ? hi : at + d);/
-s/mtl_rfr_01(((at - lo < hi - at) ? at - lo : hi - at) \/ width);/mtl_rfr_01((at - lo) \/ width);/
-s/mtl_rfr_01(((at - lo < hi - at) ? at - lo : hi - at) \/ width);/mtl_rfr_01((hi - at) \/ width);/
+s/mtl_rfr_01(((at - lo < hi - at) ? at - lo : hi - at) \/ width);/mtl_rfr_01(((hi < lo) ? hi : at - lo) \/ width);/
+s/mtl_rfr_01(((at - lo < hi - at) ? at - lo : hi - at) \/ width);/mtl_rfr_01(((hi < lo) ? lo : hi - at) \/ width);/
 s/^#define MTL_RFR_BORDER 6.0f/#define MTL_RFR_BORDER 2.0f/
 s/MTL_RFR_SIN(across \* 0.125f + time) +/MTL_RFR_SIN(across * 0.125f) +/
 s/if (!(amp > 0.0f) || !mtl_rtt_finite(ps) || !mtl_rtt_finite(pt))/if (!(amp > 0.0f))/
@@ -6010,6 +6043,8 @@ RM_RTDir_View~RM_RTDir_Beams(dl, k, power)~RM_RTDir_Beams(dl, k, strength)
 RM_RTDir_Beams~				power, b))~				(power > 0) ? 1.0f : 0.0f, b))
 RM_RTDir_View~mtl_mood_mix(1.0f, MTL_MOOD_FLASH_REACH, mood)~MTL_MOOD_FLASH_REACH
 RM_RTDir_View~strength * mtl_mood_share(MTL_MOOD_FLASH, mood)~strength * MTL_MOOD_FLASH
+RM_RTDir_View~v.sky[3] = RM_RT_HitsModels() ? 1.0f : 0.0f;~v.sky[3] = 1.0f;
+RM_RTDir_View~v.sky[3] = RM_RT_HitsModels() ? 1.0f : 0.0f;~;
 RM_RTDir_View~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);~rmb_rtdir_set_glass(RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);
 RM_RTDir_View~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), 1.0f);
 RM_RTDir_View~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);~rmb_rtdir_set_glass(dir_lent ? 0.0f : 1.0f, (adapt > 0) ? adapt : 1.0f);
@@ -8514,7 +8549,11 @@ seg 21.58 "; the marks' host test, $marks_mut mutant refused"
 # of a view drawn from near to far; two at one distance swapped; a face counted as in the way with both ends on one of
 # its sides, and with the way passing beside it; a burst behind a see-through face drawn after it. And read in the
 # source, since no host test draws: the traced scene leaves out a model the fire stands in for (no mirror shows the ball
-# under the fire), and the view draws the bursts that wait before its see-through faces and after them.
+# under the fire), and the view draws the bursts that wait before its see-through faces and after them. Under MetalFX's
+# denoiser (the page's "The scalers"): a burst behind a see-through face drawn after the scaler, and one before it drawn late
+# without the denoiser; a rectangle without a height taken; the depth's scale the wrong way round; the jitter left out of the
+# depth's place, and with the wrong sign; the matrix still jittered; the view weapon's range not read; a ray across the view
+# with an end; a pixel's middle half a pixel off; two of the four shares wrong; the screen's blend not by the fire's alpha.
 burst="" burst_mut=0
 burst_from="rm_burstpure.c common/mtl_shader_math.h common/mtl_burst_math.h"
 burst_copy() { for f in $burst_from; do cp "$rm_dir/$f" "${tmp:?}/burstm/$f" || return 1; done; }
@@ -8551,8 +8590,8 @@ rm_burstpure@s/return look && (value != 0.0f) && (value == value);/return look \
 rm_burstpure@s/if (!(flags & RM_RF_FULLBRIGHT) || has_skin ||/if (has_skin ||/
 rm_burstpure@s/(flags & (RM_RF_WEAPONMODEL | RM_RF_DEPTHHACK/(flags \& (RM_RF_DEPTHHACK/
 rm_burstpure@s/return own && rm_burst_model(name);/return own \&\& (name != NULL);/
-rm_burstpure@s/return own && rm_burst_model(name);/return rm_burst_model(name);/
-rm_burstpure@s/if ((f->size == size) && (f->sum == sum) && !strcmp(f->name, name))/if ((f->size == size) \&\& !strcmp(f->name, name))/
+rm_burstpure@s/return own && rm_burst_model(name);/return (own >= 0) \&\& rm_burst_model(name);/
+rm_burstpure@s/if ((f->size == size) && (f->sum == sum) && !strcmp(f->name, name))/if ((f->size == size) \&\& (sum || f->sum) \&\& !strcmp(f->name, name))/
 rm_burstpure@s/if ((f->size == size) && (f->sum == sum) && !strcmp(f->name, name))/if ((f->sum == sum) \&\& !strcmp(f->name, name))/
 rm_burstpure@s/if (before >= d)/if (before <= d)/
 rm_burstpure@s/if (before >= d)/if (before > d)/
@@ -8598,6 +8637,22 @@ mtl_burst_math@s/#define MTL_BURST_SOLID 0.14f/#define MTL_BURST_SOLID 0.04f/
 mtl_burst_math@s/return ((age >= 0.0f) && (age < 0.87f) && (rho > 0.0f)) ? rho : 0.0f;/return ((age >= 0.0f) \&\& (rho > 0.0f)) ? rho : 0.0f;/
 mtl_burst_math@s/const float rho = mtl_burst_end(lobe, age) - MTL_BURST_SOLID - eaten;/const float rho = mtl_burst_end(lobe, age) + MTL_BURST_SOLID - eaten;/
 rm_burstpure@s/u->col = mtl_burst_column((b->half\[0\] > b->half\[1\]) ? b->half\[0\] : b->half\[1\], b->half\[2\]);/u->col = mtl_burst_column(b->half[0], b->half[2]);/
+rm_burstpure@s/return (denoised && (side == RM_BURST_BEFORE)) ? RM_BURST_LATE : side;/return denoised ? RM_BURST_LATE : side;/
+rm_burstpure@s/return (denoised && (side == RM_BURST_BEFORE)) ? RM_BURST_LATE : side;/return ((denoised || 1) \&\& (side == RM_BURST_BEFORE)) ? RM_BURST_LATE : side;/
+mtl_burst_math@s/if (!(vp\[2\] > 0.0f) || !(vp\[3\] > 0.0f) || !(rect\[2\] > 0.0f) || !(rect\[3\] > 0.0f))/if (!(rect[2] > 0.0f))/
+mtl_burst_math@s/out->deep = vp\[3\] \/ rect\[3\];/out->deep = rect[3] \/ vp[3];/
+mtl_burst_math@s/out->from\[0\] = vp\[0\] + jx;/out->from[0] = vp[0];/
+mtl_burst_math@s/out->from\[1\] = vp\[1\] + jy;/out->from[1] = vp[1] - jy;/
+mtl_burst_math@s/out->at\[1\] = rect\[1\];/out->at[1] = rect[0];/
+mtl_burst_math@s/ox = -2.0f \* jx \/ vp\[2\];/ox = 2.0f * jx \/ vp[2];/
+mtl_burst_math@s/oy = 2.0f \* jy \/ vp\[3\];/oy = 2.0f * jy \/ vp[2];/
+mtl_burst_math@s/return (d < MTL_BURST_NEAR) ? 0.0f : mtl_burst_level(d, a, b, along);/return (d < 0.0f) ? 0.0f : mtl_burst_level(d, a, b, along);/
+mtl_burst_math@s/return ((level > 0.0f) && (along > 1.0e-4f)) ? level \/ along : 1.0e30f;/return (level > 0.0f) ? level \/ along : 1.0e30f;/
+mtl_burst_math@s/return from + (f - at) \* deep - 0.5f;/return from + (f - at) * deep;/
+mtl_burst_math@s/const float x = ((k == 1) || (k == 3)) ? px : 1.0f - px;/const float x = (k == 1) ? px : 1.0f - px;/
+mtl_burst_math@s/const float y = (k >= 2) ? py : 1.0f - py;/const float y = (k >= 1) ? py : 1.0f - py;/
+mtl_burst_math@s/return (1.0f - b) \* c + a \* b \* tint;/return (1.0f - b) * c + (a * 0.0f + 1.0f) * b * tint;/
+mtl_burst_math@s/return (1.0f - b) \* c + a \* b \* tint;/return c + a * b * tint;/
 EOT
 	fi
 fi
@@ -8606,6 +8661,24 @@ grep -q 'if (R_BurstTakes(e))' "$rm_dir/rm_rtscene.c" ||
 awk '/R_BurstFlush\(&r_view, 0\);/ { a = NR } /R_DrawAlphaSurfaces\(&r_view\);/ { s = NR } /R_BurstFlush\(&r_view, 1\);/ { b = NR }
 	END { exit !(a && b && (a < s) && (s < b)) }' "$rm_dir/rm_main.c" ||
 	bad "rm_main.c does not draw the bursts that wait before the see-through faces of a G-buffer view and after them"
+# Under MetalFX's denoiser the fire is drawn after the scaler (TASK457, "The scalers"). No host test draws, so it is read in
+# the source: the turn of a burst that waited is rm_burst_when's, by the scaler that TASK443's specks ask for, and the glow's
+# burst is never handed on; a view begins with no burst left for a scaler; the scaler draws them once its output is in the
+# frame, under the denoiser alone, over the specks; the fire in the view reads one place of the depth, the late one four.
+grep -q 'const int denoised = rmb_fx_ready() && (rmb_fx_held() == RM_FX_DENOISED);' "$rm_dir/rm_burst.c" &&
+	grep -q 'R_BurstPaint(&h->b, h->e, view, rm_burst_when(h->side, denoised) == RM_BURST_LATE)' "$rm_dir/rm_burst.c" &&
+	grep -q 'return R_BurstPaint(&b, currententity, view, 0);' "$rm_dir/rm_burst.c" ||
+	bad "rm_burst.c does not hand a burst on for after the scaler by rm_burst_when and MetalFX's denoiser alone, or hands the glow's on"
+awk '/^R_BurstView\(/ { v = NR } /rmb_burst_late_drop\(\);/ { d = NR } /if \(!R_BurstOn\(\)\)/ { if (v && !o) { o = NR } }
+	END { exit !(v && d && o && (v < d) && (d < o)) }' "$rm_dir/rm_burst.c" ||
+	bad "rm_burst.c's R_BurstView does not first forget the bursts that waited for a scaler: a later view's scaler could draw one"
+awk '/copyFromTexture:fx_out/ { c = NR } /if \(fx_denoised\)/ { if (c) { f = NR } }
+	/rmb_dust_fx_late\(frame, depth, rect, fx_jx, fx_jy\);/ { a = NR } /rmb_burst_fx_late\(frame, depth, rect, fx_jx, fx_jy\);/ { b = NR }
+	END { exit !(c && f && a && b && (c < f) && (f < a) && (a < b)) }' "$rm_dir/rmb_metalfx.m" ||
+	bad "rmb_metalfx.m does not draw the bursts that waited once the scaler's output is in the frame, under the denoiser, over the specks"
+grep -q 'return rm_burst_walk(in.from, in.position.xy, u, float4(wall), float4(1.0f, 0.0f, 0.0f, 0.0f), 1);' "$rm_dir/rm_burst.metal" &&
+	grep -q 'out = rm_burst_walk(in.from, in.position.xy, u, walls, shares, 4);' "$rm_dir/rm_burst.metal" ||
+	bad "rm_burst.metal: the fire in the view reads one place of the depth, and the fire after the scaler the four around its pixel"
 seg 21.58 "; burst ${burst:-host test}, $burst_mut mutants refused"
 
 # what the settings from the OpenGL 3.2 renderer draw (TASK382): tests/metal/rmb_look_probe.m, on the GPU with no window
@@ -8674,6 +8747,136 @@ EOF
 	fi
 fi
 seg 21.6 "; look probe $look, $look_mut mutants refused; a wall with detail: the raster look and the glow $wall_look, the traced look $wall_rt"
+
+# multisampling (r_msaa_samples, TASK360): tests/metal/rm_msaa_test.c, the whole rule and the renderer's rm_msaa.c on the
+# host; where rm_main.c asks it; and tests/metal/rmb_msaa_probe.m, the real back ends on the GPU under Metal's
+# validation, with no window. Each mutant of a line is refused by the test that is for it
+msaa="" msaa_mut=0 msaa_rows=0 msaa_gpu="GPU probe skipped"
+msaa_host() { # <rm_msaa.c> <program>: builds and runs the host test; 99 when it does not compile
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags -Wno-sign-compare '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -o "$2" tests/metal/rm_msaa_test.c "$1" \
+		src/common/shared/shared.c -lm > "${tmp:?}/out" 2>&1 || return 99
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "$2" > "${tmp:?}/out" 2>&1
+}
+msaa_probe() { # <dir of mutated back ends, or nothing> <program>: builds and runs the probe; 99 when it does not compile
+	msaa_src=""
+	for f in "$rm_dir"/rmb_*.m; do
+		[ -z "$1" ] || [ ! -f "$1/${f##*/}" ] || f=$1/${f##*/}
+		msaa_src="$msaa_src $f"
+	done
+	# shellcheck disable=SC2086 # psan and msaa_src are word lists
+	cco -fobjc-arc -std=gnu11 -Wall -Wextra -Werror -g -O1 -fno-strict-aliasing -fwrapv ${psan:-} -I"$rm_dir" -I"$rm_dir/header" -I. \
+		'-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "$2" tests/metal/rmb_msaa_probe.m "${tmp:?}/look_rtfx.o" $msaa_src \
+		"$rm_dir/rm_pure.c" "$rm_dir/rm_gbuf.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_rtao.c" "$rm_dir/rm_rtdir.c" \
+		"$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rttemporal.c" "$rm_dir/rm_rtwater.c" "$rm_dir/rm_rtgate.c" "$rm_dir/rm_metalfx.c" \
+		"$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtmodel.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c \
+		-framework Foundation -framework Metal -framework QuartzCore -framework CoreGraphics -weak_framework MetalFX -lm > "${tmp:?}/probe.out" 2>&1 || return 99
+	MTL_DEBUG_LAYER=1 ASAN_OPTIONS=symbolize=0:abort_on_error=0 "$2" "${tmp:?}/tree/release" > "${tmp:?}/probe.out" 2>&1
+}
+msaa_mutants() { # <the function that builds and runs>: rows of <file>~<function>~<from>~<to> on the standard input
+	while IFS='~' read -r m_f m_fn m_from m_to; do
+		msaa_rows=$((msaa_rows + 1)) rc=0
+		rm -rf "${tmp:?}/msaam"
+		mkdir "${tmp:?}/msaam"
+		if [ "$(fn_sub "$rm_dir/$m_f" "$m_fn" "$m_from" "$m_to" "${tmp:?}/msaam/$m_f")" != 1 ]; then
+			bad "the multisampling mutant of $m_fn: its target is not there once: $m_from"
+			continue
+		fi
+		if [ "$1" = msaa_host ]; then
+			msaa_host "${tmp:?}/msaam/$m_f" "${tmp:?}/msaam/t" || rc=$?
+		else
+			msaa_probe "${tmp:?}/msaam" "${tmp:?}/msaam/t" || rc=$?
+		fi
+		case $rc in
+			0) bad "the multisampling tests pass the mutant of $m_fn ($m_from -> $m_to)" ;;
+			99) cat "${tmp:?}/out" "${tmp:?}/probe.out"; bad "the multisampling mutant of $m_fn ($m_from -> $m_to) does not compile" ;;
+			*) msaa_mut=$((msaa_mut + 1)) ;;
+		esac
+	done
+}
+msaa_wired() { # <rm_main.c>: the count is read with the window there, and each view's is set before its pass opens
+	awk '/^RI_Init\(void\)/ { f = 1 } /^RI_RenderFrame\(/ { f = 2 } /^}/ { f = 0 }
+		f == 1 && /R_SetMode\(\)\)/ { w = 1 }
+		f == 1 && /^\tRM_MSAA_Init\(\);/ { n += w }
+		f == 2 && /^\tpath = RM_GB_Choose\(fd\);/ { p = 1 }
+		f == 2 && /^\trmb_msaa_next\(RM_MSAA_View\(fd, path\)\);/ { n += p && !o }
+		f == 2 && /R_RenderViewGB\(|rmb_pass_3d\(/ { o = 1 }
+		END { exit n != 2 }' "$1"
+}
+if ! msaa_host "$rm_dir/rm_msaa.c" "${tmp:?}/rm_msaa_test"; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_msaa_test.c failed or does not compile"
+else
+	msaa=$(sed -n 's/^rm_msaa_test: //p' "${tmp:?}/out" | tail -n 1)
+	case $msaa in *", 0 failed") ;; *) bad "tests/metal/rm_msaa_test.c printed no result line"; msaa="";; esac
+	[ "$mskip" = 1 ] || msaa_mutants msaa_host <<'EOT'
+rm_msaa.c~rm_msaa_samples~if (!(asked >= 2.0f))~if (asked < 2.0f)
+rm_msaa.c~rm_msaa_samples~(asked < 31.0f) ? (int)asked : 31~(asked < 1e6f) ? (int)asked : 2
+rm_msaa.c~rm_msaa_samples~? 0 : RM_MSAA_LOWER;~? 0 : 0;
+rm_msaa.c~rm_msaa_samples~*why = RM_MSAA_ABSENT;~;
+rm_msaa.c~rm_msaa_samples~view &= RM_MSAA_VIEW;~view \&= ~RM_MSAA_RT;
+rm_msaa.c~RM_MSAA_Init~msaa_told = 0;~;
+rm_msaa.c~RM_MSAA_Init~if (msaa_samples)~if (1)
+rm_msaa.c~RM_MSAA_View~(fd->rdflags & RDF_NOWORLDMODEL) ?~0 ?
+rm_msaa.c~RM_MSAA_View~rmb_msaa_failed() ?~0 ?
+rm_msaa.c~RM_MSAA_View~(RM_PresentationMode() == RM_PRES_RTPRIMARY) ?~0 ?
+rm_msaa.c~RM_MSAA_View~(RM_PresentationMode() == RM_PRES_RETRO) ?~0 ?
+rm_msaa.c~RM_MSAA_View~rm_rtfx_wanted() ?~0 ?
+rm_msaa.c~RM_MSAA_View~(path == RM_GB_PATH_GBUFFER) ?~0 ?
+rm_msaa.c~RM_MSAA_View~(path == RM_GB_PATH_MOTION) ?~0 ?
+rm_msaa.c~RM_MSAA_View~(R_BloomStrength(fd) > 0.0f) ?~0 ?
+rm_msaa.c~RM_MSAA_View~rmb_hdr_on() ?~0 ?
+rm_msaa.c~RM_MSAA_View~&& !(msaa_told & why)~
+rm_msaa.c~RM_MSAA_View~rmb_msaa_drop();~;
+rm_msaa.c~RM_MSAA_View~&& !(view & RM_MSAA_MENU)~
+EOT
+fi
+msaa_wired "$rm_dir/rm_main.c" || bad "rm_main.c: RI_Init calls RM_MSAA_Init after R_SetMode, and RI_RenderFrame rmb_msaa_next(RM_MSAA_View(fd, path)) between RM_GB_Choose and the view's pass"
+for m_to in '/^	RM_MSAA_Init();/d' '/^	rmb_msaa_next(/d'; do
+	sed "$m_to" "$rm_dir/rm_main.c" > "${tmp:?}/msaa_main.c"
+	! msaa_wired "${tmp:?}/msaa_main.c" || bad "rm_main.c without its call ($m_to) is not refused"
+done
+if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ] || [ ! -s "${tmp:?}/look_rtfx.o" ]; then
+	# where the build is required this fails, as the look probe above does, whose file of rm_rtfx.c this one links too
+	[ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the multisampling probe cannot run: no ref_metal.metallib (${skip:-the build failed})"
+	echo "check-ref-metal: the multisampling probe skipped: no ref_metal.metallib (${skip:-the build failed})"
+else
+	rc=0
+	msaa_probe "" "${tmp:?}/rmb_msaa_probe" || rc=$?
+	if [ "$rc" != 0 ]; then
+		cat "${tmp:?}/probe.out"
+		bad "tests/metal/rmb_msaa_probe.m failed or does not compile"
+	elif grep -q '^rmb_msaa_probe: skipped: ' "${tmp:?}/probe.out"; then
+		[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the multisampling probe found no Metal device"
+		echo "check-ref-metal: the multisampling probe skipped: no Metal device"
+	else
+		msaa_gpu=$(sed -n 's/^rmb_msaa_probe: \([0-9]* checks\)/\1/p' "${tmp:?}/probe.out" | tail -n 1)
+		case $msaa_gpu in *", 0 failed") ;; *) bad "tests/metal/rmb_msaa_probe.m printed no result line";; esac
+		grep -q '^rmb_msaa_probe: 4 samples drawn$' "${tmp:?}/probe.out" || bad "the multisampling probe drew nothing with 4 samples, which every GPU has"
+		grep -q 'Metal API Validation Enabled' "${tmp:?}/probe.out" || bad "the multisampling probe ran without Metal's validation"
+		[ "$mskip" = 1 ] || msaa_mutants msaa_probe <<'EOT'
+rmb_msaa.m~rmb_msaa_open~ok && (i < RM_PIPE_3D_COUNT)~ok && (i < RM_PIPE_ALIAS_GLOW)
+rmb_msaa.m~rmb_msaa_attach~ms_next = 0;~;
+rmb_msaa.m~rmb_msaa_attach~: *cleared;~: MTLClearColorMake(0, 0, 0, 1);
+rmb_msaa.m~rmb_msaa_attach~ms_failed = 1;~;
+rmb_msaa.m~rmb_msaa_attach~(samples != ms_count) ||~
+rmb_msaa.m~rmb_msaa_begun~if (ms_samples && ms_bring)~if (0)
+rmb_msaa.m~rmb_msaa_target~((*slot).width == frame.width) &&~
+rmb_msaa.m~rmb_msaa_target~((*slot).height == frame.height) &&~1 &&
+rmb_msaa.m~rmb_msaa_target~(rmb_msaa_refuse != RMB_MSAA_REFUSE_ALL)~1
+rmb_msaa.m~rmb_msaa_drop~rmb_msaa_texture(&ms_under, nil);~;
+rmb_resource.m~rmb_texture_upload~if (rmb_msaa_pass())~if (0)
+rmb_resource.m~rmb_texture_region~if (!rmb_msaa_pass())~if (1)
+rmb_resource.m~rmb_texture_again~[blit copyFromTexture:old toTexture:t];~;
+rmb_resource.m~rmb_resources_close~rmb_msaa_close();~;
+rmb_encode.m~rmb_pass~(clear_draws == rmb_counts.draws)~1
+rmb_encode.m~rmb_end_encoder_keep~rmb_msaa_ended();~;
+rmb_encode.m~rmb_draw_alias~setDepthBias:RMB_GLOW_DEPTH_BIAS~setDepthBias:-RMB_GLOW_DEPTH_BIAS
+EOT
+	fi
+fi
+[ "$msaa_mut" = "$msaa_rows" ] || bad "the multisampling tests refused $msaa_mut of their $msaa_rows mutants"
+seg 21.65 "; multisampling ${msaa:-host test}, $msaa_gpu, $msaa_mut mutants refused"
 
 # metal_rate_start is read once, in RI_Init (TASK161): the cvar's value is used nowhere else in
 # rm_main.c, so a per-frame read, which a mid-run set would move, cannot come back. Scratch mutants:
@@ -11071,6 +11274,7 @@ rm_marksscene.c 1
 rm_md5.c 2
 rm_misc.c 4
 rm_model.c 6
+rm_msaa.c 2
 rm_rtairscene.c 1
 rm_rtaoscene.c 3
 rm_rtdata.c 1

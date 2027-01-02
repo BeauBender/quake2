@@ -543,6 +543,17 @@ void CL_AddEntities (void);
  * room for max, as far as places are left; the new count.
  */
 int CL_ViewerBodyLevel(float pres, float body);
+
+/*
+ * The client's own mark on the entities of the player's body, beside
+ * RF_VIEWERMODEL: a bit of an entity's flags that no server sets, since
+ * CL_AddPacketEntities takes it out of every state's render effects. An
+ * entity that a server flags RF_VIEWERMODEL is so not taken for the body
+ * and is drawn as it always was. The renderer has its copy
+ * (RM_RTBODY_RF_BODY, rm_rtbody.h); tests/unit/test_cl_entities.c holds
+ * the two equal.
+ */
+#define CL_RF_VIEWERBODY 0x40000000
 void CL_ViewerBodyOrigin(const float *vieworg, const float *oldoffset, const float *offset, float lerp, float *out);
 int CL_AddViewerBody(entity_t *list, int n, int max);
 int CL_ClockStep (int timedelta);

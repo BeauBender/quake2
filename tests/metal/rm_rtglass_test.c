@@ -323,6 +323,68 @@ test_model(void)
 	CHECK(mtl_rtdir_glass_light(0.3f, 0.3f, mtl_rtdir_glass(1.0f, 1.0f)) < 0.15f);
 }
 
+/* a shot glass: a crack mirrors nothing, the dead spot a part, and a mark that fades gives the mirror back */
+static void
+test_broken(void)
+{
+	const mtl_rgba_t crack = { 0.078f, 0.078f, 0.085f, 1.0f }, fig = { 0.6f, 0.5f, 0.4f, 1.0f };
+	mtl_rgba_t o, l;
+	float d, c, last = 0.0f;
+	int i;
+
+	CHECK(mtl_gb_glass_broken(0.0f, 0.0f) == 0.0f);
+	CHECK(mtl_gb_glass_broken(0.0f, 1.0f) == 1.0f);   /* a crack cuts the mirror's picture */
+	CHECK(NEAR(mtl_gb_glass_broken(1.0f, 0.0f), 1.0f - MTL_GB_GLASS_DEAD, 1.0e-6f));   /* the dead spot mirrors less, not nothing */
+	CHECK((MTL_GB_GLASS_DEAD > 0.1f) && (MTL_GB_GLASS_DEAD < 0.6f));
+	CHECK(mtl_gb_glass_broken(1.0f, 1.0f) == 1.0f);
+	CHECK((mtl_gb_glass_broken(-3.0f, -1.0f) == 0.0f) && (mtl_gb_glass_broken(9.0f, 9.0f) == 1.0f));
+	CHECK(mtl_gb_glass_broken(nanf(""), nanf("")) == 0.0f);
+
+	for (i = 0; i <= 100; i++)
+	{
+		d = (float)i / 100.0f;
+
+		for (c = 0.0f; c <= 1.0f; c += 0.125f)
+		{
+			const float b = mtl_gb_glass_broken(d, c);
+
+			CHECK((b >= c) && (b >= d * (1.0f - MTL_GB_GLASS_DEAD) - 1.0e-6f) && (b <= 1.0f));
+		}
+
+		CHECK(mtl_gb_glass_broken(d, 0.0f) >= last);
+		last = mtl_gb_glass_broken(d, 0.0f);
+	}
+
+	/* what is left: whole glass keeps its 1 to the bit, a mark that is not there changes nothing, two marks multiply */
+	CHECK(mtl_gb_glass_whole(1.0f, 0.0f, 1.0f) == 1.0f);
+	CHECK(mtl_gb_glass_whole(1.0f, 1.0f, 0.0f) == 1.0f);
+	CHECK(mtl_gb_glass_whole(1.0f, 1.0f, 1.0f) == 0.0f);
+	CHECK(NEAR(mtl_gb_glass_whole(1.0f, 0.7f, 0.5f), 0.65f, 1.0e-6f));
+	CHECK(NEAR(mtl_gb_glass_whole(mtl_gb_glass_whole(1.0f, 0.5f, 1.0f), 0.5f, 1.0f), 0.25f, 1.0e-6f));
+	CHECK(mtl_gb_glass_whole(0.25f, 0.0f, 0.0f) == 0.25f);   /* as the glass's pass reads it */
+	CHECK((mtl_gb_glass_whole(7.0f, 0.0f, 0.0f) == 1.0f) && (mtl_gb_glass_whole(-7.0f, 0.0f, 0.0f) == 0.0f));
+	CHECK(mtl_gb_glass_whole(nanf(""), nanf(""), nanf("")) == 1.0f);
+
+	for (i = 0; i <= 64; i++)
+	{
+		const float had = (float)i / 64.0f;
+
+		CHECK((mtl_gb_glass_whole(had, 0.3f, 0.8f) <= had) && (mtl_gb_glass_whole(had, 0.3f, 0.8f) >= 0.0f));
+	}
+
+	/* a figure over a crack: the crack is the very bits of before, since nothing of the mirror is left there */
+	l.r = fig.r * mtl_gb_glass_whole(1.0f, mtl_gb_glass_broken(0.0f, 1.0f), 1.0f);
+	l.g = fig.g * mtl_gb_glass_whole(1.0f, mtl_gb_glass_broken(0.0f, 1.0f), 1.0f);
+	l.b = fig.b * mtl_gb_glass_whole(1.0f, mtl_gb_glass_broken(0.0f, 1.0f), 1.0f);
+	l.a = 1.0f;
+	o = mtl_gb_glass(crack, l);
+	CHECK(!memcmp(&o, &crack, sizeof(o)));
+
+	/* and in the dead spot the figure is there, weaker than on whole glass */
+	l.r = fig.r * mtl_gb_glass_whole(1.0f, mtl_gb_glass_broken(1.0f, 0.0f), 1.0f);
+	CHECK((l.r > 0.0f) && (l.r < 0.5f * fig.r));
+}
+
 int
 main(void)
 {
@@ -331,6 +393,7 @@ main(void)
 	test_pixel();
 	test_relit();
 	test_model();
+	test_broken();
 
 	printf("rm_rtglass_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

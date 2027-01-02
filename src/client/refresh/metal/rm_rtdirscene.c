@@ -52,6 +52,7 @@
 #include "header/rm_gloss.h"
 #include "header/rm_screenlight.h"
 #include "header/rm_caustic.h"
+#include "header/rm_rtscene.h"   /* TASK448: RM_RT_HitsModels */
 #include "common/mtl_mood_math.h"
 
 static cvar_t *r_rt_direct;
@@ -1025,6 +1026,9 @@ RM_RTDir_View(const rm_view_t *view)
 
 		rmb_rtdir_set_room((unsigned long)dir_nlights);
 	}
+
+	/* TASK448: a mirror's ray meets what the water's meets only where the models have rows (mtl_rtbody_walk) */
+	v.sky[3] = RM_RT_HitsModels() ? 1.0f : 0.0f;
 
 	/* TASK450: the glass of the screens mirrors in the look's own view alone */
 	rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);

@@ -578,6 +578,13 @@ RM_RT_Carried(void)
 	return rt_carried;
 }
 
+/* TASK448: 1 where a frame's table of hits has rows for the models, not for the player's own body alone (RM_RTDir_View) */
+int
+RM_RT_HitsModels(void)
+{
+	return r_rt_mirror_models && (RM_Effect(r_rt_mirror_models) > 0);
+}
+
 /*
  * TASK442, r_rt_mirror_models: what a ray of the mirror on metal or of the
  * water finds at each alias instance of the frame, said to the back end
