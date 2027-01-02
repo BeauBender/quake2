@@ -1157,6 +1157,33 @@ s/const float m = (a < b) ? a : b;/const float m = a;/
 EOT
 seg 7.05 "; air ${math_said:-host test}, $math_mut mutants refused"
 
+# water and glass bend what is behind them (TASK439): the rule of the place a pixel looks at, and what the depth does
+math_plain rm_refract_test
+math_mutants rm_refract_test mtl_refract_math.h <<'EOT'
+s/return look \&\& mtl_rtt_finite(value)/return (look || 1) \&\& mtl_rtt_finite(value)/
+s/ || !(c > 0.0f) || !(k > 0.0f))/ || !(c > 0.0f))/
+s/ || !(c > 0.0f) || !(k > 0.0f))/ || !(k > 0.0f))/
+s/if (!mtl_rfr_ok(i) || !mtl_rfr_ok(n) || /if (!mtl_rfr_ok(i) || /
+s/!mtl_rtt_finite(eta) || !(eta > 0.0f) || /!mtl_rtt_finite(eta) || /
+s/eta \* c - MTL_SQRT(k), n);/eta * c + MTL_SQRT(k), n);/
+s/return (depth < limit) ? depth : limit;/return depth;/
+s/if (!(depth > 0.0f) || !(limit > 0.0f))/if (depth < 0.0f)/
+s/const float r = mtl_rfr_reach(depth, limit);/const float r = (depth > 0.0f) ? limit : 0.0f;/
+s/return side < -MTL_RFR_EDGE;/return side < MTL_RFR_EDGE;/
+s/return side < -MTL_RFR_EDGE;/return !(side >= -MTL_RFR_EDGE);/
+s/if (!mtl_rtt_finite(d) || !mtl_rtt_finite(at))/if (!mtl_rtt_finite(at))/
+s/d = (d > most) ? most : ((d < -most) ? -most : d);/d = (d > most) ? d : ((d < -most) ? d : d);/
+s/return (to < lo) ? lo : ((to > hi) ? hi : to);/return (to < lo) ? to : ((to > hi) ? to : to);/
+s/MTL_RFR_SIN(across \* 0.125f + time) +/MTL_RFR_SIN(across * 0.125f) +/
+s/if (!(amp > 0.0f) || !mtl_rtt_finite(ps) || !mtl_rtt_finite(pt))/if (!(amp > 0.0f))/
+s/return 1.0f - MTL_RFR_EXP(-depth \/ MTL_RFR_DEEP);/return depth \/ MTL_RFR_DEEP;/
+s/(MTL_RFR_FULL - alpha) \* absorb : alpha;/(MTL_RFR_FULL - alpha) * 0.0f * absorb : alpha;/
+s/return 1.0f - (1.0f - MTL_RFR_DARK) \* absorb;/return 1.0f - 0.0f * absorb;/
+s/return MTL_RFR_F0 + (1.0f - MTL_RFR_F0) \* m \* m \* m \* m \* m;/return MTL_RFR_F0 + (1.0f - MTL_RFR_F0) * m;/
+s/return (cosi < 0.0f) ? 1.0f : 0.0f;/return 1.0f;/
+EOT
+seg 7.06 "; refraction ${math_said:-host test}, $math_mut mutants refused"
+
 # what the sun and the water ask the map (TASK420): rm_rtsunscene.c whole, on small maps, over two starts of the
 # renderer. The mutants, "~" between the function, what is taken out and what is put in: the marks kept over a start,
 # the sky and the water of a brush entity not looked at, each term of the bound of the work, the visibility set, the

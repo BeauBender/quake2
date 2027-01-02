@@ -127,6 +127,7 @@ cvar_t *metal_particle_cap;
 cvar_t *gl1_pointparameters;
 cvar_t *r_particle_fade;
 cvar_t *r_particle_soft;
+cvar_t *r_refract;
 
 unsigned long rm_noop_calls;
 
@@ -531,6 +532,7 @@ R_Register(void)
 	gl1_pointparameters = ri.Cvar_Get("gl1_pointparameters", "1", CVAR_ARCHIVE);
 	r_particle_fade = ri.Cvar_Get("r_particle_fade", "1.2", CVAR_ARCHIVE);
 	r_particle_soft = ri.Cvar_Get("r_particle_soft", "0", CVAR_ARCHIVE);
+	r_refract = ri.Cvar_Get("r_refract", "0", CVAR_ARCHIVE);
 
 	ri.Cmd_AddCommand("screenshot", R_ScreenShot);
 	ri.Cmd_AddCommand("imagelist", R_ImageList_f);
@@ -1603,6 +1605,7 @@ R_RenderViewGB(refdef_t *fd, int stencil)
 		rmb_gbuf_set_forward(MTL_IQ_FWD_OTHER);
 		R_RenderDlights(&r_view);
 		R_DrawParticles(&r_view);
+		R_RefractView(&r_view);   /* TASK439 */
 		R_DrawAlphaSurfaces(&r_view);
 		rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);
 		R_PolyBlend();

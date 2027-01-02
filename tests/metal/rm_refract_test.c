@@ -150,6 +150,7 @@ no_number_shifts_nothing(void)
 	CHECK(len(mtl_rfr_shift(i, bad, MTL_RFR_ETA_WATER, 40.0f, MTL_RFR_REACH)) == 0.0f);
 	CHECK(len(mtl_rfr_shift(i, mtl_rfr_v3(0.0f, NAN, 1.0f), MTL_RFR_ETA_WATER, 40.0f, MTL_RFR_REACH)) == 0.0f);
 	CHECK(len(mtl_rfr_shift(i, mtl_rfr_v3(0.0f, 0.0f, NAN), MTL_RFR_ETA_WATER, 40.0f, MTL_RFR_REACH)) == 0.0f);
+	CHECK(len(mtl_rfr_shift(i, mtl_rfr_v3(-INFINITY, 0.0f, 1.0f), MTL_RFR_ETA_WATER, 40.0f, MTL_RFR_REACH)) == 0.0f);
 	CHECK(len(mtl_rfr_shift(i, up, NAN, 40.0f, MTL_RFR_REACH)) == 0.0f);
 	CHECK(len(mtl_rfr_shift(i, up, MTL_RFR_ETA_WATER, NAN, MTL_RFR_REACH)) == 0.0f);
 	CHECK(len(mtl_rfr_shift(i, up, MTL_RFR_ETA_WATER, 40.0f, NAN)) == 0.0f);
@@ -199,6 +200,8 @@ the_waters_own_warp(void)
 
 	/* gl1's turbulence, the sine of an eighth of the place plus the time, is the larger part of it */
 	CHECK(fabsf(mtl_rfr_wave(8.0f, 0.0f, 0.0f) * (1.0f + MTL_RFR_FINE) - sinf(1.0f) - MTL_RFR_FINE * sinf(8.0f * 0.29f)) < 1.0e-4f);
+	CHECK(fabsf(mtl_rfr_wave(16.0f, 4.0f, 2.0f) * (1.0f + MTL_RFR_FINE) - sinf(4.0f) -
+		MTL_RFR_FINE * sinf(16.0f * 0.29f + 4.0f * 0.17f - 3.4f)) < 1.0e-4f);
 	CHECK(mtl_rfr_wave(8.0f, 0.0f, 0.0f) != mtl_rfr_wave(8.0f, 0.0f, 1.0f));   /* it moves */
 	CHECK(mtl_rfr_wave(8.0f, 0.0f, 0.5f) != mtl_rfr_wave(8.0f, 40.0f, 0.5f));  /* and not as one sheet */
 

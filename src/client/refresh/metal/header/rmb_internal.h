@@ -105,6 +105,8 @@ int rmb_gbuf_bind_world(id<MTLRenderCommandEncoder> enc, int dynamic, unsigned n
 int rmb_gbuf_bind_alias(id<MTLRenderCommandEncoder> enc, int pipe, const rm_avert_t *v, unsigned nv);
 /* TASK428: after the stock state of a draw with soft above 0: its fading pipeline and the level's depth; 0 and nothing bound where the view has none */
 int rmb_gbuf_soft_bind(id<MTLRenderCommandEncoder> enc, int pipe, float range);
+/* TASK439: after the stock state of a draw with refract set: its bending pipeline, the picture's copy and its depth; 0 and nothing bound where the view has none */
+int rmb_gbuf_refract_bind(id<MTLRenderCommandEncoder> enc, int pipe, int kind);
 void rmb_gbuf_frame_reset(void);
 void rmb_gbuf_release(void);
 

@@ -66,6 +66,7 @@ using namespace metal::raytracing;
 #include "common/mtl_rtao_math.h"
 #include "common/mtl_rts_math.h"
 #include "common/mtl_rtw_math.h"
+#include "common/mtl_refract_math.h"   /* TASK439: rm_fragment_rtw_trans_refract */
 
 /* rm_rtwater.h's rm_rtw_view_t */
 struct rm_rtw_view
@@ -1411,6 +1412,64 @@ rm_fragment_rtw_trans(rm_varying3d in [[stage_in]],
 	}
 
 	return float4(c.r, c.g, c.b, c.a);
+}
+
+/*
+ * r_refract (TASK439) while the view traced: rm_fragment_rtw_trans for a
+ * face that bends what is behind it (rm_shaders.metal's
+ * rm_fragment_world_color_refract has the words on the walk). In Enhanced
+ * the mirror is the one of today, mixed into the face's colour by
+ * r_rt_water_reflect before the walk, over the bent picture. Where rv.set.z
+ * is set (Ray traced) and the eye is above the water, the water mirrors by
+ * the angle in its place (mtl_rfr_mirror): next to nothing from above, so
+ * that the bottom is seen, and all of it along the surface.
+ */
+fragment float4
+rm_fragment_rtw_trans_refract(rm_varying3d in [[stage_in]],
+		float4 dst [[color(0)]],
+		texture2d<float> tex [[texture(0)]],
+		sampler smp [[sampler(0)]],
+		constant rm_rtw_view &v [[buffer(6)]],
+		texture2d<float> refl [[texture(6)]],
+		texture2d<float> wdist [[texture(7)]],
+		constant mtl_rfr_view &rv [[buffer(9)]],
+		texture2d<float> scene [[texture(9)]],
+		depth2d<float> zcopy [[texture(10)]])
+{
+	mtl_rgba_t c = mtl_world_color(rm_rtw_rgba(saturate(in.color)), rm_rtw_rgba(tex.sample(smp, in.uv)));
+	const uint2 px = uint2(in.position.xy);
+	const bool angle = (rv.set.z > 0.5f) && !(rv.set.y > 0.5f);
+	float3 mirror = float3(0.0f);
+	bool has = false;
+	mtl_rfr_seen o;
+
+	if ((px.x < refl.get_width()) && (px.y < refl.get_height()))
+	{
+		const float4 r = refl.read(px);
+		const uint cls = rm_rtw_cls(r.a);
+
+		if ((cls & MTL_RTW_CLASS_TRANS) && ((cls & MTL_RTW_CLASS_FROM) != MTL_RTW_MISS) &&
+			mtl_rtw_is_trans_water(cls, wdist.read(px).r,
+				distance(rm_rtw_unproject(v, in.position.xy, in.position.z), v.eye.xyz)))
+		{
+			has = true;
+			mirror = r.rgb;
+
+			if (!angle)
+			{
+				c = mtl_rtw_blend(c, r.r, r.g, r.b, v.reflect, cls & MTL_RTW_CLASS_FROM);
+			}
+		}
+	}
+
+	o = mtl_rfr_look(rv, in.position, float4(c.r, c.g, c.b, c.a), dst.rgb, scene, zcopy);
+
+	if (has && angle)
+	{
+		o.rgb = mix(o.rgb, mirror, mtl_rfr_mirror(o.cosi));
+	}
+
+	return float4(o.rgb, 1.0f);
 }
 
 #elif !defined(RM_RTW_RS_TU)

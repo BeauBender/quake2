@@ -52,6 +52,9 @@
 #include "common/mtl_matrix.h"
 #include "common/mtl_bloom_math.h"
 #include "common/mtl_iq_math.h"   /* TASK110 slice 3a: the region view's forward codes */
+#include "common/mtl_refract_math.h"   /* TASK439 */
+#include "header/rm_rtshadow.h"        /* TASK439: rm_rts_invert */
+#include "header/rm_rtgate.h"          /* TASK439: the looks' values */
 
 int r_framecount;     /* used for dlight push checking */
 int r_visframecount;  /* bumped when going to a new PVS */
@@ -570,6 +573,64 @@ R_DrawTextureChains(const rm_view_t *view)
 }
 
 /*
+ * r_refract (TASK439, docs/runbook/TASK439.md), 0 by default: in the
+ * looks Enhanced and Ray traced, water and glass bend what is behind them.
+ * r_refract_view is set while the translucent surfaces of a view are drawn
+ * whose picture the back end copied for them: R_RefractView sets it before
+ * R_DrawAlphaSurfaces, which clears it when it has drawn them, so the
+ * covers of the bloom's sources (R_GlowAlphaSurfaces) are the stock draws.
+ * Off, and in Stock and Retro, nothing is copied and every draw is the
+ * stock one.
+ */
+static int r_refract_view;
+
+/* what a translucent surface of the world is to the rule: water, water that flows, or a pane */
+static int
+R_RefractKind(const msurface_t *s)
+{
+	if (!(s->flags & SURF_DRAWTURB))
+	{
+		return MTL_RFR_GLASS;
+	}
+
+	return (s->texinfo->flags & SURF_FLOWING) ? MTL_RFR_FLOW : MTL_RFR_WATER;
+}
+
+void
+R_RefractView(const rm_view_t *view)
+{
+	rm_refract_view_t v;
+
+	r_refract_view = 0;
+
+	/* the picture is copied only for a view that has a see-through face */
+	if (!r_refract || !mtl_rfr_on(R_BloomLook(), RM_Effect(r_refract)) || !r_alpha_surfaces)
+	{
+		return;
+	}
+
+	memset(&v, 0, sizeof(v));
+
+	if (!rm_rts_invert(view->mvp, v.inv))
+	{
+		return;
+	}
+
+	memcpy(v.mvp, view->mvp, sizeof(v.mvp));
+	v.eye[0] = r_origin[0];
+	v.eye[1] = r_origin[1];
+	v.eye[2] = r_origin[2];
+	v.eye[3] = r_newrefdef.time;
+	v.rect[0] = (float)view->vp.x;
+	v.rect[1] = (float)view->vp.y;
+	v.rect[2] = (float)view->vp.w;
+	v.rect[3] = (float)view->vp.h;
+	v.set[1] = (r_newrefdef.rdflags & RDF_UNDERWATER) ? 1.0f : 0.0f;
+	v.set[2] = (RM_PresentationMode() == RM_PRES_RTPRIMARY) ? 1.0f : 0.0f;
+	r_refract_view = rmb_gbuf_set_refract(&v);
+}
+
+/*
  * from gl1_surf.c, R_DrawAlphaSurfaces: the translucent surfaces of the
  * walk, drawn blended with depth writes (GL_SRC_ALPHA,
  * GL_ONE_MINUS_SRC_ALPHA), the inverse intensity in the colour and
@@ -582,6 +643,7 @@ R_DrawAlphaSurfaces(const rm_view_t *view)
 	const rm_world_t *w = r_worldmodel ? r_worldmodel->world : NULL;
 	long left = r_worldmodel ? r_worldmodel->numsurfaces : 0;
 	msurface_t *s;
+	int bends = MTL_RFR_NONE;
 
 	RM_DynBegin(view, &skip_trans);
 
@@ -602,6 +664,18 @@ R_DrawAlphaSurfaces(const rm_view_t *view)
 		d.tex = image->texnum;
 		d.smp = image->sampler;
 		rm_trans_color(rm_inverse_intensity_value, rm_trans_alpha(s->texinfo->flags), d.color);
+
+		/* TASK439: a batch holds faces of one kind */
+		if (r_refract_view)
+		{
+			d.refract = R_RefractKind(s);
+
+			if (d.refract != bends)
+			{
+				RM_DynFlush();
+				bends = d.refract;
+			}
+		}
 
 		/* TASK110 slice 3a: in the region view each surface is its own draw, marked water when it is warped */
 		if (RM_GB_RegionView())
@@ -631,6 +705,7 @@ R_DrawAlphaSurfaces(const rm_view_t *view)
 	RM_DynFlush();
 	r_cover_surfaces = r_alpha_surfaces;
 	r_alpha_surfaces = NULL;
+	r_refract_view = 0;
 }
 
 /* ---- brush entities (N7) ------------------------------------------------------------- */
