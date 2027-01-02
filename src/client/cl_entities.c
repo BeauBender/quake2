@@ -182,6 +182,12 @@ CL_ViewerBody(const entity_state_t *s1, const entity_t *ent, unsigned int effect
 		return;
 	}
 
+	/* once a frame: a server may send this entity as often as it likes, and the list has one body's places */
+	if (cl_nbody)
+	{
+		return;
+	}
+
 	b = &cl_body[cl_nbody++];
 	*b = *ent;
 	b->flags |= CL_RF_VIEWERBODY;

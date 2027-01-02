@@ -518,6 +518,7 @@ static int body_model, body_skin, body_weapon, body_big_weapon, other_model;
  * V_AddEntity got is in stub_calls.
  */
 static int viewer_mid_fx, viewer_last_fx;   /* the render effects of the second other entity and of the last, as a server sets them */
+static int viewer_repeats;   /* how many of the others carry the viewer's own number and state, as a server may send them */
 
 static void
 viewer_frame(const char *pres, const char *body, unsigned effects, int renderfx, int n)
@@ -564,6 +565,12 @@ viewer_frame(const char *pres, const char *body, unsigned effects, int renderfx,
 	cl_parse_entities[0].frame = 7;
 	cl_parse_entities[0].effects = effects;
 	cl_parse_entities[0].renderfx = renderfx;
+
+	for (i = 1; (i <= viewer_repeats) && (i <= n); i++)
+	{
+		cl_parse_entities[i] = cl_parse_entities[0];
+	}
+
 	cent = &cl_entities[1];
 	memset(cent, 0, sizeof(*cent));
 	VectorSet(cent->current.origin, 10.0f, 20.0f, 30.0f);
@@ -703,6 +710,25 @@ TEST(cl_viewer_body_takes_only_free_places)
 	T_CHECK(list[MAX_ENTITIES - 1].model == (struct model_s *)&body_model);
 	T_EQ_INT(list[MAX_ENTITIES - 2].frame, 1000 + MAX_ENTITIES - 2);
 	T_EQ_INT(list[MAX_ENTITIES].frame, 1000 + MAX_ENTITIES);
+}
+
+/* A server may send the viewer's own entity as often as it likes: one body is kept and its weapon, none beside them,
+   and a later one does not take the first one's place. */
+TEST(cl_viewer_body_once_however_often_it_is_sent)
+{
+	static entity_t list[MAX_ENTITIES];
+	static const int times[] = { 1, 2, 60 };
+	size_t i;
+
+	for (i = 0; i < sizeof(times) / sizeof(times[0]); i++)
+	{
+		viewer_repeats = times[i];
+		viewer_frame("3", "1", 0, 0, 61);
+		viewer_repeats = 0;
+		T_EQ_INT(CL_AddViewerBody(list, 0, MAX_ENTITIES), 2);
+		T_CHECK(list[0].model == (struct model_s *)&body_model);
+		T_CHECK(list[1].model == (struct model_s *)&body_big_weapon);
+	}
 }
 
 /* The other looks and r_rt_body 0 hand nothing over, and the list is the same list. */

@@ -126,7 +126,7 @@ the instance rule at level 0 was put back to `rm_rt_instances` as it was.
   runs it with 21 mutants of its three files, and holds 17 lines that put the
   rule to use (the rays' masks, the water's mask, the body's rows in the
   table), each refused when it is gone.
-- `tests/unit/test_cl_entities.c`, eleven tests `cl_viewer_body_*`: the level by
+- `tests/unit/test_cl_entities.c`, twelve tests `cl_viewer_body_*`: the level by
   look, the place under the eye, behind the list, the pitch, only free places,
   none in the other looks, not kept over a frame, the invisible state and the
   trails as before, a dead player's turn, no shell.
