@@ -2572,7 +2572,8 @@ is.
   the dark, where they are tinted cold and the darkest is lifted a
   little, so that a shape in the dark is still seen; rust stays rust and
   skin stays skin. The light of the sky, the sun and the sun in the air
-  (`r_rt_air`) loses most of its warmth. Monsters, items and the weapon
+  (`r_rt_air`) loses most of its warmth (with `r_rt_live`, the sun's on
+  the walls about two fifths). Monsters, items and the weapon
   are dimmer, so that a monster before a lit wall stays the darker
   shape. With `r_rt_live`, the light that walls give back is cooler, and
   weaker where it was strong, and a moving light is weaker and reaches

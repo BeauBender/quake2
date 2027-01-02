@@ -28,6 +28,19 @@ still read. The cold comes from the light more than from colour taken away: rust
 - **Light loses warmth and not brightness** (`mtl_mood_light`, toward a cold white of the same luma): the sky's by 0.8
   of the way, the sun's by 0.7, the sun's in the air by 0.8 (a lamp's glow in the air is not cooled), and what walls
   give back by 0.85. The warmth goes early with the strength (`mtl_mood_cool`): 0.94 of these shares at 0.75.
+- **With `r_rt_live` the sun on the walls loses less than that**, about two fifths of its warmth and not two thirds.
+  `RM_RTDir_View` cools the sun first, and `rm_rtdir_live_sun` then mixes it half and half with a warm white of its own
+  (1, 0.88, 0.66), which the mood does not cool. For a sun of (1, 0.55, 0.30), red over blue:
+
+  | the sun at the strength 0.75 | without `r_rt_live` | with it |
+  | --- | --- | --- |
+  | without the mood | 3.33 | 2.08 |
+  | with the mood | 1.19 | 1.33 |
+  | the share of the warmth that goes | 0.66 | 0.41 |
+
+  The suns (1, 0.8, 0.6) and (0.2, 0.1, 0.1) lose 0.36 and 0.38; a white one, whose only warmth is the warm white's,
+  0.19. The warmth here is red less blue over the luma, counted from the cold white. In the other order the sun would
+  lose 0.66 and be next to white (1.03). The pictures below were drawn and judged with this order, so it stays.
 - **A model is dimmer**: 0.45 of its brightness at full strength, 0.59 at the default. A traced model is dimmed in its
   colour table, after its light and that light's limit (`mtl_mood_dim`, in `rm_rtmodelscene.c`); a model drawn with
   the stock light in that light (`mtl_mood_model`, in `rm_mesh.c`), which also loses 0.35 of its warmth and is never
