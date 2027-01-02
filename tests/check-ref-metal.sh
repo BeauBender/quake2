@@ -1463,6 +1463,54 @@ s/const float m = (a < b) ? a : b;/const float m = a;/
 EOT
 seg 7.05 "; air ${math_said:-host test}, $math_mut mutants refused"
 
+# water and glass bend what is behind them (TASK439): the rule of the place a pixel looks at, and what the depth does
+math_plain rm_refract_test
+math_mutants rm_refract_test mtl_refract_math.h <<'EOT'
+s/return look \&\& mtl_rtt_finite(value)/return (look || 1) \&\& mtl_rtt_finite(value)/
+s/ || !(c > 0.0f) || !(k > 0.0f))/ || !(c > 0.0f))/
+s/ || !(c > 0.0f) || !(k > 0.0f))/ || !(k > 0.0f))/
+s/if (!mtl_rfr_ok(i) || !mtl_rfr_ok(n) || /if (!mtl_rfr_ok(i) || /
+s/!mtl_rtt_finite(eta) || !(eta > 0.0f) || /!mtl_rtt_finite(eta) || /
+s/eta \* c - MTL_SQRT(k), n);/eta * c + MTL_SQRT(k), n);/
+s/return (depth < limit) ? depth : limit;/return depth;/
+s/if (!(depth > 0.0f) || !(limit > 0.0f))/if (depth < 0.0f)/
+s/const float r = mtl_rfr_reach(depth, limit);/const float r = (depth > 0.0f) ? limit : 0.0f;/
+s/return side < -MTL_RFR_EDGE;/return side < MTL_RFR_EDGE;/
+s/return side < -MTL_RFR_EDGE;/return !(side >= -MTL_RFR_EDGE);/
+s/if (!mtl_rtt_finite(d) || !mtl_rtt_finite(at))/if (!mtl_rtt_finite(at))/
+s/d = (d > most) ? most : ((d < -most) ? -most : d);/d = (d > most) ? d : ((d < -most) ? d : d);/
+s/return (to < lo) ? lo : ((to > hi) ? hi : to);/return (to < lo) ? to : ((to > hi) ? to : to);/
+s/MTL_RFR_SIN(across \* 0.125f + time) +/MTL_RFR_SIN(across * 0.125f) +/
+s/if (!(amp > 0.0f) || !mtl_rtt_finite(ps) || !mtl_rtt_finite(pt))/if (!(amp > 0.0f))/
+s/return 1.0f - MTL_RFR_EXP(-depth \/ MTL_RFR_DEEP);/return depth \/ MTL_RFR_DEEP;/
+s/? a + (MTL_RFR_FULL - a) \* absorb : alpha;/? a + (MTL_RFR_FULL - a) * 0.0f * absorb : alpha;/
+s/const float a = alpha \* MTL_RFR_CLEAR;/const float a = alpha;/
+s/return 1.0f - (1.0f - MTL_RFR_DARK) \* absorb;/return 1.0f - 0.0f * absorb;/
+s/return MTL_RFR_F0 + (1.0f - MTL_RFR_F0) \* m \* m \* m;/return MTL_RFR_F0 + (1.0f - MTL_RFR_F0) * m;/
+s/return (cosi < 0.0f) ? 1.0f : 0.0f;/return 1.0f;/
+s/const float low = MTL_RFR_F0 + (MTL_RFR_SHINE - MTL_RFR_F0) \* k;/const float low = MTL_RFR_F0 + 0.0f * k;/
+s/return !(share > low) ? low : ((share < 1.0f) ? share : 1.0f);/return !(share > low) ? share : ((share < 1.0f) ? share : 1.0f);/
+s/return k \* k \* (3.0f - 2.0f \* k);/return 1.0f + 0.0f * k;/
+s/const float k = mtl_rfr_01(under \/ MTL_RFR_SHALLOW);/const float k = mtl_rfr_01(under);/
+s/return mtl_rfr_01((luma - MTL_RFR_FOAM_LO) \/ (MTL_RFR_FOAM_HI - MTL_RFR_FOAM_LO));/return mtl_rfr_01(luma \/ MTL_RFR_FOAM_HI);/
+s/return !(v > 0.0f) ? 0.0f : ((v < 1.0f) ? v : 1.0f);/return (v < 0.0f) ? 0.0f : ((v < 1.0f) ? v : 1.0f);/
+s/return !(cosi >= 0.0f) ? ((cosi < 0.0f) ? 1.0f : 0.0f) : k \* k \* (3.0f - 2.0f \* k);/return !(cosi >= 0.0f) ? ((cosi < 0.0f) ? 1.0f : 0.0f) : k;/
+s/return !(cosi >= 0.0f) ? ((cosi < 0.0f) ? 1.0f : 0.0f) : k \* k \* (3.0f - 2.0f \* k);/return k * k * (3.0f - 2.0f * k);/
+s/(1.0f - mtl_rfr_01(cosi) - MTL_RFR_VEIL_LO)/(1.0f - mtl_rfr_01(cosi))/
+s/return own + (alpha - own) \* veil;/return own + (alpha - own) * 0.0f * veil;/
+s/(((alpha > thin) ? alpha : thin) - thin) \* foam;/(alpha - thin) * foam;/
+s/return own + (1.0f - own) \* veil;/return own + (1.0f - own) * 0.0f * veil;/
+s/const float own = dim + (1.0f - dim) \* foam;/const float own = dim + (1.0f - dim) * 0.0f * foam;/
+EOT
+# the view's matrix back to the world: the inverse of common/mtl_matrix.h, which the same test holds
+math_mutants rm_refract_test mtl_matrix.h <<'EOT'
+s/if (fabs(a\[i\]\[k\]) > best)/if (fabs(a[i][k]) > best + 1.0e30)/
+s/a\[i\]\[j\] -= s \* a\[k\]\[j\];/a[i][j] += s * a[k][j];/
+s/if (!(best > MTL_MAT_TINY))/if (best < 0.0)/
+s/out\[j \* 4 + i\] = (float)a\[i\]\[j + 4\];/out[i * 4 + j] = (float)a[i][j + 4];/
+EOT
+seg 7.055 "; refraction ${math_said:-host test}, $math_mut mutants refused"
+
 # the dust in the air (TASK443): where the specks are, how wide and how bright one is drawn, how uneven the haze is
 math_plain rm_dust_test
 math_mutants rm_dust_test mtl_dust_math.h <<'EOT'
@@ -10137,9 +10185,9 @@ for pin in "rmb_encode.m|id<MTLDepthStencilState> dss = rmb_gbuf_region_ds(ds, r
 	"rmb_encode.m|[frame_enc setStencilReferenceValue:0];" "rmb_encode.m|rmb_ref_marked = 1;" \
 	"rmb_encode.m|rmb_draw_3d_unmark();|6" \
 	"rm_main.c|rmb_gbuf_set_forward(MTL_IQ_FWD_OTHER);" "rm_main.c|rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);|2" \
-	"rm_surf.c|RM_DynFlush();|7" \
+	"rm_surf.c|RM_DynFlush();|8" \
 	"rmb_gbuf.m|view_region = (path == RM_GB_PATH_GBUFFER) && (show_what == RM_GB_SHOW_REGION) && rmb_gbuf_region_made();" \
-	"rmb_gbuf.m|rmb_frame_close_pass_keep();" \
+	"rmb_gbuf.m|rmb_frame_close_pass_keep();|2" \
 	"rm_gbufscene.c|rmb_gbuf_set_show_proj(proj_u[10], proj_u[14]);" "rm_gbufscene.c|rmb_gbuf_set_show(rm_gb_show(r_rt_gbuffer_show->value));|2"; do
 	pf=${pin%%|*} rest=${pin#*|}
 	pl=${rest%%|*} pn=1

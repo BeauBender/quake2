@@ -2498,6 +2498,12 @@ rmb_draw_world_dyn(const rm_wvert_t *v, unsigned nv, const unsigned *idx, unsign
 			return 0;
 		}
 
+		/* TASK439: a see-through face that bends what is behind it, where the view has the picture's copy; else the stock pipeline stays */
+		if (d->refract)
+		{
+			(void)rmb_gbuf_refract_bind(frame_enc, pipes[d->kind], d->refract);
+		}
+
 		vat = mtl_ring_alloc(&ring, (size_t)nv * sizeof(*v));
 		iat = vat < 0 ? -1 : mtl_ring_alloc(&ring, (size_t)ni * sizeof(idx[0]));
 

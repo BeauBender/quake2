@@ -54,6 +54,7 @@
 #include "common/mtl_hdr_math.h"
 #include "common/mtl_bloom_math.h"
 #include "common/mtl_mood_math.h"   /* TASK446: the mood's strength */
+#include "common/mtl_refract_math.h"   /* TASK439 */
 #include <time.h>
 
 refimport_t ri;
@@ -130,6 +131,7 @@ cvar_t *metal_particle_cap;
 cvar_t *gl1_pointparameters;
 cvar_t *r_particle_fade;
 cvar_t *r_particle_soft;
+cvar_t *r_refract;
 
 unsigned long rm_noop_calls;
 
@@ -536,6 +538,7 @@ R_Register(void)
 	gl1_pointparameters = ri.Cvar_Get("gl1_pointparameters", "1", CVAR_ARCHIVE);
 	r_particle_fade = ri.Cvar_Get("r_particle_fade", "1.2", CVAR_ARCHIVE);
 	r_particle_soft = ri.Cvar_Get("r_particle_soft", "0", CVAR_ARCHIVE);
+	r_refract = ri.Cvar_Get("r_refract", "0", CVAR_ARCHIVE);
 
 	ri.Cmd_AddCommand("screenshot", R_ScreenShot);
 	ri.Cmd_AddCommand("imagelist", R_ImageList_f);
@@ -1554,6 +1557,48 @@ R_DrawEntitiesSplit(int raster)
 }
 
 /*
+ * r_refract (TASK439, docs/runbook/TASK439.md), 0 by default: before the
+ * translucent surfaces of a GBUFFER view's forward pass. In the looks
+ * Enhanced and Ray traced, and in a view that has such a surface, the back
+ * end copies the picture and its depth, and rm_surf.c's faces then bend
+ * what is behind them (R_RefractFaces). Off, and in Stock and Retro,
+ * nothing is copied and every draw is the stock one.
+ */
+void
+R_RefractView(const rm_view_t *view)
+{
+	rm_refract_view_t v;
+
+	/* the picture is copied only for a view that has a see-through face */
+	if (!r_refract || !mtl_rfr_on(R_BloomLook(), RM_Effect(r_refract)) || !R_RefractFaces(1))
+	{
+		(void)R_RefractFaces(0);
+		return;
+	}
+
+	memset(&v, 0, sizeof(v));
+
+	if (!mtl_mat_invert(view->mvp, v.inv))
+	{
+		(void)R_RefractFaces(0);
+		return;
+	}
+
+	memcpy(v.mvp, view->mvp, sizeof(v.mvp));
+	v.eye[0] = r_origin[0];
+	v.eye[1] = r_origin[1];
+	v.eye[2] = r_origin[2];
+	v.eye[3] = r_newrefdef.time;
+	v.rect[0] = (float)view->vp.x;
+	v.rect[1] = (float)view->vp.y;
+	v.rect[2] = (float)view->vp.w;
+	v.rect[3] = (float)view->vp.h;
+	v.set[1] = (r_newrefdef.rdflags & RDF_UNDERWATER) ? 1.0f : 0.0f;
+	v.set[2] = (RM_PresentationMode() == RM_PRES_RTPRIMARY) ? 1.0f : 0.0f;
+	(void)R_RefractFaces(rmb_gbuf_set_refract(&v));
+}
+
+/*
  * A world view on the MOTION or GBUFFER path (RT2, TASK54; design
  * section 3): the G-buffer raster of the world and the raster's
  * entities, the lighting resolve, then the forward pass of the other
@@ -1608,6 +1653,7 @@ R_RenderViewGB(refdef_t *fd, int stencil)
 		rmb_gbuf_set_forward(MTL_IQ_FWD_OTHER);
 		R_RenderDlights(&r_view);
 		R_DrawParticles(&r_view);
+		R_RefractView(&r_view);   /* TASK439 */
 		R_DrawAlphaSurfaces(&r_view);
 		rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);
 		R_PolyBlend();
