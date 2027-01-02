@@ -21,6 +21,7 @@ pair * rm_uniforms_resolve rm_gb_resolve_t whole
 pair * rm_rtw_light rm_rts_light_t whole the water reads the shadows' lights
 pair * rm_vertex2d rmb_vert2d_t whole
 pair * rm_soft rmb_gbuf.m:soft_u whole
+pair * mtl_rfr_view rm_refract_view_t whole
 pair * rm_uniforms_show rmb_gbuf.m:u whole
 pair rm_shaders.metal rm_uniforms_lm rmb_uniforms_lm_t prefix it stops before flat, which rm_gbuf.metal alone reads
 pair * rm_rtp_dirview rm_rtdir_view_t prefix the temporal step reads the view's head alone
