@@ -837,3 +837,75 @@ TEST(rm_relief_moss_is_no_rust)
 	T_CHECK(mtl_relief_moss(0.30f, 0.30f, 0.29f) == 0.0f);
 	T_CHECK(mtl_relief_moss(0.0f, 0.0f, 0.0f) == 0.0f);
 }
+
+/* a sum of bytes that a change of one of them changes (FNV-1a) */
+static unsigned long long
+t_sum(const void *data, size_t n, unsigned long long h)
+{
+	const unsigned char *p = data;
+
+	while (n--)
+	{
+		h = (h ^ *p++) * 0x100000001b3ull;
+	}
+
+	return h;
+}
+
+/* the two pictures and the tone that are baked for row i of the table, from a picture of steel, rust in patches and moss in stripes, made by whole numbers alone */
+static void
+t_baked(int i, const rm_detail_row_t *row, unsigned long long *sums)
+{
+	unsigned char *rgba = malloc((size_t)row->w * (size_t)row->h * 4);
+	rm_detail_wall_t out;
+	char name[64];
+	int k;
+
+	T_REQUIRE(rgba != NULL);
+	snprintf(name, sizeof(name), "textures/%s.wal", row->name);
+
+	for (k = 0; k < row->w * row->h; k++)
+	{
+		const int x = k % row->w, y = k / row->w;
+		const unsigned own = mtl_detail_hash((unsigned)(k * 31 + i));
+		const int moss = ((x / 8 + y / 16) % 5) == 0;
+
+		rgba[k * 4] = (unsigned char)(moss ? 70 : 60 + (x * 5 + y * 3 + i * 17) % 120 + (int)(own & 31u));
+		rgba[k * 4 + 1] = (unsigned char)(moss ? 150 : 50 + (x * 2 + y * 7) % 100 + (int)((own >> 5) & 31u));
+		rgba[k * 4 + 2] = (unsigned char)(moss ? 20 : 30 + (x + y) % 60 + (int)((own >> 10) & 15u));
+		rgba[k * 4 + 3] = 255;
+	}
+
+	T_REQUIRE(rm_detail_wall(name, rgba, row->w, row->h, &out));
+	sums[0] = t_sum(out.shapes, (size_t)out.sw * (size_t)out.sh * 4, 0xcbf29ce484222325ull);
+	sums[1] = t_sum(out.plain, (size_t)out.pw * (size_t)out.ph * 4, 0xcbf29ce484222325ull);
+	sums[2] = t_sum(out.tone, sizeof(out.tone), 0xcbf29ce484222325ull);
+	free(out.plain);
+	free(out.shapes);
+	free(rgba);
+}
+
+/*
+ * What is baked for every row of the table, by the sum of each picture's
+ * bytes: the baking was made cheaper and shared over the cores (I1 of the
+ * last review of TASK429), and no byte of any wall changed by it. A row
+ * whose look is changed on purpose has a new line here (UPDATE_PINS=1).
+ */
+TEST(rm_relief_every_wall_is_baked_to_the_same_bytes)
+{
+	t_text_t pin = { NULL, 0, 0 };
+	rm_detail_row_t row;
+	int i;
+
+	for (i = 0; rm_detail_row(i, &row); i++)
+	{
+		unsigned long long sums[3];
+
+		t_baked(i, &row, sums);
+		t_text_printf(&pin, "%s %dx%d shapes %016llx plain %016llx tone %016llx\n", row.name, row.w, row.h, sums[0], sums[1], sums[2]);
+	}
+
+	T_EQ_INT(i, ROWS);
+	t_pin("rm-relief-baked", pin.data);
+	t_text_free(&pin);
+}
