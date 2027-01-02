@@ -251,10 +251,11 @@ mtl_gb_screen(mtl_rgba_t t)
  * trace writes there what the mirror's ray found (mtl_rtdir_glass_light),
  * so this light is never the room's on the glass and no lightmap. The two
  * add as light does, which for the picture's colours is the root of the
- * sum of their squares: a lit display is as bright as it was, to a
- * hundredth, and the black glass beside it shows the room. Without a
- * mirror's light (the setting off, a channel at 0 or no number) the colour
- * is the glass's own, bit for bit.
+ * sum of their squares: a lit display keeps its brightness (at half and
+ * above, a dim room in it adds less than a hundredth, a white lamp from
+ * the front a twentieth), and the black glass beside it shows the room.
+ * Without a mirror's light (the setting off, a channel at 0 or no number)
+ * the colour is the glass's own, bit for bit.
  */
 static inline float
 mtl_gb_glass1(float own, float mirror)
