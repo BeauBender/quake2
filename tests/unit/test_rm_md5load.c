@@ -281,8 +281,10 @@ static int l_fat;
 
 /* the arm's joint is named "Head", and a ball of twenty faces hangs on it: what r_md5_round makes round (TASK438) */
 static int l_ball;
-#define L_BALL_VERTS 20
-#define L_BALL_TRIS 24
+#define L_BALL_VERTS 29
+#define L_BALL_TRIS 27
+#define L_BALL_TIE 20   /* two triangles back to back that meet in one point, which is vertices 20 and 23 */
+#define L_BALL_FLAT 26  /* a triangle of no area: its first two vertices are two points at one place */
 #define L_BALL_FIRST 8  /* its first vertex in the model */
 
 /* the animation: the root at x = the frame's number, the arm 20 to 23 above it, so no two frames 33 apart are alike */
@@ -342,7 +344,7 @@ l_files(void)
 	if (l_ball)
 	{
 		static const float g = 1.618034f;
-		static const float v[L_BALL_VERTS][3] = { { -1, g, 0 }, { 1, g, 0 }, { -1, -g, 0 }, { 1, -g, 0 }, { 0, -1, g },
+		static const float v[12][3] = { { -1, g, 0 }, { 1, g, 0 }, { -1, -g, 0 }, { 1, -g, 0 }, { 0, -1, g },
 			{ 0, 1, g }, { 0, -1, -g }, { 0, 1, -g }, { g, 0, -1 }, { g, 0, 1 }, { -g, 0, -1 }, { -g, 0, 1 } };
 		static const int t[20][3] = { { 0, 11, 5 }, { 0, 5, 1 }, { 0, 1, 7 }, { 0, 7, 10 }, { 0, 10, 11 },
 			{ 1, 5, 9 }, { 5, 11, 4 }, { 11, 10, 2 }, { 10, 7, 6 }, { 7, 1, 8 }, { 3, 9, 4 }, { 3, 4, 2 }, { 3, 2, 6 },
@@ -351,11 +353,17 @@ l_files(void)
 		/* beside the ball a flat sheet of four points with a vertex for each side: its sides part (rm_md5_sides) */
 		static const float sheet[4][3] = { { 4, 0, 0 }, { 5, 0, 0 }, { 5, 1, 0 }, { 4, 1, 0 } };
 
+		/* two triangles back to back that meet in one point: its normals cancel, and it keeps the skinning's; and a
+		   triangle of no area */
+		static const float more[9][3] = { { 8, 0, 0 }, { 9, 0, 0 }, { 8, 1, 0 }, { 8, 0, 0 }, { 7, 0, 0 }, { 8, -1, 0 },
+			{ -8, 0, 0 }, { -8, 0, 0 }, { -8, 1, 0 } };
+
 		L_PUT(l_mesh, "mesh {\nshader \"a\"\nnumverts %d\n", L_BALL_VERTS);
 
+		/* vertex 27 has two weights, so it is another point than 26, at the same place */
 		for (k = 0; k < L_BALL_VERTS; k++)
 		{
-			L_PUT(l_mesh, "vert %d ( %g %g ) %d 1\n", k, k / 16.0, k / 32.0, k);
+			L_PUT(l_mesh, "vert %d ( %g %g ) %d %d\n", k, k / 32.0, k / 64.0, k + (k > 27), 1 + (k == 27));
 		}
 
 		L_PUT(l_mesh, "numtris %d\n", L_BALL_TRIS);
@@ -366,13 +374,16 @@ l_files(void)
 		}
 
 		L_PUT(l_mesh, "tri 20 12 13 14\ntri 21 12 14 15\ntri 22 16 18 17\ntri 23 16 19 18\n");
-		L_PUT(l_mesh, "numweights %d\n", L_BALL_VERTS);
+		L_PUT(l_mesh, "tri 24 20 21 22\ntri 25 23 25 24\ntri 26 26 27 28\n");
+		L_PUT(l_mesh, "numweights %d\n", L_BALL_VERTS + 1);
 
-		for (k = 0; k < L_BALL_VERTS; k++)
+		for (k = 0; k < L_BALL_VERTS + 1; k++)
 		{
-			const float *p = (k < 12) ? v[k] : sheet[k % 4];
+			const int at = k - (k > 27);
+			const float *p = (at < 12) ? v[at] : (at < 20) ? sheet[at % 4] : more[at - 20];
 
-			L_PUT(l_mesh, "weight %d 1 1 ( %g %g %g )\n", k, 3 * p[0], 3 * p[1], 3 * p[2]);
+			L_PUT(l_mesh, "weight %d 1 %s ( %g %g %g )\n", k, ((k == 27) || (k == 28)) ? "0.5" : "1",
+				3 * p[0], 3 * p[1], 3 * p[2]);
 		}
 
 		L_PUT(l_mesh, "}\n");
@@ -1038,9 +1049,11 @@ static void
 l_round_frames(struct rm_md5_s *md5)
 {
 	static float file[6 * (8 + L_BALL_VERTS)];
-	static unsigned char fold[RM_ALIAS_MAX_VERTS];
+	static unsigned char fold[RM_ALIAS_MAX_VERTS], flat[RM_ALIAS_MAX_VERTS];
+
 	const rm_md5_round_t *r = &md5->round;
 	const long nfile = r->nfile;
+	const float *tie = file + 3 * (nfile + L_BALL_FIRST + L_BALL_TIE);
 	const float *pos, *nrm;
 	float scale[2] = { 1, 0 };
 	long i, n = 0;
@@ -1057,6 +1070,35 @@ l_round_frames(struct rm_md5_s *md5)
 		T_CHECK((q[0] < L_BALL_FIRST + 12) || (q[1] < L_BALL_FIRST + 12));
 	}
 
+	/*
+	 * A frame with a whole head. The point where the two triangles meet back to back has no normal of its own, and
+	 * keeps the one that the skinning gave its first vertex. The triangle of no area has no side that is cut: a side
+	 * is cut between two triangles that each have a normal.
+	 */
+	T_REQUIRE((RM_MD5_Joints(md5, 1, NULL) == MD5_OK) && (RM_MD5_SkinJoints(md5, file, file + 3 * nfile, NULL) == MD5_OK));
+	T_CHECK((tie[0] != 0) || (tie[1] != 0) || (tie[2] != 0));
+	T_CHECK(r->same[L_BALL_FIRST + L_BALL_TIE + 3] == L_BALL_FIRST + L_BALL_TIE);
+	T_CHECK(r->pt[L_BALL_FIRST + L_BALL_FLAT + 1] == L_BALL_FIRST + L_BALL_FLAT + 1);
+	RM_MD5_View(NULL);
+	T_REQUIRE(RM_MD5_Frame(md5, 1, &pos, &nrm));
+	T_EQ_MEM(nrm + 3 * (L_BALL_FIRST + L_BALL_TIE), tie, 3 * sizeof(float));
+	T_EQ_MEM(nrm + 3 * (L_BALL_FIRST + L_BALL_TIE + 3), tie, 3 * sizeof(float));
+	T_CHECK(!memcmp(pos + 3 * (L_BALL_FIRST + L_BALL_FLAT), pos + 3 * (L_BALL_FIRST + L_BALL_FLAT + 1), 3 * sizeof(float)));
+	memset(flat, 0, sizeof(flat));
+	flat[L_BALL_FIRST + L_BALL_FLAT] = flat[L_BALL_FIRST + L_BALL_FLAT + 1] = flat[L_BALL_FIRST + L_BALL_FLAT + 2] = 1;
+
+	for (l = 0; l < RM_MD5_ROUND_LEVELS; l++)
+	{
+		for (i = r->level[l].nin; i < r->level[l].nout; i++)
+		{
+			const unsigned short *q = r->level[l].mid[i - r->level[l].nin];
+
+			flat[i] = flat[q[0]] && flat[q[1]];
+			n += flat[i];
+		}
+	}
+
+	T_CHECK(n == 0);
 	T_CHECK(rm_md5_round_fold(r, scale, fold) >= L_BALL_VERTS);
 
 	/* MD2 frame 187 is the animation's 220, where the head has no size, and in frame 103 it has none to speak of */
