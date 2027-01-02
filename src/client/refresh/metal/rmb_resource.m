@@ -27,8 +27,10 @@
  * frame's command buffer (rmb_upload_flush, called by rmb_encode.m
  * before it commits one), so a frame reads what was written before its
  * draws. A texture rewritten after a draw of the open frame command
- * buffer used it splits that command buffer first (rmb_encode_split):
- * the draws before the write keep the old contents, as in gl1.
+ * buffer used it splits that command buffer first (rmb_encode_split),
+ * or in a multisampled pass, whose samples a split would lose, is made
+ * anew (TASK360): the draws before the write keep the old contents, as
+ * in gl1.
  *
  * =======================================================================
  */
@@ -964,7 +966,8 @@ rmb_texture_upload(int tid, const unsigned char *rgba, int w, int h, int mipmapp
 /*
  * The lightmap array (design section 5): one texture2d_array of 128 by
  * 128 slices in the texture table, so a region written after a draw of
- * the open frame command buffer splits it as any rewritten texture does.
+ * the open frame command buffer splits it as any rewritten texture does,
+ * and in a multisampled pass makes the array anew (rmb_texture_again).
  */
 int
 rmb_texture_array(int slices)

@@ -2338,7 +2338,8 @@ int rmb_texture_array(int slices);
  * slice slice of the array texture id, through the staging ring and the
  * upload command buffer, so the next draw reads them; a frame command
  * buffer that already drew with id is split first, its pass reopened (a
- * 3D pass with its depth and stencil kept). 0 when the region is not
+ * 3D pass with its depth and stencil kept), or in a multisampled pass the
+ * texture is made anew, under the same id. 0 when the region is not
  * inside the texture (rm_region_ok), stride is below w * 4 or the ring
  * has no room: counted as an upload skip, nothing written, the texture
  * and its id kept (the region holds what it held).

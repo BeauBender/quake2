@@ -54,8 +54,9 @@ their own, and until the second slice no menu row shows it.
 
 In `tests/check-ref-metal.sh`, 36 mutants, each refused:
 
-- `tests/metal/rm_msaa_test.c`, on the host: every count against every set of counts, all 511 sets of things in the way, and the renderer's own
-  `rm_msaa.c` for each look, layer and setting: the reason, one line, the targets given back, and the samples again afterwards.
+- `tests/metal/rm_msaa_test.c`, on the host: the counts 2 to 40 asked of a GPU with each of the 32 sets of 1, 2, 4, 8 and 16 samples, all 511
+  sets of things in the way, and the renderer's own `rm_msaa.c` for each look, layer and setting: the reason, one line, the targets given
+  back, and the samples again afterwards.
 - `tests/metal/rmb_msaa_probe.m`, on the GPU, with Metal's validation and geometry of its own: each pipeline's edge has the values between that
   the frame at `0` has not, and the flat areas are the same; 2D before and after the view is the same to the byte; a texture written in the
   middle of the pass gives the picture of the pass that was not cut; depth order, the weapon's depth range and the stencil shadow; the glow on
@@ -67,7 +68,7 @@ end of a run. The runs of `demo1`, of the menus and of the settings changed in t
 
 | run | result |
 | --- | --- |
-| `0` against `main`, scenarios `world`, `models`, `particles`, `hud2d` and 69 frames of `demo1` at 1280x720 | no byte differs |
+| `0` against `main`, scenarios `world`, `models`, `particles`, `hud2d`, and at 1280x720 every 10th frame of `demo1` (69) and, in the review, of `demo2` (62) | no byte differs |
 | `8` against `4`, `3` against `2`, `1e9` against `4`; `1`, `-1`, `nan` against `0` | no byte differs; one line for `8`, `3` and `1e9` |
 | `4` against `0` with `r_metalfx 1`, `r_hdr 1`, `r_presentation 2`, `r_rt_gbuffer 1`, `r_rt_motion 1` | no byte differs; one line |
 | `hud2d` at `4` against `0`, with the samples on | no byte differs |
@@ -95,13 +96,21 @@ them at `0`, by at most 29 of 255 levels.
 - **Edges at a grazing angle, on models and walls.** A pixel whose middle lies outside a triangle that still covers a sample takes its texture
   and its light (on a wall the lightmap) from just past the triangle's edge. The review counted, at 1280x720 on `demo1` and `demo2`, every 5th
   frame, the pixels more than 2 levels outside the 5x5 pixels around them at `0`: at `4` at most 113 in a frame, by at most 44 of 255 levels;
-  at `2` at most 136, by at most 73. Thin shapes that `0` misses are counted too. Centroid on all the interpolated values was tried there and
-  made more pixels wrong, not fewer; which values need it, if any, is open. To be settled before the second slice offers the setting in the
-  menu.
-- **Many views in one frame.** Each view that writes to the lightmaps again keeps one more copy of the level's lightmaps until the GPU has done
-  the frame. The back end alone, with 128 views, `4` samples and as many lightmap slices as the renderer takes (126), held 2.9 GB for a moment,
-  and 0.1 GB at `0`. The largest level of the original game has about a quarter of the slices, so about a quarter of that. This was measured
-  in the review and not in the game. `timerefresh 1` draws such frames, and a server can send that command.
+  at `2` at most 136, by at most 73. That is with the default settings: with those of `scripts/pins.sh` one frame of `demo2` has 149 at `4`
+  and 170 at `2`. Thin shapes that `0` misses are counted too. Centroid on all the interpolated values was tried there and made more pixels
+  wrong, not fewer; which values need it, if any, is open. To be settled before the second slice offers the setting in the menu.
+- **Many views in one frame.** Each view that writes to the lightmaps again costs one more copy of the level's lightmaps until the GPU has done
+  the frame, and the frames in flight add up. `timerefresh 1` draws such frames, and a server can send that command. The review measured the
+  back end alone, not the game, with 128 views a frame at `4` samples:
+
+  | lightmap slices | one frame | twelve frames |
+  | --- | --- | --- |
+  | 32, about the largest level of the original game | 255 MB | 912 MB |
+  | 64 | 509 MB | 1,914 MB |
+  | 126, as many as the renderer takes (calculated from the row above) | about 1.0 GB | about 3.8 GB |
+
+  Three frames with 126 slices were run: 2.9 GB, and 0.1 GB at `0`. The memory came back after the runs of the table, and no command buffer
+  failed.
 - **Tile memory.** Targets that cannot be made are made in private storage, or the view is drawn as at `0`. A pass that the GPU gives up later
   for lack of tile memory has no such way back. Metal's `MTLCommandBuffer.h`, line 98, on `MTLCommandBufferErrorMemoryless`: "One or more
   internal resources limits reached that prevent using memoryless render pass attachments." No log of a run here has it. When the speed is
