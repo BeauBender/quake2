@@ -428,7 +428,7 @@ view_draw(int lit, int stage, unsigned div, int acc, float px[4])
 	static float styles[3 * STYLES];
 	static unsigned seq;
 	/* 400 less the 50 units to the floor, in the lightmap's 255ths, is 1.37 */
-	const rm_rtdir_dlight_t above = { { 0, 0, 50, 400 }, { 1, 1, 1, 0 } };
+	const rm_rtdir_dlight_t above = { { 0, 0, 50, 400 }, { 1, 1, 1, 0 }, { 0 } };
 	const rm_gb_resolve_t r = { .env = MTL_LM_COMBINE, .scale = 2.0f };
 	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
 	rm_rt_frame_stats_t fs;

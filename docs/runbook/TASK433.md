@@ -29,7 +29,7 @@ that *Enhanced* lends its lights for (TASK426's air) never has either. The owner
 - Where a ray ends: two of the map's lights and faces, chosen by strength with their odds taken out, and one moving
   light, each with a shadow ray; the sun and the sky; the face's own glow; and a quarter of the stock lightmap in place
   of the later turns. All times the mean colour of the face's texture.
-- The moving lights reach further and an explosion's is orange, direct and returned. The added reach grows with the
+- The moving lights reach further and an explosion's is orange, direct and returned (a ball of fire since [TASK453](TASK453.md)). The added reach grows with the
   square of the light's size: with the same factor for all, a rocket in flight lit a room as much as its explosion.
 - The returned light alone is smoothed before it is added (`rm_rtlive_add`, `r_rt_live_smooth`): seven by seven pixels,
   1, 5 and 6 away to each side (`mtl_rtlive_tap`), of the same plane. The filter that follows the accumulation works only

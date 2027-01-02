@@ -407,6 +407,7 @@ rm_rtdir_dlight(const float *origin, const float *color, float intensity, rm_rtd
 
 	out->pos[3] = intensity;
 	out->color[3] = 0.0f;
+	memset(out->end, 0, sizeof(out->end));
 	return 1;
 }
 
@@ -995,6 +996,13 @@ rm_rtdir_live(unsigned show, float bounce, float k, float scale, float lightmap,
 /* an explosion's light (cl_tempentities.c): it takes the whole of r_rt_live_reach, a smaller one less */
 #define RM_RTDIR_LIVE_BLAST 350.0f
 
+/* how wide a laser is that has the strength 1 (g_target.c: 4, and 16 for a fat one) */
+#define RM_RTDIR_BEAM_THIN 4.0f
+
+/* how much a ball of fire's power wavers, and how far its middle sways, so its shadows move */
+#define RM_RTDIR_FIRE_WAVER 0.15f
+#define RM_RTDIR_FIRE_SWAY 6.0f
+
 void
 rm_rtdir_live_dlight(rm_rtdir_dlight_t *d, float reach, float strength)
 {
@@ -1014,6 +1022,116 @@ rm_rtdir_live_dlight(rm_rtdir_dlight_t *d, float reach, float strength)
 	d->color[0] *= s;
 	d->color[1] *= s;
 	d->color[2] *= s;
+}
+
+int
+rm_rtdir_live_fire(rm_rtdir_dlight_t *d, float reach, float strength, float time, float *lift)
+{
+	const float steps = time / MTL_RTFIRE_STEP;
+	const float age = mtl_rtfire_age(d->pos[3], d->color[0], d->color[1], d->color[2], steps - floorf(steps));
+	/* two bursts at once do not waver together */
+	const float seed = fabsf(d->pos[0] + 3.0f * d->pos[1] + 7.0f * d->pos[2]) * 0.013f;
+	mtl_rtfire_t f;
+	float s;
+
+	if (age < 0.0f)
+	{
+		return 0;
+	}
+
+	f = mtl_rtfire(age);
+	s = rm_rtdir_hold(strength, 0.0f, MTL_RTLIVE_SCALE_MAX) * (1.0f + RM_RTDIR_FIRE_WAVER * mtl_rtfire_wave(age, seed));
+	d->pos[3] = MTL_RTFIRE_LIGHT * rm_rtdir_hold(reach, 1.0f, MTL_RTLIVE_REACH_MAX);
+	d->color[0] = f.r * s;
+	d->color[1] = f.g * s;
+	d->color[2] = f.b * s;
+	d->color[3] = f.size;
+	lift[0] = RM_RTDIR_FIRE_SWAY * mtl_rtfire_wave(age, seed + 11.0f);
+	lift[1] = RM_RTDIR_FIRE_SWAY * mtl_rtfire_wave(age, seed + 23.0f);
+	lift[2] = f.rise;
+	return 1;
+}
+
+int
+rm_rtdir_live_beam(const float *from, const float *to, int width, const unsigned *pal, int index, float strength,
+		rm_rtdir_dlight_t *out)
+{
+	const float thick = rm_rtdir_hold((float)width, 1.0f, 16.0f);
+	float rgb[3] = { 0, 0, 0 }, top = 0, len2 = 0;
+	int i, k;
+
+	/* the client's colours (g_target.c): red f0 and f2, blue f1 and f3, any other four in a row */
+	for (i = 0; i < 4; i++)
+	{
+		const int at = ((index & 0xfc) == 0xf0) ? ((index & 0xfd) | ((i & 1) << 1)) : ((index & 0xfc) | i);
+		const unsigned char *c = (const unsigned char *)&pal[at];
+
+		for (k = 0; k < 3; k++)
+		{
+			rgb[k] += c[k];
+			top = (rgb[k] > top) ? rgb[k] : top;
+		}
+	}
+
+	for (k = 0; k < 3; k++)
+	{
+		len2 += (to[k] - from[k]) * (to[k] - from[k]);
+	}
+
+	if (!rm_dlight_ok(from, rgb, 0) || !rm_dlight_ok(to, rgb, 0) || !(len2 > 1.0f) || !(top > 0))
+	{
+		return 0;
+	}
+
+	strength = rm_rtdir_hold(strength, 0.0f, MTL_RTLIVE_SCALE_MAX) * sqrtf(thick / RM_RTDIR_BEAM_THIN) / top;
+
+	for (k = 0; k < 3; k++)
+	{
+		out->pos[k] = from[k];
+		out->end[k] = to[k];
+		out->color[k] = rgb[k] * strength;
+	}
+
+	out->pos[3] = MTL_RTBEAM_REACH;
+	out->end[3] = 0;
+	out->color[3] = -(MTL_RTBEAM_GLOW + thick);
+	return 1;
+}
+
+int
+rm_rtdir_live_beams(rm_rtdir_dlight_t *d, int k, int max, rm_rtdir_dlight_t *beams, int n, const float *eye)
+{
+	while ((k < max) && (n > 0))
+	{
+		float best = 0;
+		int i, at = 0;
+
+		for (i = 0; i < n; i++)
+		{
+			const float *a = beams[i].pos, *b = beams[i].end;
+			const mtl_rts_v3_t o = mtl_rts_v3(a[0] - eye[0], a[1] - eye[1], a[2] - eye[2]);
+			const mtl_rts_v3_t e = mtl_rts_v3(b[0] - eye[0], b[1] - eye[1], b[2] - eye[2]);
+			const mtl_rts_v3_t q = mtl_rtbeam_on(o, e, mtl_rtbeam_near(o, e));
+			const float far = mtl_rts_dot(q, q);
+
+			if ((i == 0) || (far < best))
+			{
+				best = far;
+				at = i;
+			}
+		}
+
+		d[k++] = beams[at];
+		beams[at] = beams[--n];
+	}
+
+	return k;
+}
+
+int
+rm_rtdir_fire_model(int flags)
+{
+	return (flags & (RM_RF_FULLBRIGHT | RM_RF_NOSHADOW | RM_RF_WEAPONMODEL)) == (RM_RF_FULLBRIGHT | RM_RF_NOSHADOW);
 }
 
 void
