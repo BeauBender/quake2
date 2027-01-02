@@ -4304,8 +4304,8 @@ test_bounce(void)
 
 	/* TASK453: an explosion's light is a ball of fire of its own age; any other is left alone */
 	{
-		const rm_rtdir_dlight_t born = { { 1, 2, 3, 350 }, { 1, 0.5f, 0.5f, 0 } }, late = { { 400, 2, 3, 350 / 16.0f * 8 }, { 1, 0.5f, 0.5f, 0 } };
-		const rm_rtdir_dlight_t shot = { { 1, 2, 3, 215 }, { 1, 1, 0, 0 } };
+		const rm_rtdir_dlight_t born = { { 1, 2, 3, 350 }, { 1, 0.5f, 0.5f, 0 }, { 0 } }, late = { { 400, 2, 3, 350 / 16.0f * 8 }, { 1, 0.5f, 0.5f, 0 }, { 0 } };
+		const rm_rtdir_dlight_t shot = { { 1, 2, 3, 215 }, { 1, 1, 0, 0 }, { 0 } };
 		rm_rtdir_dlight_t d = born, e = late, n = shot, half = born;
 		float lift[3] = { 9, 9, 9 }, other[3];
 
@@ -4390,8 +4390,8 @@ test_bounce(void)
 
 	/* TASK433: a moving light given more reach and strength, an explosion's turned toward orange, another hue kept */
 	{
-		rm_rtdir_dlight_t d = { { 1, 2, 3, 350 }, { 1, 0.5f, 0.5f } }, e = { { 0, 0, 0, 700 }, { 0.25f, 0.5f, 1 } };
-		rm_rtdir_dlight_t n = { { 0, 0, 0, 200 }, { -1, -1, -1 } }, r = { { 0, 0, 0, 175 }, { 1, 0.25f, 0 } };
+		rm_rtdir_dlight_t d = { { 1, 2, 3, 350 }, { 1, 0.5f, 0.5f }, { 0 } }, e = { { 0, 0, 0, 700 }, { 0.25f, 0.5f, 1 }, { 0 } };
+		rm_rtdir_dlight_t n = { { 0, 0, 0, 200 }, { -1, -1, -1 }, { 0 } }, r = { { 0, 0, 0, 175 }, { 1, 0.25f, 0 }, { 0 } };
 		float sun[4] = { 0.1f, 0.05f, 0.2f, 1 }, none[4] = { 0, 0, 0, 0 };
 
 		rm_rtdir_live_dlight(&d, 2, 3);
