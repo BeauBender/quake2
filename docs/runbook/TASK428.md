@@ -88,27 +88,31 @@ The time is not measured here (#1805).
 
 ## Pictures
 
-Made on the build host in a window of 1280x720, off and on from one demo with one seed, every sixth frame, and
-compared pixel for pixel. The pictures stay outside the repository. Two demos: `demo1.dm2`, and one recorded for this,
-the BFG fired at the floor ahead and at a wall in `waste1`.
+Made in a window of 2600x1464 pixels, off and on from one demo with one seed, compared pixel for pixel and looked at
+at 1:1. They stay outside the repository. *Enhanced* is run as the menu and the presets write it: `r_presentation 0`
+with `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` on. Three demos: `demo1.dm2`; the BFG fired at the floor
+and at a wall in `waste1`; and rockets and a blaster there, for their smoke.
 
-| Pair, cut at 1:1 | Look | What differs |
+| Pair | Look | What differs |
 |---|---|---|
-| BFG explosion on the floor | Enhanced, Ray traced | off: the sprite ends in a straight line where the floor cuts it. On: it fades out towards that line. 2,352 pixels differ, all at the sprite |
-| BFG explosion at a wall | Enhanced, Ray traced | the same at the wall's edge; 4,149 pixels (4,151 in Ray traced) |
-| blood in a dark room (demo1) | Enhanced, Ray traced | off: bright red discs in a room that is nearly black. On: dark red, as dark as the monster beside them. In Ray traced the monster is lit by the traced light and the blood, which takes the light map's, is darker than it |
-| blood in a lit room (demo1) | Enhanced | on: a little darker than off, still clearly red |
-| blood beside sparks (demo1, two frames) | Enhanced | the blood is darker, the yellow and orange sparks are pixel for pixel the same |
+| BFG explosion, near the floor and a pillar | Enhanced, Ray traced | off: the sprite ends in straight lines where the level cuts it. On: no line is left. 532,948 pixels differ in Enhanced |
+| BFG explosion at a wall | Enhanced | off: green flames with a cut edge between the pillars. On: they fade out towards the wall |
+| smoke of a rocket in a dark cave | Enhanced | off: light grey discs. On: the dark gold of the gun and the walls beside them |
+| smoke at a blaster's bolt | Enhanced | the smoke takes the light of the place; the bolt and the yellow sparks look as before |
+| blood in a dark room (demo1) | Enhanced | off: bright red discs in a room that is nearly black. On: dark red, as dark as the room |
+| blood in a red-lit view (demo1) | Enhanced | a little darker, still clearly red |
 
-Of the 115 frames of demo1, 68 differ in Enhanced (315,891 pixels in all); the five that were looked at differ at blood and dust only. In the BFG demo 2 of 24
-frames differ, those with the sprite at the level; its particles glow and no pixel of them differs.
+In *Enhanced* 4 of 32 frames of the BFG demo differ, 16 of 47 of the smoke demo and 33 of 58 of demo1; the others are
+the same to the byte. The same demos of the BFG and the smoke in *Stock* and in *Retro*, with the setting 0 and 1:
+0 differing pixels in 8 and 16 frames each.
 
-The same BFG demo in *Stock* and in *Retro*, with the setting 0 and 1: 0 differing pixels in 24 frames each.
+*Ray traced* turns MetalFX's temporal scaler on below full size. That builds each picture from the ones before, so
+after the first sprite its later frames differ all over, nearly all by 1 of 255. Two runs with the setting off were the
+same to the byte, and with `r_metalfx 0` and full size the differences are those of *Enhanced*: 4 of 32 frames, at the
+sprites.
 
-Not shown in a pair: smoke. No frame of the two demos was found whose difference is smoke alone; smoke goes by the
-same rule as the dust and is held by the host test only. Not run: `r_hdr 1`, the MetalFX scalers, a view below the
-window's size, `gl1_pointparameters 0`, and the build of `origin/main` beside this one (that off is the earlier picture
-follows from the code: with 0 no new branch is taken, and the pins of the gate compare it).
+Not run: `r_hdr 1`, MetalFX in *Enhanced*, and `gl1_pointparameters 0`. That off is the earlier picture follows from
+the code: with 0 no new branch is taken. The gate does not compare pictures.
 
 In a dark room the blood of a hit is hard to see with the setting on. That is what the card asks for. The owner's word
 of 2027-01-01: blood takes its room's light with no lower limit, "Leave on".
