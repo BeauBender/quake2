@@ -267,7 +267,7 @@ rm_display_stroke(int glyph, float x, float y, float w, float h)
 	const float half = 0.5f * (RM_DISPLAY_BOLD * ((w < h) ? w : h) + 0.4f);
 	const float bx = half + 0.5f + 0.07f * w, by = half + 0.5f + 0.04f * h;
 	const float bw = (w - 2.0f * bx) / 4.0f, bh = (h - by - (half + 0.5f + 0.08f * h)) / 6.0f;
-	float best = 1e9f;
+	float best = 1e9f, glow, ex, ey;
 	int i;
 
 	if ((glyph < 0) || (glyph >= GLYPHS))
@@ -291,8 +291,18 @@ rm_display_stroke(int glyph, float x, float y, float w, float h)
 		best = (d < best) ? d : best;
 	}
 
+	/* the stroke's light in the tube round it: RM_DISPLAY_GLOW at its edge, none RM_DISPLAY_REACH of the cell further out */
+	glow = 1.0f - (best - half) / (RM_DISPLAY_REACH * ((w < h) ? w : h));
+	glow = (glow < 0.0f) ? 0.0f : (glow > 1.0f) ? 1.0f : glow;
+	/* and none at the cell's border, so the next cell's begins where this one's ends */
+	ex = ((x < w - x) ? x : w - x) / (0.5f + 0.07f * w);
+	ey = ((y < h - y) ? y : h - y) / (0.5f + 0.04f * h);
+	ex = (ex < ey) ? ex : ey;
+	ex = (ex < 0.0f) ? 0.0f : (ex > 1.0f) ? 1.0f : ex;
+	glow = RM_DISPLAY_GLOW * glow * glow * ex * ex;
 	best = half + 0.5f - best;
-	return (best < 0.0f) ? 0.0f : (best > 1.0f) ? 1.0f : best;
+	best = (best < 0.0f) ? 0.0f : (best > 1.0f) ? 1.0f : best;
+	return (best > glow) ? best : glow;
 }
 
 /* ---- the picture ---------------------------------------------------------------------------- */

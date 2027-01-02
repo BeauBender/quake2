@@ -826,8 +826,10 @@ static void
 rm_gb_display_px(float2 uv, constant rm_detail &dt, texture2d<float> pic, thread float4 &albedo)
 {
 	const float2 size = float2(dt.tile_s, dt.tile_t);
-	const float2 dx = dfdx(uv) * size, dy = dfdy(uv) * size;   /* in texels of the game's picture */
-	const float texels = max(length(dx), length(dy));
+	const float2 vx = dfdx(uv) * size, vy = dfdy(uv) * size;   /* in texels of the game's picture */
+	const float seen = sqrt(length(vx) * length(vy));          /* of them, a pixel of the view covers: the mean of across and down, since the sampler takes a slanted view's long side */
+	const float texels = mtl_display_frame(seen, dt.bump);     /* and a pixel of the frame */
+	const float2 dx = vx * (texels / max(seen, 1e-12f)), dy = vy * (texels / max(seen, 1e-12f));
 	const float sharp = mtl_display_sharp(texels);
 	const float2 px = float2(float(pic.get_width()), float(pic.get_height()));
 	const float2 part = dt.color / px;   /* a texel, of the larger picture */
@@ -843,7 +845,7 @@ rm_gb_display_px(float2 uv, constant rm_detail &dt, texture2d<float> pic, thread
 
 	const float4 p = pic.sample(rm_gb_dsmp, at, gradient2d(dx * part, dy * part));
 
-	albedo.rgb = mix(albedo.rgb, p.rgb * mtl_display_raster((uv.y - floor(uv.y)) * size.y, texels), sharp * p.a);
+	albedo.rgb = mix(albedo.rgb, p.rgb * mtl_display_raster((uv.y - floor(uv.y)) * size.y, length(float2(vx.y, vy.y))), sharp * p.a);
 }
 
 fragment rm_gb_out

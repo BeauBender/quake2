@@ -71,6 +71,20 @@ static float t_shine, t_count;
 static rm_detail_t t_wall;           /* the last draw's */
 static int t_shapes, t_plain;
 static cvar_t t_sharp;               /* TASK452: r_screens_sharp */
+static float t_jitter[2];            /* TASK452: what a scaler takes out of the view again */
+static float t_part = 1.0f;          /* and the view's pixels for each of the frame's */
+
+const float *
+RM_GB_JitterOut(void)
+{
+	return t_jitter;
+}
+
+float
+RM_GB_PixelScale(void)
+{
+	return t_part;
+}
 
 static cvar_t *
 t_Cvar_Get(const char *name, const char *value, int flags)
@@ -786,8 +800,10 @@ TEST(rm_displays_scene_is_sharp_only_when_asked)
 	T_CHECK((t_wall.size[0] == 2.0f) && (t_wall.size[1] == 8.0f));
 	T_EQ_INT(t_reads, 0);
 
+	T_CHECK(t_wall.bump == 1.0f);
+
 	/* all else that the draw is told is what r_screens alone tells it */
-	t_wall.color = 0.0f;
+	t_wall.color = t_wall.bump = 0.0f;
 	memset(t_wall.tile, 0, sizeof(t_wall.tile));
 	memset(t_wall.size, 0, sizeof(t_wall.size));
 	T_EQ_MEM(&t_wall, &plain, sizeof(plain));
@@ -803,10 +819,21 @@ TEST(rm_displays_scene_is_sharp_only_when_asked)
 	T_EQ_INT(t_sview(1, 0), MTL_GB_SCREEN);
 	T_EQ_INT(t_shapes, picture);
 	T_EQ_INT(t_made, 2);
+
+	/* a view of half the frame's size: read for the frame's pixels where a scaler takes the jitter out, else for its own */
+	t_part = 0.5f;
+	T_EQ_INT(t_sview(1, 0), MTL_GB_SCREEN);
+	T_CHECK(t_wall.bump == 1.0f);
+	t_jitter[1] = -0.25f;
+	T_EQ_INT(t_sview(1, 0), MTL_GB_SCREEN);
+	T_CHECK(t_wall.bump == 0.5f);
+	T_CHECK(t_wall.color == (float)RM_DISPLAY_SCALE);
+	t_jitter[1] = 0.0f;
+	t_part = 1.0f;
 	t_sharp.value = 0;
 	T_EQ_INT(t_sview(1, 0), MTL_GB_SCREEN);
 	T_EQ_INT(t_shapes, 0);
-	T_CHECK(t_wall.color == 0.0f);
+	T_CHECK((t_wall.color == 0.0f) && (t_wall.bump == 0.0f));
 	T_EQ_INT(t_made, 2);
 
 	/* the image goes, and its picture with it */

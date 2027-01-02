@@ -26,6 +26,7 @@
 #include "header/local.h"
 #include "header/rm_detail.h"
 #include "header/rm_gbuf.h"
+#include "header/rm_gbufscene.h"   /* TASK452: the view's size under a scaler */
 #include "header/rm_md5.h"
 #include "header/rm_rtdirscene.h"
 
@@ -55,6 +56,7 @@ static int glass;                               /* this view's screens are glass
 static cvar_t *r_screens_sharp;                 /* TASK452 */
 static int screen_sharp[MAX_GLTEXTURES];        /* TASK452: the texture of its display, larger; 0 not made, -1 refused */
 static int sharp;                               /* TASK452: this view's screens show them */
+static float sharp_view;   /* the view's pixels for each of the frame's, where a scaler makes the frame of several views; else 1 */
 static void RM_Displays_Free(int at);
 
 static int
@@ -361,7 +363,16 @@ RM_Displays_Begin(void)
 {
 	int at;
 
+	const float *out = RM_GB_JitterOut();
+
 	sharp = glass && (rm_detail_strength(r_screens_sharp->value, 1.0f) > 0.0f);
+	/*
+	 * A scaler that takes the view's jitter out again makes a pixel of the
+	 * frame from several views, each drawn a part of a pixel apart: the
+	 * picture is read as finely as the frame shows it. A scaler without
+	 * jitter, and a view that is only enlarged, show what one view holds.
+	 */
+	sharp_view = ((out[0] != 0.0f) || (out[1] != 0.0f)) ? RM_GB_PixelScale() : 1.0f;
 
 	for (at = 0; sharp && (at < numgltextures); at++)
 	{
@@ -376,14 +387,24 @@ RM_Displays_Begin(void)
 static int
 RM_Displays_Wall(const image_t *image, rm_detail_t *d)
 {
-	const int at = sharp ? RM_Screens_At(image) : -1;
+	const int at = glass ? RM_Screens_At(image) : -1;
 
-	if ((at < 0) || !screen_row[at] || (screen_sharp[at] <= 0))
+	if ((at < 0) || !screen_row[at])
+	{
+		return 0;
+	}
+
+	/* a screen's draw reads these as its display's picture: none, whatever a wall's detail left in them */
+	d->color = d->bump = 0.0f;
+	d->tile[0] = d->tile[1] = d->size[0] = d->size[1] = 0.0f;
+
+	if (!sharp || (screen_sharp[at] <= 0))
 	{
 		return 0;
 	}
 
 	rm_display_told(screen_row[at] - 1, d);
+	d->bump = sharp_view;
 	return screen_sharp[at];
 }
 

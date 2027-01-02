@@ -1399,6 +1399,19 @@ every other line of the console is.
   the map draws see-through stays as it is too. The other looks read it as
   `0`. It applies from the next frame and is not saved.
 
+* **r_screens_sharp**: A trial: with `r_screens 1` in the look *Ray traced*,
+  the display of such a monitor is sharp when one stands before it. `0`
+  (the default) is off, `1` on. Where the game's picture has a row of lit
+  texels that stands for a line of text, there is a row of small signs in
+  the same colour and of the same length; a bar, a plan, a map or a crest is
+  the same one with a clean outline; the display has a fine raster of lines
+  and a few dead spots. From afar a screen is drawn as `r_screens` alone
+  draws it. The larger pictures are made from the player's own game files
+  when the screens are first seen with the setting on, up to 40 MB of them
+  in a map (`docs/runbook/TASK452.md`). Without `r_screens` and in the
+  other looks it reads as `0`. It applies from the next frame and is not
+  saved.
+
 The `r_metalfx*` cvars choose the MetalFX upscaler of the Metal
 renderer's 3D view (decision 0011), a development option for comparing
 the scalers. The 3D view is drawn at a smaller size and MetalFX scales it

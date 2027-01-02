@@ -45,6 +45,9 @@ renderer's pure part of the MD5 models `src/client/refresh/metal/rm_md5pure.c`
 `tests/unit/test_rm_detailscene.c`, with a fake `ri` and back end), the table of the game's screens
 and the rule of their glass `src/client/refresh/metal/rm_screens.c` (TASK449, the C library alone, tested in
 `tests/unit/test_rm_screens.c`, which `tests/check-ref-metal.sh` also builds alone for its mutants; its part of
+the scene is in `rm_detailscene.c` and tested there), the larger picture of a screen's display
+`src/client/refresh/metal/rm_displays.c` (TASK452, the C library alone, tested in
+`tests/unit/test_rm_displays.c`, which `tests/check-ref-metal.sh` also builds alone for its mutants; its part of
 the scene is in `rm_detailscene.c` and tested there), the pure part of its shot marks
 `src/client/refresh/metal/rm_marks.c` (TASK427, the C library alone, tested in
 `tests/unit/test_rm_marks.c`) and the client's side of them `src/client/cl_marks.c`

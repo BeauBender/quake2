@@ -839,15 +839,16 @@ else
 	case $dsp in [1-9]*" tests, 0 failed") ;; *) bad "tests/unit/test_rm_displays.c printed no result line"; dsp="";; esac
 fi
 if [ -n "$dsp" ] && [ "$mskip" != 1 ]; then
-	for dm in far-still-sharp raster-beats letter-by-content word-is-a-bar stairs-stay edge-moves glare-is-lit \
-		faint-line-hard dim-edge-soft dead-by-frame no-dead-spot letters-touch told-the-wrong-place frame-bleeds \
+	for dm in far-still-sharp scaler-not-counted raster-beats letter-by-content word-is-a-bar stairs-stay edge-moves glare-is-lit \
+		faint-line-hard dim-edge-soft dead-by-frame no-dead-spot letters-touch no-glow told-the-wrong-place frame-bleeds \
 		brighter-than-the-game; do
 		# the file, and the check that refuses it
 		case $dm in
 			far-still-sharp) df=common/mtl_display_math.h dline='check failed: mtl_display_sharp(4.0f) == 0.0f' ;;
+			scaler-not-counted) df=common/mtl_display_math.h dline='check failed: mtl_display_frame(0.4f, 0.5f) == 0.2f' ;;
 			raster-beats) df=common/mtl_display_math.h dline='required: mtl_display_raster(v, 1.0f / (MTL_DISPLAY_LINES * 2.0f)) == 1.0f' ;;
 			letter-by-content) df=rm_displays.c dline='check failed: t_word(&p, 5, 8, 6, 1, 1, T_INK) == 0' ;;
-			word-is-a-bar) df=rm_displays.c dline='check failed: t_ink_share(&p, 5, 8, 6, 1) < 0.6f' ;;
+			word-is-a-bar) df=rm_displays.c dline='check failed: t_ink_share(&p, 5, 8, 6, 1, T_INK) < 0.6f' ;;
 			stairs-stay) df=rm_displays.c dline='check failed: stair <= K / 4' ;;
 			edge-moves) df=rm_displays.c dline='required: in == (x < 3 * K)' ;;
 			glare-is-lit) df=header/rm_detail.h dline='check failed: t_is(t_px(&p, 29, 16, 15, 8), T_BAR)' ;;
@@ -856,12 +857,14 @@ if [ -n "$dsp" ] && [ "$mskip" != 1 ]; then
 			dead-by-frame) df=rm_displays.c dline='a.rgba and b.rgba differ in the first' ;;
 			no-dead-spot) df=rm_displays.c dline='check failed: dead >= 2 * 16' ;;
 			letters-touch) df=rm_displays.c dline='check failed: edge == 0' ;;
+			no-glow) df=header/rm_detail.h dline='check failed: halo >= lit' ;;
 			told-the-wrong-place) df=rm_displays.c dline='check failed: (d.size[0] == (float)x0) && (d.size[1] == (float)y0)' ;;
 			frame-bleeds) df=rm_displays.c dline='check failed: t_is(t_px(&p, 30, 8, 8, 0), T_BLACK)' ;;
 			brighter-than-the-game) df=rm_displays.c dline='required: p.rgba[i * 4 + c] <= t_colors[T_INK][c] || p.rgba[i * 4 + c] <= t_colors[T_BAR][c]' ;;
 		esac
 		case $dm in
-			far-still-sharp) sed 's/^#define MTL_DISPLAY_FAR 0\.5f$/#define MTL_DISPLAY_FAR 50.0f/' ;;
+			far-still-sharp) sed 's/^#define MTL_DISPLAY_FAR 0\.4f$/#define MTL_DISPLAY_FAR 50.0f/' ;;
+			scaler-not-counted) sed 's/^	return texels \* (((view > 0\.0f) && (view < 1\.0f)) ? view : 1\.0f);$/	return texels * (((view > 0.0f) \&\& (view < 0.25f)) ? view : 1.0f);/' ;;
 			raster-beats) sed 's/^#define MTL_DISPLAY_RASTER_NONE 3\.0f$/#define MTL_DISPLAY_RASTER_NONE 0.5f/' ;;
 			letter-by-content) sed 's/const int glyph = rm_display_glyph(cx, ly, wide < st->cw);/const int glyph = rm_display_glyph(cx + p->texels[ly * p->s->w + cx], ly, wide < st->cw);/' ;;
 			word-is-a-bar) sed 's/^	nstrips = rm_display_strips(row, &strips);$/	nstrips = 0 * rm_display_strips(row, \&strips);/' ;;
@@ -873,6 +876,7 @@ if [ -n "$dsp" ] && [ "$mskip" != 1 ]; then
 			dead-by-frame) sed 's/display_hash(n, (unsigned)(w \* 31 + h));/display_hash(n + (unsigned)row, (unsigned)(w * 31 + h));/' ;;
 			no-dead-spot) sed 's|^	spots = (unsigned)((x1 - x0) \* (y1 - y0)) / RM_DISPLAY_DEAD;$|	spots = 0;|' ;;
 			letters-touch) sed 's/const float bx = half + 0\.5f + 0\.07f \* w, by = half + 0\.5f + 0\.04f \* h;/const float bx = 0.0f * w, by = half + 0.5f + 0.04f * h;/' ;;
+			no-glow) sed 's/^#define RM_DISPLAY_GLOW 0\.35f /#define RM_DISPLAY_GLOW 0.0f /' ;;
 			told-the-wrong-place) sed 's/^	d->size\[0\] = (float)x0;$/	d->size[0] = 0.0f;/' ;;
 			frame-bleeds) sed 's/ && (p\.kind\[at\] & KIND_GLASS) && !(p\.kind\[at\] & KIND_TEXT))$/ \&\& !(p.kind[at] \& KIND_TEXT))/' ;;
 			brighter-than-the-game) sed 's/(unsigned char)((float)ink\[c\] \* cover + 0\.5f);/(unsigned char)((float)ink[c] * cover * 1.25f + 0.5f);/' ;;

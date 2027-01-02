@@ -156,9 +156,9 @@ t_word(const t_pic_t *p, int x, int y, int n, int cw, int ch, int index)
 	return wrong;
 }
 
-/* the share of the texels from x, y, n wide and rows high, that is not black */
+/* the share of the texels from x, y, n wide and rows high, that is a stroke: half as bright as the ink of index, or more */
 static float
-t_ink_share(const t_pic_t *p, int x, int y, int n, int rows)
+t_ink_share(const t_pic_t *p, int x, int y, int n, int rows, int index)
 {
 	int i, j, lit = 0;
 
@@ -166,9 +166,7 @@ t_ink_share(const t_pic_t *p, int x, int y, int n, int rows)
 	{
 		for (i = 0; i < n * p->k; i++)
 		{
-			const unsigned char *px = t_px(p, x, y, i, j);
-
-			lit += px[0] || px[1] || px[2];
+			lit += t_px(p, x, y, i, j)[0] * 2 >= t_colors[index][0];
 		}
 	}
 
@@ -308,7 +306,7 @@ TEST(rm_displays_a_letter_goes_by_its_place)
 	T_CHECK((empty > 256 * 128 / 4) && (empty < 256 * 128 * 3 / 4));
 }
 
-/* a letter stays inside its cell with room to the next, is neither a speck nor a block, and is not its neighbour in the table */
+/* a letter stays inside its cell with room to the next, is neither a speck nor a block, has a faint light round it, and is no other of the table */
 TEST(rm_displays_a_letter_is_strokes_in_its_cell)
 {
 	static const int cells[4][2] = { { 32, 48 }, { 16, 48 }, { 16, 16 }, { 16, 32 } };
@@ -324,7 +322,8 @@ TEST(rm_displays_a_letter_is_strokes_in_its_cell)
 
 		for (g = 0; g < all; g++)
 		{
-			int lit = 0, edge = 0;
+			int lit = 0, edge = 0, halo = 0;
+			float light = 0.0f;
 
 			for (y = 0; y < h; y++)
 			{
@@ -335,13 +334,17 @@ TEST(rm_displays_a_letter_is_strokes_in_its_cell)
 					T_REQUIRE((v >= 0.0f) && (v <= 1.0f));
 					cover[g][y * w + x] = v >= 0.5f;
 					lit += v >= 0.5f;
-					edge += (v > 0.0f) && ((x == 0) || (y == 0) || (x == w - 1) || (y == h - 1));
+					light += v;
+					halo += (v > 0.0f) && (v <= RM_DISPLAY_GLOW);
+					edge += (v > 0.25f * RM_DISPLAY_GLOW) && ((x == 0) || (y == 0) || (x == w - 1) || (y == h - 1));
 				}
 			}
 
 			T_CHECK(edge == 0);
 			T_CHECK(lit * 50 >= w * h);
 			T_CHECK(lit * 100 <= w * h * 55);
+			T_CHECK(halo >= lit);                   /* the light round the strokes: more pixels have some of it than are a stroke */
+			T_CHECK(light <= (float)lit * 3.0f);    /* and it is no second letter */
 		}
 
 		/* no two letters of the same width are one */
@@ -484,10 +487,10 @@ TEST(rm_displays_picture_has_letters_for_text_and_edges_for_the_rest)
 	/* the words: letters by their place, in the texels' colour, and black beside them */
 	T_CHECK(t_word(&p, 5, 8, 6, 1, 1, T_INK) == 0);
 	T_CHECK(t_word(&p, 13, 8, 1, 1, 1, T_INK2) == 0);
-	T_CHECK(t_ink_share(&p, 5, 8, 6, 1) > 0.08f);
-	T_CHECK(t_ink_share(&p, 5, 8, 6, 1) < 0.6f);
-	T_CHECK(t_ink_share(&p, 4, 8, 1, 1) == 0.0f);
-	T_CHECK(t_ink_share(&p, 11, 8, 2, 1) == 0.0f);
+	T_CHECK(t_ink_share(&p, 5, 8, 6, 1, T_INK) > 0.08f);
+	T_CHECK(t_ink_share(&p, 5, 8, 6, 1, T_INK) < 0.6f);
+	T_CHECK(t_ink_share(&p, 4, 8, 1, 1, T_GLARE) == 0.0f);
+	T_CHECK(t_ink_share(&p, 11, 8, 2, 1, T_GLARE) == 0.0f);
 
 	/* the bar: its colour inside, black outside, and the edge where the texels' was: no pixel between the two */
 	T_CHECK(t_is(t_px(&p, 25, 16, 8, 8), T_BAR));
@@ -549,8 +552,8 @@ TEST(rm_displays_picture_of_a_terminals_line)
 
 	T_CHECK(t_word(&p, 6, 8, 5, 2, 3, T_INK) == 0);
 	T_CHECK(t_word(&p, 20, 11, 4, 2, 3, T_INK2) == 0);
-	T_CHECK(t_ink_share(&p, 6, 8, 4, 3) > 0.15f);
-	T_CHECK(t_ink_share(&p, 6, 8, 4, 3) < 0.6f);
+	T_CHECK(t_ink_share(&p, 6, 8, 4, 3, T_INK) > 0.15f);
+	T_CHECK(t_ink_share(&p, 6, 8, 4, 3, T_INK) < 0.6f);
 
 	/* the shade's own colour is nowhere: a cell is black but for its letter */
 	for (j = 0; j < 3 * p.k; j++)
@@ -563,7 +566,7 @@ TEST(rm_displays_picture_of_a_terminals_line)
 
 	/* the texel left over: the narrow letter of its place, or nothing */
 	narrow = rm_display_glyph(10, 8, 1);
-	T_CHECK((narrow < 0) == (t_ink_share(&p, 10, 8, 1, 3) == 0.0f));
+	T_CHECK((narrow < 0) == (t_ink_share(&p, 10, 8, 1, 3, T_GLARE) == 0.0f));
 	free(p.rgba);
 }
 
@@ -587,8 +590,8 @@ TEST(rm_displays_frames_agree)
 		T_EQ_MEM(t_px(&a, 6, 14, 0, j), t_px(&b, 6, 14, 0, j), (size_t)(20 * a.k * 4));
 	}
 
-	T_CHECK(t_ink_share(&a, 6, 17, 34, 3) == 0.0f);
-	T_CHECK(t_ink_share(&b, 6, 17, 34, 3) > 0.15f);
+	T_CHECK(t_ink_share(&a, 6, 17, 34, 3, T_GLARE) == 0.0f);
+	T_CHECK(t_ink_share(&b, 6, 17, 34, 3, T_INK2) > 0.15f);
 	free(a.rgba);
 	free(b.rgba);
 
@@ -669,6 +672,16 @@ TEST(rm_displays_from_afar_the_pixel_is_the_games_own)
 	}
 
 	T_CHECK(mtl_display_step(0.0f, 1.0f, NAN) == 0.0f);
+
+	/* under a scaler that makes the frame of several views, it is the frame's pixel that counts */
+	T_CHECK(mtl_display_frame(0.4f, 0.5f) == 0.2f);
+	T_CHECK(mtl_display_sharp(mtl_display_frame(0.3f, 0.5f)) == 1.0f);
+	T_CHECK(mtl_display_sharp(0.3f) < 1.0f);
+	T_CHECK(mtl_display_frame(0.4f, 1.0f) == 0.4f);
+	T_CHECK(mtl_display_frame(0.4f, 0.0f) == 0.4f);
+	T_CHECK(mtl_display_frame(0.4f, -0.5f) == 0.4f);
+	T_CHECK(mtl_display_frame(0.4f, 3.0f) == 0.4f);
+	T_CHECK(mtl_display_frame(0.4f, NAN) == 0.4f);
 }
 
 /* the raster is there while a line is several pixels high and gone before it could beat with the view's pixels */

@@ -30,8 +30,8 @@
 #define MTL_DISPLAY_MATH_H
 
 /* the larger picture alone up to MTL_DISPLAY_NEAR texels a pixel, the game's own alone from MTL_DISPLAY_FAR */
-#define MTL_DISPLAY_NEAR 0.25f
-#define MTL_DISPLAY_FAR 0.5f
+#define MTL_DISPLAY_NEAR 0.18f
+#define MTL_DISPLAY_FAR 0.4f
 
 /* the raster: MTL_DISPLAY_LINES lines a texel, MTL_DISPLAY_RASTER darker between two of them */
 #define MTL_DISPLAY_LINES 4.0f
@@ -60,6 +60,18 @@ static inline float
 mtl_display_sharp(float texels)
 {
 	return 1.0f - mtl_display_step(MTL_DISPLAY_NEAR, MTL_DISPLAY_FAR, texels);
+}
+
+/*
+ * The texels that a pixel of the frame covers, of those that a pixel of the
+ * view covers: view is the view's pixels for each of the frame's, 0.5 where
+ * a scaler makes the frame twice the view's size out of views that are
+ * drawn a part of a pixel apart. Anything but a part of 1 is 1.
+ */
+static inline float
+mtl_display_frame(float texels, float view)
+{
+	return texels * (((view > 0.0f) && (view < 1.0f)) ? view : 1.0f);
 }
 
 /*
