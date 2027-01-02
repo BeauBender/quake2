@@ -43,10 +43,13 @@ nothing. Its two settings are in `doc/040_cvarlist.md`.
 
 ## The rules, and where each is held
 
-- **Fine.** A speck is at least 1.5 pixels wide and at most 1/360 of the
-  picture's height: 8 pixels at 5120x2880, 4 at 2560x1440, 2 at 1280x720
-  (`mtl_dust_width`). So at 1280x720 the near ones are no wider than the far
-  ones; out of focus shows from about 1440 rows up.
+- **Fine.** A speck is between 1/480 and 1/360 of the picture's height wide
+  and never under 1.5 pixels: 1.5 to 2 pixels at 1280x720, 3 to 4 at 2560x1440,
+  6 to 8 at 5120x2880 (`mtl_dust_fine`, `mtl_dust_width`). It keeps its share of
+  the picture at every size. A first version had a least width in pixels alone,
+  and at 2560x1440 the specks of a beam could hardly be seen: a speck of 1.5
+  pixels there has a quarter of the light it has at 1280x720. The near ones are
+  a third wider than the far ones and no more.
 - **Not before the eye.** None nearer than 14 units, and it comes in softly to
   28 (`mtl_dust_fade`). Nearer than 90 units a speck is out of focus: wider,
   and each pixel of it fainter, its light spread over its width.

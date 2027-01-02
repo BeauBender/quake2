@@ -1314,7 +1314,9 @@ s/const unsigned h = mtl_dust_hash(mtl_dust_cell(cx, cy, cz) + level \* 0x68bc21
 s/const float a = mtl_dust_01((dist - MTL_DUST_NEAR) \/ MTL_DUST_NEAR);/const float a = (dist > MTL_DUST_NEAR) ? 1.0f : 0.0f;/
 s/const float b = mtl_dust_01((far - dist) \/ (0.3f \* far));/const float b = (dist < far) ? 1.0f : 0.0f;/
 s/return (e > most) ? most : e;/return (e > 4.0f * most) ? most : e;/
-s/const float e = (d > MTL_DUST_FINE) ? d : MTL_DUST_FINE;/const float e = d;/
+s/const float e = (d > fine) ? d : fine;/const float e = d;/
+s/const float f = MTL_DUST_THIN \* height;/const float f = 0.0f * height;/
+s/const float k = mtl_dust_01(((sharp > fine) ? sharp : fine) \/ width);/const float k = mtl_dust_01(((sharp > fine) ? sharp : 0.25f * fine) \/ width);/
 s/#define MTL_DUST_WIDE (1.0f \/ 360.0f)/#define MTL_DUST_WIDE (1.0f \/ 90.0f)/
 s/return (k > 0.0f) ? MTL_DUST_LENS \* focal \* k : 0.0f;/return MTL_DUST_LENS * focal * k;/
 s/return k \* MTL_SQRT(k);/return 1.0f + 0.0f * k;/
