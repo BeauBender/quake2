@@ -53,7 +53,7 @@ counts=$(printf '%s\n' "$out" | sed -n 's/^= \([0-9]* [0-9]*\)$/\1/p')
 if [ "$out" != "= $counts" ] || [ -z "$counts" ]; then
 	echo "check-metal-struct-fields: a struct that the host hands to a shader is not the same on both sides:"
 	printf '%s\n' "$out" | grep -v '^= '
-	echo "(docs/runbook/FIX582.md)"
+	echo "(the page of FIX582 says what a new struct needs)"
 	fail=1
 fi
 
