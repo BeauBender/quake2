@@ -54,7 +54,7 @@
 #include "header/rm_rtwater.h"
 #include "header/rm_rttemporal.h"   /* TASK110 slice 3a: rmb_rtt_denoise_on */
 #include "header/rm_rthit.h"        /* TASK442: rmb_rt_bind_hits */
-#include "header/rm_burst.h"        /* TASK459: rm_burst_list_t, rmb_rtdir_relit_bind */
+#include "header/rm_burst.h"        /* TASK459: rm_mirror_u_t, rmb_rtdir_relit_bind */
 #include "header/rmb_internal.h"
 #include "common/mtl_rtw_math.h"
 #include "common/mtl_rtd_math.h"
@@ -111,7 +111,7 @@ static id<MTLBuffer> tex_ab;            /* RMB_FRAMES_IN_FLIGHT tables of tex_le
 static NSUInteger tex_len;
 static id<MTLTexture> white2d, white_arr;   /* where an image or the lightmap array is missing */
 static id<MTLBuffer> shade;             /* the map's triangles' shading records (rmb_rtw_set_shade) */
-static rm_burst_list_t mirror_u;        /* TASK459: what the pass is told besides the table of the models (rmb_rtw_mirror) */
+static rm_mirror_u_t mirror_u;        /* TASK459: what the pass is told besides the table of the models (rmb_rtw_mirror) */
 static unsigned long shade_n;
 static int tex_tids[MTL_RTW_TEX_WORLD], tex_n, lm_tid, sky_tids[6], sky_set;
 static float lights[MTL_RTS_MAX_LIGHTS * 8];
@@ -571,7 +571,7 @@ rmb_rtw_lo_tex(MTLPixelFormat f, unsigned long w, unsigned long h)
 
 /* TASK459 */
 void
-rmb_rtw_mirror(const rm_burst_list_t *l)
+rmb_rtw_mirror(const rm_mirror_u_t *l)
 {
 	memset(&mirror_u, 0, sizeof(mirror_u));
 
@@ -1260,7 +1260,7 @@ rmb_rtw_trace_ws(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int time
 
 	/* TASK459: the new light of each model of this frame (rmb_rtdir.m's table) at 20, and what else the mirror is told at 21 */
 	{
-		rm_burst_list_t mu = mirror_u;
+		rm_mirror_u_t mu = mirror_u;
 
 		mu.frame = (unsigned)fno;
 		mu.relit = rmb_rtdir_relit_bind(ce, fno, 20) ? 1u : 0u;

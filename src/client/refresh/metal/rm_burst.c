@@ -177,7 +177,7 @@ void
 R_BurstMirror(const refdef_t *fd, int models)
 {
 	static const float none[3] = {0.0f, 0.0f, 0.0f};
-	rm_burst_list_t l;
+	rm_mirror_u_t l;
 	int i;
 
 	memset(&l, 0, sizeof(l));

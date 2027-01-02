@@ -187,14 +187,14 @@ typedef struct
 	unsigned frame;              /* the frame's number, as the table of the models' new light has it (the pass fills it in) */
 	unsigned relit;              /* 1: that table is bound (the pass fills it in) */
 	rm_burst_u_t u[RM_BURST_MIRRORED];
-} rm_burst_list_t;
+} rm_mirror_u_t;
 
-_Static_assert(sizeof(rm_burst_list_t) == 464, "rm_mirror_u's 464 bytes in rm_rtmirror.h");
+_Static_assert(sizeof(rm_mirror_u_t) == 464, "rm_mirror_u's 464 bytes in rm_rtmirror.h");
 
 /* ---- rmb_rtdir.m ---- */
 
 /* the list for the trace of the view that comes next (metal and floors) */
-void rmb_rtdir_mirror(const rm_burst_list_t *l);
+void rmb_rtdir_mirror(const rm_mirror_u_t *l);
 
 /*
  * The places of the frame's n instances where the light of a mirrored model is traced once a frame (rm_rtdir_relight,
@@ -210,7 +210,7 @@ int rmb_rtdir_relit_bind(id<MTLComputeCommandEncoder> ce, unsigned long fno, int
 /* ---- rmb_rtwater.m ---- */
 
 /* the list for the water's pass of the view that comes next */
-void rmb_rtw_mirror(const rm_burst_list_t *l);
+void rmb_rtw_mirror(const rm_mirror_u_t *l);
 
 /* what rmb_alias_draw_t's burst says: the fire and the smoke, or the depth of the burst's opaque part for what is drawn after it */
 #define RM_BURST_DRAW_FIRE 1

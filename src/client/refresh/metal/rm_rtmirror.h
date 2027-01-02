@@ -38,7 +38,7 @@ struct rm_mirror_burst
 
 static_assert(sizeof(rm_mirror_burst) == 112, "rm_burst_u_t's 112 bytes");
 
-/* rm_burst_list_t (header/rm_burst.h) */
+/* rm_mirror_u_t (header/rm_burst.h) */
 struct rm_mirror_u
 {
 	uint n;              /* how many of u are bursts of the view */
@@ -48,7 +48,7 @@ struct rm_mirror_u
 	rm_mirror_burst u[4];
 };
 
-static_assert(sizeof(rm_mirror_u) == 464, "rm_burst_list_t's 464 bytes");
+static_assert(sizeof(rm_mirror_u) == 464, "rm_mirror_u_t's 464 bytes");
 
 #include "rm_burststep.h"
 

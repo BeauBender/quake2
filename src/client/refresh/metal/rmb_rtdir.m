@@ -53,7 +53,7 @@
 #include "header/rm_caustic.h"
 #include "header/rm_metalfx.h"   /* TASK450: rmb_fx_set_glass */
 #include "header/rmb_internal.h"
-#include "header/rm_burst.h"     /* TASK459: rm_burst_list_t */
+#include "header/rm_burst.h"     /* TASK459: rm_mirror_u_t */
 
 #if !__has_feature(objc_arc)
 #error "rmb_rtdir.m is written for ARC: compile it with -fobjc-arc"
@@ -762,10 +762,10 @@ rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *st)
 }
 
 /* TASK459: what the detail unit's mirrors are told besides the table of the models (R_BurstMirror); zeroes: nothing */
-static rm_burst_list_t mirror_u;
+static rm_mirror_u_t mirror_u;
 
 void
-rmb_rtdir_mirror(const rm_burst_list_t *l)
+rmb_rtdir_mirror(const rm_mirror_u_t *l)
 {
 	memset(&mirror_u, 0, sizeof(mirror_u));
 
