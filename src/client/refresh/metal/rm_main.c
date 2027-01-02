@@ -125,6 +125,7 @@ cvar_t *gl1_particle_square;
 cvar_t *metal_particle_cap;
 cvar_t *gl1_pointparameters;
 cvar_t *r_particle_fade;
+cvar_t *r_particle_soft;
 
 unsigned long rm_noop_calls;
 
@@ -527,6 +528,7 @@ R_Register(void)
 	metal_particle_cap = ri.Cvar_Get("metal_particle_cap", "0", CVAR_ARCHIVE);
 	gl1_pointparameters = ri.Cvar_Get("gl1_pointparameters", "1", CVAR_ARCHIVE);
 	r_particle_fade = ri.Cvar_Get("r_particle_fade", "1.2", CVAR_ARCHIVE);
+	r_particle_soft = ri.Cvar_Get("r_particle_soft", "0", CVAR_ARCHIVE);
 
 	ri.Cmd_AddCommand("screenshot", R_ScreenShot);
 	ri.Cmd_AddCommand("imagelist", R_ImageList_f);
@@ -1586,6 +1588,7 @@ R_RenderViewGB(refdef_t *fd, int stencil)
 	R_DrawWorld(&r_view);
 	R_DrawEntitiesSplit(1);
 	RM_Marks_Draw(&r_view, fd);   /* TASK427: the shot marks, into the albedo before it is lit */
+	R_SoftView(&r_view);   /* TASK428 */
 	RM_GB_Resolve();
 	rm_rtfx_drawn();        /* the effects' passes are encoded: what drew is known (FIX362) */
 	r_dlight_term = true;   /* nothing after the resolve is resolved: a lightmap built from here keeps gl1's term */

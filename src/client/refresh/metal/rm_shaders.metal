@@ -438,6 +438,36 @@ rm_fragment_particle(rm_varying3d in [[stage_in]])
 }
 
 /*
+ * r_particle_soft (TASK428): the blended sprites of a G-buffer view's
+ * forward pass, which fade where they meet the level. scene is a copy of
+ * the raster's depth (rmb_gbuf.m makes it at the resolve), read at the
+ * fragment's own pixel; the fade is mtl_soft_fade's, held by the host
+ * test. The stock functions above are not touched: with the setting off
+ * this one is in no pipeline that is made or bound.
+ */
+struct rm_soft
+{
+	float a, b;     /* the projection's depth row (mtl_soft_dist) */
+	float range;    /* the units the draw fades over */
+	float pad;
+};
+
+/* a blended sprite: rm_fragment_world_color's colour, then the fade over the range */
+fragment float4
+rm_fragment_world_color_soft(rm_varying3d in [[stage_in]],
+		constant rm_soft &s [[buffer(8)]],
+		texture2d<float> tex [[texture(0)]],
+		depth2d<float> scene [[texture(8)]],
+		sampler smp [[sampler(0)]])
+{
+	mtl_rgba_t c = mtl_world_color(rm_rgba(saturate(in.color)), rm_rgba(tex.sample(smp, in.uv)));
+	const float frag = mtl_soft_dist(in.position.z, s.a, s.b);
+	const float level = mtl_soft_dist(scene.read(uint2(in.position.xy)), s.a, s.b);
+
+	return float4(c.r, c.g, c.b, c.a * mtl_soft_fade(level, frag, s.range));
+}
+
+/*
  * FIX53: the alpha pass of a layer that is not opaque. One triangle over
  * the whole target, alpha 1 (the pipeline masks the colour channels).
  */

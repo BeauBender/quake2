@@ -103,6 +103,8 @@ id<MTLRenderPipelineState> rmb_gbuf_pipe3d(int pipe);
 void rmb_gbuf_bind_motion(id<MTLRenderCommandEncoder> enc, const float *mvp, const rm_viewport_t *vp);
 int rmb_gbuf_bind_world(id<MTLRenderCommandEncoder> enc, int dynamic, unsigned nv);
 int rmb_gbuf_bind_alias(id<MTLRenderCommandEncoder> enc, int pipe, const rm_avert_t *v, unsigned nv);
+/* TASK428: after the stock state of a draw with soft above 0: its fading pipeline and the level's depth; 0 and nothing bound where the view has none */
+int rmb_gbuf_soft_bind(id<MTLRenderCommandEncoder> enc, int pipe, float range);
 void rmb_gbuf_frame_reset(void);
 void rmb_gbuf_release(void);
 
