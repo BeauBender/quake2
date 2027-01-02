@@ -111,3 +111,6 @@ of [TASK432](TASK432.md); with the detailed models, with `r_rt_adapt` and `r_rt_
   denoiser; but the demos hardly hold a model in a mirror (a frame changes by 0.08 levels at most), so this says
   little.
 - **Not drawn:** a rocket, a bolt, an explosion, the pain skin, a door that opens, a deep pool.
+
+Since [TASK459](TASK459.md) a mirrored model in *Ray traced* has the light of the room and not the stock light of its
+row, and a figure in moving water keeps its outline.
