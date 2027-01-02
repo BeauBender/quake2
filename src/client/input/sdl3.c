@@ -2102,6 +2102,8 @@ IN_Update(void)
 		}
 	}
 
+	IN_KeyboardsLog();
+
 	/* Grab and ungrab the mouse if the console or the menu is opened */
 	want_grab = GLimp_GrabWanted(Touch_Supported(), vid_fullscreen->value,
 			in_grab->value, windowed_mouse->value);
