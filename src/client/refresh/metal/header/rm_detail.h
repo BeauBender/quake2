@@ -197,9 +197,10 @@ void rm_screen_light(int row, const unsigned char *rgba, int w, int h, unsigned 
  *   ends with a narrow letter. Which letter stands in a cell is by the place
  *   of the cell alone (rm_display_glyph), never by what the texels are: two
  *   frames of a chain have the same letter wherever both have one.
+ *   What else is in a strip stays dark.
  * - Everything else under the glass is the game's picture enlarged. What is
- *   lit (rm_display_lit: the same byte, RM_DISPLAY_INK or more) keeps a
- *   hard outline, in which the steps of a slope are one line and a corner
+ *   lit (rm_display_lit: the same byte, RM_DISPLAY_LIT or more, which is
+ *   just over the glare that is painted into a tube) keeps a hard outline, in which the steps of a slope are one line and a corner
  *   is cut (rm_display_edges), and inside it the colours of its texels; the
  *   dark of the glass round it stays as soft as the game draws it.
  * - One spot for every RM_DISPLAY_DEAD texels of glass is dead: a cell of
@@ -210,6 +211,7 @@ void rm_screen_light(int row, const unsigned char *rgba, int w, int h, unsigned 
 #define RM_DISPLAY_SMALL 64
 #define RM_DISPLAY_STRIPS 8
 #define RM_DISPLAY_INK 48
+#define RM_DISPLAY_LIT 36
 #define RM_DISPLAY_BOLD 0.16f   /* a stroke's width, of the shorter side of its cell */
 #define RM_DISPLAY_LINES 4
 #define RM_DISPLAY_TOOTH 1   /* the last doublings of rm_display_edges that are plain */

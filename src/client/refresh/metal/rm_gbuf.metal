@@ -816,27 +816,32 @@ rm_gb_screen_px(float2 uv, constant rm_detail &dt, thread float4 &albedo, thread
  * (r_screens_sharp), before rm_gb_screen_px makes the glass of it. dt.color
  * is the pixels that picture has for a texel of the game's own, 0 without
  * one; dt.tile the game's picture in texels, dt.size the first texel that
- * the larger one shows (rm_display_told). The pixel reads the two sizes of
- * it that are next to the view's, whatever the wall's sampler does with
- * sizes, so nothing jumps as one walks; from afar it is the game's texel
- * alone (mtl_display_sharp), and up close it has the display's raster.
+ * the larger one shows (rm_display_told). It is read with the detail's
+ * sampler, which goes smoothly from one of its sizes to the next whatever
+ * the wall's sampler does, so nothing jumps as one walks; from afar the
+ * pixel is the game's texel alone (mtl_display_sharp), and up close it has
+ * the display's raster.
  */
 static void
-rm_gb_display_px(float2 uv, constant rm_detail &dt, texture2d<float> pic, sampler smp, thread float4 &albedo)
+rm_gb_display_px(float2 uv, constant rm_detail &dt, texture2d<float> pic, thread float4 &albedo)
 {
-	const float2 size = float2(dt.tile);
-	const float texels = max(length(dfdx(uv) * size), length(dfdy(uv) * size));
+	const float2 size = float2(dt.tile_s, dt.tile_t);
+	const float2 dx = dfdx(uv) * size, dy = dfdy(uv) * size;   /* in texels of the game's picture */
+	const float texels = max(length(dx), length(dy));
 	const float sharp = mtl_display_sharp(texels);
 	const float2 px = float2(float(pic.get_width()), float(pic.get_height()));
-	const float2 at = ((uv - floor(uv)) * size - float2(dt.size)) * dt.color / px;
+	const float2 part = dt.color / px;   /* a texel, of the larger picture */
+	float2 at = ((uv - floor(uv)) * size - float2(dt.size_u, dt.size_v)) * part;
 
 	if (!(dt.color > 0.0f) || !(sharp > 0.0f) || (at.x < 0.0f) || (at.y < 0.0f) || (at.x >= 1.0f) || (at.y >= 1.0f))
 	{
 		return;
 	}
 
-	const float lod = mtl_display_level(texels, dt.color);
-	const float4 p = mix(pic.sample(smp, at, level(floor(lod))), pic.sample(smp, at, level(floor(lod) + 1.0f)), lod - floor(lod));
+	/* the picture does not repeat: a pixel at its edge reads nothing of the other edge */
+	at = clamp(at, 0.5f * texels * part, 1.0f - 0.5f * texels * part);
+
+	const float4 p = pic.sample(rm_gb_dsmp, at, gradient2d(dx * part, dy * part));
 
 	albedo.rgb = mix(albedo.rgb, p.rgb * mtl_display_raster((uv.y - floor(uv.y)) * size.y, texels), sharp * p.a);
 }
@@ -899,7 +904,7 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 	/* TASK449: the glass of a screen */
 	if (rm_gb_detail && (dt.on == MTL_GB_SCREEN))
 	{
-		rm_gb_display_px(in.uv, dt, shapes, smp, out.albedo);   /* TASK452 */
+		rm_gb_display_px(in.uv, dt, shapes, out.albedo);   /* TASK452 */
 		rm_gb_screen_px(in.uv, dt, out.albedo, out.material);
 	}
 

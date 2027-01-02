@@ -15,8 +15,7 @@
  * =======================================================================
  *
  * The display of a screen, sharp (TASK452): how much of its larger
- * picture a pixel of the view shows, which of that picture's sizes, and
- * the raster of the display. One text for rm_gbuf.metal and for the host
+ * picture a pixel of the view shows, and the raster of the display. One text for rm_gbuf.metal and for the host
  * test (tests/unit/test_rm_displays.c); after common/mtl_shader_math.h.
  *
  * All of it goes by one number: how many texels of the game's own picture
@@ -61,27 +60,6 @@ static inline float
 mtl_display_sharp(float texels)
 {
 	return 1.0f - mtl_display_step(MTL_DISPLAY_NEAR, MTL_DISPLAY_FAR, texels);
-}
-
-/*
- * Which of the larger picture's sizes the pixel reads, 0 the whole one and
- * each next one half of it: the one whose pixels are as large as the
- * view's, for a picture of scale pixels a texel. Never under 0.
- */
-static inline float
-mtl_display_level(float texels, float scale)
-{
-	const float px = texels * scale;
-	float level = 0.0f, size = 1.0f;
-
-	/* the logarithm of base two, by halves: the same on the host and in the shader to the last bit */
-	while ((px > size * 2.0f) && (level < 12.0f))
-	{
-		size *= 2.0f;
-		level += 1.0f;
-	}
-
-	return (px > size) ? level + (px - size) / size : level;
 }
 
 /*

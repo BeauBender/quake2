@@ -264,8 +264,9 @@ float
 rm_display_stroke(int glyph, float x, float y, float w, float h)
 {
 	/* the letter's box in its cell, which leaves the space to the next one and to the next line */
-	const float bx = 0.19f * w, by = 0.12f * h, bw = 0.62f * w / 4.0f, bh = 0.72f * h / 6.0f;
 	const float half = 0.5f * (RM_DISPLAY_BOLD * ((w < h) ? w : h) + 0.4f);
+	const float bx = half + 0.5f + 0.07f * w, by = half + 0.5f + 0.04f * h;
+	const float bw = (w - 2.0f * bx) / 4.0f, bh = (h - by - (half + 0.5f + 0.08f * h)) / 6.0f;
 	float best = 1e9f;
 	int i;
 
@@ -298,6 +299,7 @@ rm_display_stroke(int glyph, float x, float y, float w, float h)
 
 #define KIND_GLASS 1   /* a texel under the glass */
 #define KIND_TEXT 2    /* and one that a letter stands for */
+#define KIND_STRIP 4   /* one in a strip of text: a letter or nothing */
 
 typedef struct
 {
@@ -322,7 +324,7 @@ display_max(const unsigned char *c)
 int
 rm_display_lit(int m)
 {
-	return m >= RM_DISPLAY_INK;
+	return m >= RM_DISPLAY_LIT;
 }
 
 /* the brightest texel of a line's rows at x, when that is ink and under the glass; else NULL */
@@ -545,9 +547,20 @@ rm_display_picture(int row, const unsigned char *texels, const unsigned *palette
 	for (i = 0; i < nstrips; i++)
 	{
 		display_text(&p, &strips[i], NULL, k, x0, y0, w, h);
+
+		for (y = strips[i].y0; (y < strips[i].y1) && (y < p.s->h); y++)
+		{
+			for (x = strips[i].x0; (x < strips[i].x1) && (x < p.s->w); x++)
+			{
+				if ((x >= 0) && (y >= 0))
+				{
+					p.kind[y * p.s->w + x] |= KIND_STRIP;
+				}
+			}
+		}
 	}
 
-	/* what is lit and no letter: its outline, with the steps of a slope made one line */
+	/* what is lit and in no strip of text: its outline, with the steps of a slope made one line */
 	for (i = 0; i < p.s->w * p.s->h; i++)
 	{
 		mask[i] = (p.kind[i] == KIND_GLASS) && rm_display_lit(display_max((const unsigned char *)&palette[texels[i]]));
@@ -589,7 +602,8 @@ rm_display_picture(int row, const unsigned char *texels, const unsigned *palette
 				const float wgt = ((i & 1) ? fx : 1.0f - fx) * ((i >> 1) ? fy : 1.0f - fy);
 
 				/* a letter's texel is neither: its cell is black but for the letter */
-				if ((mask[at] != 0) == (in != 0) && !(p.kind[at] & KIND_TEXT))
+				/* nor is the frame round the glass: its edge is hard */
+				if ((mask[at] != 0) == (in != 0) && (p.kind[at] & KIND_GLASS) && !(p.kind[at] & KIND_TEXT))
 				{
 					sum += wgt;
 
