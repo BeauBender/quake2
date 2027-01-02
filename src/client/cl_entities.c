@@ -184,6 +184,7 @@ CL_ViewerBody(const entity_state_t *s1, const entity_t *ent, unsigned int effect
 
 	b = &cl_body[cl_nbody++];
 	*b = *ent;
+	b->flags |= CL_RF_VIEWERBODY;
 	VectorCopy(cl_body_origin, b->origin);
 	VectorCopy(cl_body_origin, b->oldorigin);
 
@@ -208,7 +209,7 @@ CL_ViewerBody(const entity_state_t *s1, const entity_t *ent, unsigned int effect
 			w->model = weapon;
 			w->skin = NULL; /* never use a custom skin on others */
 			w->skinnum = 0;
-			w->flags = RF_VIEWERMODEL;
+			w->flags = RF_VIEWERMODEL | CL_RF_VIEWERBODY;
 			w->alpha = 0;
 		}
 	}
@@ -260,7 +261,7 @@ CL_AddPacketEntities(frame_t *frame)
 		cent = &cl_entities[s1->number];
 
 		effects = s1->effects;
-		renderfx = s1->renderfx;
+		renderfx = s1->renderfx & ~(unsigned int)CL_RF_VIEWERBODY;   /* TASK448: the mark of the player's own body is no server's to set */
 
 		/* set frame */
 		if (effects & EF_ANIM01)

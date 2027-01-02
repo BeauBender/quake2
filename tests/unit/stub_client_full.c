@@ -395,6 +395,11 @@ V_AddEntity(entity_t *ent)
 	{
 		stub_calls.viewer_ents++;
 	}
+
+	if (ent->flags & CL_RF_VIEWERBODY)
+	{
+		stub_calls.body_ents++;
+	}
 }
 void CL_FixUpGender(void) { }
 void IN_Move(usercmd_t *cmd) { }

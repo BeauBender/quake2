@@ -142,4 +142,7 @@ the instance rule at level 0 was put back to `rm_rt_instances` as it was.
   body.
 - The sky's light and the returned light pass the body, so under an open sky
   its shadow is only the sun's.
+- Of the player's models the body and the second one (`modelindex2`, the
+  weapon in the hand) are taken along: a third or a fourth (a flag carried in
+  a mod) is not in the mirror and throws no shadow.
 - With 127 entities in the list the weapon is left out, with 128 the body too.

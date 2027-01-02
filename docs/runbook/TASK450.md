@@ -65,6 +65,15 @@ the room's factor stays 1, a model has its own part, and it stands in at
 least half light (below). The same two patches are now 51 42 33 and
 77 58 34 at `1`.
 
+**A shot glass.** A mark on a screen's glass (TASK449) writes into the alpha
+of the pixel's light what the glass has left of its mirror, and the glass's
+pass takes its mirror times it. A crack mirrors nothing and so cuts the
+mirror's picture, the dead spot keeps three tenths (`MTL_GB_GLASS_DEAD`), a
+mark that fades gives the mirror back, and two marks multiply
+(`mtl_gb_glass_broken`, `mtl_gb_glass_whole`). On a glass that alpha is no
+wall's tilt (the raster writes 1 there), and the marks' level pass leaves a
+glass alone.
+
 ## The light of a model in the glass
 
 A model's row in the table has the stock light under its feet. The first

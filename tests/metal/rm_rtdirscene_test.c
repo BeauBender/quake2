@@ -141,6 +141,9 @@ int rmb_rtdir_stats(rm_rtdir_stats_t *s, int cap) { (void)s; (void)cap; return 0
 void rmb_rtdir_lend(void) { }
 void rmb_rtdir_set_room(unsigned long n) { (void)n; }
 
+static int hits_models;
+int RM_RT_HitsModels(void) { return hits_models; }   /* TASK448 */
+
 void
 rmb_rtdir_set_glass(float strength, float bright)
 {
@@ -347,6 +350,15 @@ main(void)
 
 	/* the particles take the brightness that the view was handed over with (TASK428) */
 	CHECK(RM_RTDir_Bright() == h.bright);
+
+	/* TASK448: the view says whether the models have rows in the frame's table, 1 or 0 and no brightness in it */
+	CHECK((plain.view.sky[3] == 0) && (h.view.sky[3] == 0));
+	hits_models = 1;
+	h = frame(1, 1, 1.2f);
+	CHECK(h.view.sky[3] == 1);
+	hits_models = 0;
+	h = frame(1, 1, 1.2f);
+	CHECK(h.view.sky[3] == 0);
 
 	/* and the glass of a monitor the same one, once (TASK450) */
 	CHECK((h.glass == 2) && (h.glass_bright == h.bright));

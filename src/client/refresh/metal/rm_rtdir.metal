@@ -951,7 +951,7 @@ rm_rtdir_mirror_walk(constant rm_rtdir_view &v, ray way, float from, float lean,
 
 	for (int face = 0; face <= MTL_RTDIR_LAYERS; face++)
 	{
-		const intersection_result<triangle_data, instancing> hit = isect.intersect(way, ias, mtl_rtbody_mirror_ray(mask));
+		const intersection_result<triangle_data, instancing> hit = isect.intersect(way, ias, mtl_rtbody_mirror_ray(mtl_rtbody_walk(mask, (uint)(v.sky.w > 0.0f), MTL_RTAO_MASK)));
 
 		if (hit.type == intersection_type::none)
 		{
@@ -1342,6 +1342,7 @@ kernel void
 rm_rtdir_glass_trace(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::read> normal [[texture(1)]],
 		texture2d<uint, access::read> mat [[texture(2)]],
+		texture2d<float, access::read> base [[texture(4)]],    /* the raster's light: its alpha is how whole a shot glass is (mtl_gb_glass_whole) */
 		texture2d<float, access::write> light_out [[texture(6)]],
 		constant rm_rtdir_view &v [[buffer(0)]],
 		constant packed_float3 *styles [[buffer(1)]],
@@ -1374,7 +1375,9 @@ rm_rtdir_glass_trace(depth2d<float, access::read> depth [[texture(0)]],
 
 	if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))
 	{
-		light_out.write(float4(rm_rtdir_glass(v, px, d, normalize(nn.xyz * 2.0f - 1.0f), glass, styles, ias, inst, tmat, ntris,
+		const float whole = mtl_gb_glass_whole(base.read(px).a, 0.0f, 0.0f);
+
+		light_out.write(float4(whole * rm_rtdir_glass(v, px, d, normalize(nn.xyz * 2.0f - 1.0f), glass, styles, ias, inst, tmat, ntris,
 				self, atlas, verts, idx, g, brec, hits, skins, lights, grid, dl), 1.0f), px);
 	}
 }

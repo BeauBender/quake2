@@ -1743,8 +1743,9 @@ test_detail_unit(void)
 	printf("rm_rtdir_test: %d detail mutants refused\n", refused);
 
 	CHECK(stock_unit(src, detail));
-	/* TASK450: and the three of the glass's kernel: the material, the depth and the normal of a pixel of the glass */
-	CHECK(count_in(detail, strlen(detail), ".read(") == 5);
+	/* TASK450: and the four of the glass's kernel: the material, the depth and the normal of a pixel of the glass, and how whole a shot glass is */
+	CHECK(count_in(detail, strlen(detail), ".read(") == 6);
+	CHECK(count_in(detail, strlen(detail), "base.read(px).a") == 1);
 	CHECK(count_in(detail, strlen(detail), "mat.read(px).r != MTL_GB_MAT_GLASS") == 1);
 	CHECK(count_in(detail, strlen(detail), "depth.read(px)") == 1);
 	CHECK(count_in(detail, strlen(detail), "normal.read(px)") == 1);

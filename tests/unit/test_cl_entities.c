@@ -22,6 +22,10 @@
 #include "test.h"
 #include "../../src/client/header/client.h"
 #include "stub_client.h"
+#include "../../src/client/refresh/metal/header/rm_rtbody.h"   /* the renderer's copy of the body's mark */
+
+_Static_assert(CL_RF_VIEWERBODY == RM_RTBODY_RF_BODY, "the client's mark on the player's own body is the renderer's");
+_Static_assert(RF_VIEWERMODEL == RM_RTBODY_RF_VIEWERMODEL, "shared.h's flag is the renderer's copy");
 
 /* Public in cl_entities.c; cl_main.c declares it locally the same way. */
 void CL_AddPacketEntities(frame_t *frame);
@@ -513,6 +517,8 @@ static int body_model, body_skin, body_weapon, body_big_weapon, other_model;
  * with the eyes 22 above, looking 30 down and to the yaw 170. What
  * V_AddEntity got is in stub_calls.
  */
+static int viewer_mid_fx, viewer_last_fx;   /* the render effects of the second other entity and of the last, as a server sets them */
+
 static void
 viewer_frame(const char *pres, const char *body, unsigned effects, int renderfx, int n)
 {
@@ -544,6 +550,12 @@ viewer_frame(const char *pres, const char *body, unsigned effects, int renderfx,
 		memset(s, 0, sizeof(*s));
 		s->number = i + 1;
 		s->modelindex = 1;
+	}
+
+	if (n >= 2)
+	{
+		cl_parse_entities[2].renderfx = viewer_mid_fx;
+		cl_parse_entities[n].renderfx = viewer_last_fx;
 	}
 
 	cl_parse_entities[0].modelindex = 255;
@@ -592,8 +604,8 @@ TEST(cl_viewer_body_behind_the_list)
 		T_CHECK(list[5].skin == (struct image_s *)&body_skin);
 		T_CHECK(list[6].model == (struct model_s *)&body_big_weapon);
 		T_CHECK(list[6].skin == NULL);
-		T_EQ_INT(list[5].flags, RF_VIEWERMODEL);
-		T_EQ_INT(list[6].flags, RF_VIEWERMODEL);
+		T_EQ_INT(list[5].flags, RF_VIEWERMODEL | CL_RF_VIEWERBODY);
+		T_EQ_INT(list[6].flags, RF_VIEWERMODEL | CL_RF_VIEWERBODY);
 		T_EQ_INT(list[5].frame, 7);
 		T_EQ_INT(list[6].frame, 7);
 
@@ -605,6 +617,44 @@ TEST(cl_viewer_body_behind_the_list)
 		T_CHECK((list[5].angles[YAW] == 170.0f) && (list[5].angles[PITCH] == 10.0f) && (list[5].angles[ROLL] == 2.0f));
 		T_CHECK(VectorCompare(list[5].angles, list[6].angles));
 	}
+}
+
+/* An entity that a server flags RF_VIEWERMODEL, in the middle of the list and as its last, is handed over in every look
+   as it always was, with that flag; and the client's own mark reaches the renderer on the body alone, whatever bits a
+   server sets: so no such entity is taken for the body. */
+TEST(cl_viewer_body_servers_flag_on_another_entity)
+{
+	static entity_t list[MAX_ENTITIES];
+	static const char *const looks[] = { "0", "1", "2", "3" };
+	int k, n;
+
+	for (k = 0; k < 4; k++)
+	{
+		viewer_mid_fx = RF_VIEWERMODEL;
+		viewer_last_fx = (int)0xffffffffu & ~(RF_BEAM | RF_TRANSLUCENT);   /* every bit a server can send, the mark's too */
+		viewer_frame(looks[k], "2", 0, 0, 5);
+		viewer_mid_fx = viewer_last_fx = 0;
+		T_EQ_INT(stub_calls.ents, 5);
+		T_EQ_INT(stub_calls.viewer_ents, 2);   /* the two are handed over with the server's flag */
+		T_EQ_INT(stub_calls.body_ents, 0);     /* and neither with the body's mark */
+
+		memset(list, 0, sizeof(list));
+		n = CL_AddViewerBody(list, 5, MAX_ENTITIES);
+		T_EQ_INT(n, (k == 3) ? 7 : 5);
+
+		if (k == 3)
+		{
+			T_EQ_INT(list[5].flags, RF_VIEWERMODEL | CL_RF_VIEWERBODY);
+			T_EQ_INT(list[6].flags, RF_VIEWERMODEL | CL_RF_VIEWERBODY);
+		}
+	}
+
+	/* the player's own entity with every bit set by the server: its body has the mark, and the list still none */
+	viewer_frame("3", "1", 0, (int)0xffffffffu & ~(RF_BEAM | RF_TRANSLUCENT), 5);
+	T_EQ_INT(stub_calls.body_ents, 0);
+	memset(list, 0, sizeof(list));
+	T_EQ_INT(CL_AddViewerBody(list, 5, MAX_ENTITIES), 7);
+	T_CHECK((list[5].flags & CL_RF_VIEWERBODY) && (list[6].flags == (RF_VIEWERMODEL | CL_RF_VIEWERBODY)));
 }
 
 /* A pitch above the horizon comes as an angle past 180: a third of it upward, as the game turns a player's model. */
@@ -753,5 +803,5 @@ TEST(cl_viewer_body_without_the_shell)
 	viewer_frame("3", "1", EF_QUAD, 0, 0);
 	T_EQ_INT(stub_calls.ents, 0);
 	T_EQ_INT(CL_AddViewerBody(list, 0, 8), 2);
-	T_EQ_INT(list[0].flags, RF_VIEWERMODEL);
+	T_EQ_INT(list[0].flags, RF_VIEWERMODEL | CL_RF_VIEWERBODY);
 }

@@ -73,6 +73,20 @@ mtl_rtbody_inst_mask(unsigned level)
 		((level == 1u) ? MTL_RTBODY_MASK_MIRROR : 0u);
 }
 
+/*
+ * The mask of a mirror's walk in a frame whose table of hits has rows
+ * (mask, then what the water's rays meet): models 1 when the models have
+ * rows (r_rt_mirror_models). With rows for the body alone it is what the
+ * walk met before the body had one (narrow): a model without a row is met
+ * or passed as it was, so an explosion's ball is passed and is no black
+ * shape in the mirror.
+ */
+static inline unsigned
+mtl_rtbody_walk(unsigned mask, unsigned models, unsigned narrow)
+{
+	return models ? mask : narrow;
+}
+
 /* a mirror's ray: what it met before (mask), and the body */
 static inline unsigned
 mtl_rtbody_mirror_ray(unsigned mask)

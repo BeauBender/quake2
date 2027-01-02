@@ -346,7 +346,7 @@ typedef struct
 	unsigned nbrec;     /* slice 2: the bounce records' entries (the back end's, rmb_rtdir_set_bounce), 0 from rm_rtdir_view */
 	float sun_dir[4];   /* TASK189: the unit direction toward the sun; the tangent of half its width (rm_rtdir_view_soft); 0 from rm_rtdir_view */
 	float sun[4];       /* TASK189: sky_color x r_rt_sunscale a channel; 0 from rm_rtdir_view (no sun ray); the light's limit, the back end's (HD6) */
-	float sky[4];       /* TASK189: the sky's mean colour x r_rt_direct_sky a channel, 0; 0 from rm_rtdir_view (no sky ray) */
+	float sky[4];       /* TASK189: the sky's mean colour x r_rt_direct_sky a channel, 0; 0 from rm_rtdir_view (no sky ray); TASK448: the fourth 1 where the models have rows in the frame's table of hits (the scene's, RM_RT_HitsModels) */
 	float bounce[4];    /* slice 2: r_rt_direct_bounce (rm_rtdir_bounce_scale), 0 from rm_rtdir_view (no bounce ray); TASK433: the exposure the light is shown at, 0 where it is exposure, and what a stored or fixed level is traced at, 0 for 1 (rm_rtdir_view_head); 0 */
 } rm_rtdir_view_t;
 

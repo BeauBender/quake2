@@ -61,12 +61,15 @@ unsigned RM_RT_Carried(void);
 
 /*
  * TASK448: takes the player's own body off the end of a frame's entity
- * list (rm_rtbody_tail: the client's last entities, flagged
- * RF_VIEWERMODEL), before anything reads the list: fd's count is the list
+ * list (rm_rtbody_tail: the client's last entities, with its mark on
+ * them), before anything reads the list: fd's count is the list
  * without them from here on. RM_RT_Frame takes them back into the traced
  * scene where r_rt_body and the look ask for it.
  */
 void RM_RT_BodyTake(refdef_t *fd);
+
+/* TASK448: 1 where a frame's table of hits has rows for the models (r_rt_mirror_models), not for the player's own body alone */
+int RM_RT_HitsModels(void);
 
 /*
  * TASK126 slice 6: one frame's stats slot of a scaled effect, from the

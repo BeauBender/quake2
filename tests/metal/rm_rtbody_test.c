@@ -66,6 +66,13 @@ test_masks(void)
 	CHECK((MTL_RTBODY_MASK_MIRROR != 0) && ((MTL_RTBODY_MASK_MIRROR & (MTL_RTBODY_MASK_MIRROR - 1)) == 0));
 	CHECK((MTL_RTBODY_MASK_SHADOW != 0) && ((MTL_RTBODY_MASK_SHADOW & (MTL_RTBODY_MASK_SHADOW - 1)) == 0));
 	CHECK(MTL_RTBODY_MASK_MIRROR != MTL_RTBODY_MASK_SHADOW);
+
+	/* a mirror's walk: the wider mask only where the models have rows; with the body's rows alone, what it met before */
+	CHECK(mtl_rtbody_walk(0x08u, 1, 0x04u) == 0x08u);
+	CHECK(mtl_rtbody_walk(0x08u, 0, 0x04u) == 0x04u);
+	CHECK(mtl_rtbody_walk(0x04u, 0, 0x04u) == 0x04u);   /* no table: the narrow one either way */
+	CHECK(mtl_rtbody_walk(0x04u, 1, 0x04u) == 0x04u);
+	CHECK(mtl_rtbody_mirror_ray(mtl_rtbody_walk(0x08u, 0, 0x04u)) == (0x04u | MTL_RTBODY_MASK_MIRROR));   /* and the body is met */
 	CHECK(((MTL_RTBODY_MASK_MIRROR | MTL_RTBODY_MASK_SHADOW) & T_OLD) == 0);
 	CHECK((MTL_RTBODY_MASK_MIRROR | MTL_RTBODY_MASK_SHADOW) <= 0xffu);   /* an instance has eight */
 
@@ -120,10 +127,11 @@ test_tail(void)
 
 	memset(e, 0, sizeof(e));
 	CHECK(RM_RTBODY_RF_VIEWERMODEL == RM_RT_RF_VIEWERMODEL);   /* shared.h's RF_VIEWERMODEL, as rm_rt.h has it */
+	CHECK((RM_RTBODY_RF_BODY == RM_RT_RF_BODY) && !(RM_RTBODY_RF_BODY & 0x000fffff));   /* the client's mark, no bit of shared.h's list */
 
 	for (i = 0; i < RM_MAX_ENTITIES; i++)
 	{
-		e[i].after = RM_RTBODY_RF_VIEWERMODEL;   /* a neighbour's bytes are not the flags */
+		e[i].after = RM_RTBODY_RF_BODY;   /* a neighbour's bytes are not the flags */
 		e[i].flags = 0x4 | 0x20;
 	}
 
@@ -133,26 +141,35 @@ test_tail(void)
 	CHECK(rm_rtbody_tail(&e[0].flags, sizeof(int) - 1, 8) == 0);
 	CHECK(rm_rtbody_tail(&e[0].flags, sizeof(e[0]), 8) == 0);
 
-	e[7].flags |= RM_RTBODY_RF_VIEWERMODEL;
+	e[7].flags |= RM_RTBODY_RF_BODY | RM_RTBODY_RF_VIEWERMODEL;
 	CHECK(rm_rtbody_tail(&e[0].flags, sizeof(e[0]), 8) == 1);
 	CHECK(rm_rtbody_tail(&e[0].flags, sizeof(e[0]), 7) == 0);
 	CHECK(rm_rtbody_tail(&e[0].flags, sizeof(e[0]), 9) == 0);   /* in the middle it is no tail */
 
-	e[6].flags |= RM_RTBODY_RF_VIEWERMODEL;
+	e[6].flags |= RM_RTBODY_RF_BODY | RM_RTBODY_RF_VIEWERMODEL;
 	CHECK(rm_rtbody_tail(&e[0].flags, sizeof(e[0]), 8) == 2);
 
-	e[5].flags |= RM_RTBODY_RF_VIEWERMODEL;
+	e[5].flags |= RM_RTBODY_RF_BODY | RM_RTBODY_RF_VIEWERMODEL;
 	CHECK(rm_rtbody_tail(&e[0].flags, sizeof(e[0]), 8) == MTL_RTBODY_MAX);
 	CHECK(MTL_RTBODY_MAX == 2);
 
 	/* a list of one, and the largest list the client has */
-	e[0].flags = RM_RTBODY_RF_VIEWERMODEL;
+	e[0].flags = RM_RTBODY_RF_BODY | RM_RTBODY_RF_VIEWERMODEL;
 	CHECK(rm_rtbody_tail(&e[0].flags, sizeof(e[0]), 1) == 1);
-	e[RM_MAX_ENTITIES - 1].flags = RM_RTBODY_RF_VIEWERMODEL;
-	e[RM_MAX_ENTITIES - 2].flags = RM_RTBODY_RF_VIEWERMODEL;
+	e[RM_MAX_ENTITIES - 1].flags = RM_RTBODY_RF_BODY | RM_RTBODY_RF_VIEWERMODEL;
+	e[RM_MAX_ENTITIES - 2].flags = RM_RTBODY_RF_BODY | RM_RTBODY_RF_VIEWERMODEL;
 	CHECK(rm_rtbody_tail(&e[0].flags, sizeof(e[0]), RM_MAX_ENTITIES) == 2);
 	e[RM_MAX_ENTITIES - 1].flags = 0;
 	CHECK(rm_rtbody_tail(&e[0].flags, sizeof(e[0]), RM_MAX_ENTITIES) == 0);
+
+	/* an entity that a server flags RF_VIEWERMODEL is no tail, as the last of the list or before the body */
+	e[RM_MAX_ENTITIES - 1].flags = RM_RTBODY_RF_VIEWERMODEL;
+	CHECK(rm_rtbody_tail(&e[0].flags, sizeof(e[0]), RM_MAX_ENTITIES) == 0);
+	e[RM_MAX_ENTITIES - 1].flags = 0x7fffffff & ~RM_RTBODY_RF_BODY;
+	CHECK(rm_rtbody_tail(&e[0].flags, sizeof(e[0]), RM_MAX_ENTITIES) == 0);
+	e[RM_MAX_ENTITIES - 1].flags = RM_RTBODY_RF_BODY | RM_RTBODY_RF_VIEWERMODEL;
+	e[RM_MAX_ENTITIES - 2].flags = RM_RTBODY_RF_VIEWERMODEL;
+	CHECK(rm_rtbody_tail(&e[0].flags, sizeof(e[0]), RM_MAX_ENTITIES) == 1);
 }
 
 /* the light of the player's own shot lies in the grown box, so that the carry rule lets its rays pass the body */
@@ -204,13 +221,16 @@ test_instances(void)
 	}
 
 	e[3].kind = RM_RT_ENT_BRUSH;
-	e[3].flags = RM_RT_RF_VIEWERMODEL;   /* a brush with the flag is never the body */
-	e[RM_MAX_ENTITIES - 2].flags = RM_RT_RF_VIEWERMODEL;
-	e[RM_MAX_ENTITIES - 1].flags = RM_RT_RF_VIEWERMODEL;
+	e[3].flags = RM_RT_RF_VIEWERMODEL | RM_RT_RF_BODY;   /* a brush with the flags is never the body */
+	e[5].flags = RM_RT_RF_VIEWERMODEL;   /* a model that a server flags is none either: AO rays pass it, as they always did */
+	e[RM_MAX_ENTITIES - 3].flags = RM_RT_RF_VIEWERMODEL;   /* and so the last of the list before the body */
+	e[RM_MAX_ENTITIES - 2].flags = RM_RT_RF_VIEWERMODEL | RM_RT_RF_BODY;
+	e[RM_MAX_ENTITIES - 1].flags = RM_RT_RF_VIEWERMODEL | RM_RT_RF_BODY;
 
 	/* the list without its tail, as every frame before had it */
 	na = rm_rt_instances(e, RM_MAX_ENTITIES - 2, 1, 0, 0, a, RM_RT_MAX_INSTANCES, &xa);
 	CHECK(na == RM_MAX_ENTITIES - 1);
+	CHECK((a[5].ent == 4) && (a[6].ent == 5) && (a[5].noao == 0) && (a[6].noao == 1) && (a[na - 1].noao == 1));
 
 	for (level = 0; level <= 2; level++)
 	{

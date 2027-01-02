@@ -290,8 +290,9 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 		return 0;
 	}
 
-	/* TASK448: the viewer's own body is for the traced mirrors and shadows alone: no draw, no plain shadow, no glow */
-	if (currententity->flags & RF_VIEWERMODEL)
+	/* TASK448: the viewer's own body is for the traced mirrors and shadows alone: no draw, no plain shadow, no glow.
+	   It has the client's mark; an entity that a server flags RF_VIEWERMODEL is drawn, as it always was */
+	if (currententity->flags & RM_RT_RF_BODY)
 	{
 		return 1;
 	}
