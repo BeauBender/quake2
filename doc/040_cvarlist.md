@@ -2536,7 +2536,8 @@ is.
   the damp places of a level at its first view with it on. Looked at
   straight a face mirrors next to nothing; it loses as much of its dull light as it
   mirrors, so a room is no lighter for it. A monster or a thing is a dark
-  shape in the blurred picture, water and glass are not its part
+  shape in the blurred picture, or stands there in its skin with
+  `r_rt_mirror_models 1`; water and glass are not its part
   (`r_rt_water`), and the sun and a shot's flash draw no streak. The
   other looks and a device without ray tracing have none of it. It is in
   no graphics preset, the speed measure holds it at `0`, and it is read

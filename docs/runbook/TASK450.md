@@ -204,8 +204,8 @@ from the kernel of before.
   (never brighter than the thing, the hue kept), a model's part, the glass's
   pixel without a mirror bit for bit at each of the 256 values, what a lit
   pixel lets through, and the model's new light with its least.
-  `tests/check-ref-metal.sh` runs it with 15 mutants of the two headers and
-  holds 22 lines that put the rules to use, each refused when it is gone.
+  `tests/check-ref-metal.sh` runs it with 20 mutants of the two headers and
+  holds 28 lines that put the rules to use, each refused when it is gone.
 - `tests/metal/rm_rtdirscene_test.c`: what the glass's pass is handed for a
   view: the setting's strength, the brightness of the view when the view
   follows it and 1 when not, and nothing in a view that is lent; three
