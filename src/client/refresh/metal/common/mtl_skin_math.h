@@ -29,12 +29,6 @@
 #define MTL_SKIN_GRAIN_PIXELS 2.5f   /* a grain smaller than this many pixels is left out */
 #define MTL_SKIN_RELIEF 1.5f         /* the height of the painting's relief from black to white, in texels */
 #define MTL_SKIN_GRAIN_COLOUR 0.9f   /* how much a grain's height changes the colour */
-#define MTL_SKIN_SOFT_GRAIN 0.8f     /* the share of the grain that skin and cloth lose (TASK460) */
-#define MTL_SKIN_SOFT_RELIEF 1.0f    /* and of the relief's height: all of it, as of the steeper borders (rm_skin_colour) */
-#define MTL_SKIN_EVEN_LO 2.25f       /* a texel not much longer than wide on the screen (up to 1.64 times: 1.64 + 1 / 1.64) keeps all of its grain */
-#define MTL_SKIN_EVEN_HI 4.25f       /* and one four times as long (4 + 1/4) none: drawn out so a grain is streaks */
-#define MTL_SKIN_FACING_LO 0.2f      /* a place seen this much from the side (its normal on the line to the eye) has no relief and no steeper border: what is taken from pixel to pixel is stairs there */
-#define MTL_SKIN_FACING_HI 0.5f      /* and from here on all of it */
 
 /* x between 0 and 1; not a number is 0 */
 static inline float
@@ -96,36 +90,6 @@ mtl_skin_metal(float r, float g, float b)
 	return (1.0f - mtl_skin_smooth(0.14f, 0.34f, sat)) * mtl_skin_smooth(0.14f, 0.34f, mx);
 }
 
-/* TASK460: what a row's boxes say of a place, lo's alpha from 0 to 1 (rm_skin_box_t's over 255): how much of it is skin or cloth, all at 0 and none from 0.4 on */
-static inline float
-mtl_skin_soft(float what)
-{
-	return 1.0f - mtl_skin_sat(what * 2.5f);
-}
-
-/* and how much of bare metal's fine grain and highlight its colour may give it: none up to a dull thing's half, all from 0.9 on, which is every place of a picture with no box */
-static inline float
-mtl_skin_bare(float what)
-{
-	return mtl_skin_sat((what - 0.5f) * 2.5f);
-}
-
-/* TASK460: the share of the relief and of the steeper borders kept at a place by how it faces the eye, ndv its normal on the line to the eye, from either side */
-static inline float
-mtl_skin_facing(float ndv)
-{
-	return mtl_skin_smooth(MTL_SKIN_FACING_LO, MTL_SKIN_FACING_HI, (ndv < 0.0f) ? -ndv : ndv);
-}
-
-/* TASK460: the share of the grain kept where a texel is drawn out on the screen: a the sum of the squares of its two sides, det the area between them, either way round; long / short + short / long is a / det, 2 for a square */
-static inline float
-mtl_skin_even(float a, float det)
-{
-	const float d = (det < 0.0f) ? -det : det;
-
-	return 1.0f - mtl_skin_smooth(MTL_SKIN_EVEN_LO, MTL_SKIN_EVEN_HI, a / ((d > 1.0e-12f) ? d : 1.0e-12f));
-}
-
 /* smooth noise from -0.5 to 0.5 at a place that is not negative, one grain to a unit, from a number for each corner of its grid */
 static inline float
 mtl_skin_noise(float x, float y)
@@ -183,13 +147,22 @@ mtl_skin_shine(float ndh, float metal, float strength)
 	return MTL_SKIN_SHINE * q * mtl_skin_sat(metal) * mtl_skin_sat(strength);
 }
 
+/* TASK460: a slope of a baked skin out of its picture's number v, 0 to 1: 128 of 255 is flat, 255 is MTL_SKIN_SLOPE texels of height to a texel (rm_skinbake.c writes it with RM_SKIN_SLOPE, the same number) */
+#define MTL_SKIN_SLOPE 1.5f
+
+static inline float
+mtl_skin_slope(float v)
+{
+	return (v * 255.0f - 128.0f) * (MTL_SKIN_SLOPE / 127.0f);
+}
+
 #ifdef __METAL_VERSION__
 /* rmb_alias_draw_t's skin */
 struct rm_skin_u
 {
-	float4 light;       /* to the light, in the model's space, unit length; w: the row's share of the relief's slopes */
+	float4 light;       /* to the light, in the model's space, unit length */
 	float4 eye;         /* to the eye from the model's origin, in the model's space */
-	float4 k;           /* x: r_skin_detail, at most MTL_SKIN_MAX; y: the row's share of the grain; z: 1 when the grain fades where a texel is drawn out, and the relief and the steeper borders where a place is seen from the side; w: the row's share of the highlight */
+	float4 k;           /* x: r_skin_detail, at most MTL_SKIN_MAX; y: 1 when the two pictures are the baked ones (TASK460) */
 };
 
 static_assert(sizeof(rm_skin_u) == 48, "rmb_alias_draw_t's skin, 48 bytes");
@@ -207,19 +180,16 @@ rm_skin_smooth(texture2d<float> t, sampler s, float2 uv)
 		g1.y * (g0.x * t.sample(s, float2(h0.x, h1.y)) + g1.x * t.sample(s, h1));
 }
 
-/* the colour c of a picture at uv, kept between its neighbours' darkest (lo) and lightest (hi), which holds the atlas's ground out of it, the change between the two made steeper; own is the share kept of what c holds beside the line between the two (none for a glow picture, whose colour under no alpha is not seen); the alpha is the relief's height, and what gets what the row's boxes say the place is (mtl_skin_soft, mtl_skin_bare) */
+/* the colour c of a picture at uv, kept between its neighbours' darkest (lo) and lightest (hi), which holds the atlas's ground out of it, the change between the two made steeper; own is the share kept of what c holds beside the line between the two (none for a glow picture, whose colour under no alpha is not seen); the alpha is the relief's height */
 static float4
-rm_skin_colour(float3 c, texture2d<float> lo, texture2d<float> hi, sampler s, float2 uv, float strength, float own, float &what)
+rm_skin_colour(float3 c, texture2d<float> lo, texture2d<float> hi, sampler s, float2 uv, float strength, float own)
 {
-	const float4 h = rm_skin_smooth(hi, s, uv), ls = rm_skin_smooth(lo, s, uv);
-	const float3 l = min(ls.rgb, h.rgb), d = h.rgb - l, x = clamp(c, l, h.rgb);
+	const float4 h = rm_skin_smooth(hi, s, uv);
+	const float3 l = min(rm_skin_smooth(lo, s, uv).rgb, h.rgb), d = h.rgb - l, x = clamp(c, l, h.rgb);
 	const float dd = dot(d, d);
 	const float t = (dd > 1.0e-5f) ? dot(x - l, d) / dd : 0.5f;
 
-	/* TASK460: skin has no steeper borders: a hand's pieces lie side by side in its picture, and a pixel on the edge of one took the colour of the next, a dotted line across an arm */
-	const float t2 = mtl_skin_step(t, fwidth(t), mtl_skin_edge(sqrt(dd), strength * (1.0f - mtl_skin_soft(ls.a))));
-
-	what = ls.a;
+	const float t2 = mtl_skin_step(t, fwidth(t), mtl_skin_edge(sqrt(dd), strength));
 
 	return float4(l + d * t2 + (x - l - d * t) * (own * mtl_skin_keep(t, t2)), h.a);
 }
