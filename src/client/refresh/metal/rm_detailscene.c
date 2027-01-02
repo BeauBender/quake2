@@ -26,6 +26,12 @@
  * =======================================================================
  */
 
+#include <time.h>
+
+#ifdef __APPLE__
+#include <dispatch/dispatch.h>   /* of the system: the walls of a level are made side by side */
+#endif
+
 #include "header/local.h"
 #include "header/rm_detail.h"
 #include "header/rm_gbuf.h"
@@ -569,42 +575,160 @@ RM_Detail_Free(image_t *image)
 	image->detail = image->detail_plain = 0;
 }
 
-/* the two pictures of each wall that has not got them yet; one that they cannot be made for stays as it is without detail */
+#define DETAIL_AT_ONCE 32    /* walls made at a time; a level of the game has 16 */
+
+typedef struct
+{
+	image_t *image;
+	rm_detail_wall_t own;
+	int made;
+} detail_job_t;
+
+/* one wall, on whatever core is free: rm_detail_wall reads its picture and the tables and writes what it is given */
+static void
+RM_Detail_Bake(void *arg)
+{
+	detail_job_t *job = arg;
+	const image_t *image = job->image;
+
+	job->made = rm_detail_wall(image->name, image->detail_rgba, image->upload_width, image->upload_height, &job->own);
+}
+
+/*
+ * n walls, side by side where the system can, the largest first: the rock
+ * takes longest, and its own rows are shared too (rm_relief_rows). Not as
+ * rows of one dispatch_apply, within which a second one has a single core.
+ */
+static void
+RM_Detail_BakeAll(detail_job_t *jobs, int n)
+{
+	int i, k;
+
+	for (i = 1; i < n; i++)
+	{
+		const detail_job_t job = jobs[i];
+
+		for (k = i; (k > 0) && (jobs[k - 1].image->width * jobs[k - 1].image->height < job.image->width * job.image->height); k--)
+		{
+			jobs[k] = jobs[k - 1];
+		}
+
+		jobs[k] = job;
+	}
+
+#ifdef __APPLE__
+	{
+		dispatch_group_t group = (n > 1) ? dispatch_group_create() : NULL;
+
+		if (group)
+		{
+			for (k = 0; k < n; k++)
+			{
+				dispatch_group_async_f(group, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), &jobs[k], RM_Detail_Bake);
+			}
+
+			dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+			dispatch_release(group);
+			return;
+		}
+	}
+#endif
+
+	for (k = 0; k < n; k++)
+	{
+		RM_Detail_Bake(&jobs[k]);
+	}
+}
+
+/*
+ * The two pictures of each wall of this level that has not got them yet; one
+ * that they cannot be made for stays as it is without detail. A wall that an
+ * earlier level left in the list is made when a level has it again. With
+ * developer 1 the log says how many were made and how long it took.
+ */
 static void
 RM_Detail_MakeWalls(void)
 {
-	int i;
+	detail_job_t jobs[DETAIL_AT_ONCE];
+	struct timespec t0, t1;
+	int i = 0, k, n, all = 0;
 
-	for (i = 0; i < numgltextures; i++)
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+
+	while (i < numgltextures)
 	{
-		image_t *image = &gltextures[i];
-		rm_detail_wall_t own;
-
-		if (!image->detail_rgba)
+		for (n = 0; (i < numgltextures) && (n < DETAIL_AT_ONCE); i++)
 		{
-			continue;
+			if (gltextures[i].detail_rgba && (gltextures[i].registration_sequence == registration_sequence))
+			{
+				jobs[n++].image = &gltextures[i];
+			}
 		}
 
-		if (rm_detail_wall(image->name, image->detail_rgba, image->upload_width, image->upload_height, &own))
-		{
-			image->detail = rmb_texture_upload(0, own.shapes, own.sw, own.sh, 1, 0);
-			image->detail_plain = rmb_texture_upload(0, own.plain, own.pw, own.ph, 1, 0);
-			memcpy(image->detail_tone, own.tone, sizeof(image->detail_tone));
-		}
+		RM_Detail_BakeAll(jobs, n);
+		all += n;
 
-		free(own.shapes);
-		free(own.plain);
+		/* the textures, on the thread that draws */
+		for (k = 0; k < n; k++)
+		{
+			image_t *image = jobs[k].image;
+			rm_detail_wall_t *own = &jobs[k].own;
 
-		if (image->detail && image->detail_plain)
-		{
-			free(image->detail_rgba);
-			image->detail_rgba = NULL;
+			if (jobs[k].made)
+			{
+				image->detail = rmb_texture_upload(0, own->shapes, own->sw, own->sh, 1, 0);
+				image->detail_plain = rmb_texture_upload(0, own->plain, own->pw, own->ph, 1, 0);
+				memcpy(image->detail_tone, own->tone, sizeof(image->detail_tone));
+			}
+
+			free(own->shapes);
+			free(own->plain);
+
+			if (image->detail && image->detail_plain)
+			{
+				free(image->detail_rgba);
+				image->detail_rgba = NULL;
+			}
+			else
+			{
+				R_Printf(PRINT_ALL, "ref_metal: r_detail is off for %s: no memory\n", image->name);
+				RM_Detail_Free(image);
+			}
 		}
-		else
-		{
-			R_Printf(PRINT_ALL, "ref_metal: r_detail is off for %s: no memory\n", image->name);
-			RM_Detail_Free(image);
-		}
+	}
+
+	if (all)
+	{
+		clock_gettime(CLOCK_MONOTONIC, &t1);
+		R_Printf(PRINT_DEVELOPER, "r_detail: %d walls made in %.0f ms\n", all,
+				(double)(t1.tv_sec - t0.tv_sec) * 1e3 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6);
+	}
+}
+
+/*
+ * The level is loaded (RI_EndRegistration): with r_detail on, in a look
+ * that has it, the walls are made now, behind the loading picture, and not
+ * in the first view, where the game would stand still for as long (I1 of
+ * the last review of TASK429). Whether that view has a G-buffer is not known
+ * here: the pictures are made for it all the same. r_detail switched on in
+ * the level makes them in the next view, as before.
+ */
+void
+RM_Detail_MapLoaded(void)
+{
+	if (!walls || !(rm_detail_strength(r_detail->value, 1.0f) > 0.0f) || r_fullbright->value || !R_BloomLook())
+	{
+		return;
+	}
+
+	if (!picture)
+	{
+		RM_Detail_MakePictures();
+	}
+
+	if (picture > 0)
+	{
+		RM_Detail_MakeWalls();
 	}
 }
 

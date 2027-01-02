@@ -828,6 +828,26 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 	return 1;
 }
 
+/*
+ * I2 of the last review of TASK457: rmb_fx_upscale gave 0 for a view whose
+ * specks and fire were handed on to it (its format changed, its inputs did
+ * not fit, no command buffer), and the caller stretched the view into rect
+ * of the frame in the scaler's place. They are drawn over that, the fire
+ * over the specks as in the view, and no jitter is taken out: the stretched
+ * view has it. Where the fire cannot be drawn the model is, and where the
+ * scaler cannot the fire still is: never nothing (rm_burst.c). Nothing
+ * waits, and nothing is drawn, where no scaler was ready for the view.
+ */
+void
+rmb_fx_unscaled(id<MTLTexture> frame, id<MTLTexture> depth, const float *rect)
+{
+	@autoreleasepool
+	{
+		rmb_dust_fx_late(frame, depth, rect, 0.0f, 0.0f);
+		rmb_burst_fx_late(frame, depth, rect, 0.0f, 0.0f);
+	}
+}
+
 #else /* no MetalFX in this SDK: every mode reads as unsupported, as on a Mac without MetalFX (decision 0011) */
 
 unsigned
@@ -924,6 +944,14 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 	(void)motion;
 	(void)frame;
 	return 0;
+}
+
+void
+rmb_fx_unscaled(id<MTLTexture> frame, id<MTLTexture> depth, const float *rect)
+{
+	(void)frame;
+	(void)depth;
+	(void)rect;
 }
 
 #endif /* RMB_HAVE_METALFX */

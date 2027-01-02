@@ -30,6 +30,10 @@
 #include "common/mtl_relief_math.h"
 #include "header/rm_relief.h"
 
+#ifdef __APPLE__
+#include <dispatch/dispatch.h>   /* of the system: a wall's rows are shared over the cores */
+#endif
+
 /*
  * No place is made lighter than this for what the shapes beside it take, or a
  * hole would have a pale ring. Then all of the picture is, by one number for
@@ -232,6 +236,46 @@ rm_relief(int row)
 	return ((row > RM_RELIEF_NONE) && (row < RM_RELIEF_COUNT)) ? &reliefs[row] : NULL;
 }
 
+int rm_relief_run;
+
+typedef struct
+{
+	void *arg;
+	void (*fn)(void *arg, int from, int to);
+	int n, run;
+} relief_rows_t;
+
+#ifdef __APPLE__
+static void
+relief_rows_part(void *arg, size_t part)
+{
+	const relief_rows_t *r = arg;
+	const int from = (int)part * r->run, to = (from + r->run < r->n) ? from + r->run : r->n;
+
+	r->fn(r->arg, from, to);
+}
+#endif
+
+void
+rm_relief_rows(int n, int run, void *arg, void (*fn)(void *arg, int from, int to))
+{
+	const relief_rows_t r = { arg, fn, n, (rm_relief_run > 0) ? rm_relief_run : run };
+
+#ifdef __APPLE__
+	if ((rm_relief_run >= 0) && (r.run > 0) && (n > r.run))
+	{
+		dispatch_apply_f((size_t)((n + r.run - 1) / r.run), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0),
+				(void *)&r, relief_rows_part);
+		return;
+	}
+#endif
+
+	if (r.n > 0)
+	{
+		fn(arg, 0, n);
+	}
+}
+
 static float
 relief_rand(unsigned seed, unsigned i)
 {
@@ -255,6 +299,63 @@ relief_noise(float u, float v, int w, int h, int step, unsigned seed)
 		n[k] = relief_rand(seed, (unsigned)(y * nx + x));
 	}
 
+	tx = tx * tx * (3.0f - 2.0f * tx);
+	ty = ty * ty * (3.0f - 2.0f * ty);
+	n[0] += tx * (n[1] - n[0]);
+	n[2] += tx * (n[3] - n[2]);
+	return 2.0f * (n[0] + ty * (n[2] - n[0])) - 1.0f;
+}
+
+/*
+ * The numbers of n smooth noises over one wall, each relief_rand of every
+ * place of its grid, made once: a wall asks for each of them at every texel,
+ * and the two sums behind one took most of a wall's time. NULL without memory.
+ */
+static float *
+relief_grids(int w, int h, const int *step, const unsigned *seed, int n, const float **grid)
+{
+	size_t all = 0;
+	float *v;
+	int i, k;
+
+	for (i = 0; i < n; i++)
+	{
+		all += (size_t)(w / step[i]) * (size_t)(h / step[i]);
+	}
+
+	v = malloc(all * sizeof(*v));
+
+	for (i = 0, all = 0; v && (i < n); i++)
+	{
+		const int count = (w / step[i]) * (h / step[i]);
+
+		grid[i] = v + all;
+
+		for (k = 0; k < count; k++)
+		{
+			v[all + (size_t)k] = relief_rand(seed[i], (unsigned)k);
+		}
+
+		all += (size_t)count;
+	}
+
+	return v;
+}
+
+/* relief_noise by one of those grids: the same number */
+static float
+relief_grid(const float *grid, float u, float v, int w, int h, int step)
+{
+	const int nx = w / step, ny = h / step;
+	const float fx = u / (float)step, fy = v / (float)step;
+	const int ix = (int)floorf(fx), iy = (int)floorf(fy);
+	const int x0 = (ix % nx + nx) % nx, x1 = ((ix + 1) % nx + nx) % nx, y0 = ((iy % ny + ny) % ny) * nx, y1 = (((iy + 1) % ny + ny) % ny) * nx;
+	float tx = fx - (float)ix, ty = fy - (float)iy, n[4];
+
+	n[0] = grid[y0 + x0];
+	n[1] = grid[y0 + x1];
+	n[2] = grid[y1 + x0];
+	n[3] = grid[y1 + x1];
 	tx = tx * tx * (3.0f - 2.0f * tx);
 	ty = ty * ty * (3.0f - 2.0f * ty);
 	n[0] += tx * (n[1] - n[0]);
@@ -290,13 +391,25 @@ relief_shape(const rm_relief_shape_t *s, float x, float y, float *in)
 }
 
 /* the net of grooves over the whole wall: both its sides are a whole number of dx long */
-static void
-relief_net(const rm_relief_shape_t *s, int w, int h, const float *warp, float *z)
+typedef struct
 {
-	const int W = w * DENSITY, n = W * h * DENSITY, across = w / (int)s->dx, down = h / (int)s->dx;
+	const rm_relief_shape_t *s;
+	int w, h;
+	const float *warp;
+	float *z;
+} relief_net_t;
+
+static void
+relief_net_rows(void *arg, int from, int to)
+{
+	const relief_net_t *t = arg;
+	const rm_relief_shape_t *s = t->s;
+	const float *warp = t->warp;
+	float *z = t->z;
+	const int w = t->w, h = t->h, W = w * DENSITY, across = w / (int)s->dx, down = h / (int)s->dx;
 	int i;
 
-	for (i = 0; i < n; i++)
+	for (i = from * W; i < to * W; i++)
 	{
 		const float u = ((float)(i % W) + 0.5f) / MTL_DETAIL_DENSITY + warp[i * 2], v = ((float)(i / W) + 0.5f) / MTL_DETAIL_DENSITY + warp[i * 2 + 1];
 		const float a = (u + v - s->x0) / s->dx, b = (u - v - s->y0) / s->dx, fa = a - floorf(a), fb = b - floorf(b);
@@ -317,13 +430,21 @@ relief_net(const rm_relief_shape_t *s, int w, int h, const float *warp, float *z
 	}
 }
 
+static void
+relief_net(const rm_relief_shape_t *s, int w, int h, const float *warp, float *z)
+{
+	relief_net_t t = { s, w, h, warp, z };
+
+	rm_relief_rows(h * DENSITY, RM_RELIEF_RUN, &t, relief_net_rows);
+}
+
 /* a cubic B-spline of a picture that repeats: a smooth height from its few texels */
 static float
 relief_spline(const float *v, int w, int h, float x, float y)
 {
 	const int ix = (int)floorf(x), iy = (int)floorf(y);
 	float wx[4], wy[4], sum = 0.0f;
-	int i, k;
+	int px[4], py[4], i, k;
 
 	for (k = 0; k < 2; k++)
 	{
@@ -336,11 +457,15 @@ relief_spline(const float *v, int w, int h, float x, float y)
 		o[3] = t * t * t / 6.0f;
 	}
 
+	for (i = 0; i < 4; i++)
+	{
+		px[i] = ((ix - 1 + i) % w + w) % w;
+		py[i] = (((iy - 1 + i) % h + h) % h) * w;
+	}
+
 	for (i = 0; i < 16; i++)
 	{
-		const int px = ((ix - 1 + (i & 3)) % w + w) % w, py = ((iy - 1 + (i >> 2)) % h + h) % h;
-
-		sum += wx[i & 3] * wy[i >> 2] * v[py * w + px];
+		sum += wx[i & 3] * wy[i >> 2] * v[py[i >> 2] + px[i & 3]];
 	}
 
 	return sum;
@@ -403,7 +528,18 @@ relief_put(const rm_relief_shape_t *s, int w, int h, float px, float py, float m
 	}
 }
 
-/* n numbers a place of a picture that repeats, blurred over reach texels each way, in place; row is room for the longer side */
+#define RELIEF_REACH 30   /* the widest blur */
+
+/* room for relief_blur's row, in numbers: a line's sums, and the line with what is beside its two ends */
+#define RELIEF_ROW(w, h) (2 * (((w) > (h)) ? (w) : (h)) + 2 * RELIEF_REACH)
+
+/*
+ * n numbers a place of a picture that repeats, blurred over reach texels
+ * each way, RELIEF_REACH at the most, in place; row is RELIEF_ROW of room.
+ * Each sum takes its parts in the order from -reach to reach; a line is
+ * laid out once with its ends beside it, so that all its sums take a part
+ * at a time and no place is looked for by a division.
+ */
 static void
 relief_blur(float *v, int n, int w, int h, int reach, float *row)
 {
@@ -412,27 +548,39 @@ relief_blur(float *v, int n, int w, int h, int reach, float *row)
 
 	for (pass = 0; pass < 2; pass++)
 	{
-		const int len = pass ? h : w, lines = pass ? w : h, step = pass ? w : 1, next = pass ? 1 : w;
+		const int len = pass ? h : w, lines = pass ? w : h, step = (pass ? w : 1) * n, next = pass ? 1 : w;
+		float *restrict sum = row, *restrict line = row + len;
 
 		for (i = 0; i < lines; i++)
 		{
 			for (k = 0; k < n; k++)
 			{
+				float *at = &v[(i * next) * n + k];
+
+				for (j = -reach; j < len + reach; j++)
+				{
+					line[j + reach] = at[((j % len + len) % len) * step];
+				}
+
 				for (j = 0; j < len; j++)
 				{
-					row[j] = 0.0f;
+					sum[j] = 0.0f;
+				}
 
-					for (a = -reach; a <= reach; a++)
+				for (a = -reach; a <= reach; a++)
+				{
+					const float part = (float)(reach + 1 - abs(a));
+					const float *restrict from = &line[a + reach];
+
+					for (j = 0; j < len; j++)
 					{
-						const int at = ((j + a) % len + len) % len;
-
-						row[j] += v[((i * next) + at * step) * n + k] * (float)(reach + 1 - abs(a)) * all;
+						sum[j] += from[j] * part * all;
 					}
 				}
 
 				for (j = 0; j < len; j++)
 				{
-					v[((i * next) + j * step) * n + k] = row[j];
+					at[j * step] = sum[j];
 				}
 			}
 		}
@@ -445,11 +593,36 @@ relief_blur(float *v, int n, int w, int h, int reach, float *row)
  * back, each against the light wide texels round it, both blurred over fine.
  * Not under a painted rivet.
  */
+typedef struct
+{
+	const float *light, *warp;
+	int w, h, W;
+	float *z;
+} relief_painted_t;
+
+static void
+relief_painted_rows(void *arg, int from, int to)
+{
+	const relief_painted_t *t = arg;
+	const float *light = t->light, *warp = t->warp;
+	float *z = t->z;
+	const int w = t->w, h = t->h, W = t->W;
+	int i;
+
+	for (i = from * W; i < to * W; i++)
+	{
+		const float u = ((float)(i % W) + 0.5f) / MTL_DETAIL_DENSITY + 1.6f * warp[i * 2], v = ((float)(i / W) + 0.5f) / MTL_DETAIL_DENSITY + 1.6f * warp[i * 2 + 1];
+
+		z[i] += relief_spline(light, w, h, u * 2.0f - 0.5f, v * 2.0f - 0.5f);
+	}
+}
+
 static int
 relief_painted(float high, int fine, int wide, const rm_relief_wall_t *wall, const float *warp, float *z)
 {
 	const int w = wall->w * 2, h = wall->h * 2, n = w * h, W = wall->w * DENSITY;
-	float *light = malloc(((size_t)n * 2 + (size_t)(w + h)) * sizeof(*light)), *round = light + n;
+	float *light = malloc(((size_t)n * 2 + (size_t)RELIEF_ROW(w, h)) * sizeof(*light)), *round = light + n;
+	relief_painted_t t = { light, warp, w, h, W, z };
 	int i;
 
 	if (!light)
@@ -476,13 +649,7 @@ relief_painted(float high, int fine, int wide, const rm_relief_wall_t *wall, con
 			(1.0f - relief_rivet(wall, ((float)(i % w) + 0.5f) * 0.5f, ((float)(i / w) + 0.5f) * 0.5f));
 	}
 
-	for (i = 0; i < W * wall->h * DENSITY; i++)
-	{
-		const float u = ((float)(i % W) + 0.5f) / MTL_DETAIL_DENSITY + 1.6f * warp[i * 2], v = ((float)(i / W) + 0.5f) / MTL_DETAIL_DENSITY + 1.6f * warp[i * 2 + 1];
-
-		z[i] += relief_spline(light, w, h, u * 2.0f - 0.5f, v * 2.0f - 0.5f);
-	}
-
+	rm_relief_rows(wall->h * DENSITY, RM_RELIEF_RUN, &t, relief_painted_rows);
 	free(light);
 	return 1;
 }
@@ -492,20 +659,29 @@ relief_painted(float high, int fine, int wide, const rm_relief_wall_t *wall, con
  * points, one in each cell of step units, and lies in that point's own
  * plane, which leans its own way: where two planes meet is a broken edge.
  * low: the height of a place in the picture's own large folds, read at the
- * point, so that what is light there is a face that stands out.
+ * point, so that what is light there is a face that stands out. cell: the
+ * four numbers of each cell's point, relief_rand of the seed that is the
+ * faces' own, made once for the wall.
  */
 static float
-relief_face(const float *low, int w, int h, int step, unsigned seed, float lean, float u, float v)
+relief_face(const float *low, const float *cell, int w, int h, int step, float lean, float u, float v)
 {
 	const int nx = w / step, ny = h / step, cx = (int)floorf(u / (float)step), cy = (int)floorf(v / (float)step);
 	float near = 1e9f, z = 0.0f;
-	int i;
+	int xs[3], ys[3], i;
+
+	for (i = 0; i < 3; i++)
+	{
+		xs[i] = ((cx + i - 1) % nx + nx) % nx;
+		ys[i] = (((cy + i - 1) % ny + ny) % ny) * nx;
+	}
 
 	for (i = 0; i < 9; i++)
 	{
-		const int x = cx + i % 3 - 1, y = cy + i / 3 - 1, own = ((y % ny + ny) % ny) * nx + (x % nx + nx) % nx;
-		const float du = u - ((float)x + relief_rand(seed, (unsigned)own * 4u)) * (float)step;
-		const float dv = v - ((float)y + relief_rand(seed, (unsigned)own * 4u + 1u)) * (float)step;
+		const int x = cx + i % 3 - 1, y = cy + i / 3 - 1;
+		const float *own = &cell[(ys[i / 3] + xs[i % 3]) * 4];
+		const float du = u - ((float)x + own[0]) * (float)step;
+		const float dv = v - ((float)y + own[1]) * (float)step;
 		/* they are longer than they are wide, and lie aslant */
 		const float a = 1.2f * du + 0.5f * dv, b = 0.75f * dv - 0.35f * du, far = a * a + b * b;
 
@@ -514,25 +690,60 @@ relief_face(const float *low, int w, int h, int step, unsigned seed, float lean,
 			const int px = (((int)floorf((u - du) * 2.0f)) % (w * 2) + w * 2) % (w * 2), py = (((int)floorf((v - dv) * 2.0f)) % (h * 2) + h * 2) % (h * 2);
 
 			near = far;
-			z = low[py * w * 2 + px] + lean * (2.0f * relief_rand(seed, (unsigned)own * 4u + 2u) - 1.0f) * du +
-				lean * (2.0f * relief_rand(seed, (unsigned)own * 4u + 3u) - 1.0f) * dv;
+			z = low[py * w * 2 + px] + lean * (2.0f * own[2] - 1.0f) * du +
+				lean * (2.0f * own[3] - 1.0f) * dv;
 		}
 	}
 
 	return z;
 }
 
+typedef struct
+{
+	const rm_relief_t *r;
+	const float *low, *grid[4], *cell[2];
+	int w, h;
+	float *z;
+} relief_stone_t;
+
+static void
+relief_stone_rows(void *arg, int from, int to)
+{
+	const relief_stone_t *t = arg;
+	const rm_relief_t *r = t->r;
+	const float *low = t->low;
+	float *z = t->z;
+	const int w = t->w, h = t->h, W = w * DENSITY;
+	int i;
+
+	for (i = from * W; i < to * W; i++)
+	{
+		const float u = ((float)(i % W) + 0.5f) / MTL_DETAIL_DENSITY, v = ((float)(i / W) + 0.5f) / MTL_DETAIL_DENSITY;
+		/* no edge is straight */
+		const float a = u + 0.9f * relief_grid(t->grid[0], u, v, w, h, 4) + 0.35f * relief_grid(t->grid[1], u, v, w, h, 1);
+		const float b = v + 0.9f * relief_grid(t->grid[2], u, v, w, h, 4) + 0.35f * relief_grid(t->grid[3], u, v, w, h, 1);
+
+		z[i] = 0.25f * z[i] + 0.6f * relief_face(low, t->cell[0], w, h, 16, 0.26f, a, b) + 0.25f * relief_face(low, t->cell[1], w, h, 8, 0.24f, a, b) - 0.7f * r->folds;
+	}
+}
+
 /* a wall of stone: large faces, smaller ones broken out of them, and the cracks of its picture. All of it lies behind the wall's own face, where the eye's line goes */
 static int
 relief_stone(const rm_relief_t *r, const rm_relief_wall_t *wall, const float *warp, float *z)
 {
-	const int w = wall->w, h = wall->h, W = w * DENSITY, n = W * h * DENSITY, lw = w * 2, lh = h * 2;
-	float *low = malloc((size_t)lw * (size_t)lh * sizeof(*low));
+	static const int step[4] = { 4, 1, 4, 1 };
+	static const unsigned seed[4] = { 29u, 31u, 37u, 39u };
+	const int w = wall->w, h = wall->h, W = w * DENSITY, lw = w * 2, lh = h * 2;
+	const int large = (w / 16) * (h / 16) * 4, small = (w / 8) * (h / 8) * 4;
+	float *low = malloc(((size_t)lw * (size_t)lh + (size_t)(large + small)) * sizeof(*low));
+	relief_stone_t t = { r, low, { NULL, NULL, NULL, NULL }, { NULL, NULL }, w, h, z };
+	float *grids = relief_grids(w, h, step, seed, 4, t.grid);
 	int i;
 
-	if (!low || !relief_painted(r->folds, 6, 30, wall, warp, z))
+	if (!low || !grids || !relief_painted(r->folds, 6, 30, wall, warp, z))
 	{
 		free(low);
+		free(grids);
 		return 0;
 	}
 
@@ -541,28 +752,47 @@ relief_stone(const rm_relief_t *r, const rm_relief_wall_t *wall, const float *wa
 		low[i] = z[((i / lw) * (DENSITY / 2)) * W + (i % lw) * (DENSITY / 2)];
 	}
 
-	for (i = 0; i < n; i++)
-	{
-		const float u = ((float)(i % W) + 0.5f) / MTL_DETAIL_DENSITY, v = ((float)(i / W) + 0.5f) / MTL_DETAIL_DENSITY;
-		/* no edge is straight */
-		const float a = u + 0.9f * relief_noise(u, v, w, h, 4, 29u) + 0.35f * relief_noise(u, v, w, h, 1, 31u);
-		const float b = v + 0.9f * relief_noise(u, v, w, h, 4, 37u) + 0.35f * relief_noise(u, v, w, h, 1, 39u);
+	/* the numbers of each face's cell, the large ones and the small */
+	t.cell[0] = low + lw * lh;
+	t.cell[1] = t.cell[0] + large;
 
-		z[i] = 0.25f * z[i] + 0.6f * relief_face(low, w, h, 16, 51u, 0.26f, a, b) + 0.25f * relief_face(low, w, h, 8, 53u, 0.24f, a, b) - 0.7f * r->folds;
+	for (i = 0; i < large; i++)
+	{
+		low[lw * lh + i] = relief_rand(51u, (unsigned)i);
 	}
 
+	for (i = 0; i < small; i++)
+	{
+		low[lw * lh + large + i] = relief_rand(53u, (unsigned)i);
+	}
+
+	rm_relief_rows(h * DENSITY, RM_RELIEF_RUN, &t, relief_stone_rows);
 	free(low);
+	free(grids);
 	return relief_painted(r->painted, 1, 9, wall, warp, z);
 }
 
 /* the ring under each large bolt: a plate of its own, with a worn edge, which a bolt that is gone leaves behind */
-static void
-relief_collars(const rm_relief_t *r, const rm_relief_wall_t *wall, const float *warp, float *z)
+typedef struct
 {
-	const int W = wall->w * DENSITY, n = W * wall->h * DENSITY;
+	const rm_relief_t *r;
+	const rm_relief_wall_t *wall;
+	const float *warp;
+	float *z;
+} relief_collars_t;
+
+static void
+relief_collars_rows(void *arg, int from, int to)
+{
+	const relief_collars_t *t = arg;
+	const rm_relief_t *r = t->r;
+	const rm_relief_wall_t *wall = t->wall;
+	const float *warp = t->warp;
+	float *z = t->z;
+	const int W = wall->w * DENSITY;
 	int i, k;
 
-	for (i = 0; (r->collar > 0.0f) && (i < n); i++)
+	for (i = from * W; i < to * W; i++)
 	{
 		const float u = ((float)(i % W) + 0.5f) / MTL_DETAIL_DENSITY + warp[i * 2], v = ((float)(i / W) + 0.5f) / MTL_DETAIL_DENSITY + warp[i * 2 + 1];
 
@@ -584,23 +814,62 @@ relief_collars(const rm_relief_t *r, const rm_relief_wall_t *wall, const float *
 	}
 }
 
+static void
+relief_collars(const rm_relief_t *r, const rm_relief_wall_t *wall, const float *warp, float *z)
+{
+	relief_collars_t t = { r, wall, warp, z };
+
+	if (r->collar > 0.0f)
+	{
+		rm_relief_rows(wall->h * DENSITY, RM_RELIEF_RUN, &t, relief_collars_rows);
+	}
+}
+
+typedef struct
+{
+	const float *grid[4];
+	int w, h;
+	float *warp;
+} relief_warp_t;
+
+/* worn edges: each place is moved a little, by lumps of a unit and of four */
+static void
+relief_warp_rows(void *arg, int from, int to)
+{
+	const relief_warp_t *t = arg;
+	float *warp = t->warp;
+	const int w = t->w, h = t->h, W = w * DENSITY;
+	int i;
+
+	for (i = from * W; i < to * W; i++)
+	{
+		const float u = ((float)(i % W) + 0.5f) / MTL_DETAIL_DENSITY, v = ((float)(i / W) + 0.5f) / MTL_DETAIL_DENSITY;
+
+		warp[i * 2] = 0.05f * relief_grid(t->grid[0], u, v, w, h, 1) + 0.16f * relief_grid(t->grid[1], u, v, w, h, 4);
+		warp[i * 2 + 1] = 0.05f * relief_grid(t->grid[2], u, v, w, h, 1) + 0.16f * relief_grid(t->grid[3], u, v, w, h, 4);
+	}
+}
+
 float *
 rm_relief_heights(const rm_relief_t *r, const rm_relief_wall_t *wall)
 {
 	const int w = wall->w, h = wall->h, W = w * DENSITY, n = W * h * DENSITY;
+	static const int step[4] = { 1, 4, 1, 4 };
+	static const unsigned seed[4] = { 3u, 5u, 7u, 11u };
 	float *z = calloc((size_t)n, sizeof(*z)), *warp = malloc((size_t)n * 2 * sizeof(*warp));
+	relief_warp_t t = { { NULL, NULL, NULL, NULL }, w, h, warp };
+	float *grids = relief_grids(w, h, step, seed, 4, t.grid);
+	const int moved = warp && grids;
 	int i, nx, ny;
 
-	/* worn edges: each place is moved a little, by lumps of a unit and of four */
-	for (i = 0; warp && (i < n); i++)
+	if (moved)
 	{
-		const float u = ((float)(i % W) + 0.5f) / MTL_DETAIL_DENSITY, v = ((float)(i / W) + 0.5f) / MTL_DETAIL_DENSITY;
-
-		warp[i * 2] = 0.05f * relief_noise(u, v, w, h, 1, 3u) + 0.16f * relief_noise(u, v, w, h, 4, 5u);
-		warp[i * 2 + 1] = 0.05f * relief_noise(u, v, w, h, 1, 7u) + 0.16f * relief_noise(u, v, w, h, 4, 11u);
+		rm_relief_rows(h * DENSITY, RM_RELIEF_RUN, &t, relief_warp_rows);
 	}
 
-	if (!z || !warp || ((r->painted > 0.0f) && !((r->folds > 0.0f) ? relief_stone(r, wall, warp, z) : relief_painted(r->painted, 1, 9, wall, warp, z))))
+	free(grids);
+
+	if (!z || !moved || ((r->painted > 0.0f) && !((r->folds > 0.0f) ? relief_stone(r, wall, warp, z) : relief_painted(r->painted, 1, 9, wall, warp, z))))
 	{
 		free(z);
 		free(warp);
@@ -685,22 +954,28 @@ relief_open(const float *z, int W, int H, int x, int y)
 	return sum / all;
 }
 
-int
-rm_relief_plain(const rm_relief_t *r, const rm_relief_wall_t *wall, const float *heights, unsigned char *plain)
+/* what the rows of rm_relief_plain read and write: each row its own places */
+typedef struct
 {
-	const int w = wall->w, h = wall->h, W = w * 2, H = h * 2, n = W * H, k = DENSITY / 2;
-	float *room = malloc(((size_t)n * 17 + (size_t)(W + H)) * sizeof(*room));
-	float *own = room, *far = room + n * 4, *round = room + n * 8, *shade = room + n * 9, *want = room + n * 10, *have = room + n * 13, *open = room + n * 16, *row = room + n * 17;
-	float game[3] = { 0.0f, 0.0f, 0.0f }, made[3] = { 0.0f, 0.0f, 0.0f };
+	const rm_relief_t *r;
+	const rm_relief_wall_t *wall;
+	const float *heights;
+	float *own, *far, *round, *shade, *want, *have, *open;
+} relief_plain_t;
+
+/* the picture's colour, how level the wall is there, and the mean height */
+static void
+relief_plain_own(void *arg, int from, int to)
+{
+	const relief_plain_t *t = arg;
+	const rm_relief_t *r = t->r;
+	const rm_relief_wall_t *wall = t->wall;
+	const float *heights = t->heights;
+	float *own = t->own, *far = t->far, *round = t->round, *want = t->want;
+	const int w = wall->w, h = wall->h, W = w * 2, k = DENSITY / 2;
 	int i, x, y, c;
 
-	if (!room)
-	{
-		return 0;
-	}
-
-	/* the picture's colour, how level the wall is there, and the mean height */
-	for (i = 0; i < n; i++)
+	for (i = from * W; i < to * W; i++)
 	{
 		const int x0 = (i % W) * k, y0 = (i / W) * k;
 		float level = 0.0f, mean = 0.0f, fall = 0.0f, lends;
@@ -744,22 +1019,37 @@ rm_relief_plain(const rm_relief_t *r, const rm_relief_wall_t *wall, const float 
 		{
 			far[i * 4 + c] = own[i * 4 + c] * lends;
 			want[i * 3 + c] = own[i * 4 + c];
-			game[c] += own[i * 4 + c];
 		}
 
 		far[i * 4 + 3] = lends;
 	}
+}
 
-	relief_blur(far, 4, W, H, (wall->nrivets > 0) ? 16 : 7, row);
+static void
+relief_plain_open(void *arg, int from, int to)
+{
+	const relief_plain_t *t = arg;
+	const int W = t->wall->w * 2, H = t->wall->h * 2;
+	int i;
 
-	for (i = 0; i < n; i++)
+	for (i = from * W; i < to * W; i++)
 	{
-		open[i] = relief_open(round, W, H, i % W, i / W);
+		t->open[i] = relief_open(t->round, W, H, i % W, i / W);
 	}
+}
 
-	relief_blur(round, 1, W, H, 3, row);
+/* the shade of each place, and its colour with what the places beside it lend it */
+static void
+relief_plain_shade(void *arg, int from, int to)
+{
+	const relief_plain_t *t = arg;
+	const rm_relief_t *r = t->r;
+	const float *heights = t->heights, *far = t->far, *round = t->round, *open = t->open;
+	float *own = t->own, *shade = t->shade, *have = t->have;
+	const int w = t->wall->w, h = t->wall->h, W = w * 2, k = DENSITY / 2;
+	int i, x, y, c;
 
-	for (i = 0; i < n; i++)
+	for (i = from * W; i < to * W; i++)
 	{
 		const int x0 = (i % W) * k, y0 = (i / W) * k;
 
@@ -798,6 +1088,41 @@ rm_relief_plain(const rm_relief_t *r, const rm_relief_wall_t *wall, const float 
 			have[i * 3 + c] = own[i * 4 + c] * shade[i];
 		}
 	}
+}
+
+int
+rm_relief_plain(const rm_relief_t *r, const rm_relief_wall_t *wall, const float *heights, unsigned char *plain)
+{
+	const int w = wall->w, h = wall->h, W = w * 2, H = h * 2, n = W * H;
+	float *room = malloc(((size_t)n * 17 + (size_t)RELIEF_ROW(W, H)) * sizeof(*room));
+	float *own = room, *far = room + n * 4, *round = room + n * 8, *shade = room + n * 9, *want = room + n * 10, *have = room + n * 13, *open = room + n * 16, *row = room + n * 17;
+	float game[3] = { 0.0f, 0.0f, 0.0f }, made[3] = { 0.0f, 0.0f, 0.0f };
+	relief_plain_t t = { r, wall, heights, own, far, round, shade, want, have, open };
+	int i, c;
+
+	if (!room)
+	{
+		return 0;
+	}
+
+	rm_relief_rows(H, RM_RELIEF_RUN, &t, relief_plain_own);
+
+	/* the sum of the game's picture, place after place */
+	for (i = 0; i < n; i++)
+	{
+		for (c = 0; c < 3; c++)
+		{
+			game[c] += want[i * 3 + c];
+		}
+	}
+
+	relief_blur(far, 4, W, H, (wall->nrivets > 0) ? 16 : 7, row);
+
+	rm_relief_rows(H, RM_RELIEF_RUN, &t, relief_plain_open);
+
+	relief_blur(round, 1, W, H, 3, row);
+
+	rm_relief_rows(H, RM_RELIEF_RUN, &t, relief_plain_shade);
 
 	relief_blur(want, 3, W, H, 14, row);
 	relief_blur(have, 3, W, H, 14, row);
@@ -834,13 +1159,25 @@ relief_byte(float v)
 	return (unsigned char)(128.5f + 127.0f * ((v < -1.0f) ? -1.0f : (v > 1.0f) ? 1.0f : v));
 }
 
-void
-rm_relief_shapes(const rm_relief_t *r, int w, int h, const float *heights, unsigned char *shapes)
+typedef struct
 {
-	const int W = w * DENSITY, H = h * DENSITY;
+	const rm_relief_t *r;
+	int w, h;
+	const float *heights;
+	unsigned char *shapes;
+} relief_shapes_t;
+
+static void
+relief_shapes_rows(void *arg, int from, int to)
+{
+	const relief_shapes_t *s = arg;
+	const rm_relief_t *r = s->r;
+	const float *heights = s->heights;
+	unsigned char *shapes = s->shapes;
+	const int W = s->w * DENSITY, H = s->h * DENSITY;
 	int x, y;
 
-	for (y = 0; y < H; y++)
+	for (y = from; y < to; y++)
 	{
 		for (x = 0; x < W; x++)
 		{
@@ -853,4 +1190,12 @@ rm_relief_shapes(const rm_relief_t *r, int w, int h, const float *heights, unsig
 			t[3] = (unsigned char)(255.0f * mtl_clamp01((heights[y * W + x] + r->deep) / (r->deep + r->high)) + 0.5f);
 		}
 	}
+}
+
+void
+rm_relief_shapes(const rm_relief_t *r, int w, int h, const float *heights, unsigned char *shapes)
+{
+	relief_shapes_t s = { r, w, h, heights, shapes };
+
+	rm_relief_rows(h * DENSITY, RM_RELIEF_RUN, &s, relief_shapes_rows);
 }

@@ -491,6 +491,49 @@ TEST(rm_detail_scene_makes_nothing_until_it_is_on)
 	t_end();
 }
 
+/* I1 of the last review of TASK429: the walls are made when the level is loaded, and the first view makes nothing more */
+TEST(rm_detail_scene_makes_its_walls_when_the_level_is_loaded)
+{
+	t_start();
+	T_CHECK(t_load(T_WAL, it_wall, 1, 0));
+
+	/* off, in a look without it and with r_fullbright: nothing is made behind the loading picture */
+	t_cvar[0].value = 0;
+	RM_Detail_MapLoaded();
+	t_cvar[0].value = 1;
+	t_look = 0;
+	RM_Detail_MapLoaded();
+	t_look = 1;
+	t_full.value = 1;
+	RM_Detail_MapLoaded();
+	t_full.value = 0;
+	T_EQ_INT(t_made, 0);
+	T_CHECK(gltextures[0].detail_rgba != NULL);
+
+	/* on: two pictures of the material and two of the wall before any view, which then makes none */
+	RM_Detail_MapLoaded();
+	T_EQ_INT(t_made, 4);
+	T_CHECK(gltextures[0].detail_rgba == NULL);
+	T_CHECK(t_view(1) && (t_shapes > 0) && (t_plain > 0));
+	T_EQ_INT(t_made, 4);
+
+	/* a wall that an earlier level left in the list is not made for this one, in a view either; it is when a level has it again */
+	T_CHECK(t_load(T_WAL, it_wall, 1, 0));
+	registration_sequence = 7;
+	gltextures[0].registration_sequence = 7;
+	gltextures[1].registration_sequence = 6;
+	RM_Detail_MapLoaded();
+	T_CHECK(t_view(1));
+	T_EQ_INT(t_made, 4);
+	T_CHECK(gltextures[1].detail_rgba != NULL);
+	gltextures[1].registration_sequence = 7;
+	RM_Detail_MapLoaded();
+	T_EQ_INT(t_made, 6);
+	T_CHECK(gltextures[1].detail_rgba == NULL);
+	T_EQ_INT(t_says, 0);
+	t_end();
+}
+
 TEST(rm_detail_scene_without_memory_draws_the_wall_as_it_was)
 {
 	int at;

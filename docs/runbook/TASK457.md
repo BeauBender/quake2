@@ -324,11 +324,22 @@ start it is the other way round: in the first sixtieths of a second it is smalle
     the depth has it. No monster stood before a burst in the frames that were drawn.
   - The sparks, the beams, the particles with `r_particle_soft 1` and the water are in the small view and are the
     denoiser's as they were: the sparks of a burst are smeared there. The same late pass could draw them; it was not done.
-  - A view whose scaler cannot be made at its end, which is told once for each mode and size, has handed its bursts on
-    already: that one frame has no fire.
+  - A view whose scaler gives nothing at its end (its inputs do not fit, which is told once for each mode and size; its
+    format changed; no command buffer) has handed its bursts on already. The fire and the specks are drawn over the
+    stretched view in that frame (`rmb_fx_unscaled`), with no jitter taken out. Seen in a window with the scaler made
+    to give nothing in every frame, by a line that is not in the code: 200,808 fire-coloured pixels over the two
+    explosions of a recorded game, 201,627 without a scaler, and 13,564 (the rocket's own flame) before this.
+  - The 65th burst of a view is drawn at once in the small view, in the list's order, under the denoiser too: it is the
+    one burst the denoiser still smears.
   - The fire costs what it costs without a scaler: its pixels at the picture's size, four times those of a half-size
     view. Not measured.
-  - With `r_hdr 1` the late pipeline takes the frame's format as every pipeline does (`rmb_fmt_bind`); no picture of it
-    was looked at.
+  - With `r_hdr 1` the late pipeline takes the frame's format as every pipeline does (`rmb_fmt_bind`). The late fire
+    is not paler than the fire in the view: a recorded game of two explosions was played with a fixed step, so that a
+    frame is the same moment in each run (two runs of one setting differ by nothing), at half size with `r_metalfx 3`.
+    Over the 188,000 pixels of 30 frames that are fire-coloured with `r_rt_denoiser 0` (the fire in the view) and with
+    2 (the late fire), the late fire is lighter by 0.07 of 255 in the mean with `r_hdr 0` (red 0.04, green 0.12, blue
+    0.03) and by 0.27 with `r_hdr 1` (0.42, 0.33, 0.05). The box round the fire, with the wall and the smoke, differs
+    by 1.0 and by 0.1. Against a view without a scaler that box is lighter by 2.3 and, with `r_hdr 1`, by 5.8, with
+    the denoiser and without it: that is the half-size view under a scaler, not the late fire.
 - `TE_EXPLOSION1_BIG`'s model is not in the base game's data and was not seen; the blaster's small burst and the BFG's
   sprite keep their pictures.

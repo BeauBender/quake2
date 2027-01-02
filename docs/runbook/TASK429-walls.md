@@ -145,8 +145,10 @@ measured.
   bytes for each texel as it was uploaded: 16 to 128 KiB for the game's own
   pictures, 912 KiB for all of them. After a fourfold `upscale_textures` a copy
   is 16 times that, 14.25 MiB for all of them. No texture is made.
-- **On.** The first view with detail makes two textures for each such image of
-  the level and frees its copy (`RM_Detail_MakeWalls`). The shapes have 8
+- **On.** When the level is loaded, two textures are made for each such image
+  of the level and its copy is freed (`RM_Detail_MapLoaded`,
+  `RM_Detail_MakeWalls`); with `r_detail` switched on in the level, the next
+  view makes them. The shapes have 8
   texels a unit and the plain picture 2, whatever size the picture was
   uploaded in; both have 4 bytes a texel and all their mips, a third more.
 
@@ -161,8 +163,60 @@ measured.
 A level makes the textures of the rows it loads, and the table has pictures of
 two units, so no level of the game has all of them. The rust and the plate
 under it, which all walls share, are two more textures of 512 x 512, 2.67 MiB
-together. While a wall is baked, about three times its shapes are held for a
-moment beside them, 24 MiB for the largest, the rock, one wall at a time.
+together. While a wall is baked, about five times its shapes are held for a
+moment beside them, some 43 MiB for the largest, the rock; the walls of a level
+are baked side by side, so `base2` holds up to about 170 MiB for a fifth of a
+second.
+
+## What the baking costs
+
+The walls are baked when the level is loaded, behind the loading picture
+(`RI_EndRegistration`), and no longer in the first view. A wall of an earlier
+level that is still in the list is baked when a level has it again.
+
+Measured in the game on the Mac this was built on (Apple M6, 12 cores), in a
+window of 1280 x 720, *Ray traced*, `r_detail 1`, with other work running on the
+machine: so the time of the process's cores was read beside the clock's
+(`clock_gettime`, `CLOCK_PROCESS_CPUTIME_ID` and `CLOCK_MONOTONIC`, round
+`RM_Detail_MakeWalls`, by lines that are not in the code). With `developer 1`
+the log has the clock's time for each level: `r_detail: 16 walls made in 171 ms`.
+
+| level | walls | before: one core, in the first view | now: the clock | now: all cores |
+| --- | --- | --- | --- | --- |
+| `base1` | 13 | 1.40 s | 0.15 s | 1.15 s |
+| `base2` (the most) | 16 | 1.56 s | 0.17 s | 1.36 s |
+| `base3` | 14 | 1.27 s | 0.14 s | 1.11 s |
+| `waste1` | 9 | 1.20 s | 0.12 s | 1.10 s |
+| `cool1` | 9 | 1.21 s | 0.12 s | 1.09 s |
+| `power2` | 7 | 0.83 s | 0.09 s | 0.75 s |
+
+`base2` with `r_detail` switched on in the level: 0.17 s in that view, and 0.02 s
+more for the two pictures all walls share when it is the first time. Of the
+0.17 s, 0.03 s is the textures with their mips. The 47 maps of the game were
+read for the rows they name: `base2` has the most, and the four levels of
+`waste1`, `waste2`, `waste3` and `cool1` the most of the second set, nine each.
+
+The rock took 0.8 s of the 1.56 s. It asked a sum of two products for each of
+four noises at each of its 2 million texels, and for nine cells of each of two
+nets of faces, and found every neighbour by two divisions. Now the numbers of
+a noise and of a net are made once for a wall, a blur lays its line out once,
+and the noise of the rust's field is made once for the square it repeats with:
+on one core the rock takes 0.32 s and all 25 rows 1.4 s, where they took 3.4 s.
+Then the rows of each loop are shared over the cores (`rm_relief_rows`, the
+system's `dispatch_apply_f`), and the walls of a level are baked side by side.
+With all cores busy the sum of their times is higher than on one core; the
+clock's time is what a player waits.
+
+No byte of any wall changed. `tests/unit/test_rm_bake.c` pins the sum of each
+row's two pictures and its tone, recorded before the change, and bakes each row
+on one thread, with one row of texels at a time and with 37: the same bytes.
+In the game, the sum of every wall of the six levels above, from the game's own
+pictures, was the same before and after. The sums are those of a build for
+Apple's own processors; an Intel Mac's differ in last bits, and the pin is not
+compared there.
+
+`base3` loads three pictures twice, under names that differ in the case of
+their letters, and bakes each twice. Left as it is.
 
 ## What is tested
 
