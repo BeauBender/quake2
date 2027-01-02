@@ -361,12 +361,13 @@ void rmb_rtw_set_shade(const unsigned *rec, unsigned long n);
  * and index buffers that they count in; the marks draw them after the
  * water's (rmb_rtw_mark), and the forward pass's see-through faces then
  * take the pane's pipeline (rm_fragment_rtw_trans_glass). NULL or 0
- * releases them: no mark, and the pipeline of before. rmb_rtw_glass_ok is
- * 1 when that pipeline can be made on this device (it reads the picture
- * as it stands, which needs a GPU of Metal's Apple families); else err
- * has the reason and the scene hands over no glass.
+ * releases them: no mark, and the pipeline of before; 1 when the back end
+ * has them. rmb_rtw_glass_ok is
+ * 1 when that pipeline is made (at the first view that wants it, tried
+ * once while the pass is open); else err has the reason and the scene
+ * hands over no glass.
  */
-void rmb_rtw_set_glass(const unsigned *ids, unsigned long n, int vbuf, int ibuf);
+int rmb_rtw_set_glass(const unsigned *ids, unsigned long n, int vbuf, int ibuf);
 int rmb_rtw_glass_ok(char *err, size_t errlen);
 
 /*

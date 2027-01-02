@@ -1188,26 +1188,74 @@ mtl_rtw_glass_clean(float luma, float mean)
 }
 
 /*
- * One colour of a pixel of the pane: through, the face over what is
- * behind it as the stock blend makes it, and mirror, what the pane
- * mirrors there, by the pane's part. Light adds as light: the picture's
- * numbers are squared, mixed and rooted, so a twentieth of a lamp's light
- * is 0.22 of its number over a dark room, and what is behind the glass
- * fades by the same part. No part, and a mirror that is no number, is
- * through bit for bit; a mirror brighter than 1 (a burst's fire) stays so.
+ * The part is a part of light, and a number of the picture is the root
+ * of its light, as the glass of a monitor has it (TASK450). So what the
+ * pane mirrors is times the root of the part (mtl_rtw_glass_mirror: 0.22
+ * of a lamp's number from the front, a twentieth of its light; 0.76 at 80
+ * degrees), less by what the dirt leaves of it, and what is behind the
+ * glass is times the root of what the part leaves (mtl_rtw_glass_through:
+ * 0.975 from the front, 0.65 at 80 degrees). A part that is no number
+ * mirrors nothing and keeps all.
  */
 static inline float
-mtl_rtw_glass_light(float through, float mirror, float part)
+mtl_rtw_glass_mirror(float part, float clean)
 {
-	const float t = (through > 0.0f) ? through : 0.0f, m = (mirror > 0.0f) ? mirror : 0.0f;
-	const float p = (part < 1.0f) ? part : 1.0f;
-
-	if (!(part > 0.0f) || !mtl_rtt_finite(mirror))
+	if (!(part > 0.0f) || !(clean > 0.0f))
 	{
-		return through;
+		return 0.0f;
 	}
 
-	return MTL_SQRT(t * t * (1.0f - p) + m * m * p);
+	return MTL_SQRT((part < 1.0f) ? part : 1.0f) * ((clean < 1.0f) ? clean : 1.0f);
+}
+
+static inline float
+mtl_rtw_glass_through(float part)
+{
+	if (!(part > 0.0f))
+	{
+		return 1.0f;
+	}
+
+	return (part < 1.0f) ? MTL_SQRT(1.0f - part) : 0.0f;
+}
+
+/*
+ * A fragment of the pane for the stock blend (colour times alpha, plus
+ * what is behind times one less the alpha): c is the face's colour with
+ * its alpha, (mr, mg, mb) what the pane mirrors there, keep what the pane
+ * leaves of what is behind it (mtl_rtw_glass_through) and add what the
+ * mirror's colour is times (mtl_rtw_glass_mirror). The colour and alpha
+ * returned make of that blend keep times the face over what is behind
+ * it, as it was, plus add times the mirror. The two are added and not
+ * rooted together as light adds: a veil laid over a dark room that way
+ * flattens what stands in the room, and added it takes nothing from the
+ * differences behind the glass but keep, 2.5 in 100 from the front. No
+ * mirror (add 0), and what is no number: c bit for bit.
+ */
+static inline mtl_rgba_t
+mtl_rtw_glass_mix(mtl_rgba_t c, float mr, float mg, float mb, float keep, float add)
+{
+	const float k = (keep > 0.0f) ? ((keep < 1.0f) ? keep : 1.0f) : 0.0f;
+	float a;
+
+	if (!(add > 0.0f) || !mtl_rtt_finite(add) || !mtl_rtt_finite(keep) || !mtl_rtt_finite(mr) || !mtl_rtt_finite(mg) ||
+		!mtl_rtt_finite(mb) || !mtl_rtt_finite(c.a))
+	{
+		return c;
+	}
+
+	a = 1.0f - (1.0f - c.a) * k;
+
+	if (!(a > 0.0f))
+	{
+		return c;
+	}
+
+	c.r = (c.r * c.a * k + mr * add) / a;
+	c.g = (c.g * c.a * k + mg * add) / a;
+	c.b = (c.b * c.a * k + mb * add) / a;
+	c.a = a;
+	return c;
 }
 
 #endif

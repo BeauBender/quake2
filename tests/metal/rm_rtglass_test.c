@@ -534,24 +534,80 @@ test_window(void)
 	CHECK(mtl_rtw_glass_clean(0.3f, t_nan()) == 1.0f);
 	CHECK((MTL_RTW_GLASS_DIRT > 0.2f) && (MTL_RTW_GLASS_DIRT <= 0.6f));
 
-	/* the two lights as light adds: the squares; no part is the face bit for bit; what is behind fades by the same part */
-	CHECK(mtl_rtw_glass_light(0.37f, 0.9f, 0.0f) == 0.37f);
-	CHECK(mtl_rtw_glass_light(0.37f, 0.9f, t_nan()) == 0.37f);
-	CHECK(mtl_rtw_glass_light(0.37f, 0.9f, -1.0f) == 0.37f);
-	CHECK(NEAR(mtl_rtw_glass_light(0.0f, 1.0f, 0.05f), sqrtf(0.05f), 1.0e-6f));
-	CHECK(NEAR(mtl_rtw_glass_light(0.6f, 0.0f, 0.5f), 0.6f * sqrtf(0.5f), 1.0e-6f));
-	CHECK(NEAR(mtl_rtw_glass_light(0.3f, 1.0f, 0.05f), sqrtf(0.09f * 0.95f + 0.05f), 1.0e-6f));
-	CHECK(NEAR(mtl_rtw_glass_light(0.3f, 0.8f, 2.0f), 0.8f, 1.0e-6f));
-	CHECK(NEAR(mtl_rtw_glass_light(0.5f, 0.5f, 0.3f), 0.5f, 1.0e-6f));
-	CHECK(mtl_rtw_glass_light(0.4f, t_nan(), 0.5f) == 0.4f);
-	CHECK(NEAR(mtl_rtw_glass_light(0.2f, 2.0f, 0.5f), sqrtf(0.02f + 2.0f), 1.0e-6f));
+	/* the part is light: the mirror's number is times its root, less by the dirt; what is behind is times the root of the rest */
+	CHECK(NEAR(mtl_rtw_glass_mirror(mtl_rtw_glass_part(1.0f), 1.0f), sqrtf(1.0f / 20.0f), 1.0e-6f));
+	CHECK(mtl_rtw_glass_mirror(mtl_rtw_glass_part(c80), 1.0f) * mtl_rtw_glass_mirror(mtl_rtw_glass_part(c80), 1.0f) >= 0.5f);
+	CHECK(NEAR(mtl_rtw_glass_mirror(0.25f, 0.5f), 0.25f, 1.0e-6f));
+	CHECK(mtl_rtw_glass_mirror(1.0f, 1.0f) == 1.0f);
+	CHECK(mtl_rtw_glass_mirror(4.0f, 3.0f) == 1.0f);
+	CHECK(mtl_rtw_glass_mirror(0.0f, 1.0f) == 0.0f);
+	CHECK(mtl_rtw_glass_mirror(0.5f, 0.0f) == 0.0f);
+	CHECK(mtl_rtw_glass_mirror(t_nan(), 1.0f) == 0.0f);
+	CHECK(mtl_rtw_glass_mirror(0.5f, t_nan()) == 0.0f);
+	CHECK(NEAR(mtl_rtw_glass_through(mtl_rtw_glass_part(1.0f)), sqrtf(0.95f), 1.0e-6f));
+	CHECK(mtl_rtw_glass_through(mtl_rtw_glass_part(1.0f)) >= 0.95f);
+	CHECK(NEAR(mtl_rtw_glass_through(0.75f), 0.5f, 1.0e-6f));
+	CHECK(mtl_rtw_glass_through(1.0f) == 0.0f);
+	CHECK(mtl_rtw_glass_through(2.0f) == 0.0f);
+	CHECK(mtl_rtw_glass_through(0.0f) == 1.0f);
+	CHECK(mtl_rtw_glass_through(t_nan()) == 1.0f);
 
-	for (i = 0; i <= 20; i++)
+	/* the mix for the stock blend: keep times the face over what is behind it, plus add times the mirror */
 	{
-		const float part = (float)i / 20.0f, got = mtl_rtw_glass_light(0.25f, 0.75f, part);
+		const float behind[3] = { 0.0f, 0.35f, 1.0f }, alpha[3] = { 0.33f, 0.66f, 1.0f }, keeps[4] = { 0.975f, 0.65f, 0.0f, 1.0f },
+			adds[3] = { 0.22f, 0.76f, 1.0f };
+		mtl_rgba_t face, got;
+		int a, b, k, w;
 
-		/* between the two, whatever the part */
-		CHECK((got >= 0.25f - 1.0e-6f) && (got <= 0.75f + 1.0e-6f));
+		face.r = 0.41f;
+		face.g = 0.37f;
+		face.b = 0.3f;
+
+		for (a = 0; a < 3; a++)
+		{
+			for (b = 0; b < 3; b++)
+			{
+				for (k = 0; k < 4; k++)
+				{
+					for (w = 0; w < 3; w++)
+					{
+						const float through_r = face.r * alpha[a] + behind[b] * (1.0f - alpha[a]);
+						const float through_b = face.b * alpha[a] + behind[b] * (1.0f - alpha[a]);
+
+						face.a = alpha[a];
+						got = mtl_rtw_glass_mix(face, 0.9f, 0.5f, 0.1f, keeps[k], adds[w]);
+						CHECK(NEAR(got.r * got.a + behind[b] * (1.0f - got.a), through_r * keeps[k] + 0.9f * adds[w], 2.0e-6f));
+						CHECK(NEAR(got.b * got.a + behind[b] * (1.0f - got.a), through_b * keeps[k] + 0.1f * adds[w], 2.0e-6f));
+						/* what is behind fades by keep, whatever the mirror shows */
+						CHECK(NEAR(1.0f - got.a, (1.0f - alpha[a]) * keeps[k], 1.0e-6f));
+					}
+				}
+			}
+		}
+
+		/* no mirror, and what is no number, is the face bit for bit */
+		face.a = 0.33f;
+		got = mtl_rtw_glass_mix(face, 0.9f, 0.5f, 0.1f, 0.9f, 0.0f);
+		CHECK((got.r == face.r) && (got.g == face.g) && (got.b == face.b) && (got.a == face.a));
+		got = mtl_rtw_glass_mix(face, 0.9f, 0.5f, 0.1f, 0.9f, -1.0f);
+		CHECK((got.r == face.r) && (got.a == face.a));
+		got = mtl_rtw_glass_mix(face, 0.9f, 0.5f, 0.1f, 0.9f, t_nan());
+		CHECK((got.r == face.r) && (got.a == face.a));
+		got = mtl_rtw_glass_mix(face, 0.9f, 0.5f, 0.1f, t_nan(), 0.5f);
+		CHECK((got.r == face.r) && (got.a == face.a));
+		got = mtl_rtw_glass_mix(face, 0.9f, t_nan(), 0.1f, 0.9f, 0.5f);
+		CHECK((got.r == face.r) && (got.g == face.g) && (got.a == face.a));
+		/* the green of the mirror is the green's own */
+		got = mtl_rtw_glass_mix(face, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f);
+		CHECK(NEAR(got.g, 1.0f, 1.0e-6f) && NEAR(got.r, 0.0f, 1.0e-6f) && NEAR(got.a, 1.0f, 1.0e-6f));
+		/* keep above 1 adds no light to what is behind */
+		got = mtl_rtw_glass_mix(face, 0.5f, 0.5f, 0.5f, 7.0f, 0.5f);
+		CHECK(NEAR(1.0f - got.a, 1.0f - face.a, 1.0e-6f));
+		/* a monster behind the glass from the front: the difference of two places behind it falls by 5 in 100 at most */
+		got = mtl_rtw_glass_mix(face, 0.8f, 0.8f, 0.8f, mtl_rtw_glass_through(mtl_rtw_glass_part(1.0f)),
+				mtl_rtw_glass_mirror(mtl_rtw_glass_part(1.0f), 1.0f));
+		CHECK(((got.r * got.a + 0.6f * (1.0f - got.a)) - (got.r * got.a + 0.2f * (1.0f - got.a))) /
+			((face.r * face.a + 0.6f * (1.0f - face.a)) - (face.r * face.a + 0.2f * (1.0f - face.a))) >= 0.95f);
 	}
 
 	/* the class keeps the pane's bit beside the fire's, and a pixel without water has neither */

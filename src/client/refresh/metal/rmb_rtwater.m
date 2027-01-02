@@ -130,6 +130,14 @@ static int ndone;
 static rm_rtw_view_t view;
 static int view_set, traced, forward, shown;   /* shown: this view's r_rt_water_show view was drawn */
 static int marked;                      /* TASK162: this view's raster drew the water's marks (rmb_rtw_mark) */
+
+/* TASK462 (r_rt_windows): the glass of the map's windows */
+static id<MTLBuffer> glass_list;        /* the glass triangles' numbers (rmb_rtw_set_glass), drawn as marks after the water's */
+static unsigned long glass_n;
+static int glass_vbuf, glass_ibuf;      /* the world's static buffers that the numbers count in */
+static id<MTLRenderPipelineState> glass_pipe;   /* the forward pass's see-through faces with rm_fragment_rtw_trans_glass */
+static int glass_state;                 /* 0 not tried, 1 made, -1 refused (glass_why) */
+static char glass_why[160];
 static int nowater;                     /* TASK420: this view can show no water (rmb_rtw_set_nowater) */
 /*
  * t_refl was last written for such a view, and t_rblur by the blur of
@@ -239,6 +247,36 @@ rmb_rtw_trans_pipe(NSError **e)
 
 	d.vertexFunction = [rmb_library() newFunctionWithName:@"rm_vertex_world"];
 	d.fragmentFunction = [rmb_library() newFunctionWithName:@"rm_fragment_rtw_trans"];
+
+	if (!d.vertexFunction || !d.fragmentFunction)
+	{
+		return nil;
+	}
+
+	d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+	d.colorAttachments[0].blendingEnabled = YES;
+	d.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
+	d.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorSourceAlpha;
+	d.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+	d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+	d.colorAttachments[1].pixelFormat = MTLPixelFormatRG16Float;
+	d.colorAttachments[1].writeMask = MTLColorWriteMaskNone;
+	d.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+	d.stencilAttachmentPixelFormat = MTLPixelFormatStencil8;
+	return rmb_new_render_pipe(d, e);
+}
+
+/*
+ * TASK462 (r_rt_windows): rmb_rtw_trans_pipe with the fragment function
+ * that knows a pane.
+ */
+static id<MTLRenderPipelineState>
+rmb_rtw_glass_pipe(NSError **e)
+{
+	MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+
+	d.vertexFunction = [rmb_library() newFunctionWithName:@"rm_vertex_world"];
+	d.fragmentFunction = [rmb_library() newFunctionWithName:@"rm_fragment_rtw_trans_glass"];
 
 	if (!d.vertexFunction || !d.fragmentFunction)
 	{
@@ -532,6 +570,10 @@ rmb_rtw_close(void)
 		RMB_RTW_SET(counts, nil);
 		RMB_RTW_SET(samples, nil);
 		RMB_RTW_SET(shade, nil);
+		RMB_RTW_SET(glass_list, nil);   /* TASK462 */
+		RMB_RTW_SET(glass_pipe, nil);
+		glass_n = 0;
+		glass_state = 0;
 		RMB_RTW_SET(blur_pipe, nil);
 		RMB_RTW_SET(t_rblur, nil);
 		RMB_RTW_SET(t_refl_lo, nil);
@@ -776,6 +818,70 @@ rmb_rtw_set_shade(const unsigned *rec, unsigned long n)
 	shade_n = shade ? n : 0;
 }
 
+/* TASK462 (r_rt_windows): the pane's pipeline, made at the first view that wants it and tried once while the pass is open */
+int
+rmb_rtw_glass_ok(char *err, size_t errlen)
+{
+	if (!rtw_open)
+	{
+		if (err && errlen)
+		{
+			snprintf(err, errlen, "the water's pass is not open");
+		}
+
+		return 0;
+	}
+
+	if (!glass_state)
+	{
+		glass_state = -1;
+
+		@autoreleasepool
+		{
+			NSError *e = nil;
+
+			RMB_RTW_SET(glass_pipe, rmb_rtw_glass_pipe(&e));
+
+			if (glass_pipe)
+			{
+				glass_state = 1;
+			}
+			else
+			{
+				snprintf(glass_why, sizeof(glass_why), "its pipeline was not built (%s)",
+						e ? e.localizedDescription.UTF8String : "a function is missing");
+			}
+		}
+	}
+
+	if ((glass_state < 0) && err && errlen)
+	{
+		snprintf(err, errlen, "%s", glass_why);
+	}
+
+	return glass_state > 0;
+}
+
+int
+rmb_rtw_set_glass(const unsigned *ids, unsigned long n, int vbuf, int ibuf)
+{
+	if (!rtw_open)
+	{
+		return 0;
+	}
+
+	@autoreleasepool
+	{
+		RMB_RTW_SET(glass_list, (ids && n && (n <= 0xffffffffUL / 3) && (glass_state > 0) && vbuf && ibuf) ?
+				[rmb_device newBufferWithBytes:ids length:n * sizeof(unsigned) options:MTLResourceStorageModeShared] : nil);
+	}
+
+	glass_n = glass_list ? n : 0;
+	glass_vbuf = glass_n ? vbuf : 0;
+	glass_ibuf = glass_n ? ibuf : 0;
+	return glass_n != 0;
+}
+
 void
 rmb_rtw_set_textures(const int *tids, int n, int lmtex, const int *sky)
 {
@@ -969,6 +1075,26 @@ rmb_rtw_mark(id<MTLRenderCommandEncoder> enc, int surf)
 		[enc setVertexBytes:&view length:sizeof(view) atIndex:4];
 		[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:nw * 3];
 		rmb_counts.draws++;
+	}
+
+	/* TASK462 (r_rt_windows): the glass of the map's windows after the water, with the same function and bindings */
+	if (glass_n)
+	{
+		id<MTLBuffer> vb = rmb_static_buffer(glass_vbuf), ib = rmb_static_buffer(glass_ibuf);
+
+		if (vb && ib && (vb.length / RM_WVERT_STRIDE <= 0xffffffffUL) && (ib.length / 12 <= 0xffffffffUL))
+		{
+			const uint32_t g[4] = { (uint32_t)(vb.length / RM_WVERT_STRIDE), (uint32_t)(ib.length / 12),
+				RM_WVERT_STRIDE / 16, (uint32_t)glass_n };
+
+			[enc setVertexBuffer:glass_list offset:0 atIndex:0];
+			[enc setVertexBuffer:ib offset:0 atIndex:1];
+			[enc setVertexBuffer:vb offset:0 atIndex:2];
+			[enc setVertexBytes:g length:sizeof(g) atIndex:3];
+			[enc setVertexBytes:&view length:sizeof(view) atIndex:4];
+			[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:glass_n * 3];
+			rmb_counts.draws++;
+		}
 	}
 
 	marked = 1;
@@ -1636,7 +1762,8 @@ rmb_rtw_shown(void)
 id<MTLRenderPipelineState>
 rmb_rtw_forward_pipe(void)
 {
-	return (rtw_open && forward && t_refl && t_wdist) ? trans_pipe : nil;
+	/* TASK462: in a view whose map has glass and r_rt_windows on, the pipeline that knows a pane */
+	return (rtw_open && forward && t_refl && t_wdist) ? ((glass_n && glass_pipe) ? glass_pipe : trans_pipe) : nil;
 }
 
 void

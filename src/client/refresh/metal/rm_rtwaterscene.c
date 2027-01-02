@@ -65,6 +65,117 @@ static int rtw_shade_seq;                /* its registration sequence then */
 static int rtw_slot_img[MTL_RTW_TEX_WORLD];   /* the table's images: their slots in gltextures */
 static int rtw_nslots;
 
+/* TASK462 (r_rt_windows): the glass of the map's windows */
+static const model_t *rtw_glass_world;   /* the world whose glass triangles were counted, NULL for none */
+static int rtw_glass_seq;                /* its registration sequence then */
+static unsigned long rtw_glass_tris;     /* how many it has, whatever the setting says */
+static int rtw_shade_windows;            /* the setting as the records were built for it */
+static unsigned long rtw_glass_n;        /* the glass triangles that the back end has: their word is in the records */
+static int rtw_glass_told;               /* the back end's refusal was printed for this pass */
+
+/* TASK462: r_rt_windows counts in the Ray traced look alone */
+static int
+RM_RTW_Windows(void)
+{
+	return r_rt_windows && (RM_Effect(r_rt_windows) > 0) && (RM_PresentationMode() == RM_PRES_RTPRIMARY);
+}
+
+/*
+ * TASK462: a byte a surface record of the world w, 1 for a window's glass
+ * by its flags and its picture's name (rm_rtw_glass), into glass when
+ * given; the number of its glass triangles.
+ */
+static unsigned long
+RM_RTW_Glass(const rm_world_t *w, unsigned char *glass)
+{
+	unsigned long n = 0;
+	long s;
+
+	for (s = 0; s < (long)w->size.surfs; s++)
+	{
+		const int i = w->recs[s].image;
+		const int is = (i >= 0) && (i < MAX_GLTEXTURES) && rm_rtw_glass((int)w->recs[s].texflags, gltextures[i].name);
+
+		if (glass)
+		{
+			glass[s] = is ? 1 : 0;
+		}
+
+		n += is ? w->recs[s].num_indices / 3 : 0;
+	}
+
+	return n;
+}
+
+/*
+ * TASK462: the glass triangles of the map in view while the setting is on
+ * and the map's structures are built, else 0: with them a map without
+ * water traces too (RM_RTW_Will). Counted once a map.
+ */
+static unsigned long
+RM_RTW_MapGlass(void)
+{
+	const model_t *wm = r_worldmodel;
+
+	if (!RM_RTW_Windows() || !wm || !wm->world || !wm->world->recs || !RM_RT_MapLoaded())
+	{
+		return 0;
+	}
+
+	if ((rtw_glass_world != wm) || (rtw_glass_seq != wm->registration_sequence))
+	{
+		rtw_glass_world = wm;
+		rtw_glass_seq = wm->registration_sequence;
+		rtw_glass_tris = RM_RTW_Glass(wm->world, NULL);
+	}
+
+	return rtw_glass_tris;
+}
+
+/*
+ * TASK462: the glass of the world w for the pass: the numbers of its
+ * glass triangles to the back end, for the marks, and only when it has
+ * them their word in the records rec (ntris of them), which makes a pane
+ * the eye ray's mirror. Without the pipeline that draws a pane nothing is
+ * handed over, and the log says why once.
+ */
+static void
+RM_RTW_BuildGlass(const rm_world_t *w, unsigned *rec, unsigned long ntris)
+{
+	unsigned char *glass;
+	unsigned *ids;
+	char err[192];
+	long n;
+
+	if (!rmb_rtw_glass_ok(err, sizeof(err)))
+	{
+		if (!rtw_glass_told)
+		{
+			rtw_glass_told = 1;
+			R_Printf(PRINT_ALL, "ref_metal: r_rt_windows is off: %s\n", err);
+		}
+
+		return;
+	}
+
+	glass = malloc(w->size.surfs);
+	ids = malloc(ntris * sizeof(unsigned));
+
+	if (glass && ids && (RM_RTW_Glass(w, glass) > 0))
+	{
+		n = rm_rtw_glass_tris(w->recs, (long)w->size.surfs, w->size.indices, glass, NULL, ids, ntris);
+
+		if ((n > 0) && rmb_rtw_set_glass(ids, (unsigned long)n, w->vbuf, w->ibuf) &&
+			(rm_rtw_glass_tris(w->recs, (long)w->size.surfs, w->size.indices, glass, rec, NULL, ntris) == n))
+		{
+			rtw_glass_n = (unsigned long)n;
+		}
+	}
+
+	free(glass);
+	free(ids);
+}
+
 /*
  * TASK158: the shading records of the world's triangles and the images
  * of its texture table (rm_rtw_tex_slots, rm_rtw_shade_build), handed to
@@ -86,6 +197,9 @@ RM_RTW_BuildShade(void)
 	rtw_shade_seq = wm ? wm->registration_sequence : 0;
 	rtw_nslots = 0;
 	rmb_rtw_set_shade(NULL, 0);
+	rtw_shade_windows = RM_RTW_Windows();   /* TASK462 */
+	rtw_glass_n = 0;
+	rmb_rtw_set_glass(NULL, 0, 0, 0);
 
 	if (!w || !w->recs || (w->size.surfs < 1) || (w->size.indices < 3) || (w->size.surfs > 0x7fffffffUL))
 	{
@@ -111,6 +225,12 @@ RM_RTW_BuildShade(void)
 		if ((n >= 0) && (rm_rtw_shade_build(w->recs, (long)w->size.surfs, w->size.indices, tex, rec, ntris) ==
 				(long)ntris))
 		{
+			/* TASK462: with the setting on, the glass's word in the records and the glass triangles for the marks */
+			if (rtw_shade_windows)
+			{
+				RM_RTW_BuildGlass(w, rec, ntris);
+			}
+
 			rtw_nslots = (int)n;
 			rmb_rtw_set_shade(rec, ntris);
 		}
@@ -144,7 +264,8 @@ RM_RTW_Shading(const rm_view_t *view, rm_rtw_view_t *v)
 	vec3_t axis = { 0, 0, 0 };
 
 	if (!rtw_shade_world || (rtw_shade_world != r_worldmodel) ||
-		(rtw_shade_seq != r_worldmodel->registration_sequence))
+		(rtw_shade_seq != r_worldmodel->registration_sequence) ||
+		(rtw_shade_windows != RM_RTW_Windows()))   /* TASK462: and again when r_rt_windows or the look changes */
 	{
 		RM_RTW_BuildShade();
 	}
@@ -212,6 +333,9 @@ RM_RTW_Init(const rmb_caps_t *caps)
 	rtw_path = rm_rtg_decide(caps->families, caps->raytracing, caps->raytracing_render).path;
 	rtw_stage_said = rm_rtg_stage_key(RM_RTG_STAGE_COMPUTE, RM_RTG_STAGE_WHY_OFF, 1);   /* the default says nothing */
 	rtw_opened = rtw_refused = rtw_active = rtw_viewed = rtw_ws_told = 0;
+	rtw_glass_world = NULL;
+	rtw_shade_windows = rtw_glass_told = 0;
+	rtw_glass_n = 0;
 }
 
 void
@@ -224,6 +348,8 @@ RM_RTW_Shutdown(void)
 
 	rtw_opened = rtw_active = rtw_viewed = 0;
 	rtw_shade_world = NULL;
+	rtw_glass_world = NULL;
+	rtw_glass_n = 0;
 }
 
 int
@@ -240,7 +366,8 @@ RM_RTW_Wanted(void)
 int
 RM_RTW_Will(const refdef_t *fd)
 {
-	return r_rt_water && rm_rtw_on(RM_Effect(r_rt_water), rtw_device, rmb_rt_map_water()) && fd &&
+	/* TASK462: a map's glass counts as its water does while r_rt_windows is on, so a map with windows alone traces too */
+	return r_rt_water && rm_rtw_on(RM_Effect(r_rt_water), rtw_device, rmb_rt_map_water() + RM_RTW_MapGlass()) && fd &&
 		!(fd->rdflags & RDF_NOWORLDMODEL) && !rtw_refused;
 }
 
@@ -268,6 +395,8 @@ RM_RTW_Frame(const refdef_t *fd, int scene_ready)
 			rtw_opened = rmb_rtw_open(err, sizeof(err));
 			rtw_shade_world = NULL;   /* TASK158: the records go with the pass: built again for it */
 			rtw_ws_told = 0;          /* and r_rt_water_hits 1's refusal is said again */
+			rtw_glass_told = 0;       /* TASK462: and r_rt_windows' */
+			rtw_glass_n = 0;
 
 			if (!rtw_opened)
 			{
@@ -393,9 +522,23 @@ RM_RTW_View(const rm_view_t *view)
 	{
 		RM_RTW_Shading(view, &v);
 	}
+	else if (rtw_glass_n)
+	{
+		/* TASK462: TASK58's path has no records, so no pane: the glass goes, and the records are built again for the other path */
+		rmb_rtw_set_glass(NULL, 0, 0, 0);
+		rtw_glass_n = 0;
+		rtw_shade_world = NULL;
+	}
 
 	/* TASK420: the search of the picture for water is left out in a view that can show none */
-	rmb_rtw_set_nowater(RM_RTSun_ViewNoWater());
+	if (rtw_glass_n)
+	{
+		rmb_rtw_set_nowater(0);   /* TASK462: the map's glass is marked, and the search finds it */
+	}
+	else
+	{
+		rmb_rtw_set_nowater(RM_RTSun_ViewNoWater());
+	}
 	rmb_rtw_set_view(&v);
 	rtw_viewed = 1;
 

@@ -1119,6 +1119,7 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 	const bool in_view = inside && (pc.x >= v.vp.x) && (pc.x < v.vp.x + v.vp.z) && (pc.y >= v.vp.y) &&
 		(pc.y < v.vp.y + v.vp.w);
 	uint m = MTL_GB_MAT_NONE, water = 0, trans = 0, eyes = 0, from = MTL_RTW_MISS;
+	uint glass = 0;   /* TASK462 (r_rt_windows): the pixel's water is a window's glass */
 	float3 p = float3(0.0f), n = float3(0.0f), rc = float3(0.0f);
 	float wd = 0.0f;
 
@@ -1168,14 +1169,16 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 					}
 
 					b = inst[2 * hit.instance_id];
-					step = mtl_rtw_eye_step(rm_rtw_mat(b, hit.primitive_id, tmat, ntris));
+					/* TASK462: with the face's shading record, which says a window's glass while r_rt_windows is on */
+					step = mtl_rtw_eye_step_at(rm_rtw_mat(b, hit.primitive_id, tmat, ntris),
+							((b != 0xffffffffu) && (b + hit.primitive_id < nshade)) ? mtl_rtw_shade_flags(shade[b + hit.primitive_id]) : 0u);
 
 					if (step == MTL_RTW_EYE_STOP)
 					{
 						break;
 					}
 
-					if (step == MTL_RTW_EYE_WATER)
+					if ((step == MTL_RTW_EYE_WATER) || (step == MTL_RTW_EYE_GLASS))
 					{
 						float3 tn;
 
@@ -1186,6 +1189,7 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 							wd = hit.distance;
 							water = 1;
 							trans = 1;
+							glass = (step == MTL_RTW_EYE_GLASS) ? 1u : 0u;
 						}
 
 						break;
@@ -1234,7 +1238,7 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 			ax = mtl_rtw_axes(nf);
 			rd = mtl_rtw_reflect(rm_rtw_v(dir), mtl_rtw_normal(nf, ax,
 					turb[mtl_rtw_warp_index(dot(p, rm_rtw_f3(ax.t)), v.time)],
-					turb[mtl_rtw_warp_index(dot(p, rm_rtw_f3(ax.s)), v.time)], v.amp), nf);
+					turb[mtl_rtw_warp_index(dot(p, rm_rtw_f3(ax.s)), v.time)], glass ? 0.0f : v.amp), nf);   /* TASK462: a pane is still */
 			r3 = rm_rtw_f3(rd);
 			o = p + n * mtl_rtao_bias(dist, v.bias_k);
 
@@ -1250,7 +1254,7 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 			 */
 			bool room = false;
 
-			if ((mir.models != 0u) && (v.amp > 0.0f))
+			if (!glass && (mir.models != 0u) && (v.amp > 0.0f))
 			{
 				const mtl_rtw_v3_t part = mtl_rtw_reflect(rm_rtw_v(dir), mtl_rtw_normal(nf, ax,
 						turb[mtl_rtw_warp_index(dot(p, rm_rtw_f3(ax.t)), v.time)],
@@ -1444,7 +1448,7 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 				const float grain = rm_mirror_grain(float2(RM_RTW_AT(px)));
 				float4 f;
 
-				if (v.amp > 0.0f)
+				if (!glass && (v.amp > 0.0f))
 				{
 					/* the second round: in moving water streaks and patches of the fire, never its picture */
 					f = rm_rtw_fire(mir, v, turb, p, o, dir, nf, ax, end, grain);
@@ -1476,10 +1480,19 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 		rm_rtw_px s = rm_rtw_px_out(rc, wd, water, trans, eyes, from);
 
 		s.refl = float4(rc * mtl_rtw_store(max(rc.r, max(rc.g, rc.b))),
-				float(mtl_rtw_class(1, trans != 0, from | MTL_RTW_CLASS_FIRE)) / 255.0f);
+				float(mtl_rtw_class(1, trans != 0, from | MTL_RTW_CLASS_FIRE | (glass ? MTL_RTW_CLASS_GLASS : 0u))) / 255.0f);
 		return s;
 	}
 #endif
+
+	/* TASK462: the class says a window's glass, for the shader that draws the face (rm_rtw_pane) */
+	if (glass)
+	{
+		rm_rtw_px s = rm_rtw_px_out(rc, wd, water, trans, eyes, from);
+
+		s.refl.a = float(mtl_rtw_class(1, 1, from | MTL_RTW_CLASS_GLASS)) / 255.0f;
+		return s;
+	}
 
 	return rm_rtw_px_out(rc, wd, water, trans, eyes, from);
 }
@@ -1673,6 +1686,78 @@ rm_fragment_rtw_trans(rm_varying3d in [[stage_in]],
 }
 
 /*
+ * TASK462 (r_rt_windows): what the dirt on a window's pane leaves of its
+ * mirror at a fragment (mtl_rtw_glass_clean): the face's own picture
+ * there against the picture's smallest mip, its mean colour.
+ */
+static float
+rm_rtw_pane_clean(texture2d<float> tex, sampler smp, float2 uv)
+{
+	const float3 lum = float3(0.3f, 0.59f, 0.11f);
+
+	return mtl_rtw_glass_clean(dot(tex.sample(smp, uv).rgb, lum), dot(tex.sample(smp, uv, level(16.0f)).rgb, lum));
+}
+
+/*
+ * TASK462 (r_rt_windows): rm_fragment_rtw_trans in a view whose map has a
+ * window's glass and the setting on (rmb_rtw_forward_pipe). Where the
+ * face is the glass that the kernel found at the pixel
+ * (MTL_RTW_CLASS_GLASS) its colour and alpha are the pane's
+ * (mtl_rtw_glass_mix): the stock blend then adds the mirror to the face
+ * over what is behind it, each by the pane's part, and a burst's fire in
+ * it may be brighter than 1 (mtl_rtw_carry). Water is rm_fragment_rtw_trans's,
+ * and every other fragment the stock colour bit for bit. The pane's
+ * normal is the face's own, from the place's slopes over the picture, as
+ * r_refract has it.
+ */
+fragment float4
+rm_fragment_rtw_trans_glass(rm_varying3d in [[stage_in]],
+		texture2d<float> tex [[texture(0)]],
+		sampler smp [[sampler(0)]],
+		constant rm_rtw_view &v [[buffer(6)]],
+		texture2d<float> refl [[texture(6)]],
+		texture2d<float> wdist [[texture(7)]])
+{
+	mtl_rgba_t c = mtl_world_color(rm_rtw_rgba(saturate(in.color)), rm_rtw_rgba(tex.sample(smp, in.uv)));
+	const uint2 px = uint2(in.position.xy);
+	const float3 wp = rm_rtw_unproject(v, in.position.xy, in.position.z);
+	const float3 ng = normalize(cross(dfdx(wp), dfdy(wp)));
+	const float part = mtl_rtw_glass_part(fabs(dot(ng, normalize(wp - v.eye.xyz))));   /* by the angle, Schlick's rule at the pane's two faces */
+	const float clean = rm_rtw_pane_clean(tex, smp, in.uv);
+
+	if ((px.x < refl.get_width()) && (px.y < refl.get_height()))
+	{
+		const float4 r = refl.read(px);
+		const uint cls = rm_rtw_cls(r.a);
+
+		if ((cls & MTL_RTW_CLASS_TRANS) && ((cls & MTL_RTW_CLASS_FROM) != MTL_RTW_MISS) &&
+			mtl_rtw_is_trans_water(cls, wdist.read(px).r, distance(wp, v.eye.xyz)))
+		{
+			const float3 lit = r.rgb * mtl_rtw_stored(cls);
+
+			if (cls & MTL_RTW_CLASS_GLASS)
+			{
+				const mtl_rgba_t m = mtl_rtw_glass_mix(c, lit.r, lit.g, lit.b, mtl_rtw_glass_through(part), mtl_rtw_glass_mirror(part, clean));
+
+				c = mtl_rtw_carry(m.r, m.g, m.b, m.a);
+			}
+			else if (cls & MTL_RTW_CLASS_FIRE)   /* water, as rm_fragment_rtw_trans has it */
+			{
+				const mtl_rgba_t m = mtl_rtw_blend(c, lit.r, lit.g, lit.b, v.reflect, cls & MTL_RTW_CLASS_FROM);
+
+				c = mtl_rtw_carry(m.r, m.g, m.b, m.a);
+			}
+			else
+			{
+				c = mtl_rtw_blend(c, r.r, r.g, r.b, v.reflect, cls & MTL_RTW_CLASS_FROM);
+			}
+		}
+	}
+
+	return float4(c.r, c.g, c.b, c.a);
+}
+
+/*
  * r_refract (TASK439) while the view traced: rm_fragment_rtw_trans for a
  * face that bends what is behind it (rm_shaders.metal's
  * rm_fragment_world_color_refract has the words on the walk). In Enhanced
@@ -1698,7 +1783,9 @@ rm_fragment_rtw_trans_refract(rm_varying3d in [[stage_in]],
 	const uint2 px = uint2(in.position.xy);
 	const bool angle = (rv.set.z > 0.5f) && !(rv.set.y > 0.5f);
 	float3 mirror = float3(0.0f), glint = float3(0.0f);
-	bool has = false;
+	bool has = false, pane = false;   /* TASK462: pane, the face is a window's glass that the kernel found here */
+	/* what the dirt of the face's picture leaves of a pane's mirror; sampled here, where every fragment passes */
+	const float pane_clean = rm_rtw_pane_clean(tex, smp, in.uv);
 	mtl_rfr_seen o;
 
 	if ((px.x < refl.get_width()) && (px.y < refl.get_height()))
@@ -1710,9 +1797,11 @@ rm_fragment_rtw_trans_refract(rm_varying3d in [[stage_in]],
 			mtl_rtw_is_trans_water(cls, wdist.read(px).r,
 				distance(rm_rtw_unproject(v, in.position.xy, in.position.z), v.eye.xyz)))
 		{
-			has = true;
+			pane = (cls & MTL_RTW_CLASS_GLASS) != 0u;
+			has = !pane;
 			mirror = r.rgb * mtl_rtw_stored(cls);   /* TASK459: times 1, or what a frame with a burst in it stores it at */
 
+			if (has)
 			{
 				/* what today's mirror makes of the face's colour */
 				const mtl_rgba_t m = mtl_rtw_blend(c, mirror.r, mirror.g, mirror.b, v.reflect, cls & MTL_RTW_CLASS_FROM);
@@ -1730,7 +1819,12 @@ rm_fragment_rtw_trans_refract(rm_varying3d in [[stage_in]],
 
 	o = mtl_rfr_look(rv, in.position, float4(c.r, c.g, c.b, c.a), dst.rgb, scene, zcopy);
 
-	if (has && angle)
+	if (pane)
+	{
+		/* TASK462 (r_rt_windows): the pane's mirror over the bent picture, by the angle and the dirt of the face's picture */
+		o.rgb = o.rgb * mtl_rtw_glass_through(mtl_rtw_glass_part(o.cosi)) + mirror * mtl_rtw_glass_mirror(mtl_rtw_glass_part(o.cosi), pane_clean);
+	}
+	else if (has && angle)
 	{
 		/* the mirror's picture where the waves move it to, if that pixel is the water's too */
 		const uint2 mp = uint2(o.mirror);
