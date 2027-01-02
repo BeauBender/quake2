@@ -1157,6 +1157,18 @@ M_BindKey(int key, char *command, int scope)
 	Cbuf_InsertText(cmd);
 }
 
+/* The end of a wait on a page for the keyboard, and a word where the key was one that "bind" refuses. */
+static void
+M_EndWaitFor(menuframework_s *m, int key)
+{
+	M_EndWait(m);
+
+	if (key == '^' || key == '~' || key == '`')
+	{
+		Menu_SetStatusBar(m, "that key cannot be bound, ENTER to retry");
+	}
+}
+
 static void
 KeyCursorDrawFunc(menuframework_s *menu)
 {
@@ -1260,7 +1272,7 @@ Keys_MenuKey(menuframework_s *m, int key)
 			M_BindKey(key, bindnames[item->generic.localdata[0]][0], KEYS_KEYBOARD_MOUSE);
 		}
 
-		M_EndWait(m);
+		M_EndWaitFor(m, key);
 		return menu_out_sound;
 	}
 
@@ -1384,7 +1396,7 @@ MultiplayerKeys_MenuKey(menuframework_s *m, int key)
 			M_BindKey(key, multiplayer_key_bindnames[item->generic.localdata[0]][0], KEYS_ALL);
 		}
 
-		M_EndWait(m);
+		M_EndWaitFor(m, key);
 		return menu_out_sound;
 	}
 
