@@ -243,9 +243,12 @@ deep_water_takes_light_and_colour(void)
 	CHECK(mtl_rfr_absorb(16.0f) < 0.15f);      /* a puddle shows its floor */
 	CHECK(mtl_rfr_absorb(4096.0f) > 0.999f);
 
-	/* the share of the water's own colour: the face's at the surface, more below, never less, never all */
-	CHECK(mtl_rfr_alpha(0.33f, 0.0f) == 0.33f);
-	CHECK(mtl_rfr_alpha(0.66f, 0.0f) == 0.66f);
+	/* the share of the water's own colour: less than the face's at the rim, which is clear, more below, never all */
+	CHECK(mtl_rfr_alpha(0.33f, 0.0f) == 0.33f * MTL_RFR_CLEAR);
+	CHECK(mtl_rfr_alpha(0.66f, 0.0f) == 0.66f * MTL_RFR_CLEAR);
+	CHECK(mtl_rfr_alpha(0.66f, 0.0f) < 0.66f);
+	CHECK(mtl_rfr_alpha(0.66f, mtl_rfr_absorb(32.0f)) < 0.66f);     /* shallow water shows more of its floor than before */
+	CHECK(mtl_rfr_alpha(0.66f, mtl_rfr_absorb(400.0f)) > 0.66f);    /* deep water less */
 	CHECK(mtl_rfr_alpha(0.33f, 0.5f) > 0.33f);
 	CHECK(mtl_rfr_alpha(0.33f, 0.5f) < mtl_rfr_alpha(0.33f, 0.9f));
 	CHECK(fabsf(mtl_rfr_alpha(0.33f, 1.0f) - MTL_RFR_FULL) < 1.0e-6f);
@@ -267,8 +270,9 @@ water_mirrors_by_the_angle(void)
 	CHECK(fabsf(mtl_rfr_mirror(1.0f) - MTL_RFR_F0) < 1.0e-6f);   /* weak from above: the bottom is seen */
 	CHECK(mtl_rfr_mirror(1.0f) < 0.05f);
 	CHECK(mtl_rfr_mirror(0.0f) == 1.0f);                        /* full along the surface */
-	CHECK(mtl_rfr_mirror(0.1f) > 0.55f);
-	CHECK(mtl_rfr_mirror(0.5f) < 0.1f);
+	CHECK(mtl_rfr_mirror(0.1f) > 0.7f);
+	CHECK(mtl_rfr_mirror(0.5f) < 0.16f);
+	CHECK(mtl_rfr_mirror(0.8f) < 0.04f);
 
 	for (c = 0.0f; c <= 1.0f; c += 0.05f)
 	{

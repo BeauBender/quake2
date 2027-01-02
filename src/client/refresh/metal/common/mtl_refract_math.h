@@ -76,14 +76,19 @@
 #define MTL_RFR_EDGE 0.5f
 
 /* the depth in units at which water has taken 63 % of the way to its deepest */
-#define MTL_RFR_DEEP 110.0f
+#define MTL_RFR_DEEP 190.0f
 
-/* the share of its own colour that the deepest water has, and how dark that colour is there */
-#define MTL_RFR_FULL 0.94f
-#define MTL_RFR_DARK 0.3f
+/*
+ * The share of its own colour that water has over what is behind it: at
+ * the surface this much of the face's alpha, so the rim of a pool is
+ * clear; in the deepest water this share; and how dark its colour is there
+ */
+#define MTL_RFR_CLEAR 0.45f
+#define MTL_RFR_FULL 0.9f
+#define MTL_RFR_DARK 0.35f
 
-/* what water mirrors seen from straight above (Schlick's start for water) */
-#define MTL_RFR_F0 0.02f
+/* what water mirrors seen from straight above */
+#define MTL_RFR_F0 0.03f
 
 /* the units a second that a flowing picture moves (rm_flow_scroll: 64 texels in 2 seconds) */
 #define MTL_RFR_FLOW_SPEED 32.0f
@@ -261,11 +266,17 @@ mtl_rfr_absorb(float depth)
 	return 1.0f - MTL_RFR_EXP(-depth / MTL_RFR_DEEP);
 }
 
-/* the share of the water's own colour over what is behind it: the face's alpha at the surface, more with the depth, never less */
+/*
+ * The share of the water's own colour over what is behind it: a part of
+ * the face's alpha at the surface (MTL_RFR_CLEAR), more with the depth,
+ * MTL_RFR_FULL in the deepest; a face that has more than that keeps it.
+ */
 static inline float
 mtl_rfr_alpha(float alpha, float absorb)
 {
-	return (alpha < MTL_RFR_FULL) ? alpha + (MTL_RFR_FULL - alpha) * absorb : alpha;
+	const float a = alpha * MTL_RFR_CLEAR;
+
+	return (alpha < MTL_RFR_FULL) ? a + (MTL_RFR_FULL - a) * absorb : alpha;
 }
 
 /* how bright the water's own colour is: as the face has it at the surface, dark in the depth */
@@ -276,10 +287,12 @@ mtl_rfr_dim(float absorb)
 }
 
 /*
- * How much water mirrors by the angle (Schlick): cosi is the cosine
- * between the view and the surface's normal, 1 from straight above, where
- * it mirrors next to nothing and the bottom is seen, 0 along the surface,
- * where it mirrors all. No number mirrors nothing.
+ * How much water mirrors by the angle: cosi is the cosine between the
+ * view and the surface's normal, 1 from straight above, where it mirrors
+ * next to nothing and the bottom is seen, 0 along the surface, where it
+ * mirrors all. Schlick's curve with the third power in place of the
+ * fifth: the lamps of a room show on its pool from the other side of it,
+ * not only at its far rim. No number mirrors nothing.
  */
 static inline float
 mtl_rfr_mirror(float cosi)
@@ -292,7 +305,7 @@ mtl_rfr_mirror(float cosi)
 	}
 
 	m = (cosi < 1.0f) ? 1.0f - cosi : 0.0f;
-	return MTL_RFR_F0 + (1.0f - MTL_RFR_F0) * m * m * m * m * m;
+	return MTL_RFR_F0 + (1.0f - MTL_RFR_F0) * m * m * m;
 }
 
 #ifdef __METAL_VERSION__
@@ -425,7 +438,7 @@ mtl_rfr_look(constant mtl_rfr_view &v, float4 frag, float4 c, float3 dst, textur
 				max(dst + scene.sample(lin, q).rgb - scene.read(uint2(frag.xy)).rgb, 0.0f);
 		/* water takes light and colour away with its depth; seen from below, and glass, keep the face's alpha */
 		const float ab = (water && !below) ? mtl_rfr_absorb(distance(at, w)) : 0.0f;
-		const float al = mtl_rfr_alpha(c.a, ab);
+		const float al = (water && !below) ? mtl_rfr_alpha(c.a, ab) : c.a;
 
 		o.rgb = c.rgb * (mtl_rfr_dim(ab) * al) + bent * (1.0f - al);
 		o.cosi = -dot(i, n);

@@ -1177,9 +1177,10 @@ s/return (to < lo) ? lo : ((to > hi) ? hi : to);/return (to < lo) ? to : ((to > 
 s/MTL_RFR_SIN(across \* 0.125f + time) +/MTL_RFR_SIN(across * 0.125f) +/
 s/if (!(amp > 0.0f) || !mtl_rtt_finite(ps) || !mtl_rtt_finite(pt))/if (!(amp > 0.0f))/
 s/return 1.0f - MTL_RFR_EXP(-depth \/ MTL_RFR_DEEP);/return depth \/ MTL_RFR_DEEP;/
-s/(MTL_RFR_FULL - alpha) \* absorb : alpha;/(MTL_RFR_FULL - alpha) * 0.0f * absorb : alpha;/
+s/? a + (MTL_RFR_FULL - a) \* absorb : alpha;/? a + (MTL_RFR_FULL - a) * 0.0f * absorb : alpha;/
+s/const float a = alpha \* MTL_RFR_CLEAR;/const float a = alpha;/
 s/return 1.0f - (1.0f - MTL_RFR_DARK) \* absorb;/return 1.0f - 0.0f * absorb;/
-s/return MTL_RFR_F0 + (1.0f - MTL_RFR_F0) \* m \* m \* m \* m \* m;/return MTL_RFR_F0 + (1.0f - MTL_RFR_F0) * m;/
+s/return MTL_RFR_F0 + (1.0f - MTL_RFR_F0) \* m \* m \* m;/return MTL_RFR_F0 + (1.0f - MTL_RFR_F0) * m;/
 s/return (cosi < 0.0f) ? 1.0f : 0.0f;/return 1.0f;/
 EOT
 seg 7.06 "; refraction ${math_said:-host test}, $math_mut mutants refused"
