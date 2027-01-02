@@ -46,6 +46,7 @@
 #include "header/rm_md5cache.h"
 
 cvar_t *r_md5;
+cvar_t *r_md5_glow;
 
 struct rm_md5_s
 {
@@ -62,6 +63,8 @@ struct rm_md5_s
 	int num_skins;
 	char skinnames[MAX_MD2SKINS][MAX_QPATH];   /* "" where the md5 directory has no image */
 	image_t *skins[MAX_MD2SKINS];
+	char glownames[MAX_MD2SKINS][MAX_QPATH];   /* TASK424: each skin's glow picture, "" where there is none to draw */
+	image_t *glows[MAX_MD2SKINS];
 	int drawn;              /* the line of its first draw was printed (RM_MD5_Drawn) */
 };
 
@@ -125,7 +128,99 @@ RM_MD5_Register(struct rm_md5_s *md5)
 	for (i = 0; i < md5->num_skins; i++)
 	{
 		md5->skins[i] = md5->skinnames[i][0] ? R_FindImage(md5->skinnames[i], it_skin) : NULL;
+		md5->glows[i] = (md5->skins[i] && md5->glownames[i][0]) ? R_FindImage(md5->glownames[i], it_skin) : NULL;
 	}
+}
+
+static int RM_MD5_HasFile(const char *name);
+static size_t RM_MD5_Bytes(const struct rm_md5_s *md5, int shadow);
+
+/*
+ * TASK424: the glow picture of each skin that has an image, with r_md5_glow
+ * not 0 when the model loads. One that is missing, did not load or is not
+ * the size of its skin's image is not drawn, and one line says so; its
+ * image, when it loaded, is left to the registration's sweep.
+ */
+static void
+RM_MD5_LoadGlows(const model_t *mod, struct rm_md5_s *md5)
+{
+	int i;
+
+	if (!r_md5_glow || !r_md5_glow->value)
+	{
+		return;
+	}
+
+	for (i = 0; i < md5->num_skins; i++)
+	{
+		const image_t *skin = md5->skins[i];
+		const image_t *glow = NULL;
+		rm_glow_why_t why;
+		int has;
+
+		if (!skin)
+		{
+			continue;
+		}
+
+		has = rm_md5_glow_file(md5->skinnames[i], RM_MD5_HasFile, md5->glownames[i], sizeof(md5->glownames[i]));
+
+		if (has)
+		{
+			glow = R_FindImage(md5->glownames[i], it_skin);
+		}
+
+		why = rm_md5_glow_why(has, glow && (glow->texnum > 0), glow ? glow->width : 0, glow ? glow->height : 0,
+				skin->width, skin->height);
+
+		if (why != RM_GLOW_OK)
+		{
+			R_Printf(PRINT_REPORT, "r_md5: %s: skin %s: no glow: %s\n", mod->name, md5->skinnames[i],
+					rm_md5_glow_why_text(why));
+			md5->glownames[i][0] = '\0';
+			glow = NULL;
+		}
+
+		md5->glows[i] = (image_t *)glow;
+	}
+}
+
+const image_t *
+RM_MD5_Glow(const struct rm_md5_s *md5, const image_t *skin)
+{
+	int i;
+
+	for (i = 0; skin && (i < md5->num_skins); i++)
+	{
+		if (md5->skins[i] == skin)
+		{
+			return (md5->glows[i] && (md5->glows[i]->texnum > 0)) ? md5->glows[i] : NULL;
+		}
+	}
+
+	return NULL;
+}
+
+size_t
+RM_MD5_GlowBytes(const struct rm_md5_s *md5)
+{
+	return RM_MD5_Bytes(md5, 1);
+}
+
+int
+RM_MD5_HasGlow(const struct rm_md5_s *md5)
+{
+	int i;
+
+	for (i = 0; i < md5->num_skins; i++)
+	{
+		if (md5->glows[i])
+		{
+			return 1;
+		}
+	}
+
+	return 0;
 }
 
 static const image_t *
@@ -564,6 +659,7 @@ RM_MD5_Load(model_t *mod, const void *file, int filelen)
 	R_Printf(PRINT_REPORT, "r_md5: %s: MD5 loaded: %ld vertices, %ld triangles, %d meshes, %d frames (MD2 %d)\n",
 			mod->name, md5->nverts, md5->nindices / 3, md5->model.num_meshes, md5->anim.num_frames,
 			h->num_frames);
+	RM_MD5_LoadGlows(mod, md5);
 
 	/* here, for a model that is drawn from its MD5 */
 	if (!md5->scale.scale && rm_md5_has_scale(name) && !s_toldscale)

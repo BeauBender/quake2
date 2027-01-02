@@ -128,6 +128,34 @@ int rm_md5_skin_path(const char *md2, const char *skin, const char *ext, char *o
 int rm_md5_skin_file(const char *md2, const char *skin, int (*has)(const char *name), char *out, size_t size);
 
 /*
+ * The glow picture of a skin's image in the md5 directory (TASK424):
+ * "<x>_glow<ext>" for the image "<x><ext>", the first that has() knows
+ * with the image's own extension, then ".png", then ".tga". Its alpha
+ * marks the texels that give light, its colour is the light they give.
+ * 1 when there is one; 0 (out empty) when not, when the image's name has
+ * no extension or an empty base, or when the name does not fit.
+ */
+int rm_md5_glow_file(const char *image, int (*has)(const char *name), char *out, size_t size);
+
+/* Why a skin has no glow, or RM_GLOW_OK. */
+typedef enum
+{
+	RM_GLOW_OK = 0,
+	RM_GLOW_NOFILE,    /* no glow picture beside the skin's image */
+	RM_GLOW_DAMAGED,   /* the picture did not load */
+	RM_GLOW_SIZE       /* the picture is not the size of the skin's image */
+} rm_glow_why_t;
+
+/*
+ * Whether the glow picture of a skin's image of skin_w by skin_h is
+ * drawn: there is a file (has_file), it loaded, and its w by h is the
+ * image's, so the model's texture coordinates fit it. The first reason
+ * in the enum's order, else RM_GLOW_OK.
+ */
+rm_glow_why_t rm_md5_glow_why(int has_file, int loaded, int w, int h, int skin_w, int skin_h);
+const char *rm_md5_glow_why_text(rm_glow_why_t why);
+
+/*
  * Whether a parsed and paired model and animation can stand for an MD2
  * of md2_frames frames in one alias draw of at most vcap vertices and
  * icap indices (and 65535 vertices, the 16-bit index): RM_MD5_EMPTY,

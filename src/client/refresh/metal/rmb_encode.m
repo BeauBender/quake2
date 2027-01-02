@@ -2587,6 +2587,10 @@ rmb_draw_color(const float *xyz, int n, const float *rgba, const float *mvp,
  * opaque), beams, null models, shadows (with the stencil test of
  * gl1_stencilshadow) and flash blobs (GL_ONE, GL_ONE) the same way.
  */
+/* TASK424: a glow's draw, nearer than its model by this much (setDepthBias: units of the depth's smallest step, and of its slope) */
+#define RMB_GLOW_DEPTH_BIAS (-8.0f)
+#define RMB_GLOW_DEPTH_SLOPE (-1.0f)
+
 int
 rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsigned long ni,
 		const rmb_alias_draw_t *d, const float *mvp, const rm_viewport_t *vp)
@@ -2620,7 +2624,8 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 	}
 	else if (d->tex)
 	{
-		pipe = d->blend ? RM_PIPE_ALIAS_BLEND : (d->atest ? RM_PIPE_ALIAS_ATEST : RM_PIPE_ALIAS);
+		pipe = d->glow ? RM_PIPE_ALIAS_GLOW :
+			(d->blend ? RM_PIPE_ALIAS_BLEND : (d->atest ? RM_PIPE_ALIAS_ATEST : RM_PIPE_ALIAS));
 	}
 	else
 	{
@@ -2678,11 +2683,26 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 			[frame_enc setFragmentSamplerState:ss atIndex:0];
 		}
 
+		/*
+		 * TASK424: the glow lies on the model that another vertex function may have drawn (the G-buffer's), whose
+		 * depth can differ in the last bit: a few of the depth's smallest steps nearer, so LEQUAL passes
+		 */
+		if (pipe == RM_PIPE_ALIAS_GLOW)
+		{
+			[frame_enc setDepthBias:RMB_GLOW_DEPTH_BIAS slopeScale:RMB_GLOW_DEPTH_SLOPE clamp:0.0f];
+		}
+
 		[frame_enc drawIndexedPrimitives:MTLPrimitiveTypeTriangle
 				indexCount:(NSUInteger)ni
 				indexType:MTLIndexTypeUInt16
 				indexBuffer:frame_ring
 				indexBufferOffset:(NSUInteger)r.ioff];
+
+		/* the next draw's rmb_draw_3d_state sets its own bias; none is left for a draw that sets none */
+		if (pipe == RM_PIPE_ALIAS_GLOW)
+		{
+			[frame_enc setDepthBias:0.0f slopeScale:0.0f clamp:0.0f];
+		}
 	}
 
 	rmb_draw_3d_unmark();
