@@ -1237,12 +1237,11 @@ Key_IsTheAnswer(int dest, qboolean field)
 	return dest == key_menu && !field;
 }
 
-/* A text field takes no character while a message lies over it, and Esc leaves it. */
+/* A text field takes no character while a message lies over it. */
 static qboolean
-Key_MenuAnswers(int key)
+Key_MenuAnswers(void)
 {
-	return Key_IsTheAnswer(cls.key_dest, cls.key_dest == key_menu && M_TextFieldActive() &&
-			!M_BoxOpen() && key != K_ESCAPE);
+	return Key_IsTheAnswer(cls.key_dest, cls.key_dest == key_menu && M_TextFieldActive() && !M_BoxOpen());
 }
 
 /* A key of the number pad that types, in a text field that gets what it types: 4 moves no cursor then. */
@@ -1266,7 +1265,7 @@ Char_Event(int key)
 
 	/* the press was the answer, and may have closed the page or opened another. The on-screen keyboard of iOS lets
 	   the key go before it sends the character, all in one turn. */
-	if (key_answered[key_last] || key_answer_time == cls.realtime || Key_MenuAnswers(key))
+	if (key_answered[key_last] || key_answer_time == cls.realtime || Key_MenuAnswers())
 	{
 		return;
 	}
@@ -1357,7 +1356,7 @@ Key_Event(int key, qboolean down, qboolean special)
 
 		if (key_repeats[key] == 1 && !answered)
 		{
-			key_answered[key] = key < K_JOY_FIRST_BTN && Key_MenuAnswers(key);
+			key_answered[key] = key < K_JOY_FIRST_BTN && Key_MenuAnswers();
 		}
 
 		key_last = key;

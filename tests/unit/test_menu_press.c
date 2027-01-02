@@ -204,11 +204,32 @@ TEST(menu_press_a_page_that_waits_binds_the_key_of_the_game)
 	mp_both(mp_bind_child);
 }
 
+/* what a key of the number pad and of the rest types, 0 for none */
+static int
+mp_types(int key)
+{
+	static const struct { int key, ch; } pad[] = {
+		{K_KP_INS, '0'}, {K_KP_END, '1'}, {K_KP_DOWNARROW, '2'}, {K_KP_PGDN, '3'}, {K_KP_LEFTARROW, '4'}, {K_KP_5, '5'},
+		{K_KP_RIGHTARROW, '6'}, {K_KP_HOME, '7'}, {K_KP_UPARROW, '8'}, {K_KP_PGUP, '9'}, {K_KP_DEL, '.'}, {K_KP_SLASH, '/'},
+		{K_KP_STAR, '*'}, {K_KP_MINUS, '-'}, {K_KP_PLUS, '+'}, {K_KP_EQUALS, '='}
+	};
+
+	for (int i = 0; i < (int)ARRLEN(pad); i++)
+	{
+		if (pad[i].key == key)
+		{
+			return pad[i].ch;
+		}
+	}
+
+	return (key >= 32 && key <= 126) ? key : 0;
+}
+
 /* what "bind" refuses ends the wait, leaves the old keys and is said on the page; Esc says nothing */
 static void
 mp_refused(const char *page, const char *command)
 {
-	static const int keys[] = {'^', '~', '`', K_ESCAPE};
+	static const int keys[] = {'^', '~', '`', K_CONSOLE, K_ESCAPE};
 	const char *bar;
 
 	for (int i = 0; i < (int)ARRLEN(keys); i++)
@@ -219,7 +240,7 @@ mp_refused(const char *page, const char *command)
 		mp_open(page);
 		bar = M_GetActiveMenu()->statusbar;
 		mp_press(K_ENTER, 0);
-		mp_press(keys[i], keys[i] == K_ESCAPE ? 0 : keys[i]);
+		mp_press(keys[i], mp_types(keys[i]));
 		T_REQUIRE(M_GetActiveMenu() != NULL);
 		T_EQ_STR(mp_keys(command), va("%d %d ", 'g', 'h'));
 		T_EQ_INT(strstr(M_GetActiveMenu()->statusbar, "cannot be bound") != NULL, keys[i] != K_ESCAPE);
@@ -580,27 +601,6 @@ mp_is_key(int key)
 	return name[0] && name[0] != '<' && !(key >= 'A' && key <= 'Z') && key != '^' && key != '~' && key != '`' && key != K_ESCAPE;
 }
 
-/* what a key of the number pad and of the rest types, 0 for none */
-static int
-mp_types(int key)
-{
-	static const struct { int key, ch; } pad[] = {
-		{K_KP_INS, '0'}, {K_KP_END, '1'}, {K_KP_DOWNARROW, '2'}, {K_KP_PGDN, '3'}, {K_KP_LEFTARROW, '4'}, {K_KP_5, '5'},
-		{K_KP_RIGHTARROW, '6'}, {K_KP_HOME, '7'}, {K_KP_UPARROW, '8'}, {K_KP_PGUP, '9'}, {K_KP_DEL, '.'}, {K_KP_SLASH, '/'},
-		{K_KP_STAR, '*'}, {K_KP_MINUS, '-'}, {K_KP_PLUS, '+'}, {K_KP_EQUALS, '='}
-	};
-
-	for (int i = 0; i < (int)ARRLEN(pad); i++)
-	{
-		if (pad[i].key == key)
-		{
-			return pad[i].ch;
-		}
-	}
-
-	return (key >= 32 && key <= 126) ? key : 0;
-}
-
 /* a key goes down or up; one of a controller's second set is the button with the one for the set held */
 static void
 mp_move(int key, qboolean down)
@@ -696,7 +696,17 @@ mp_bind_twice(const mp_page_t *p, int action, int key)
 	mp_tap(p->clear);
 	T_EQ_STR(mp_keys(command), "");
 	mp_tap(p->enter);
-	mp_tap(key);
+
+	/* the page for the second set takes the button without the one for the set held, too */
+	if (p->from == K_JOY_FIRST_BTN_ALT)
+	{
+		mp_press(key - (K_JOY_FIRST_BTN_ALT - K_JOY_FIRST_BTN), 0);
+	}
+	else
+	{
+		mp_tap(key);
+	}
+
 	T_EQ_STR(mp_keys(command), va("%d ", key));
 	T_EQ_STR(Key_PlayerBinding(key), command);
 }
