@@ -202,34 +202,40 @@ TEST(menu_press_a_page_that_waits_binds_the_key_of_the_game)
 
 /* what "bind" refuses ends the wait, leaves the old keys and is said on the page; Esc says nothing */
 static void
-mp_refused_child(void *arg)
+mp_refused(const char *page, const char *command)
 {
 	static const int keys[] = {'^', '~', '`', K_ESCAPE};
 	const char *bar;
 
-	mp_begin();
-
 	for (int i = 0; i < (int)ARRLEN(keys); i++)
 	{
 		mp_unbind();
-		Key_SetBinding('g', "+attack");
-		Key_SetBinding('h', "+attack");
-		mp_open("menu_keys");
+		Key_SetBinding('g', command);
+		Key_SetBinding('h', command);
+		mp_open(page);
 		bar = M_GetActiveMenu()->statusbar;
 		mp_press(K_ENTER, 0);
 		mp_press(keys[i], keys[i] == K_ESCAPE ? 0 : keys[i]);
 		T_REQUIRE(M_GetActiveMenu() != NULL);
-		T_EQ_STR(mp_keys("+attack"), va("%d %d ", 'g', 'h'));
+		T_EQ_STR(mp_keys(command), va("%d %d ", 'g', 'h'));
 		T_EQ_INT(strstr(M_GetActiveMenu()->statusbar, "cannot be bound") != NULL, keys[i] != K_ESCAPE);
 		mp_press('x', 'x');
-		T_EQ_STR(mp_keys("+attack"), va("%d %d ", 'g', 'h'));
+		T_EQ_STR(mp_keys(command), va("%d %d ", 'g', 'h'));
 
 		/* the next question and its answer take the word away */
 		mp_press(K_ENTER, 0);
 		mp_press('x', 'x');
-		T_EQ_STR(mp_keys("+attack"), va("%d ", 'x'));
+		T_EQ_STR(mp_keys(command), va("%d ", 'x'));
 		T_EQ_STR(M_GetActiveMenu()->statusbar, bar);
 	}
+}
+
+static void
+mp_refused_child(void *arg)
+{
+	mp_begin();
+	mp_refused("menu_keys", "+attack");
+	mp_refused("menu_multiplayer_keys", "score");
 
 	/* a page for the controller's buttons takes no key, and waits no longer */
 	mp_unbind();
@@ -392,6 +398,63 @@ TEST(menu_press_y_quits)
 		T_EQ_INT(t_expect_exit(mp_yes_child, NULL, out, sizeof(out)), 0);
 		T_CHECK(strstr(out, "shutting down") != NULL);
 	}
+}
+
+/* what a press leaves behind: nothing where its release was lost, where another key goes down while it is held, and
+   where the release of a controller's button has another number, that of its alternate layer */
+static void
+mp_after_child(void *arg)
+{
+	mp_begin();
+
+	/* the focus went while the answer was held, and its release with it */
+	mp_open("menu_quit");
+	mp_down('n', 'n');
+	Key_MarkAllUp();
+	mp_open("menu_keys");
+	mp_press(K_ENTER, 0);
+	mp_press('n', 'n');
+	T_EQ_STR(mp_keys("+attack"), va("%d ", 'n'));
+
+	/* two keys at once on the page behind: the first is the answer, the second is typed */
+	mp_open("menu_addressbook");
+	mp_line("menu_quit\n");
+	mp_down('n', 'n');
+	mp_down('b', 0);
+	kbd_Char_Event('b');
+	mp_down('n', 0);    /* and the first repeats */
+	kbd_Char_Event('n');
+	mp_up('b');
+	mp_up('n');
+	T_EQ_STR(mp_field(), "b");
+
+	/* Esc held closes the menu, and is no Esc of the game */
+	mp_open("menu_keys");
+	mp_down(K_ESCAPE, 0);
+	T_CHECK(M_GetActiveMenu() == NULL);
+	stub_keys.menus = 0;
+	mp_down(K_ESCAPE, 0);
+	mp_up(K_ESCAPE);
+	T_EQ_INT(stub_keys.menus, 0);
+	mp_press(K_ESCAPE, 0);
+	T_EQ_INT(stub_keys.menus, 1);
+
+	/* the button goes up while the alternate layer is on */
+	mp_open("menu_quit");
+	Key_SetBinding(K_BTN_EAST, "set t_mp_pad 1");
+	mp_down(K_BTN_EAST, 0);
+	T_CHECK(M_GetActiveMenu() == NULL);
+	joy_altselector_pressed = true;
+	mp_up(K_BTN_EAST);
+	joy_altselector_pressed = false;
+	mp_press(K_BTN_EAST, 0);
+	T_EQ_STR(Cvar_VariableString("t_mp_pad"), "1");
+	exit(7);
+}
+
+TEST(menu_press_leaves_nothing_behind)
+{
+	mp_both(mp_after_child);
 }
 
 /* any key closes a message, and does nothing else: on a page with a text field too */
