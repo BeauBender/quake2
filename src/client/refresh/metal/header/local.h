@@ -215,6 +215,8 @@ void RM_ShutdownDraw(void);
 void RM_Flush2D(void);
 /* rm_main.c: ends a pending metal_hdr_probe, as the context is shut down (a restart keeps the statics) */
 void RM_HdrProbeCancel(void);
+/* rm_main.c, TASK443: the rows of the world view's rectangle in the frame, in pixels, whatever size a scaler draws it at */
+int RM_ViewOutRows(void);
 image_t *RDraw_FindPic(const char *name);
 void RDraw_GetPicSize(int *w, int *h, const char *name);
 void RDraw_PicScaled(int x, int y, const char *pic, float factor);
@@ -263,6 +265,9 @@ void R_DrawGlow(const rm_view_t *view);
 float R_BloomStrength(const refdef_t *fd);
 /* whether the look is one that has the bloom, the models' glow and the light of smoke and blood (mtl_bloom_look) */
 int R_BloomLook(void);
+
+/* TASK446: how much of its mood the Ray traced look has (r_rt_mood, r_rt_mood_strength), 0 to 1, for the light that is colder with it */
+float R_MoodStrength(void);
 void R_DrawEntity(const entity_t *currententity, int *depth_write);
 void R_PolyBlend(void);
 /* the surfaces of the last view R_DrawWorld skipped, by class, into s (metal_stats) */
@@ -338,6 +343,13 @@ void RM_Detail_Keep(image_t *image, const unsigned *data, int width, int height)
 void RM_Detail_Free(image_t *image);
 /* TASK436: 1, with the plate's colour in rgb[3], for a wall that the view being drawn shows with detail; else 0 */
 int RM_Detail_Metal(const image_t *image, float *rgb);
+
+/* rm_detailscene.c: the screens of the game (TASK449) */
+void RM_Screens_Its(const image_t *image, const unsigned *data, int width, int height);
+int RM_Screens_Glows(const image_t *image);
+int RM_Screens_Light(const image_t *image);
+int RM_Screens_On(void);   /* TASK455 */
+int RM_Screens_Glow(const image_t *image, float *glow);
 /* gl1's lightspot: where the last R_LightPoint met a node (the alias shadows) */
 const float *R_LightSpot(void);
 void R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color);

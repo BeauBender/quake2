@@ -40,9 +40,8 @@
 /* a channel of the light where a ray ends, at most, as traced (MTL_RTEXP_HEAD): one that ends beside a lamp is no white dot */
 #define MTL_RTLIVE_LIMIT 0.25f
 
-/* the smoothing's taps a side of the pixel, and the pixels from one to the next */
+/* the smoothing's taps a side of the pixel */
 #define MTL_RTLIVE_TAPS 3
-#define MTL_RTLIVE_STRIDE 2
 
 /* the pass's parameters, beside the trace's own view */
 typedef struct
@@ -51,13 +50,34 @@ typedef struct
 	float lightmap;         /* r_rt_live_lightmap times the brightness: the share of the stock lightmap added where a ray ends */
 	unsigned rays;          /* r_rt_live_rays, 1 to MTL_RTLIVE_RAYS */
 	unsigned smooth;        /* r_rt_live_smooth: the returned light is taken from the pixels around too */
+	float cool;             /* TASK446: the share of its warmth that the returned light loses (mtl_mood_light), 0 without the mood */
+	float share;            /* TASK446: of strong returned light, what is left (mtl_mood_back); read only while cool is set */
+	float knee;             /* TASK446: the brightness under which nearly all of it is left */
+	float pad;
 } mtl_rtlive_t;
 
 #ifdef __METAL_VERSION__
-static_assert(sizeof(mtl_rtlive_t) == 16, "mtl_rtlive_t's 16 bytes");
+static_assert(sizeof(mtl_rtlive_t) == 32, "mtl_rtlive_t's 32 bytes");
 #else
-_Static_assert(sizeof(mtl_rtlive_t) == 16, "mtl_rtlive_t's 16 bytes");
+_Static_assert(sizeof(mtl_rtlive_t) == 32, "mtl_rtlive_t's 32 bytes");
 #endif
+
+/*
+ * How many pixels away tap d (-MTL_RTLIVE_TAPS to MTL_RTLIVE_TAPS) is: 1, 5
+ * and 6 to each side. Not an even step: with every second pixel the even
+ * and the odd ones never meet, each keeps the noise of its own, and the
+ * picture shows a grid of every second pixel where no filter follows
+ * (MetalFX's denoiser). These let no pattern of 2 to 4 pixels through with
+ * more than a quarter of its strength, and reach as far.
+ */
+static inline int
+mtl_rtlive_tap(int d)
+{
+	const int a = (d < 0) ? -d : d;
+	const int px = (a < 2) ? a : a + 3;
+
+	return (d < 0) ? -px : px;
+}
 
 /*
  * The weight of the returned light of the pixel (dx, dy) taps away: less

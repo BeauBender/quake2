@@ -49,6 +49,8 @@
 #include "header/rm_rtaoscene.h"
 #include "header/rm_gbufscene.h"
 #include "header/rm_rtair.h"
+#include "header/rm_screenlight.h"
+#include "common/mtl_mood_math.h"
 
 static cvar_t *r_rt_direct;
 static cvar_t *r_rt_direct_exposure;
@@ -62,6 +64,7 @@ static cvar_t *r_rt_adapt_goal;
 static cvar_t *r_rt_adapt_min;
 static cvar_t *r_rt_adapt_max;
 static cvar_t *r_rt_adapt_contrast;
+static cvar_t *r_rt_sun_soft;       /* TASK447: the sun's width across in degrees; 0: a point */
 static cvar_t *r_rt_live;           /* TASK433: the live returned light */
 static cvar_t *r_rt_live_scale;
 static cvar_t *r_rt_live_dlights;
@@ -75,6 +78,7 @@ static unsigned long dir_count;     /* TASK189: the views traced, the sky ray's 
 
 /* the map's lights, then its emissive faces (TASK188 slice 2) */
 static rm_rtdir_light_t dir_lights[RM_RTDIR_MAX_UPLOAD];
+static long dir_nscreens;           /* TASK455: the screens' lights after them, -1 while they were not looked for */
 static long dir_nself;              /* the emissive faces drawn at their own light (TASK188 slice 3b) */
 static float dir_styles[3 * RM_RTL_STYLES];
 
@@ -113,6 +117,7 @@ RM_RTDir_Init(const rmb_caps_t *caps)
 	r_rt_adapt_min = ri.Cvar_Get("r_rt_adapt_min", "0.5", CVAR_ARCHIVE);
 	r_rt_adapt_max = ri.Cvar_Get("r_rt_adapt_max", "4", CVAR_ARCHIVE);
 	r_rt_adapt_contrast = ri.Cvar_Get("r_rt_adapt_contrast", "1.2", CVAR_ARCHIVE);
+	r_rt_sun_soft = ri.Cvar_Get("r_rt_sun_soft", "0", 0);
 	r_rt_live = ri.Cvar_Get("r_rt_live", "0", CVAR_ARCHIVE);
 	r_rt_live_scale = ri.Cvar_Get("r_rt_live_scale", "5", CVAR_ARCHIVE);
 	r_rt_live_dlights = ri.Cvar_Get("r_rt_live_dlights", "1", CVAR_ARCHIVE);
@@ -122,6 +127,7 @@ RM_RTDir_Init(const rmb_caps_t *caps)
 	r_rt_live_rays = ri.Cvar_Get("r_rt_live_rays", "6", CVAR_ARCHIVE);
 	r_rt_live_smooth = ri.Cvar_Get("r_rt_live_smooth", "1", CVAR_ARCHIVE);
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
+	RM_ScreenLight_Init();   /* TASK455 */
 	dir_adapt.k = dir_adapt.wait = dir_adapt_goal = 0;
 	dir_count = 0;
 	dir_device = caps->raytracing != 0;
@@ -153,7 +159,7 @@ RM_RTDir_Shutdown(void)
  * a face outside the world model's own range (a brush entity's: qrad3
  * lets only the world's faces emit).
  */
-static int
+int
 RM_RTDir_Face(void *ctx, long face, rm_rtdir_face_t *out)
 {
 	const model_t *wm = ctx;
@@ -521,6 +527,46 @@ RM_RTDir_Lights(void)
 	}
 
 	RM_RTDir_Bounce(wm);
+	dir_nscreens = -1;
+}
+
+/*
+ * TASK455: the lights of the map's screens (r_rt_screens), which join the
+ * map's own in the buffer at the first view that shows them, after all of
+ * them and after the exposure was fitted: nothing else reads them but the
+ * trace of a view that counts them in its nlights. Returns how many the
+ * view has: 0 while the switch is off, and then nothing was made.
+ */
+static long
+RM_RTDir_Screens(void)
+{
+	if (dir_lent || !RM_ScreenLight_On())
+	{
+		return 0;
+	}
+
+	if (dir_nscreens < 0)
+	{
+		dir_nscreens = RM_ScreenLight_Gather(r_worldmodel, dir_lights, dir_nlights, RM_RTDIR_MAX_UPLOAD);
+
+		if ((dir_nscreens > 0) && !rmb_rtdir_set_lights(dir_lights, dir_nlights + dir_nscreens))
+		{
+			R_Printf(PRINT_ALL, "ref_metal: r_rt_screens: %s: the screens' lights cannot be uploaded; none\n", dir_map);
+			dir_nscreens = 0;
+
+			if (!rmb_rtdir_set_lights(dir_lights, dir_nlights))
+			{
+				dir_nlights = 0;
+			}
+		}
+
+		if (r_rt_stats_ref && r_rt_stats_ref->value)
+		{
+			R_Printf(PRINT_ALL, "ref_metal: rt direct: %s: %ld lights of screens\n", dir_map, dir_nscreens);
+		}
+	}
+
+	return dir_nscreens;
 }
 
 /*
@@ -533,6 +579,12 @@ RM_RTDir_Wanted(void)
 {
 	return r_rt_direct && (RM_PresentationMode() == RM_PRES_RTPRIMARY) &&
 		rm_rt_wanted(RM_Effect(r_rt_direct), dir_device);
+}
+
+int
+RM_RTDir_Live(void)
+{
+	return RM_RTDir_Wanted() && RM_Effect(r_rt_live);
 }
 
 /*
@@ -704,6 +756,7 @@ RM_RTDir_Adapt(void)
 static void
 RM_RTDir_Measure(float k, float traced)
 {
+	const float ms = R_MoodStrength();   /* TASK446 */
 	float mean, goal;
 
 	if (!rmb_rtdir_meter((k > 0) ? traced : 0, &mean))
@@ -711,7 +764,12 @@ RM_RTDir_Measure(float k, float traced)
 		return;
 	}
 
-	goal = mtl_rtexp_goal(mean, RM_Effect(r_rt_adapt_goal), RM_Effect(r_rt_adapt_amount), RM_Effect(r_rt_adapt_min),
+	/* TASK446: with the mood the numbers are its own, so that a dark room stays dark */
+	goal = (ms > 0.0f) ? mtl_rtexp_goal(mean, mtl_mood_mix(RM_Effect(r_rt_adapt_goal), MTL_MOOD_ADAPT_GOAL, ms),
+			mtl_mood_mix(RM_Effect(r_rt_adapt_amount), MTL_MOOD_ADAPT_AMOUNT, ms),
+			mtl_mood_mix(RM_Effect(r_rt_adapt_min), MTL_MOOD_ADAPT_MIN, ms),
+			mtl_mood_mix(RM_Effect(r_rt_adapt_max), MTL_MOOD_ADAPT_MAX, ms)) :
+		mtl_rtexp_goal(mean, RM_Effect(r_rt_adapt_goal), RM_Effect(r_rt_adapt_amount), RM_Effect(r_rt_adapt_min),
 			RM_Effect(r_rt_adapt_max));
 	dir_adapt_goal = (goal > 0) ? goal : dir_adapt_goal;
 
@@ -722,13 +780,90 @@ RM_RTDir_Measure(float k, float traced)
 	}
 }
 
+/* TASK453: a ball of fire's middle moved along lift, as far as it stays out of the walls: inside one it would light nothing */
+static void
+RM_RTDir_Lift(float *pos, const float *lift)
+{
+	int i, k;
+
+	for (i = 4; (i > 0) && r_worldmodel && r_worldmodel->nodes; i--)
+	{
+		vec3_t to;
+
+		for (k = 0; k < 3; k++)
+		{
+			to[k] = pos[k] + 0.25f * (float)i * lift[k];
+		}
+
+		if (Mod_PointInLeaf(to, r_worldmodel->nodes)->contents != CONTENTS_SOLID)
+		{
+			VectorCopy(to, pos);
+			return;
+		}
+	}
+}
+
+/* TASK454: the view's lasers behind its k moving lights in dl, where there is a place left; how many there are then */
+static int
+RM_RTDir_Beams(rm_rtdir_dlight_t *dl, int k)
+{
+	static rm_rtdir_dlight_t beams[RM_MAX_ENTITIES];
+	const int ne = (r_drawentities->value && r_newrefdef.entities) ? rm_entity_count(r_newrefdef.num_entities) : 0;
+	int i, j, n = 0;
+
+	for (i = 0; (i < ne) && (n < RM_MAX_ENTITIES); i++)
+	{
+		const entity_t *e = &r_newrefdef.entities[i];
+		rm_rtdir_dlight_t *b = &beams[n];
+
+		if (!(e->flags & RF_BEAM) || !rm_rtdir_live_beam(e->origin, e->oldorigin, e->frame, d_8to24table, e->skinnum,
+				RM_Effect(r_rt_live_dlights), b))
+		{
+			continue;
+		}
+
+		/* a laser begins inside the thing that sends it, where no light comes out: its start moved to the open */
+		for (j = 0; (j < 16) && r_worldmodel && r_worldmodel->nodes; j++)
+		{
+			vec3_t at, way;
+
+			VectorCopy(b->pos, at);
+			VectorSubtract(b->end, b->pos, way);
+
+			if ((Mod_PointInLeaf(at, r_worldmodel->nodes)->contents != CONTENTS_SOLID) || !(VectorNormalize(way) > 8.0f))
+			{
+				break;
+			}
+
+			VectorMA(at, 4.0f, way, b->pos);
+		}
+
+		n++;
+	}
+
+	return rm_rtdir_live_beams(dl, k, MTL_RTDIR_MAX_DLIGHTS, beams, n, r_newrefdef.vieworg);
+}
+
+/* TASK446: a light's colour c with the mood: the share k of its warmth out (mtl_mood_light) */
+static void
+RM_RTDir_MoodLight(float *c, float k)
+{
+	const mtl_mood_rgb_t o = mtl_mood_light(c[0], c[1], c[2], k);
+
+	c[0] = o.r;
+	c[1] = o.g;
+	c[2] = o.b;
+}
+
 void
 RM_RTDir_View(const rm_view_t *view)
 {
 	float st[MAX_LIGHTSTYLES][3], exposure, adapt, plain_sun[3];
 	/* TASK433, for the Ray traced look alone: a view that is lent to the air (TASK426, Enhanced) is none of it */
 	const int live = !dir_lent && RM_Effect(r_rt_live);
-	const float contrast = RM_Effect(r_rt_adapt) ? RM_Effect(r_rt_adapt_contrast) : 1.0f;
+	const float mood = dir_lent ? 0.0f : R_MoodStrength();   /* TASK446: the mood's strength, 0 for none */
+	const float contrast = !RM_Effect(r_rt_adapt) ? 1.0f : (mood > 0.0f) ?
+		mtl_mood_mix(RM_Effect(r_rt_adapt_contrast), MTL_MOOD_ADAPT_CONTRAST, mood) : RM_Effect(r_rt_adapt_contrast);
 	rm_rtdir_view_t v;
 	int w, h, i, n = 0;
 
@@ -758,6 +893,7 @@ RM_RTDir_View(const rm_view_t *view)
 	{
 		rm_rtdir_dlight_t dl[MTL_RTDIR_MAX_DLIGHTS];
 		const int nd = r_newrefdef.dlights ? rm_dlight_count(r_newrefdef.num_dlights) : 0;
+		float lift[3];
 		int k = 0;
 
 		for (i = 0; (i < nd) && (k < MTL_RTDIR_MAX_DLIGHTS); i++)
@@ -769,15 +905,23 @@ RM_RTDir_View(const rm_view_t *view)
 				continue;
 			}
 
-			if (live)
+			if (live && rm_rtdir_live_fire(&dl[k], RM_Effect(r_rt_live_reach), RM_Effect(r_rt_live_dlights), r_newrefdef.time, lift))
 			{
-				rm_rtdir_live_dlight(&dl[k], RM_Effect(r_rt_live_reach), RM_Effect(r_rt_live_dlights));
+				RM_RTDir_Lift(dl[k].pos, lift);
+			}
+			else if (live)
+			{
+				/* TASK446: with the mood a moving light is weaker and reaches less far */
+				rm_rtdir_live_dlight(&dl[k],
+					(mood > 0.0f) ? 1.0f + (RM_Effect(r_rt_live_reach) - 1.0f) * mtl_mood_mix(1.0f, MTL_MOOD_FLASH_REACH, mood) :
+						RM_Effect(r_rt_live_reach),
+					RM_Effect(r_rt_live_dlights) * ((mood > 0.0f) ? mtl_mood_share(MTL_MOOD_FLASH, mood) : 1.0f));
 			}
 
 			k++;
 		}
 
-		rmb_rtdir_set_dlights(dl, k);
+		rmb_rtdir_set_dlights(dl, live ? RM_RTDir_Beams(dl, k) : k);
 	}
 	/* r_rt_direct_exposure's, else the map's fit (TASK188 slice 3c) */
 	exposure = rm_rtdir_exposure(RM_Effect(r_rt_direct_exposure), dir_fit, &dir_fixed);
@@ -806,6 +950,12 @@ RM_RTDir_View(const rm_view_t *view)
 		has_sky = rm_rtl_sky_mean((const float (*)[3])means, have, 5, sky);
 		RM_RTSun_Primary(sun_dir, sun);
 
+		if (mood > 0.0f)
+		{
+			RM_RTDir_MoodLight(sky, mtl_mood_cool(MTL_MOOD_SKY, mood));
+			RM_RTDir_MoodLight(sun, mtl_mood_cool(MTL_MOOD_SUN, mood));
+		}
+
 		rm_rtdir_view_open(&v, has_sky ? sky : NULL, RM_Effect(r_rt_direct_sky), sun_dir, sun, frame);
 		memcpy(plain_sun, v.sun, sizeof(plain_sun));
 
@@ -815,6 +965,8 @@ RM_RTDir_View(const rm_view_t *view)
 			rm_rtdir_view_open(&v, has_sky ? sky : NULL, RM_Effect(r_rt_direct_sky), sun_dir, sun, frame);
 		}
 
+		/* TASK447: the sun's width, and with it how soft a shadow's edge gets with the distance */
+		rm_rtdir_view_soft(&v, RM_Effect(r_rt_sun_soft));
 		dir_count++;
 	}
 
@@ -827,6 +979,19 @@ RM_RTDir_View(const rm_view_t *view)
 	 */
 	adapt = dir_lent ? 0 : RM_RTDir_Adapt();
 
+	/* TASK455: the light of the screens, as bright as they are themselves, whatever the brightness of the room's */
+	{
+		const long screens = RM_RTDir_Screens();
+
+		if (screens)
+		{
+			v.nlights = (unsigned)(dir_nlights + screens);
+			RM_ScreenLight_Styles(dir_styles, exposure * ((adapt > 0) ? adapt : 1.0f));
+		}
+
+		rmb_rtdir_set_room((unsigned long)dir_nlights);
+	}
+
 	if (rmb_rtdir_set_tone(((adapt > 0) || live) ? contrast : 0, (unsigned long)w, (unsigned long)h))
 	{
 		const float bounce = v.bounce[0], traced = rm_rtdir_view_head(&v, (adapt > 0) ? adapt : 1.0f);
@@ -835,9 +1000,13 @@ RM_RTDir_View(const rm_view_t *view)
 		rmb_rtdir_set_view(&v, dir_styles);
 		rmb_rtdir_set_tone(contrast, (unsigned long)w, (unsigned long)h);
 		RM_RTDir_Measure(adapt, traced);
-		rmb_rtdir_set_live((live && rm_rtdir_live(v.show, bounce, traced, RM_Effect(r_rt_live_scale),
-				RM_Effect(r_rt_live_lightmap), RM_Effect(r_rt_live_rays), RM_Effect(r_rt_live_smooth), &k)) ? &k : NULL, (unsigned long)w,
-				(unsigned long)h);
+		memset(&k, 0, sizeof(k));
+		i = live && rm_rtdir_live(v.show, bounce, traced, RM_Effect(r_rt_live_scale),
+				RM_Effect(r_rt_live_lightmap), RM_Effect(r_rt_live_rays), RM_Effect(r_rt_live_smooth), &k);
+		k.cool = mtl_mood_cool(MTL_MOOD_BACK, mood);
+		k.share = (mood > 0.0f) ? mtl_mood_share(MTL_MOOD_LIVE, mood) : 1.0f;
+		k.knee = MTL_MOOD_LIVE_KNEE;
+		rmb_rtdir_set_live(i ? &k : NULL, (unsigned long)w, (unsigned long)h);
 	}
 	else
 	{

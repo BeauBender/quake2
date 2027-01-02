@@ -70,6 +70,7 @@ static msurface_t *r_alpha_surfaces;
 static msurface_t *r_glow_surfaces;
 static msurface_t *r_cover_surfaces;   /* r_alpha_surfaces as R_DrawAlphaSurfaces drew it */
 static int r_glow_sky, r_glow_only;
+static int r_glow_world;   /* TASK449: R_GlowWorld draws (r_glow_only: the brush models of the halo): a screen is its own light alone */
 
 /* gl1's gl_lms.lightmap_surfaces: the lit surfaces of this frame, per slice */
 static msurface_t *lightmap_surfaces[RM_LM_MAX_SLICES];
@@ -219,7 +220,7 @@ R_RecursiveWorldNode(entity_t *currententity, mnode_t *node)
 			surf->texturechain = image->texturechain;
 			image->texturechain = surf;
 
-			if (mtl_glow_surface(surf->texinfo->flags))
+			if (mtl_glow_surface(surf->texinfo->flags) || RM_Screens_Glows(image))   /* TASK449: a screen's display */
 			{
 				surf->glowchain = r_glow_surfaces;
 				r_glow_surfaces = surf;
@@ -408,6 +409,19 @@ R_FlushChain(rm_world_t *w, const image_t *image, int slice, unsigned long n, co
 
 	/* the flowing surfaces before this run in the chain are drawn before it */
 	RM_DynFlush();
+
+	/* TASK449: in the halo's picture a screen is the light of its display, and nothing without that picture */
+	if ((r_glow_world || r_glow_only) && RM_Screens_Glows(image))
+	{
+		const int light = RM_Screens_Light(image);
+
+		if (light)
+		{
+			rmb_draw_world(w->vbuf, w->scratch, n, light, image->sampler, mvp, vp, cull);
+		}
+
+		return;
+	}
 
 	if (r_fullbright->value)
 	{
@@ -849,7 +863,8 @@ R_DrawInlineBModel(const entity_t *currententity, const model_t *currentmodel, c
 		 * translucent surfaces are in the chain that R_GlowAlphaSurfaces draws
 		 */
 		if (r_glow_only && ((psurf->texinfo->flags & (SURF_TRANS33 | SURF_TRANS66)) ||
-			(!(currententity->flags & RF_TRANSLUCENT) && !mtl_glow_surface(psurf->texinfo->flags))))
+			(!(currententity->flags & RF_TRANSLUCENT) && !mtl_glow_surface(psurf->texinfo->flags) &&
+			!RM_Screens_Glows(R_TextureAnimation(currententity, psurf->texinfo)))))   /* TASK449: nor a screen's display */
 		{
 			continue;
 		}
@@ -1020,6 +1035,8 @@ R_GlowWorld(const rm_view_t *view)
 	R_PixelLights(NULL);
 	RM_DynBegin(view, &skip_flow);
 
+	r_glow_world = 1;
+
 	for (s = r_glow_surfaces; s && (left > 0); s = s->glowchain, left--)
 	{
 		const image_t *image = R_TextureAnimation(&ent, s->texinfo);
@@ -1032,6 +1049,7 @@ R_GlowWorld(const rm_view_t *view)
 
 	R_RunFlush(&run);
 	RM_DynFlush();
+	r_glow_world = 0;
 
 	if (r_glow_sky)
 	{

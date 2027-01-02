@@ -39,6 +39,7 @@
 #define MTL_RTDIR_MATH_H
 
 #include "mtl_rtt_math.h"   /* MTL_RTT_BITS */
+#include "mtl_rtao_math.h"  /* mtl_rtao_v3_t, MTL_RTAO_COS */
 
 /* qrad3's: a surface is lit by a light only where N.L is above 0.001 (GatherSampleLight) */
 #define MTL_RTDIR_MIN_DOT 0.001f
@@ -102,6 +103,65 @@
  */
 #define MTL_RTDIR_SELF_ON 0x40000000u
 #define MTL_RTDIR_SELF_MAX 1023.0f
+
+/*
+ * TASK447: the sun's width across in degrees (r_rt_sun_soft), at most.
+ * Past this a shadow has no edge left that the eye could follow.
+ */
+#define MTL_RTDIR_SUN_WIDTH_MAX 12.0f
+
+/*
+ * TASK447: the rays of a pixel to a sun that has a width. With one ray a
+ * frame the accumulation's last ten frames left grain in a soft edge; four
+ * that lie apart do not.
+ */
+#define MTL_RTDIR_SUN_RAYS 4
+
+/*
+ * TASK447: the direction of a sun ray toward a point of the sun's disc.
+ * l is the unit vector toward its middle, spread the tangent of half its
+ * width, u (around) and w (out from the middle) two numbers in [0, 1),
+ * evenly over the disc (the root). A thing between shades a part of the
+ * disc at most: the shadow is sharp at its foot, and its edge is as wide
+ * as the disc seen from there, 2 x spread for a unit of distance. With
+ * spread 0 the vector is l itself, its bits unchanged.
+ */
+static inline mtl_rtao_v3_t
+mtl_rtdir_sun_dir(mtl_rtao_v3_t l, float spread, float u, float w)
+{
+	float r, a, b, k, c, s;
+	mtl_rtao_v3_t d;
+
+	if (!(spread > 0.0f))
+	{
+		return l;
+	}
+
+	r = spread * MTL_SQRT(w);
+	c = r * MTL_RTAO_COS(6.2831853f * u);
+	s = r * MTL_RTAO_SIN(6.2831853f * u);
+
+	/* two unit vectors across l (Duff's frame, which has no seam where l is steep) */
+	k = (l.z >= 0.0f) ? 1.0f : -1.0f;
+	a = -1.0f / (k + l.z);
+	b = l.x * l.y * a;
+	d = mtl_rtao_v3(l.x + c * (1.0f + k * l.x * l.x * a) + s * b,
+			l.y + c * k * b + s * (k + l.y * l.y * a),
+			l.z - c * k * l.x - s * l.y);
+	r = 1.0f / MTL_SQRT(1.0f + r * r);
+	return mtl_rtao_v3(d.x * r, d.y * r, d.z * r);
+}
+
+/*
+ * TASK447: ray k of MTL_RTDIR_SUN_RAYS: the disc is cut into as many rings
+ * of one area, a ray in each, a golden angle on from the last one, so that
+ * the rays of a pixel never crowd on one side of the sun.
+ */
+static inline mtl_rtao_v3_t
+mtl_rtdir_sun_ray(mtl_rtao_v3_t l, float spread, int k, float u, float w)
+{
+	return mtl_rtdir_sun_dir(l, spread, u + 0.38196601f * (float)k, ((float)k + w) / (float)MTL_RTDIR_SUN_RAYS);
+}
 
 /* the exposure fit's samples: a pixel's channel mean, at most MTL_RTDIR_QMAX, in steps of 1 / MTL_RTDIR_QSCALE */
 #define MTL_RTDIR_QMAX 16.0f

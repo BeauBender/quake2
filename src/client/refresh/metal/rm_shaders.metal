@@ -39,6 +39,7 @@ using namespace metal;
 #include "common/mtl_hdr_math.h"
 #include "common/mtl_bloom_math.h"
 #include "common/mtl_skin_math.h"   /* TASK437: rm_fragment_glow_sharp */
+#include "common/mtl_mood_math.h"   /* TASK446: rm_fragment_mood */
 
 constant int rm_texenv [[function_constant(0)]];       /* rm_texenv_t */
 constant bool rm_alpha_test [[function_constant(1)]];
@@ -680,6 +681,20 @@ rm_fragment_ripple(float4 pos [[position]], texture2d<float> src [[texture(0)]],
 	const float2 at = pos.xy + float2(d.u, -d.v) * r.rect.zw;
 
 	return src.sample(s, clamp(at, r.rect.xy + 0.5f, r.rect.xy + r.rect.zw - 0.5f));
+}
+
+/*
+ * TASK446: r_rt_mood, over the 3D view's rectangle at the output size,
+ * after the bloom and before the tone map and the 2D layer: each pixel by
+ * itself (common/mtl_mood_math.h), its alpha as it is.
+ */
+fragment float4
+rm_fragment_mood(float4 pos [[position]], texture2d<float, access::read> src [[texture(0)]], constant float4 &m [[buffer(0)]])
+{
+	const float4 c = src.read(uint2(pos.xy));
+	const mtl_mood_rgb_t o = mtl_mood_grade(c.r, c.g, c.b, m.x);   /* m.x: the mood's strength */
+
+	return float4(o.r, o.g, o.b, c.a);
 }
 
 /*

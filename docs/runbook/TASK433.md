@@ -29,11 +29,15 @@ that *Enhanced* lends its lights for (TASK426's air) never has either. The owner
 - Where a ray ends: two of the map's lights and faces, chosen by strength with their odds taken out, and one moving
   light, each with a shadow ray; the sun and the sky; the face's own glow; and a quarter of the stock lightmap in place
   of the later turns. All times the mean colour of the face's texture.
-- The moving lights reach further and an explosion's is orange, direct and returned. The added reach grows with the
+- The moving lights reach further and an explosion's is orange, direct and returned (a ball of fire since [TASK453](TASK453.md)). The added reach grows with the
   square of the light's size: with the same factor for all, a rocket in flight lit a room as much as its explosion.
 - The returned light alone is smoothed before it is added (`rm_rtlive_add`, `r_rt_live_smooth`): seven by seven pixels,
-  two apart, of the same plane. The filter that follows the accumulation works only on pixels with a short history, so
-  it left the grain of a settled picture.
+  1, 5 and 6 away to each side (`mtl_rtlive_tap`), of the same plane. The filter that follows the accumulation works only
+  on pixels with a short history, so it left the grain of a settled picture.
+- The distances are uneven for a reason. Two, four and six away, as at first, an even pixel never meets an odd one: each
+  second pixel keeps the noise of its own, and that is a grid. With MetalFX's denoiser (`r_rt_denoiser 2`,
+  `r_metalfx 3`) no filter and no history of ours follows, so it was seen, every fourth pixel of a picture drawn
+  from half size. Now at most a quarter of any pattern of 2 to 4 pixels is left, for as many reads and as far a reach.
 - Models keep the stock bounce.
 
 ## Comparing two pictures
@@ -86,7 +90,8 @@ This part is no switch: it changes *Ray traced* wherever a light is too bright f
 
 - `tests/metal/rm_rtexp_test.c`, on the host: the card's test of the brightness (the same views at 30 and 120 frames a
   second, settled within two seconds, inside its two limits, a value that is no number leaves it where it was), the
-  soft end, and the arithmetic of the returned light. 24 mutants are refused. `test_air` is the rule of the part above over 800 pairs of a wall's light
+  soft end, and the arithmetic of the returned light. 26 mutants are refused.
+  `test_taps`: what the smoothing leaves of a regular pattern. `test_air` is the rule of the part above over 800 pairs of a wall's light
   and a haze: with the air on a wall is never lifted more, the view gains no more than the haze itself, and the
   brighter of two rooms stays the brighter one.
 - `tests/metal/rm_rtdir_test.c`: what the host asks the kernel for with each switch.
@@ -95,6 +100,8 @@ This part is no switch: it changes *Ray traced* wherever a light is too bright f
   at 1 the picture is the plain one below the soft end; the returned light of a ceiling that a lamp lights, gone with
   the lamp; a glowing face; the lightmap's share; the meter, which reads
   more with the air on; the haze in the picture, the same at a brightness of 1 and 4 and less at a half.
+  `smooth_grid()` runs the smoothing over stripes of every second pixel: 0.227 of them is left, and with the taps of
+  before all of it.
 
 ## Pictures
 
@@ -141,10 +148,42 @@ The rule's own limit is 3 stops a second, a factor of 8. A fire fight by script 
 | `r_rt_adapt 1` | 3,196 | 1.42 to 2.16 | 43 % up, 34 % down | 0.05 stops |
 | and `r_rt_live 1` | 1,558 | 0.57 to 1.36 | 113 % up, 58 % down | 0.05 stops |
 
+## Turning views, over demo1 and demo2
+
+Every frame of both demos in a window of 640x360, drawn with the effect and without it. How much a frame blinks is how
+much it differs from both of its neighbours beyond what those two differ from each other: a light that comes or goes
+for good counts as nothing, one that is there for a single frame counts in full. In steps of 255, over the whole
+picture; the largest single values are gun flashes and fast turns, which blink without the effect too.
+
+| Path, *Ray traced*, off and on | demo1, mean | its 99th percentile | demo2, mean | its 99th percentile |
+|---|---|---|---|---|
+| no MetalFX, `r_rt_adapt` and `r_rt_live` | 3.50, 5.94 | 12.0, 13.3 | 2.76, 4.75 | 15.6, 14.9 |
+| MetalFX from half size, those and `r_rt_air` | 3.07, 4.58 | 11.5, 11.9 | 2.48, 3.78 | 15.5, 15.0 |
+| MetalFX's denoiser from half size, the same three | 3.04, 4.65 | 10.6, 12.3 | 2.43, 3.84 | 11.4, 14.2 |
+
+The mean grows by about half to three quarters, and the picture's brightness grows too, by 24 to 27 steps in the
+mean difference; how much of the one comes from the other was not taken apart. The four frames that the switches change the
+most in each run were looked at with the frames beside them: no flicker and no trails from the brightness or the
+live light.
+
+The grid of the smoothing above was found in these pictures. How strong a pattern of every fourth pixel is on the floor
+beside the yellow lamp of demo1, frame 463, with MetalFX's denoiser from half size, in steps of 255:
+
+| Window | before | now |
+|---|---|---|
+| 640x360 | 0.49 | 0.06 |
+| 1280x720 | 0.08 | 0.02 |
+| 2560x1440 | 0.12 | 0.02 |
+
+With the live light off it was 0.02 at 640x360. In the other paths at that size the strength was 0.03 to 0.14,
+the largest in *Enhanced*, which has no live light: no MetalFX, MetalFX without its denoiser, `r_rt_denoiser 2` without
+MetalFX, and `r_metalfx 3` with `r_rt_denoiser 1`. The blinking is the same with the old distances and the new ones, within
+0.02 of a step in the mean, over both demos with MetalFX's denoiser and with no MetalFX.
+
 ## Not looked at, and open
 
-- Turning views over demo1 and demo2, for flicker, blotches and trails, with the default denoiser and with MetalFX's:
-  not looked at.
+- Turning views were looked at in a small window only, see above. What the new distances of the smoothing cost is not
+  measured: it reads as many pixels as before.
 - Whether the contrast is "not lower" depends on the measure, see above; the owner has not judged this look.
 - The cost at 5120x2880 and whether the look still holds 30 frames a second at half of the width are not measured
   here; that is #1805.

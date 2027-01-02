@@ -52,8 +52,10 @@ using namespace metal;
 #include "common/mtl_gbuf_math.h"
 #include "common/mtl_rtp_math.h"   /* FIX219: the G-buffer depth and normal tests (mtl_rtp_below1, mtl_rtp_above_half) */
 #include "common/mtl_detail_math.h"   /* TASK432: a wall's detail up close */
+#include "common/mtl_material_math.h" /* TASK451: a wall's shine by its class */
 #include "common/mtl_iq_math.h"    /* TASK110 slice 3a: the region and linear depth views */
 #include "common/mtl_skin_math.h"  /* TASK437: a skin's detail up close */
+#include "common/mtl_display_math.h"   /* TASK452: a screen's display, sharp */
 
 /* 0 the texel alone, 1 the texel and the lightmap, 2 the vertex colour times the texel, 3 the vertex colour alone */
 constant int rm_gb_kind [[function_constant(2)]];
@@ -343,9 +345,10 @@ struct rm_detail
 	packed_float3 ratio;
 	int nrivets;
 	packed_float2 rivets[32];
+	float worn_mid, worn_spread, worn_stain, worn_level, worn_width, worn_tint;   /* TASK451: rm_material_wall's numbers */
 };
 
-static_assert(sizeof(rm_detail) == 328, "rm_detail_t's 328 bytes");
+static_assert(sizeof(rm_detail) == 352, "rm_detail_t's 352 bytes");
 
 constexpr sampler rm_gb_dsmp(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
 
@@ -641,7 +644,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 		light.a = 0.0f;   /* no tilt: the trace's light as ever */
 	}
 
-	if (!dt.on || !(abs(area) > 0.0f))
+	if ((dt.on != 1) || !(abs(area) > 0.0f))   /* 1 a wall with detail; MTL_GB_SCREEN a screen, rm_gb_screen_px */
 	{
 		return;
 	}
@@ -786,6 +789,104 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	}
 }
 
+/*
+ * TASK449: a pixel of a screen (dt.on MTL_GB_SCREEN). Inside one of the
+ * rectangles of its glass, which rm_screen_glass wrote as pairs of corners
+ * in parts of the picture, it has the material of the glass and the colour
+ * that the screen has by itself (mtl_gb_screen): the resolve and the traced
+ * passes multiply no light of the room into a material they do not know.
+ * Outside them it is the wall it was, its frame.
+ */
+static void
+rm_gb_screen_px(float2 uv, constant rm_detail &dt, thread float4 &albedo, thread uint &material)
+{
+	for (int i = 0; i + 1 < min(dt.nrivets, 32); i += 2)
+	{
+		const float2 a = float2(dt.rivets[i]), b = float2(dt.rivets[i + 1]);
+
+		if (mtl_gb_screen_in(uv.x, uv.y, a.x, a.y, b.x, b.y))
+		{
+			albedo = rm_gb_f4(mtl_gb_screen(rm_gb_rgba(albedo)));
+			material = MTL_GB_MAT_GLASS;
+			return;
+		}
+	}
+}
+
+/*
+ * TASK452: the pixel of a screen's display from its larger picture
+ * (r_screens_sharp), after rm_gb_screen_px made the glass of the game's
+ * texel: the larger picture is in the glass's colours already
+ * (rm_display_picture), so a part of it is that part of its light. dt.color
+ * is the pixels that picture has for a texel of the game's own, 0 without
+ * one; dt.tile the game's picture in texels, dt.size the first texel that
+ * the larger one shows (rm_display_told); dt.bump the view's pixels in one
+ * of the frame's, under a scaler that fills the frame from fewer. The
+ * picture's alpha is the width of what it draws there, which says up to
+ * where the pixel is the picture's (mtl_display_sharp).
+ */
+static void
+rm_gb_display_px(float2 uv, constant rm_detail &dt, texture2d<float> pic, thread float4 &albedo)
+{
+	const float2 size = float2(dt.tile_s, dt.tile_t);
+	const float2 vx = dfdx(uv) * size, vy = dfdy(uv) * size;   /* in texels of the game's picture */
+	const float seen = sqrt(length(vx) * length(vy));          /* of them, a pixel of the view covers: the mean of across and down, since the sampler takes a slanted view's long side */
+	const float texels = mtl_display_frame(seen, dt.bump);     /* and a pixel of the frame */
+	const float2 px = float2(float(pic.get_width()), float(pic.get_height()));
+	const float2 part = dt.color / px;   /* a texel, of the larger picture */
+	float2 at = ((uv - floor(uv)) * size - float2(dt.size_u, dt.size_v)) * part;
+
+	if (!(dt.color > 0.0f) || !(texels < MTL_DISPLAY_FAR) || (at.x < 0.0f) || (at.y < 0.0f) || (at.x >= 1.0f) || (at.y >= 1.0f))
+	{
+		return;
+	}
+
+	/* the picture does not repeat: a pixel at its edge reads nothing of the other edge */
+	at = clamp(at, 0.5f * texels * part, 1.0f - 0.5f * texels * part);
+
+	/* read as finely as the frame is, not the view: the scaler makes the frame's pixels of the view's over some frames */
+	const float fine = texels / max(seen, 1e-12f);
+	const float4 p = pic.sample(rm_gb_dsmp, at, gradient2d(vx * (fine * part), vy * (fine * part)));
+
+	albedo.rgb = mix(albedo.rgb, p.rgb * mtl_display_raster((uv.y - floor(uv.y)) * size.y, length(float2(vx.y, vy.y))),
+		mtl_display_sharp(texels, p.a) * mtl_display_glass(p.a));
+}
+
+/*
+ * TASK451: a wall without detail of its own, in Ray traced: how polished
+ * its place is, from its class's numbers and its own picture. A texel that
+ * is lighter than the blurred level of the picture is an edge or a worn
+ * place and shines more, a darker one is dirt, and a stain is dull. The wall is
+ * level, so the light's alpha says only that it is one of these, and the
+ * albedo's has the polish (common/mtl_material_math.h). A place without
+ * polish packs nothing, and the trace sees the wall that it ever saw.
+ */
+static void
+rm_gb_material_px(rm_varying_gb in, constant rm_detail &dt, texture2d<float> tex, thread float4 &t, thread float4 &light)
+{
+	if (!dt.pack || dt.on || !(dt.worn_mid + dt.worn_spread > 0.0f))
+	{
+		return;
+	}
+
+	/* the picture round the texel, and the texel a little blurred where it is large on the screen: a worn place has a slope and no edge */
+	const float3 around = tex.sample(rm_gb_dsmp, in.uv, level(dt.worn_level)).rgb;
+	const float2 across = in.uv * float2(float(tex.get_width()), float(tex.get_height()));
+	const float3 soft = mix(t.rgb, tex.sample(rm_gb_dsmp, in.uv, level(min(dt.worn_level, MTL_MATERIAL_SOFT))).rgb,
+				mtl_material_blurs(max(length(dfdx(across)), length(dfdy(across)))));
+	const float wear = mtl_material_ease(mtl_material_wear(rm_gb_lum(soft), rm_gb_lum(around)));
+	/* metal's highlight has the metal's colour: a light texel does not shine towards white */
+	const float even = mtl_material_even(max(t.r, max(t.g, t.b)), max(around.r, max(around.g, around.b)), dt.worn_tint);
+	const float polish = mtl_material_pack(mtl_material_polish(dt.worn_mid, dt.worn_spread, dt.worn_stain, wear,
+				mtl_material_stained(soft.r, soft.g, soft.b)) * even * mtl_material_far(length(in.pt.xyz)));
+
+	if (polish > 0.0f)
+	{
+		t.a = polish;
+		light.a = mtl_material_code(int(dt.worn_width));
+	}
+}
+
 fragment rm_gb_out
 rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 		constant rm_uniforms_lm &l [[buffer(1), function_constant(rm_gb_lm)]],
@@ -823,6 +924,7 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 	if (rm_gb_detail)
 	{
 		rm_gb_detail_px(in, dt, pl, m, det, shapes, plate, plain, lm, lsmp, l.slice, t, light);
+		rm_gb_material_px(in, dt, tex, t, light);
 	}
 
 	if (rm_gb_skin)
@@ -839,6 +941,13 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 	if (rm_gb_surf)
 	{
 		out.surface = in.surf;
+	}
+
+	/* TASK449: the glass of a screen */
+	if (rm_gb_detail && (dt.on == MTL_GB_SCREEN))
+	{
+		rm_gb_screen_px(in.uv, dt, out.albedo, out.material);
+		rm_gb_display_px(in.uv, dt, shapes, out.albedo);   /* TASK452 */
 	}
 
 	return out;

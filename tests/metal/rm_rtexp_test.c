@@ -207,6 +207,60 @@ test_air(void)
 	CHECK((asked(0.03f, 0) > 3.9f) && (asked(0.03f, 0.33f) < 0.5f * asked(0.03f, 0)));
 }
 
+/*
+ * What the smoothing's taps leave of a regular pattern over the picture: of
+ * one that repeats every 2 to 4 pixels, across, down or both, at most a
+ * quarter. Taps that are all an even number of pixels away leave all of it.
+ */
+static void
+test_taps(void)
+{
+	const int n = MTL_RTLIVE_TAPS;
+	float all = 0.0f, most = 0.0f;
+	int a, b, x, y;
+
+	for (x = 1; x <= n; x++)
+	{
+		CHECK(mtl_rtlive_tap(x) > mtl_rtlive_tap(x - 1) && mtl_rtlive_tap(-x) == -mtl_rtlive_tap(x));
+	}
+
+	CHECK(mtl_rtlive_tap(0) == 0);
+
+	for (a = 0; a <= 32; a++)
+	{
+		for (b = 0; b <= 32; b++)
+		{
+			float left = 0.0f;
+
+			/* a and b 32nds of half a turn from one pixel to the next: 32 repeats every 2 pixels, 16 every 4 */
+			if (a < 16 && b < 16 && (a || b))
+			{
+				continue;
+			}
+
+			for (y = -n; y <= n; y++)
+			{
+				for (x = -n; x <= n; x++)
+				{
+					left += mtl_rtlive_weight(x, y, 1.0f, 0.0f, 100.0f) *
+						cosf((float)M_PI / 32.0f * (float)(a * mtl_rtlive_tap(x) + b * mtl_rtlive_tap(y)));
+				}
+			}
+
+			if (!a && !b)
+			{
+				all = left;
+			}
+			else
+			{
+				most = fmaxf(most, fabsf(left) / all);
+			}
+		}
+	}
+
+	CHECK(all > 1.0f && most > 0.0f && most <= 0.25f);
+}
+
 int
 main(void)
 {
@@ -277,6 +331,7 @@ main(void)
 	CHECK(mtl_rtlive_weight(3, 3, 1.0f, 0.0f, 100.0f) > 0.0f);
 	CHECK(mtl_rtlive_weight(1, 0, 0.0f, 0.0f, 100.0f) == 0.0f && mtl_rtlive_weight(1, 0, 1.0f, -8.0f, 100.0f) == 0.0f);
 	CHECK(mtl_rtlive_weight(1, 0, NAN, 0.0f, 100.0f) == 0.0f && mtl_rtlive_weight(1, 0, 1.0f, NAN, 100.0f) == 0.0f);
+	test_taps();
 	printf("rm_rtexp_test: %d checks, %d failed\n", checks, failed);
 	return failed != 0;
 }

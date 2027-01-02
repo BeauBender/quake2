@@ -74,7 +74,7 @@ _Static_assert(offsetof(rm_rtdir_view_t, inv) == 0, "rm_rtp_dirview's inv");
 _Static_assert(offsetof(rm_rtdir_view_t, vp) == 64, "rm_rtp_dirview's vp");
 _Static_assert(offsetof(rm_rtdir_view_t, eye) == 80, "rm_rtp_dirview's eye");
 _Static_assert(sizeof(rm_rtdir_light_t) == 48, "a light is rm_rtdir.metal's 48 bytes");
-_Static_assert(sizeof(rm_rtdir_dlight_t) == 32, "a dynamic light is rm_rtdir.metal's 32 bytes");
+_Static_assert(sizeof(rm_rtdir_dlight_t) == 48, "a dynamic light is rm_rtdir.metal's 48 bytes");
 /* the frame's dynamic lights go by setBytes, inside its 4 KB */
 _Static_assert(MTL_RTDIR_MAX_DLIGHTS * sizeof(rm_rtdir_dlight_t) <= 4096, "the dynamic lights fit in setBytes");
 
@@ -87,6 +87,7 @@ static id<MTLTexture> t_vis;            /* the visibility, RGBA8Unorm at the ren
 static id<MTLTexture> t_light;          /* the light the resolve reads, rm_hdr_light_format's at the render size */
 static id<MTLBuffer> lights;            /* the map's lights, at least one record long */
 static unsigned long nlights;
+static unsigned long nroom;             /* TASK455: the first of them that are the room's own (rmb_rtdir_set_room) */
 static id<MTLBuffer> grid;              /* TASK414: the lights by world cell (rm_rtdir_grid_build), made with them */
 static id<MTLBuffer> counts;            /* RMB_FRAMES_IN_FLIGHT slots of RMB_RTDIR_COUNTS */
 static id<MTLBuffer> selftab;           /* the map's per-triangle own light (TASK188 slice 3b), at least one word long */
@@ -416,8 +417,21 @@ rmb_rtdir_set_lights(const rm_rtdir_light_t *l, long n)
 		}
 	}
 
-	nlights = (unsigned long)n;
+	nlights = nroom = (unsigned long)n;
 	return 1;
+}
+
+void
+rmb_rtdir_set_room(unsigned long n)
+{
+	nroom = (n < nlights) ? n : nlights;
+}
+
+/* a view for the passes that read the room's own lights alone */
+static void
+rmb_rtdir_room(rm_rtdir_view_t *v)
+{
+	v->nlights = (v->nlights < nroom) ? v->nlights : (unsigned)nroom;
 }
 
 int
@@ -1291,6 +1305,7 @@ rmb_rtdir_live(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mater
 
 	lv.nself = (unsigned)nself;
 	lv.nbrec = (unsigned)nbrec;
+	rmb_rtdir_room(&lv);   /* TASK455 */
 	[ce setComputePipelineState:live_pipe];
 	[ce setTexture:depth atIndex:0];
 	[ce setTexture:normal atIndex:1];
@@ -1541,6 +1556,7 @@ rmb_rtdir_frame(rmb_rtdir_frame_t *f)
 
 	/* and the air takes the view without what the brightness and the live light changed */
 	f->plain = f->view;
+	rmb_rtdir_room(&f->plain);   /* TASK455 */
 	f->bright = 1.0f;
 
 	if (plain_set)

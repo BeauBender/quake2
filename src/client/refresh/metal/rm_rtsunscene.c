@@ -63,6 +63,7 @@ static cvar_t *r_rt_sun;
 static cvar_t *r_rt_sunscale;
 static cvar_t *r_rt_sunfloor;
 static cvar_t *r_rt_sun_angles;
+static cvar_t *r_rt_sun_low;    /* TASK447: the table's low rows count */
 static cvar_t *r_rt_sun_show;
 static cvar_t *r_rt_sun_scale;  /* TASK126: the traced size, a fraction of the view's width and height */
 static cvar_t *r_rt_stats_ref;
@@ -83,6 +84,7 @@ static const rm_world_t *sun_world; /* the map measured */
 static char sun_map[MAX_QPATH];     /* its model name (a new map's buffers may take the old one's address) */
 static int sun_sky_ok;              /* its sky is at least 2 % of its face area */
 static const rm_rtsun_entry_t *sun_entry;   /* its line of the table, NULL when none */
+static const rm_rtsun_entry_t *sun_entry_low;   /* TASK447: its low line, NULL when none */
 static char sun_line[RM_STATS_LINE];   /* the map's cannot-measure line, until it is printed (once, when the sun is asked) */
 static char sun_key[RM_RTSUN_MAPNAME + 1];   /* the map's key for its line */
 static double sun_sky_area, sun_total_area;   /* the measure; its line is made when the sun is asked */
@@ -100,6 +102,7 @@ RM_RTSun_Init(const rmb_caps_t *caps)
 	r_rt_sunscale = ri.Cvar_Get("r_rt_sunscale", "0.35", CVAR_ARCHIVE);
 	r_rt_sunfloor = ri.Cvar_Get("r_rt_sunfloor", "0.5", CVAR_ARCHIVE);
 	r_rt_sun_angles = ri.Cvar_Get("r_rt_sun_angles", "55 45", CVAR_ARCHIVE);
+	r_rt_sun_low = ri.Cvar_Get("r_rt_sun_low", "0", 0);
 	r_rt_sun_show = ri.Cvar_Get("r_rt_sun_show", "0", 0);
 	r_rt_sun_scale = ri.Cvar_Get("r_rt_sun_scale", "1", CVAR_ARCHIVE);
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
@@ -111,7 +114,7 @@ RM_RTSun_Init(const rmb_caps_t *caps)
 	sun_line[0] = '\0';
 	sun_pending = 0;
 	sun_world = NULL;
-	sun_entry = NULL;
+	sun_entry = sun_entry_low = NULL;
 	RM_RTSun_SkyForget();
 
 	sun_ntable = rm_rtsun_table_parse(rm_rtsun_table_text, sun_table, RM_RTSUN_TABLE_MAX, &nbad, &first);
@@ -163,11 +166,18 @@ RM_RTSun_AnglesOf(const rm_rtsun_entry_t *entry, float *pitch, float *yaw)
 	*yaw = RM_RTSUN_YAW;
 }
 
+/* TASK447: of a map's two lines the one that counts now: its low one while r_rt_sun_low is on, else the other */
+static const rm_rtsun_entry_t *
+RM_RTSun_Line(const rm_rtsun_entry_t *entry, const rm_rtsun_entry_t *low)
+{
+	return (low && RM_Effect(r_rt_sun_low)) ? low : entry;
+}
+
 /* the direction this frame: the measured map's line of the table, else r_rt_sun_angles, else the default */
 static void
 RM_RTSun_Angles(float *pitch, float *yaw)
 {
-	RM_RTSun_AnglesOf(sun_entry, pitch, yaw);
+	RM_RTSun_AnglesOf(RM_RTSun_Line(sun_entry, sun_entry_low), pitch, yaw);
 }
 
 /* the map's sky share and its line of the table, once a map */
@@ -184,11 +194,12 @@ RM_RTSun_Measure(void)
 	sun_pending = 0;
 	Q_strlcpy(sun_map, wm->name, sizeof(sun_map));
 	sun_sky_ok = 0;
-	sun_entry = NULL;
+	sun_entry = sun_entry_low = NULL;
 
 	if (rm_rtsun_map_key(wm->name, key, sizeof(key)))
 	{
 		sun_entry = rm_rtsun_table_find(sun_table, sun_ntable, key);
+		sun_entry_low = rm_rtsun_table_find_low(sun_table, sun_ntable, key);
 	}
 	else
 	{
@@ -258,7 +269,8 @@ RM_RTSun_SkyOk(void)
 		{
 			RM_RTSun_Angles(&pitch, &yaw);
 
-			if (rm_rtsun_map_format(sun_key, sun_sky_area, sun_total_area, sun_entry != NULL, pitch, yaw, line,
+			if (rm_rtsun_map_format(sun_key, sun_sky_area, sun_total_area,
+					RM_RTSun_Line(sun_entry, sun_entry_low) != NULL, pitch, yaw, line,
 					sizeof(line)))
 			{
 				R_Printf(PRINT_REPORT, "%s\n", line);
@@ -928,7 +940,8 @@ RM_RTSun_Primary(float *dir, float *sun)
 	/* the map in use's line of the table, looked up here: sun_entry is the one RT2 measured, while r_rt_sun ran */
 	if (r_worldmodel && rm_rtsun_map_key(r_worldmodel->name, key, sizeof(key)))
 	{
-		entry = rm_rtsun_table_find(sun_table, sun_ntable, key);
+		entry = RM_RTSun_Line(rm_rtsun_table_find(sun_table, sun_ntable, key),
+				rm_rtsun_table_find_low(sun_table, sun_ntable, key));
 	}
 
 	RM_RTSun_AnglesOf(entry, &pitch, &yaw);
