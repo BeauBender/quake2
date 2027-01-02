@@ -328,6 +328,7 @@ struct rm_gb_place
 	float rust;      /* 0 metal, 1 rust */
 	float bumps;     /* how much of the fine picture's bumps is there, 0 to 1: nothing to do with mtl_detail_rough, a highlight's width */
 	float worn;      /* rubbed bright */
+	float dull;      /* TASK429: grimed over, so that even bare metal hardly shines */
 };
 
 /* paint: light and dark of the bare metal, times a number */
@@ -423,19 +424,32 @@ rm_gb_seam(thread rm_gb_place &q, constant rm_detail &dt, float2 at, float near)
 }
 
 /*
- * The panel's rivets, each its own by its number: height, place, size and
- * lean, some rusted over, some worn bright, a few gone with a hole left. The
- * light on them is painted too, from above, as on the wall's own picture: a
- * dark lower side, a glint, a shadow on the plate.
+ * The panel's rivets (TASK429), each a forged head of its own by its number
+ * (mtl_detail_rivet): low, with a flat crown, an outline that is no circle,
+ * the hammer's marks, and grit of its own, a piece of the rust's picture. It
+ * has the plate's wear: the plate's rust goes on over it and gathers at its
+ * foot, the crown is rubbed brighter than the sides, dirt lies in the gap
+ * round it, more of it below. Some are rusted over, some rubbed bright, a few
+ * chipped, worn flat, or gone with the hole left. The light on them is
+ * painted too, from above, as on the wall's own picture, but dull: a glint is
+ * the lights' own, on the bump.
  */
 static void
-rm_gb_rivets(thread rm_gb_place &q, constant rm_detail &dt, uint panel, float2 at, float fray, float pixel, float near)
+rm_gb_rivets(thread rm_gb_place &q, constant rm_detail &dt, texture2d<float> det, uint panel, float2 at, float fray, float pixel, float near)
 {
 	for (int i = 0; i < dt.nrivets; i++)
 	{
-		const uint own = mtl_detail_hash(panel ^ (uint(i) * 0x27d4eb2du + 77u));
-		const float state = mtl_detail_rand(own, 0);
-		const float2 x = at - float2(dt.rivets[i]) - 0.6f * (float2(mtl_detail_rand(own, 1), mtl_detail_rand(own, 2)) - 0.5f);
+		const float2 place = at - float2(dt.rivets[i]);
+
+		/* none is further off its place than 0.3 */
+		if (abs(place.x) > 5.3f)
+		{
+			continue;
+		}
+
+		const uint own = mtl_detail_rivet_own(panel, i);
+		const int state = mtl_detail_rivet_state(own);
+		const float2 x = place - 0.6f * (float2(mtl_detail_rand(own, 1), mtl_detail_rand(own, 2)) - 0.5f);
 
 		if (abs(x.x) > 5.0f)
 		{
@@ -444,7 +458,7 @@ rm_gb_rivets(thread rm_gb_place &q, constant rm_detail &dt, uint panel, float2 a
 
 		/* a streak down from it */
 		const float drips = mtl_detail_rand(own, 3);
-		const bool gone = state < MTL_DETAIL_RIVET_GONE;
+		const bool gone = state == MTL_DETAIL_RIVET_IS_GONE;
 
 		if (gone || (drips < 0.35f))
 		{
@@ -463,7 +477,8 @@ rm_gb_rivets(thread rm_gb_place &q, constant rm_detail &dt, uint panel, float2 a
 			continue;
 		}
 
-		const float2 c = x / (1.44f + 0.352f * mtl_detail_rand(own, 4));   /* 1.6 units, 0.9 to 1.12 of it */
+		const mtl_detail_rivet_t rv = mtl_detail_rivet(own);
+		const float2 c = x / rv.size;
 		const float r = length(c), e = max(0.05f, pixel * 0.5f);
 
 		if (gone)
@@ -479,35 +494,74 @@ rm_gb_rivets(thread rm_gb_place &q, constant rm_detail &dt, uint panel, float2 a
 			continue;
 		}
 
-		const float head = near * (1.0f - mtl_detail_step(1.0f - e, 1.0f + e, r));
-		/* the shadow lies a little below it, the gap is dark all round */
-		const float down = length(c - float2(0.12f, 0.38f));
-		const float shade = near * max(0.7f * (1.0f - mtl_detail_step(0.75f, 1.6f, down)), 0.5f * (1.0f - mtl_detail_step(1.0f, 1.3f, r)));
+		const mtl_detail_head_t h = mtl_detail_rivet_head(rv, own, c.x, c.y, max(0.04f, 0.6f * pixel / rv.size));
+		const bool rusty = state == MTL_DETAIL_RIVET_IS_RUSTY;
+		const bool bright = (state == MTL_DETAIL_RIVET_IS_WORN) || (state == MTL_DETAIL_RIVET_IS_FLAT);
+		/* 1 below it, -1 above; and how far it stands out, 1 for the highest */
+		const float low = c.y / max(r, 0.01f), tall = mtl_clamp01(rv.high * (1.45f - 1.1f * rv.crown));
+		/* its own grit: a piece of the rust's picture, sharp up close, which the dirt round it has too; level where it is not read */
+		const float4 grit = (h.way < 1.6f) ? det.sample(rm_gb_dsmp, c * 0.15f + float2(mtl_detail_rand(own, 35), mtl_detail_rand(own, 36)),
+				level(log2(max(pixel / rv.size * (0.15f * float(MTL_DETAIL_SIZE)), 1.0f)))) : float4(128.0f / 255.0f);
+		/* its colour's change, half of mtl_detail_signed, and its height: written out, as the note of mtl_detail_math.h says */
+		const float shade = grit.r * (127.5f / 127.0f) - 64.0f / 127.0f, pit = mtl_detail_signed(grit.a);
+		/* on the plate: its shadow, a little below it, and dirt in the gap round it, more of it below, ragged and uneven */
+		const float shadow = 0.6f * tall * (1.0f - mtl_detail_step(0.85f, 1.1f + 0.25f * tall, length(c - float2(0.1f, 0.3f) * tall)));
+		const float dirt = mtl_clamp01((0.3f + 0.45f * mtl_detail_rand(own, 18)) * (1.0f + 1.2f * shade) * (0.65f + 0.35f * low)) *
+			(1.0f - mtl_detail_step(1.0f, max(1.1f + 0.08f * low + 0.1f * mtl_detail_rand(own, 19) + 0.1f * fray +
+							grit.a * (0.22f * 255.0f / 127.0f) - 0.22f * 128.0f / 127.0f, 1.03f), h.way));
 
-		q.color *= 1.0f - shade * (1.0f - head);
+		q.color *= 1.0f - near * max(shadow, dirt) * (1.0f - h.in);
 
-		if (head > 0.0f)
+		/* rust gathers at its foot, on the plate and on its side */
+		const float foot = mtl_clamp01(1.6f * mtl_detail_rand(own, 38) - 0.6f + (rusty ? 0.5f : bright ? -0.2f : 0.0f));
+
+		/* the band's end never comes down to its start: above a head with little rust it would, and the step would divide by nothing */
+		rm_gb_stain(q, dt, near * foot * (1.0f - mtl_detail_step(0.04f, max(0.16f + 0.16f * foot + 0.14f * low, 0.06f),
+						abs(h.way - 1.0f) + 0.22f * fray - 0.1f * low + grit.a * (0.3f * 255.0f / 127.0f) - 0.3f * 128.0f / 127.0f)));
+
+		if (h.in > 0.0f)
 		{
-			const bool rusty = state < MTL_DETAIL_RIVET_RUSTY, worn = !rusty && (state < MTL_DETAIL_RIVET_WORN);
-			const float high = 0.55f + 0.4f * mtl_detail_rand(own, 5);
-			const float2 lean = 0.3f * (float2(mtl_detail_rand(own, 6), mtl_detail_rand(own, 7)) - 0.5f);
-			/* a part of a ball: how far it leans outward */
-			const float2 ball = c * high / sqrt(max(1.35f - r * r, 0.35f)) + lean;
-			const float3 up = normalize(float3(ball, 1.0f));
+			const float head = near * h.in;
+			/*
+			 * where it is rubbed, which smooths it too: a patch over the crown, off
+			 * its middle, of a shape of its own, and with an edge that the grit
+			 * breaks, so that it is no ring
+			 */
+			const float2 from = c - (0.5f * float2(mtl_detail_rand(own, 41), mtl_detail_rand(own, 42)) - 0.25f);
+			const float far = length(from), turn2 = 6.2831853f * mtl_detail_rand(own, 43), turn3 = 6.2831853f * mtl_detail_rand(own, 44);
+			const float a2 = dot(from, float2(cos(turn2), sin(turn2))) / max(far, 0.01f), a3 = dot(from, float2(cos(turn3), sin(turn3))) / max(far, 0.01f);
+			const float patch = far / (0.7f + 0.6f * (a2 * a2) + (0.88f * (a3 * a3) - 0.66f) * a3);   /* twice and three times round, written out */
+			const float rub = (bright ? 1.0f : rusty ? 0.3f * mtl_detail_rand(own, 40) : 0.3f + 0.6f * mtl_detail_rand(own, 40)) *
+				(1.0f - mtl_detail_step(0.5f * rv.crown, 0.45f + 0.6f * rv.crown, patch + grit.a * (0.6f * 255.0f / 127.0f) - 0.6f * 128.0f / 127.0f));
+			const float rough = (rusty ? 1.0f : bright ? 0.7f : 0.7f + 0.3f * mtl_detail_rand(own, 37)) * (1.0f - 0.3f * rub);
+			const float2 lumps = float2(mtl_detail_signed(grit.g), mtl_detail_signed(grit.b)) * (0.7f * rough);
+			/* rust: the plate's goes on over it; on one that is as forged it has crept up from one side, and sits in the pits first */
+			const float turn = 6.2831853f * mtl_detail_rand(own, 9);
+			const float creep = rusty ? 1.0f : bright ? 0.0f : mtl_detail_step(0.55f, 0.8f,
+					1.15f * mtl_detail_rand(own, 39) + 0.3f * dot(c, float2(cos(turn), sin(turn))) - grit.a * (0.9f * 255.0f / 127.0f) + 0.9f * 128.0f / 127.0f + 0.25f * fray);
+			float rust = max(q.rust * (bright ? 0.6f : 1.0f), 0.95f * creep);
+
+			rust *= 1.0f - rub * mtl_clamp01(grit.a * (2.5f * 255.0f / 127.0f) + (0.45f - 2.5f * 128.0f / 127.0f));   /* off the high places first */
+			/* with an edge, as the plate's rust has one: where it ends the shine begins, in one line */
+			rust = max(mtl_detail_step(0.3f, 0.6f, rust), 0.9f * h.cut);
+
+			/* its steel: between the plate's colour there and the bare metal's, each its own tone, and darker in the pits */
+			const float3 bare = q.color * pow(float3(dt.ratio), float3(-q.rust));
+			const float tone = (0.8f + 0.4f * mtl_detail_rand(own, 8)) * (bright ? 1.15f : 1.0f) *
+				(1.0f + rough * (shade + 0.8f * min(pit, 0.0f)));
+			/* the painted light, from above and the left; the crown is lighter than the sides, and brighter where it is rubbed */
+			const float3 up = normalize(float3(float2(h.sx, h.sy) - 0.5f * lumps, 1.0f));
 			const float lit = max(dot(up, normalize(float3(-0.35f, -0.75f, 0.75f))), 0.0f);
-			const float glint = pow(lit, worn ? 24.0f : 14.0f) * (rusty ? 0.15f : worn ? 1.0f : 0.55f);
-			const float tone = 0.85f + 0.3f * mtl_detail_rand(own, 8);
+			const float paint = (0.5f + lit) * (0.88f + 0.12f * h.crown + 0.35f * rub * (1.0f - rust));
 
-			rm_gb_paint(q, dt, tone * ((worn ? 0.65f : 0.5f) + (worn ? 1.5f : 1.2f) * lit + glint), head);
-			q.rust *= 1.0f - head;
-
-			/* rusted over: all of it, or crept up from one side */
-			const float creep = rusty ? 1.0f : worn ? 0.0f : mtl_detail_step(0.55f, 1.25f, r * mtl_detail_rand(own, 9) * 1.3f + 0.6f * fray);
-
-			rm_gb_stain(q, dt, head * creep * 0.95f);
-			q.slope = mix(q.slope, -ball, head);
-			q.bumps *= 1.0f - head * (rusty ? 0.3f : 0.9f);
-			q.worn = mix(q.worn, worn ? 1.0f : 0.35f, head * (1.0f - creep));
+			q.color = mix(q.color, mix(bare, float3(dt.metal), 0.5f) * pow(float3(dt.ratio), float3(rust)) * (max(tone, 0.0f) * paint), head);
+			q.rust = mix(q.rust, rust, head);
+			q.slope = mix(q.slope, lumps - float2(h.sx, h.sy), head);
+			/* the plate's lines and scratches cross it, fainter */
+			q.bumps *= 1.0f - 0.5f * head;
+			/* no polished plate: its glint is broad and dim, and broken by the grit; one dullness for the whole head, so that no patch of shine has an edge of its own */
+			q.worn *= 1.0f - head;
+			q.dull = mix(q.dull, bright ? 0.4f : 0.55f, head);
 		}
 	}
 }
@@ -584,12 +638,13 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	q.color *= 1.0f - 0.28f * near * q.rust * (1.0f - q.rust);
 	q.bumps = 1.0f;
 	q.worn = 0.0f;
+	q.dull = 0.0f;
 
 	/* far away the picture's own seams and rivets come back */
 	q.color = mix(q.color, t.rgb, frame * (1.0f - near));
 	rm_gb_panel_marks(q, dt, panel, at, fray, pixel, near);
 	rm_gb_seam(q, dt, at, near);
-	rm_gb_rivets(q, dt, panel, at, fray, pixel, near);
+	rm_gb_rivets(q, dt, det, panel, at, fray, pixel, near);
 
 	/* the whole panel lighter or darker, warmer or colder; this and the share of rust do not fade */
 	const float tone = (0.81f + 0.38f * mtl_detail_rand(panel, 4)) * (1.0f - 0.12f * 128.0f / 127.0f + slow * (0.12f * 255.0f / 127.0f)), warm = 0.16f * mtl_detail_rand(panel, 5) - 0.08f;
@@ -613,7 +668,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	 * be a pattern of spots.
 	 */
 	const float shines = mtl_detail_fade(texels * 0.6f), dull = mtl_detail_dull(shines);
-	const float polish = mix(0.4f, mtl_clamp01((1.0f - q.rust) * (0.9f + mtl_detail_signed(d.r) + 0.3f * q.worn)), apart) * shines;
+	const float polish = mix(0.4f, mtl_clamp01((1.0f - q.rust) * (1.0f - q.dull) * (0.9f + mtl_detail_signed(d.r) + 0.3f * q.worn)), apart) * shines;
 
 	t.rgb = q.color * mtl_detail_color(d.r, dt.color * fade);
 
