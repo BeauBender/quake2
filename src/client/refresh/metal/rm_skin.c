@@ -79,14 +79,14 @@ RM_Skin_Seen(const char *name, imagetype_t type, const byte *pic, int w, int h, 
 		{
 			s_mask = mask;
 			rm_skin_mask(rgba, w, h, mask);
-			s_made = rm_skin_make(rgba, mask, w, h, 0, rgba + n * 4, rgba + n * 8) ? rgba : NULL;
+			s_made = rm_skin_make(rgba, mask, w, h, 0, row->boxes, rgba + n * 4, rgba + n * 8) ? rgba : NULL;
 		}
 
 		s_mask_of = mask ? row : NULL;
 	}
 	else if (s_mask_of && !strcmp(s_mask_of->name, row->of) && (s_mask_of->w == w) && (s_mask_of->h == h))
 	{
-		s_made = rm_skin_make(rgba, s_mask, w, h, 1, rgba + n * 4, rgba + n * 8) ? rgba : NULL;
+		s_made = rm_skin_make(rgba, s_mask, w, h, 1, NULL, rgba + n * 4, rgba + n * 8) ? rgba : NULL;
 	}
 
 	if (!s_made)

@@ -6,8 +6,8 @@
  *
  * =======================================================================
  *
- * A skin's detail up close (TASK437): the pictures that get it, and what
- * is made of one on the player's machine (header/rm_skin.h).
+ * A skin's detail up close (TASK437, TASK460): the pictures that get it,
+ * and what is made of one on the player's machine (header/rm_skin.h).
  *
  * =======================================================================
  */
@@ -18,11 +18,60 @@
 #include "header/rm_skin.h"
 #include "header/rm_md5.h"
 
+#define HAND(x0, y0, x1, y1) { x0, y0, x1, y1, RM_SKIN_SOFT | RM_SKIN_WARM }
+#define END { 0, 0, 0, 0, -1 }
+#define V "models/weapons/v_"
+
+/* TASK460: where the hands and arms are, in each skin's own texels (docs/runbook/TASK460.md): the skins of 1997 hold them twice */
+static const rm_skin_box_t blast_97[] = { HAND(4, 57, 147, 130), HAND(151, 57, 295, 130), END };
+static const rm_skin_box_t blast_rr[] = { HAND(0, 183, 160, 255), HAND(3, 27, 33, 62), HAND(165, 234, 205, 249), END };
+static const rm_skin_box_t shotg_97[] = { HAND(0, 138, 125, 179), HAND(132, 138, 257, 178), HAND(168, 43, 202, 60), END };
+static const rm_skin_box_t shotg_rr[] = { HAND(0, 6, 71, 162), END };
+static const rm_skin_box_t shotg2_97[] = { HAND(0, 122, 106, 190), HAND(146, 123, 253, 191), END };
+static const rm_skin_box_t shotg2_rr[] = { HAND(117, 23, 171, 102), HAND(150, 300, 255, 508), HAND(23, 295, 58, 322), END };
+static const rm_skin_box_t machn_97[] = { HAND(10, 58, 135, 191), HAND(159, 58, 299, 191), END };
+static const rm_skin_box_t machn_rr[] = { HAND(0, 110, 178, 255), END };
+static const rm_skin_box_t launch_97[] = { HAND(3, 23, 54, 152), HAND(126, 23, 177, 152), HAND(9, 153, 110, 190), HAND(132, 153, 231, 190), END };
+static const rm_skin_box_t launch_rr[] = { HAND(0, 6, 68, 169), HAND(0, 173, 160, 255), HAND(165, 230, 205, 249), END };
+static const rm_skin_box_t hyperb_97[] = { HAND(82, 3, 145, 120), HAND(220, 3, 295, 122), END };
+static const rm_skin_box_t hyperb_rr[] = { HAND(62, 120, 135, 255), END };
+static const rm_skin_box_t bfg_97[] = { HAND(14, 93, 98, 188), HAND(122, 94, 209, 188), END };
+static const rm_skin_box_t bfg_rr[] = { HAND(0, 93, 84, 255), END };
+static const rm_skin_box_t handgr_97[] = { HAND(0, 0, 307, 194), END };
+static const rm_skin_box_t handgr_rr[] = { HAND(0, 0, 255, 511), END };
+
 const rm_skin_row_t rm_skin_rows[] = {
-	{ "models/weapons/v_rail/skin.pcx", 308, 181, 0x65effd2a3d63b19full, NULL },
-	{ "models/weapons/v_rail/md5/skin.png", 256, 256, 0xf179d9790cace20full, NULL },
-	{ "models/weapons/v_rail/md5/skin_glow.png", 256, 256, 0xceffd5341e8cb6a9ull, "models/weapons/v_rail/md5/skin.png" },
-	{ NULL, 0, 0, 0ull, NULL }
+	{ V "rail/skin.pcx", 308, 181, 0x65effd2a3d63b19full, NULL, NULL },
+	{ V "rail/md5/skin.png", 256, 256, 0xf179d9790cace20full, NULL, NULL },
+	{ V "rail/md5/skin_glow.png", 256, 256, 0xceffd5341e8cb6a9ull, V "rail/md5/skin.png", NULL },
+	{ V "blast/skin.pcx", 296, 164, 0xa2cdf8e92d99b32full, NULL, blast_97 },
+	{ V "blast/md5/skin.png", 256, 256, 0x93acdd57b07a57b6ull, NULL, blast_rr },
+	{ V "blast/md5/skin_glow.png", 256, 256, 0xab32bb12dc759435ull, V "blast/md5/skin.png", NULL },
+	{ V "shotg/skin.pcx", 264, 180, 0xa928d59a9aef1be2ull, NULL, shotg_97 },
+	{ V "shotg/md5/skin.png", 256, 256, 0x2377fb4985fe45ecull, NULL, shotg_rr },
+	{ V "shotg/md5/skin_glow.png", 256, 256, 0x997f24f698a98021ull, V "shotg/md5/skin.png", NULL },
+	{ V "shotg2/skin.pcx", 296, 194, 0x9434e526ea62392aull, NULL, shotg2_97 },
+	{ V "shotg2/md5/skin.png", 256, 512, 0x1863e3c911c4766cull, NULL, shotg2_rr },
+	{ V "machn/skin.pcx", 300, 194, 0xf8746bc3785c733eull, NULL, machn_97 },
+	{ V "machn/md5/skin.png", 256, 256, 0x6d40247c0acc3985ull, NULL, machn_rr },
+	{ V "chain/skin.pcx", 264, 164, 0xc54f9ecac56cddd3ull, NULL, NULL },
+	{ V "chain/md5/skin.png", 256, 256, 0x1cd1021f67769198ull, NULL, NULL },
+	{ V "launch/skin.pcx", 248, 194, 0x4b10715b9f3799d4ull, NULL, launch_97 },
+	{ V "launch/md5/skin.png", 256, 256, 0xf1f17ec27d38f0eeull, NULL, launch_rr },
+	{ V "launch/md5/skin_glow.png", 256, 256, 0xff36037b7b36d6f1ull, V "launch/md5/skin.png", NULL },
+	{ V "rocket/skin.pcx", 252, 194, 0x1edfd5db030ab91eull, NULL, NULL },
+	{ V "rocket/md5/skin.png", 256, 256, 0x67bd147bb78d7e33ull, NULL, NULL },
+	{ V "rocket/md5/skin_glow.png", 256, 256, 0xff05b3d5670b9645ull, V "rocket/md5/skin.png", NULL },
+	{ V "hyperb/skin.pcx", 296, 194, 0x9f2d649fa172f0caull, NULL, hyperb_97 },
+	{ V "hyperb/md5/skin.png", 256, 256, 0x7344ec74c73fe64bull, NULL, hyperb_rr },
+	{ V "hyperb/md5/skin_glow.png", 256, 256, 0x3a8fbad2ba8384c3ull, V "hyperb/md5/skin.png", NULL },
+	{ V "bfg/skin.pcx", 216, 195, 0x8318577a7b21a173ull, NULL, bfg_97 },
+	{ V "bfg/md5/skin.png", 256, 256, 0x1391e35911b19f76ull, NULL, bfg_rr },
+	{ V "bfg/md5/skin_glow.png", 256, 256, 0x85913116d79d12a6ull, V "bfg/md5/skin.png", NULL },
+	{ V "handgr/skin.pcx", 308, 195, 0x0c8d2d1941bce4a5ull, NULL, handgr_97 },
+	{ V "handgr/md5/skin.png", 256, 512, 0x0f43e68fd09591e5ull, NULL, handgr_rr },
+	{ V "handgr/md5/skin_glow.png", 256, 512, 0x7c8a0d799b560ec5ull, V "handgr/md5/skin.png", NULL },
+	{ NULL, 0, 0, 0ull, NULL, NULL }
 };
 
 const rm_skin_row_t *
@@ -75,7 +124,26 @@ rm_skin_mask(const unsigned char *rgba, int w, int h, unsigned char *mask)
 	while (changed);
 }
 
-/* the texels about texel i of pad, four bytes each, that m does not mask: how many, and of each colour the sum, the least and the most */
+/* what the boxes say of the texel at x, y of the colour c: the last box that holds it counts */
+static unsigned char
+rm_skin_what(const rm_skin_box_t *b, int x, int y, const unsigned char *c)
+{
+	/* skin's colours: red over green over blue, not dark, the blue from 44 to 80 hundredths of the red (wood and brass have less, steel more) */
+	const int warm = (c[0] >= c[1]) && (c[1] >= c[2]) && (c[0] >= 40) && (c[2] * 100 >= c[0] * 44) && (c[2] * 100 <= c[0] * 80);
+	int what = RM_SKIN_BARE;
+
+	for (; b && (b->what >= 0); b++)
+	{
+		if ((x >= b->x0) && (x <= b->x1) && (y >= b->y0) && (y <= b->y1) && (warm || !(b->what & RM_SKIN_WARM)))
+		{
+			what = b->what & 255;
+		}
+	}
+
+	return (unsigned char)what;
+}
+
+/* the texels about texel i of pad, four bytes each, that m does not mask: how many, and of each byte the sum, the least and the most */
 static int
 rm_skin_about(const unsigned char *pad, const unsigned char *m, int w, int h, int i, int *sum, unsigned char *lo, unsigned char *hi)
 {
@@ -90,7 +158,7 @@ rm_skin_about(const unsigned char *pad, const unsigned char *m, int w, int h, in
 				continue;
 			}
 
-			for (c = 0; c < 3; c++)
+			for (c = 0; c < 4; c++)
 			{
 				const unsigned char v = pad[(y * w + x) * 4 + c];
 
@@ -107,13 +175,13 @@ rm_skin_about(const unsigned char *pad, const unsigned char *m, int w, int h, in
 }
 
 int
-rm_skin_make(const unsigned char *rgba, const unsigned char *mask, int w, int h, int glow, unsigned char *lo,
-		unsigned char *hi)
+rm_skin_make(const unsigned char *rgba, const unsigned char *mask, int w, int h, int glow, const rm_skin_box_t *boxes,
+		unsigned char *lo, unsigned char *hi)
 {
 	const int n = w * h;
 	unsigned char *pad = malloc((size_t)n * 6), *m = pad ? pad + n * 4 : NULL, *m2 = pad ? pad + n * 5 : NULL;
-	unsigned char l[3] = { 0, 0, 0 }, u[3] = { 0, 0, 0 };
-	int i, c, pass, cnt, sum[3];
+	unsigned char l[4] = { 0, 0, 0, 0 }, u[4] = { 0, 0, 0, 0 };
+	int i, c, pass, cnt, sum[4];
 
 	if (!pad)
 	{
@@ -129,6 +197,7 @@ rm_skin_make(const unsigned char *rgba, const unsigned char *mask, int w, int h,
 			pad[i * 4 + c] = (unsigned char)((rgba[i * 4 + c] * a + 127) / 255);
 		}
 
+		pad[i * 4 + 3] = rm_skin_what(boxes, i % w, i / w, rgba + i * 4);
 		m[i] = mask ? mask[i] : 0;
 	}
 
@@ -139,12 +208,14 @@ rm_skin_make(const unsigned char *rgba, const unsigned char *mask, int w, int h,
 
 		for (i = 0; i < n; i++)
 		{
-			sum[0] = sum[1] = sum[2] = 0;
+			sum[0] = sum[1] = sum[2] = sum[3] = 0;
+			l[3] = RM_SKIN_BARE;
 			cnt = m[i] ? rm_skin_about(pad, m, w, h, i, sum, l, u) : 0;
 
-			for (c = 0; cnt && (c < 3); c++)
+			/* the ground takes the mean colour beside it, and is the softest thing beside it */
+			for (c = 0; cnt && (c < 4); c++)
 			{
-				pad[i * 4 + c] = (unsigned char)(sum[c] / cnt);
+				pad[i * 4 + c] = (c < 3) ? (unsigned char)(sum[c] / cnt) : l[3];
 			}
 
 			m2[i] = m[i] && !cnt;
@@ -157,13 +228,12 @@ rm_skin_make(const unsigned char *rgba, const unsigned char *mask, int w, int h,
 	{
 		const unsigned char *p = pad + i * 4;
 
-		memcpy(l, p, 3);
-		memcpy(u, p, 3);
-		sum[0] = sum[1] = sum[2] = 0;
+		memcpy(l, p, 4);
+		memcpy(u, p, 4);
+		sum[0] = sum[1] = sum[2] = sum[3] = 0;
 		rm_skin_about(pad, NULL, w, h, i, sum, l, u);
-		memcpy(lo + i * 4, l, 3);
+		memcpy(lo + i * 4, l, 4);
 		memcpy(hi + i * 4, u, 3);
-		lo[i * 4 + 3] = 255;
 		hi[i * 4 + 3] = (unsigned char)((p[0] * 77 + p[1] * 150 + p[2] * 29) >> 8);
 	}
 

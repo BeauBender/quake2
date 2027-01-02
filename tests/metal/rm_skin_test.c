@@ -79,6 +79,12 @@ test_material(void)
 
 	CHECK(mtl_skin_ratio(0.0f, 1.0f) <= MTL_SKIN_RATIO_MAX && mtl_skin_ratio(0.0f, 1.0f) > 1.5f);
 	CHECK(mtl_skin_ratio(1.0f, 0.0f) >= MTL_SKIN_RATIO_MIN && mtl_skin_ratio(1.0f, 0.0f) < 0.7f);
+
+	/* what a row's boxes say of a place (TASK460): skin and cloth are soft, a dull thing is not and never shines, and with no box the colour says it all */
+	CHECK(mtl_skin_soft(0.0f) == 1.0f && mtl_skin_soft(0.2f) == 0.5f && mtl_skin_soft(0.4f) == 0.0f && mtl_skin_soft(1.0f) == 0.0f);
+	CHECK(mtl_skin_bare(1.0f) == 1.0f && mtl_skin_bare(0.95f) == 1.0f && mtl_skin_bare(0.75f) == 0.625f && mtl_skin_bare(0.0f) == 0.0f);
+	CHECK(mtl_skin_soft(RM_SKIN_DULL / 255.0f) == 0.0f && mtl_skin_bare(RM_SKIN_DULL / 255.0f) < 0.01f);
+	CHECK(mtl_skin_soft(RM_SKIN_SOFT / 255.0f) == 1.0f && mtl_skin_bare(RM_SKIN_BARE / 255.0f) == 1.0f);
 }
 
 /* the grain changes no mean colour, is small, is another on bare metal, and a grain smaller than a few pixels is left out */
@@ -136,12 +142,16 @@ static void
 test_picture(void)
 {
 	static unsigned char pic[W * W * 4], lo[W * W * 4], hi[W * W * 4], mask[W * W], big[256 * 256 * 4];
+	/* skin over the left island and the ground about it, where it is of a warm colour; a dull thing, the light half of the right island; skin that is grey is none */
+	static const rm_skin_box_t boxes[] = { { 0, 0, 8, 9, RM_SKIN_SOFT | RM_SKIN_WARM }, { 12, 2, 13, 7, RM_SKIN_DULL },
+		{ 10, 2, 10, 7, RM_SKIN_SOFT | RM_SKIN_WARM }, { 0, 0, 0, 0, -1 } };
+	const rm_skin_box_t *b;
 	const rm_skin_row_t *r = &rm_skin_rows[1];
 	unsigned long long sum;
 	int i, c, inside = 1, rows = 0;
 
 	paint(pic, 0, 15, 0, 15, 0, 0, 0, 255);
-	paint(pic, 2, 7, 2, 7, 200, 100, 50, 255);
+	paint(pic, 2, 7, 2, 7, 200, 150, 110, 255);
 	paint(pic, 4, 5, 4, 5, 0, 0, 0, 255);
 	paint(pic, 10, 11, 2, 7, 40, 40, 40, 255);
 	paint(pic, 12, 13, 2, 7, 220, 220, 220, 255);
@@ -152,12 +162,12 @@ test_picture(void)
 	CHECK(mask[4 * W + 4] == 0 && mask[5 * W + 5] == 0);
 
 	/* an island's edge has no border, and its colour lies under the ground beside it */
-	CHECK(rm_skin_make(pic, mask, W, W, 0, lo, hi) == 1);
-	CHECK(is(AT(lo, 2, 2), 200, 100, 50) && is(AT(hi, 2, 2), 200, 100, 50) && is(AT(lo, 7, 6), 200, 100, 50));
-	CHECK(AT(hi, 1, 3)[3] == 124 && AT(hi, 0, 3)[3] == 124 && is(AT(lo, 1, 3), 200, 100, 50));
+	CHECK(rm_skin_make(pic, mask, W, W, 0, NULL, lo, hi) == 1);
+	CHECK(is(AT(lo, 2, 2), 200, 150, 110) && is(AT(hi, 2, 2), 200, 150, 110) && is(AT(lo, 7, 6), 200, 150, 110));
+	CHECK(AT(hi, 1, 3)[3] == 160 && AT(hi, 0, 3)[3] == 160 && is(AT(lo, 1, 3), 200, 150, 110));
 	CHECK(AT(hi, 8, 12)[3] == 0 && is(AT(hi, 8, 12), 0, 0, 0));
 	/* the painting's own borders: the hole's, and the dark half against the light one; none inside a half */
-	CHECK(is(AT(lo, 3, 4), 0, 0, 0) && is(AT(hi, 3, 4), 200, 100, 50) && is(AT(hi, 4, 4), 200, 100, 50));
+	CHECK(is(AT(lo, 3, 4), 0, 0, 0) && is(AT(hi, 3, 4), 200, 150, 110) && is(AT(hi, 4, 4), 200, 150, 110));
 	CHECK(is(AT(lo, 11, 4), 40, 40, 40) && is(AT(hi, 11, 4), 220, 220, 220) && is(AT(lo, 12, 4), 40, 40, 40));
 	CHECK(is(AT(lo, 10, 4), 40, 40, 40) && is(AT(hi, 10, 4), 40, 40, 40) && is(AT(hi, 13, 4), 220, 220, 220));
 	CHECK(AT(hi, 12, 4)[3] == 220 && AT(hi, 10, 4)[3] == 40 && AT(lo, 12, 4)[3] == 255);
@@ -170,10 +180,33 @@ test_picture(void)
 
 	CHECK(inside);
 
+	/* with no box every place is what its colour says, the ground too */
+	for (i = 0, c = 1; i < W * W; i++)
+	{
+		c = c && (lo[i * 4 + 3] == RM_SKIN_BARE);
+	}
+
+	CHECK(c);
+
+	/* a row's boxes (TASK460): a hand is skin in all of its island, its black hole and the ground beside it too, so no rim of it is metal */
+	CHECK(rm_skin_make(pic, mask, W, W, 0, boxes, lo, hi) == 1);
+	CHECK(AT(lo, 2, 2)[3] == RM_SKIN_SOFT && AT(lo, 7, 7)[3] == RM_SKIN_SOFT && AT(lo, 4, 4)[3] == RM_SKIN_SOFT);
+	CHECK(AT(lo, 1, 3)[3] == RM_SKIN_SOFT && AT(lo, 0, 3)[3] == RM_SKIN_SOFT && AT(lo, 8, 12)[3] == RM_SKIN_BARE);
+	/* a dull thing is every texel of its box, and the texel beside it; a grey texel in a box of skin is no skin */
+	CHECK(AT(lo, 13, 4)[3] == RM_SKIN_DULL && AT(lo, 12, 2)[3] == RM_SKIN_DULL && AT(lo, 11, 4)[3] == RM_SKIN_DULL);
+	CHECK(AT(lo, 10, 4)[3] == RM_SKIN_BARE && AT(lo, 10, 6)[3] == RM_SKIN_BARE);
+	/* wood beside a hand, brown with little blue, is no skin either */
+	paint(pic, 10, 11, 2, 7, 120, 90, 45, 255);
+	CHECK(rm_skin_make(pic, mask, W, W, 0, boxes, lo, hi) == 1 && AT(lo, 10, 5)[3] == RM_SKIN_BARE && AT(lo, 3, 3)[3] == RM_SKIN_SOFT);
+	paint(pic, 10, 11, 2, 7, 40, 40, 40, 255);
+	CHECK(rm_skin_make(pic, mask, W, W, 0, boxes, lo, hi) == 1);
+	/* the colours and the height are as without boxes */
+	CHECK(is(AT(lo, 3, 4), 0, 0, 0) && is(AT(hi, 3, 4), 200, 150, 110) && AT(hi, 12, 4)[3] == 220 && AT(hi, 1, 3)[3] == 160);
+
 	/* a glow picture counts as its colour times its alpha */
 	paint(pic, 2, 7, 2, 7, 255, 255, 255, 0);
 	paint(pic, 12, 13, 2, 7, 200, 100, 0, 128);
-	CHECK(rm_skin_make(pic, mask, W, W, 1, lo, hi) == 1);
+	CHECK(rm_skin_make(pic, mask, W, W, 1, NULL, lo, hi) == 1);
 	CHECK(is(AT(hi, 3, 3), 0, 0, 0));
 	CHECK(is(AT(hi, 13, 4), 100, 50, 0) && is(AT(lo, 13, 4), 100, 50, 0) && is(AT(lo, 12, 4), 40, 40, 0));
 
@@ -183,16 +216,25 @@ test_picture(void)
 	CHECK(!rm_skin_row("a/skin.pcx", W, W, pic, &sum) && !rm_skin_row(r->name, W, W, pic, &sum) && sum == rm_md5_sum(RM_MD5_SUM, pic, W * W * 4));
 	CHECK(r->w == 256 && r->h == 256 && !rm_skin_row(r->name, r->w, r->h, big, &sum) && sum == rm_md5_sum(RM_MD5_SUM, big, sizeof(big)));
 
-	/* the table: the railgun's three pictures, each with its size and sum, a glow picture after its skin and of its size */
+	/* the table: each picture with its size and sum, a glow picture after its skin and of its size; a box lies inside its picture and says skin of a warm colour or a dull thing; a glow picture has none */
 	for (r = rm_skin_rows; r->name; r++, rows++)
 	{
 		const rm_skin_row_t *of = r->of ? NAMED(r->of) : NULL;
 
 		CHECK(r->w > 0 && r->h > 0 && r->sum != 0 && NAMED(r->name) == r);
-		CHECK(!r->of || (of && of < r && !of->of && of->w == r->w && of->h == r->h));
+		CHECK(!r->of || (of && of < r && !of->of && of->w == r->w && of->h == r->h && !r->boxes));
+
+		for (b = r->boxes; b && (b->what >= 0); b++)
+		{
+			CHECK(b->x0 >= 0 && b->x0 <= b->x1 && b->x1 < r->w && b->y0 >= 0 && b->y0 <= b->y1 && b->y1 < r->h);
+			CHECK(b->what == (RM_SKIN_SOFT | RM_SKIN_WARM) || b->what == RM_SKIN_DULL);
+		}
 	}
 
-	CHECK(rows == 3);
+	/* the railgun's three (TASK437), its skins with no box, and the ten other weapons' (TASK460): a skin of 1997 and the re-release's each, and seven glow pictures */
+	CHECK(rows == 30 && !rm_skin_rows[0].boxes && !rm_skin_rows[1].boxes);
+	CHECK(NAMED("models/weapons/v_blast/skin.pcx") && NAMED("models/weapons/v_blast/skin.pcx")->boxes && NAMED("models/weapons/v_handgr/md5/skin_glow.png"));
+	CHECK(NAMED("models/weapons/v_chain/md5/skin.png") && !NAMED("models/weapons/v_chain/md5/skin.png")->boxes && !NAMED("models/weapons/v_chain/md5/skin_glow.png"));
 }
 
 int

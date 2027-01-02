@@ -29,6 +29,8 @@
 #define MTL_SKIN_GRAIN_PIXELS 2.5f   /* a grain smaller than this many pixels is left out */
 #define MTL_SKIN_RELIEF 1.5f         /* the height of the painting's relief from black to white, in texels */
 #define MTL_SKIN_GRAIN_COLOUR 0.9f   /* how much a grain's height changes the colour */
+#define MTL_SKIN_SOFT_GRAIN 0.8f     /* the share of the grain that skin and cloth lose (TASK460) */
+#define MTL_SKIN_SOFT_RELIEF 0.5f    /* and of the relief's height */
 
 /* x between 0 and 1; not a number is 0 */
 static inline float
@@ -88,6 +90,20 @@ mtl_skin_metal(float r, float g, float b)
 	const float sat = (mx > 0.0f) ? (mx - mn) / mx : 0.0f;
 
 	return (1.0f - mtl_skin_smooth(0.14f, 0.34f, sat)) * mtl_skin_smooth(0.14f, 0.34f, mx);
+}
+
+/* TASK460: what a row's boxes say of a place, lo's alpha from 0 to 1 (rm_skin_box_t's over 255): how much of it is skin or cloth, all at 0 and none from 0.4 on */
+static inline float
+mtl_skin_soft(float what)
+{
+	return 1.0f - mtl_skin_sat(what * 2.5f);
+}
+
+/* and how much of bare metal's fine grain and highlight its colour may give it: none up to a dull thing's half, all from 0.9 on, which is every place of a picture with no box */
+static inline float
+mtl_skin_bare(float what)
+{
+	return mtl_skin_sat((what - 0.5f) * 2.5f);
 }
 
 /* smooth noise from -0.5 to 0.5 at a place that is not negative, one grain to a unit, from a number for each corner of its grid */
@@ -171,16 +187,18 @@ rm_skin_smooth(texture2d<float> t, sampler s, float2 uv)
 		g1.y * (g0.x * t.sample(s, float2(h0.x, h1.y)) + g1.x * t.sample(s, h1));
 }
 
-/* the colour c of a picture at uv, kept between its neighbours' darkest (lo) and lightest (hi), which holds the atlas's ground out of it, the change between the two made steeper; own is the share kept of what c holds beside the line between the two (none for a glow picture, whose colour under no alpha is not seen); the alpha is the relief's height */
+/* the colour c of a picture at uv, kept between its neighbours' darkest (lo) and lightest (hi), which holds the atlas's ground out of it, the change between the two made steeper; own is the share kept of what c holds beside the line between the two (none for a glow picture, whose colour under no alpha is not seen); the alpha is the relief's height, and what gets what the row's boxes say the place is (mtl_skin_soft, mtl_skin_bare) */
 static float4
-rm_skin_colour(float3 c, texture2d<float> lo, texture2d<float> hi, sampler s, float2 uv, float strength, float own)
+rm_skin_colour(float3 c, texture2d<float> lo, texture2d<float> hi, sampler s, float2 uv, float strength, float own, float &what)
 {
-	const float4 h = rm_skin_smooth(hi, s, uv);
-	const float3 l = min(rm_skin_smooth(lo, s, uv).rgb, h.rgb), d = h.rgb - l, x = clamp(c, l, h.rgb);
+	const float4 h = rm_skin_smooth(hi, s, uv), ls = rm_skin_smooth(lo, s, uv);
+	const float3 l = min(ls.rgb, h.rgb), d = h.rgb - l, x = clamp(c, l, h.rgb);
 	const float dd = dot(d, d);
 	const float t = (dd > 1.0e-5f) ? dot(x - l, d) / dd : 0.5f;
 
 	const float t2 = mtl_skin_step(t, fwidth(t), mtl_skin_edge(sqrt(dd), strength));
+
+	what = ls.a;
 
 	return float4(l + d * t2 + (x - l - d * t) * (own * mtl_skin_keep(t, t2)), h.a);
 }

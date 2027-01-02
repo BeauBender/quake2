@@ -2903,7 +2903,8 @@ seg 10.55 ", bloom ${bloomt:-host test}"
 # that moves; one narrower than a pixel and a half; paint and a dark texel taken for bare metal; a slope without its
 # limit; paint that shines; a grain smaller than a few pixels kept; a picture known by its size alone; a texel of the
 # ground's colour inside the painting taken for ground; the colours beside the ground not spread under it; a glow
-# picture's colour without its alpha.
+# picture's colour without its alpha. TASK460, a row's boxes: steel, wood and any colour at all in a hand's box taken
+# for skin; a hand with a rim of metal; a hole in it that is metal; skin as hard as steel; a dull thing that shines.
 skin_build() { # <dir with the two files>: 0 when the test builds against them
 	# shellcheck disable=SC2086 # flags is a word list
 	cco $flags -I"$1" -I"$rm_dir" -o "$1/t" tests/metal/rm_skin_test.c "$1/rm_skinpure.c" "$rm_dir/rm_md5pure.c" -lm > "${tmp:?}/cc.out" 2>&1
@@ -2953,8 +2954,15 @@ else
 		small~common/mtl_skin_math.h~mtl_skin_grain~mtl_skin_smooth(MTL_SKIN_GRAIN_PIXELS * MTL_SKIN_GRAIN_COARSE,~mtl_skin_smooth(0.0f,~MTL_SKIN_GRAIN_PIXELS * MTL_SKIN_GRAIN_COARSE) == 0.0f
 		sum~rm_skinpure.c~rm_skin_row~ && (r->sum == *sum)~~!rm_skin_row(r->name, r->w, r->h, big, &sum)
 		joined~rm_skinpure.c~rm_skin_mask~((x > 0) && mask[i - 1])~(x >= 0)~mask[4 * W + 4] == 0
-		spread~rm_skinpure.c~rm_skin_make~pass < RM_SKIN_PAD~pass < 0~AT(hi, 1, 3)[3] == 124
+		spread~rm_skinpure.c~rm_skin_make~pass < RM_SKIN_PAD~pass < 0~AT(hi, 1, 3)[3] == 160
 		alpha~rm_skinpure.c~rm_skin_make~glow ? rgba[i * 4 + 3] : 255~glow ? 255 : 255~is(AT(hi, 3, 3), 0, 0, 0)
+		steel~rm_skinpure.c~rm_skin_what~(c[2] * 100 <= c[0] * 80)~(c[2] * 100 <= c[0] * 100)~AT(lo, 10, 4)[3] == RM_SKIN_BARE
+		wood~rm_skinpure.c~rm_skin_what~(c[2] * 100 >= c[0] * 44)~(c[2] * 100 >= c[0] * 0)~AT(lo, 10, 5)[3] == RM_SKIN_BARE
+		anycolour~rm_skinpure.c~rm_skin_what~(warm || !(b->what & RM_SKIN_WARM))~(warm || (b->what & RM_SKIN_WARM))~AT(lo, 10, 4)[3] == RM_SKIN_BARE
+		rim~rm_skinpure.c~rm_skin_make~(unsigned char)(sum[c] / cnt) : l[3]~(unsigned char)(sum[c] / cnt) : RM_SKIN_BARE~AT(lo, 0, 3)[3] == RM_SKIN_SOFT
+		hole~rm_skinpure.c~rm_skin_make~memcpy(lo + i * 4, l, 4);~memcpy(lo + i * 4, l, 3); lo[i * 4 + 3] = p[3];~AT(lo, 4, 4)[3] == RM_SKIN_SOFT
+		hard~common/mtl_skin_math.h~mtl_skin_soft~what * 2.5f~what * 0.0f~mtl_skin_soft(0.4f) == 0.0f
+		shiny~common/mtl_skin_math.h~mtl_skin_bare~(what - 0.5f) * 2.5f~(what - 0.0f) * 2.5f~mtl_skin_bare(RM_SKIN_DULL / 255.0f) < 0.01f
 	EOM
 fi
 seg 10.56 ", skin detail ${skint:-host test}, $skin_mut mutants refused"

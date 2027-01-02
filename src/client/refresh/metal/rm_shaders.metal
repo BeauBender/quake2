@@ -257,7 +257,9 @@ rm_fragment_glow_sharp(rm_varying3d in [[stage_in]],
 {
 	const float4 v = saturate(in.color), g = rm_skin_smooth(tex, smp, in.uv);
 
-	return float4(v.rgb * saturate(rm_skin_colour(g.rgb * g.a, lo, hi, smp, in.uv, mtl_skin_glow(sk.k.x), 0.0f).rgb), v.a);
+	float what;   /* a glow picture has no boxes */
+
+	return float4(v.rgb * saturate(rm_skin_colour(g.rgb * g.a, lo, hi, smp, in.uv, mtl_skin_glow(sk.k.x), 0.0f, what).rgb), v.a);
 }
 
 /*
