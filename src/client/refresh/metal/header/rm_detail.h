@@ -95,7 +95,7 @@ int rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm
 /* a strength from a cvar: held to 0 to max, 0 for what is no number */
 float rm_detail_strength(float v, float max);
 
-/* rm_gbuf.metal's rm_detail, 348 bytes */
+/* rm_gbuf.metal's rm_detail, 352 bytes */
 typedef struct
 {
 	float color, bump, shape;   /* the strengths */
@@ -109,7 +109,7 @@ typedef struct
 	float ratio[3];             /* its rust's over that */
 	int nrivets;
 	float rivets[RM_DETAIL_RIVETS][2];
-	float worn[5];              /* TASK451, a wall without detail of its own: rm_material_wall's numbers; all 0: dull */
+	float worn[6];              /* TASK451, a wall without detail of its own: rm_material_wall's numbers; all 0: dull */
 } rm_detail_t;
 
 /* the plate's size and rivets of a listed wall, by its path; nothing for another */

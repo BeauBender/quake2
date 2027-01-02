@@ -64,6 +64,7 @@ typedef struct
 {
 	float mid, spread, stain;
 	int width;               /* of its highlights: MTL_MATERIAL_WIDE, _MIDDLE or _NARROW */
+	float tint;   /* how far a highlight takes the texel's own colour and not its lightness: metal 0.65, paint 0 (mtl_material_even) */
 } rm_material_shine_t;
 
 const rm_material_shine_t *rm_material_shine(int klass);

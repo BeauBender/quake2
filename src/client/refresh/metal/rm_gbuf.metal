@@ -344,10 +344,10 @@ struct rm_detail
 	packed_float3 ratio;
 	int nrivets;
 	packed_float2 rivets[32];
-	float worn_mid, worn_spread, worn_stain, worn_level, worn_width;   /* TASK451: rm_material_wall's numbers */
+	float worn_mid, worn_spread, worn_stain, worn_level, worn_width, worn_tint;   /* TASK451: rm_material_wall's numbers */
 };
 
-static_assert(sizeof(rm_detail) == 348, "rm_detail_t's 348 bytes");
+static_assert(sizeof(rm_detail) == 352, "rm_detail_t's 352 bytes");
 
 constexpr sampler rm_gb_dsmp(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
 
@@ -829,9 +829,16 @@ rm_gb_material_px(rm_varying_gb in, constant rm_detail &dt, texture2d<float> tex
 		return;
 	}
 
-	const float blurred = rm_gb_lum(tex.sample(rm_gb_dsmp, in.uv, level(dt.worn_level)).rgb);
-	const float polish = mtl_material_pack(mtl_material_polish(dt.worn_mid, dt.worn_spread, dt.worn_stain,
-				mtl_material_wear(rm_gb_lum(t.rgb), blurred), mtl_material_stained(t.r, t.g, t.b)) * mtl_material_far(length(in.pt.xyz)));
+	/* the picture round the texel, and the texel a little blurred where it is large on the screen: a worn place has a slope and no edge */
+	const float3 around = tex.sample(rm_gb_dsmp, in.uv, level(dt.worn_level)).rgb;
+	const float2 across = in.uv * float2(float(tex.get_width()), float(tex.get_height()));
+	const float3 soft = mix(t.rgb, tex.sample(rm_gb_dsmp, in.uv, level(min(dt.worn_level, MTL_MATERIAL_SOFT))).rgb,
+				mtl_material_blurs(max(length(dfdx(across)), length(dfdy(across)))));
+	const float wear = mtl_material_ease(mtl_material_wear(rm_gb_lum(soft), rm_gb_lum(around)));
+	/* metal's highlight has the metal's colour: a light texel does not shine towards white */
+	const float even = mtl_material_even(max(t.r, max(t.g, t.b)), max(around.r, max(around.g, around.b)), dt.worn_tint);
+	const float polish = mtl_material_pack(mtl_material_polish(dt.worn_mid, dt.worn_spread, dt.worn_stain, wear,
+				mtl_material_stained(soft.r, soft.g, soft.b)) * even * mtl_material_far(length(in.pt.xyz)));
 
 	if (polish > 0.0f)
 	{

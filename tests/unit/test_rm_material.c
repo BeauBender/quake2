@@ -159,7 +159,7 @@ TEST(rm_material_blurred_level_covers_the_same_of_any_picture)
 TEST(rm_material_tells_the_draw_its_class_or_nothing)
 {
 	const rm_material_shine_t *bare = rm_material_shine(RM_MATERIAL_BARE);
-	float w[5], none[5] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+	float w[6], none[6] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
 
 	rm_material_wall("textures/e1u1/metal3_5.wal", 64, 64, 64, 64, 1.0f, w);
 	T_CHECK((w[0] == bare->mid) && (w[1] == bare->spread) && (w[2] == bare->stain) && (w[3] == 3.0f) && (w[4] == (float)bare->width));

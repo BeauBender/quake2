@@ -1655,12 +1655,13 @@ fi
 # that is its own: a wall by its class sending a mirror ray, a class's code that is a tilt's, the wear past its
 # limits, grey steel taken for a stain, a stain that shines as the steel, a shine that never fades with the
 # distance, a place without polish that shines, one width for every class, a worn edge darker than its plate, a
-# slant that is not 1 straight on, and a highlight past the picture's limit
+# slant that is not 1 straight on, a highlight past the picture's limit, a wear whose ends have an edge, a light
+# texel that keeps all of its polish, and a blurred texel read at every distance
 rtdir_material=0
 if [ -n "$rtdir" ] && [ "$mskip" != 1 ]; then
 	mkdir -p "${tmp:?}/dirm/incm/common"
 	for dm in class-mirrors code-a-tilt wear-unheld steel-stained stain-shines never-fades dirt-shines widths-alike \
-		edge-darker slant-none top-none; do
+		edge-darker slant-none top-none ease-none even-none blurs-far; do
 		case $dm in
 			class-mirrors) dline="material: a wall by its class sends a mirror ray"
 				sed 's/return !classed && (polish \* 3\.0f/return (classed >= 0) \&\& (polish * 3.0f/' ;;
@@ -1682,6 +1683,12 @@ if [ -n "$rtdir" ] && [ "$mskip" != 1 ]; then
 				sed 's/((p < MTL_MATERIAL_DARKEST) ? p : MTL_MATERIAL_DARKEST)/p/' ;;
 			slant-none) dline="material: the slant is not 1 straight on and more along the face"
 				sed 's/return (s > 0\.0f) ? 1\.0f + MTL_MATERIAL_SLANT \* (s \* s \* s) : 1\.0f;/return 1.0f + MTL_MATERIAL_SLANT * (s * s * s);/' ;;
+			ease-none) dline="material: a worn place has an edge"
+				sed 's/return w \* (1\.5f - 0\.5f \* (w \* w));/return w;/' ;;
+			even-none) dline="material: a light texel shines towards white"
+				sed 's/return MTL_SQRT(1\.0f - s \* (1\.0f - level \/ own));/return (s >= 0.0f) ? 1.0f : 0.0f;/' ;;
+			blurs-far) dline="material: a far wall's wear is read at a fixed level"
+				sed 's/mtl_clamp01(2\.0f - 2\.0f \* texels)/1.0f/' ;;
 			top-none) dline="material: a class's highlight passes the picture's limit"
 				sed 's/return (classed && (lim > MTL_MATERIAL_TOP)) ? MTL_MATERIAL_TOP : lim;/return (classed \&\& (lim > 1.0e9f)) ? MTL_MATERIAL_TOP : lim;/' ;;
 		esac < "$rm_dir/common/mtl_material_math.h" > "${tmp:?}/dirm/incm/common/mtl_material_math.h"
