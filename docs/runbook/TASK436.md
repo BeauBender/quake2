@@ -74,9 +74,9 @@ wall's. In Ray traced 2.6, 2.1, 0.7, 0.4.
   nothing changes, so a panel that is a little lighter or darker than the plate gets no disc. Rust is dark by its
   colour (`mtl_mark_rusty`: redder than the plate) and a hole by having no metal: neither is made lighter.
 - **Bare plate only where the bullet scraped.** The deepest part of the bowl, from 0.78 of its depth, with an edge that
-  a grain breaks (`mtl_mark_scraped`, `mtl_mark_ragged`): about a quarter of the bowl by area and never more than a third, on
-  each of the picture's eight bowls. A short scratch or two lead out of it, and the light meets it in a narrow
-  highlight (`mtl_mark_glint`).
+  a grain breaks (`mtl_mark_scraped`, `mtl_mark_ragged`): about a quarter of the bowl by area and never more than a
+  third, on each of the picture's eight bowls. A short scratch or two lead out of it, and the light meets it in a
+  narrow highlight (`mtl_mark_glint`).
 - **The scraped metal is the wall's own, brushed.** At first it was one colour, 1.5 times the plate's: close up a flat
   light patch with a cut edge, like paper. Now it has the plate's colour and the wall's own brightness there
   (`mtl_mark_brushed`): a scratch and the light on the brushing show as they are, the dark film half as dark, rust

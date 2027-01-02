@@ -221,7 +221,7 @@ rm_fragment_mark(rm_mark_varying in [[stage_in]],
 		{
 			/* on a wall that shows its material the plate bends and keeps its rust: mtl_mark_plated. Where the trace
 			   lights the bowl by its tilt (the wall's alpha holds one), less of the light is painted, no highlight, and
-			   the bare metal is less fresh: the trace's lamp on it would make a white patch */
+			   the wall's brushing makes the bare metal no lighter: the trace's lamp on it would make a white patch */
 			const rm_mark_place o = rm_mark_at(in, p);
 			const bool traced = mtl_detail_packed(wall.a);
 			const float bend = mtl_mark_bend(lit, in.dent, o.gain * (traced ? MTL_MARK_BEND * MTL_MARK_BEND_TRACED : MTL_MARK_BEND));

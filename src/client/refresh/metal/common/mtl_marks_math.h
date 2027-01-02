@@ -497,7 +497,7 @@ mtl_mark_plated(mtl_rgba_t wall, mtl_rgba_t plate, float grey, float calm, float
  * -s, c there).
  */
 #define MTL_MARK_TILT 2.0f
-#define MTL_MARK_TRACED 1.125f   /* the picture's grey for the scraped middle where the trace lights it: what the owner saw and approved there */
+#define MTL_MARK_TRACED 1.125f   /* the picture's grey for the scraped middle where the trace lights it: 1.125 times the plate; more, and its lamp makes a white patch */
 
 static inline float
 mtl_mark_tilt(float sx, float sy, float c, float s, int second)
