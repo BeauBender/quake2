@@ -655,6 +655,7 @@ static const char *const speed_free[][2] = {
 	{ "r_rt_dust r_rt_dust_strength", "TASK443: the dust in that air: nothing while r_rt_air is 0, as the look holds it" },
 	{ "r_rt_adapt r_rt_adapt_amount r_rt_adapt_goal r_rt_adapt_min r_rt_adapt_max r_rt_adapt_contrast", "Ray traced alone" },
 	{ "r_rt_live r_rt_live_scale r_rt_live_dlights r_rt_live_lightmap r_rt_live_rays r_rt_live_reach r_rt_live_sun r_rt_live_smooth", "Ray traced alone" },
+	{ "r_rt_mirror_models", "TASK442: nothing while it is 0, as every look holds it; the mirror on metal and the water alone" },
 	{ "r_rt_screens", "Ray traced alone, and nothing while r_screens is 0, as the look holds it" },
 	{ "r_rt_sun_soft", "Ray traced alone" },
 	{ "r_rt_sun_low", "the sun's direction: the same rays another way" },

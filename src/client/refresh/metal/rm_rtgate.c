@@ -510,6 +510,8 @@ static const char *const rtg_cvars[] = {
 	"r_rt_live_scale",
 	"r_rt_live_smooth",
 	"r_rt_live_sun",
+	/* TASK442: the models in the mirror on metal and in the water: read only while one of the two runs */
+	"r_rt_mirror_models",
 	/* RT2's depth and motion on the raster path (an upscaler's input), on any Metal GPU */
 	"r_rt_motion",
 	/* a check of the motion images, the raster path's */
