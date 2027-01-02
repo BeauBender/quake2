@@ -754,6 +754,8 @@ shows: "The picture beside the rows" in [`030_configuration.md`](030_configurati
   has, and the console says so. More samples cost speed: try a lower
   value, or `0`, if the framerate is too low. Read as the renderer starts,
   so a change needs `vid_restart`. It is not in the menu.
+  The value is saved: a `2` or more that an older version saved, where
+  Metal did not read it, takes effect at the next start.
   The Metal renderer uses it in the look *Stock*. The status bar, the
   console, the menus and the player model in them are drawn as at `0`,
   and so is a whole view that has any of these on: the look *Ray traced*

@@ -677,7 +677,7 @@ info).
 | Left out | Why |
 |---|---|
 | Video: renderer | one renderer is left (step 4 of the card); it is gone already |
-| Video: multisampling | Metal has none |
+| Video: multisampling | no longer true: it was left out because Metal had none, and Metal has it since TASK360 (`r_msaa_samples`). Whether the row comes back is decided in the second slice of that card |
 | Renderer options: color light | no longer true: it was left out because OpenGL 3.2 alone read it, and Metal reads it since step 1 of the card. Slice 7 keeps a row for it |
 | Renderer options: frame generation | nothing in the game generates frames: the renderer forces `r_metalfx_interp` to 0 (`rm_fxscene.c:194`); back when it is built |
 | Video: display (iOS only, greyed) | no setting anywhere: iOS alone shows it, with one value and no cvar |

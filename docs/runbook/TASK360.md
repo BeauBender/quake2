@@ -81,5 +81,8 @@ At `4`, 1 in 80 pixels of a frame differs from `0` (11,531 of 921,600 on average
 - **Model skins at a grazing edge.** A pixel whose middle lies outside a triangle that still covers a sample reads the skin just past the
   triangle's edge. At most 33 pixels of a frame had a value outside their surroundings at `0`, by 56 of 255 levels at worst. Centroid
   interpolation in `rm_shaders.metal` would end it.
+- **A value from an older version.** The setting is saved (`CVAR_ARCHIVE`), and Metal did not read it before this card. Nothing resets it as the
+  settings load, and the older name `gl_msaa_samples` still sets it. So a player whose `config.cfg` holds `2` or more, set for an OpenGL
+  renderer, gets the samples at the next start without asking. `r_msaa_samples 0` and `vid_restart` turn them off.
 - **The second slice**: whether the video menu gets a row again (TASK382 took it out), with the reasons above as its greyed text and a
   `vid_restart` when the page is left; a pin scenario at `4`.
