@@ -2483,8 +2483,8 @@ is.
   water, under pipes and under gratings a floor may have damp patches, a
   few metres wide with soft edges, darker and a clearer mirror; lava has
   none, and rock and earth stay dry. With `developer 1` the console lists
-  the damp places of a level as it loads. Looked at straight a face
-  mirrors next to nothing; it loses as much of its dull light as it
+  the damp places of a level at its first view with it on. Looked at
+  straight a face mirrors next to nothing; it loses as much of its dull light as it
   mirrors, so a room is no lighter for it. A monster or a thing is a dark
   shape in the blurred picture, water and glass are not its part
   (`r_rt_water`), and the sun and a shot's flash draw no streak. The

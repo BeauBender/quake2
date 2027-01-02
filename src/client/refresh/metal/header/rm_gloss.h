@@ -81,10 +81,14 @@ long rm_gloss_map(const rm_surfrec_t *recs, const rm_gloss_face_t *faces, long n
 #ifdef RM_LOCAL_H
 void RM_Gloss_Init(void);
 
-/* the table of a map that was loaded (rm_gloss_map), for the back end; none when memory runs out */
-void RM_Gloss_Map(const model_t *wm);
+/* another map, or the back end opened anew: the table of the one before is given up */
+void RM_Gloss_Map(void);
 
-/* the mirror of the view that is set next: head is what its light is traced at, 1 without head room */
+/*
+ * The mirror of the view that is set next: head is what its light is
+ * traced at, 1 without head room. The map's table (rm_gloss_map) is made
+ * at the first view that has r_rt_gloss on, and given up at one without it.
+ */
 void RM_Gloss_View(float head, float top);
 #endif
 
