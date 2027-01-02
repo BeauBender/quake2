@@ -44,11 +44,14 @@ int rm_detail_material(const char *name);
  * rm_detail_same: the picture that is drawn (RGBA, w x h, before any change of
  * its brightness) is the .wal's own or made from it, as upscale_textures does: averaged to the
  * size of the .wal's (texels, in the colours of palette), it differs by
- * no more than RM_DETAIL_APART of 255 in the mean. A picture that is smaller is none.
+ * no more than RM_DETAIL_APART of 255 in the mean. A picture that is smaller is none,
+ * and so is a .wal with fewer texels: size is how many bytes the file has from texels on.
+ * The sum can be forged, so nothing in such a file is trusted for it.
  */
 #define RM_DETAIL_APART 5.0
 int rm_detail_listed(const char *name, long size, unsigned long long sum);
-int rm_detail_same(const char *name, const unsigned char *rgba, int w, int h, const unsigned char *texels, const unsigned *palette);
+int rm_detail_same(const char *name, const unsigned char *rgba, int w, int h, const unsigned char *texels, long size,
+	const unsigned *palette);
 
 /*
  * The picture of a material, MTL_DETAIL_SIZE a side, RGBA, which tiles: the

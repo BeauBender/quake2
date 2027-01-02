@@ -52,7 +52,8 @@ unsigned d_8to24table[256];
 static cvar_t t_full, t_dyn, t_blend, t_cvar[6];
 qboolean r_dlight_term;
 cvar_t *r_fullbright = &t_full, *gl1_dynamic = &t_dyn, *gl1_flashblend = &t_blend;
-static unsigned char t_file[T_LEN], t_rgba[4 * 64 * 2 * 128 * 2];
+static unsigned char t_store[3 * T_LEN], t_rgba[4 * 64 * 2 * 128 * 2];
+#define t_file (t_store + T_LEN)     /* the file, with room before and after it for texels that are not in it */
 static long t_len;                   /* the .wal the filesystem finds, 0 for none */
 static int t_reads;                  /* files read and not given back */
 static int t_live, t_made, t_refuse, t_says, t_look, t_traced;
@@ -144,7 +145,7 @@ t_start(void)
 		memcpy(&d_8to24table[i], c, 4);
 	}
 
-	memset(t_file, 0, sizeof(t_file));
+	memset(t_store, 0, sizeof(t_store));
 	t_file[0] = 'G';
 	((miptex_t *)t_file)->offsets[0] = LittleLong(T_HEAD);
 
@@ -217,6 +218,44 @@ t_view(int gbuffer)
 	RM_Detail_Begin(gbuffer);
 	RM_Detail_Wall(&gltextures[0]);
 	return t_wall.on && t_picture;
+}
+
+/* a forged file has the length and the sum of the game's, and its header puts the texels elsewhere: none is read outside the file */
+TEST(rm_detail_scene_a_forged_header_reads_nothing_outside_the_file)
+{
+	static const int at[] = { -T_LEN, -1, 0, T_LEN - 64 * 128 + 1, T_LEN - 100, T_LEN, T_LEN + 1 };
+	size_t k;
+	int i;
+
+	for (k = 0; k < sizeof(at) / sizeof(at[0]); k++)
+	{
+		t_start();
+		t_cvar[0].value = 1;
+
+		/* the game's picture stands there, so a read of it would be taken for the game's */
+		for (i = 0; i < 64 * 128; i++)
+		{
+			t_file[at[k] + i] = t_texel(i % 64, i / 64);
+		}
+
+		t_file[0] = 'G';
+		((miptex_t *)t_file)->offsets[0] = LittleLong(at[k]);
+		T_CHECK(!t_load(T_WAL, it_wall, 2, 0));
+		t_end();
+	}
+
+	/* the last place that is whole in the file is good */
+	t_start();
+	t_cvar[0].value = 1;
+
+	for (i = 0; i < 64 * 128; i++)
+	{
+		t_file[T_LEN - 64 * 128 + i] = t_texel(i % 64, i / 64);
+	}
+
+	((miptex_t *)t_file)->offsets[0] = LittleLong(T_LEN - 64 * 128);
+	T_CHECK(t_load(T_WAL, it_wall, 2, 0));
+	t_end();
 }
 
 TEST(rm_detail_scene_only_the_games_own_picture_has_it)
