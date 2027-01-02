@@ -333,4 +333,4 @@ start it is the other way round: in the first sixtieths of a second it is smalle
 - `TE_EXPLOSION1_BIG`'s model is not in the base game's data and was not seen; the blaster's small burst and the BFG's
   sprite keep their pictures.
 
-Since [TASK459](TASK459.md) the water mirrors the fire, and polished metal has it on its mirror's ray.
+Since [TASK459](TASK459.md) the water mirrors the fire: a still pool as a clean picture, moving water as streaks.
