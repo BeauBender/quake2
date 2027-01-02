@@ -229,7 +229,8 @@ test_picture(void)
 		const rm_skin_row_t *of = r->of ? NAMED(r->of) : NULL;
 
 		CHECK(r->w > 0 && r->h > 0 && r->sum != 0 && NAMED(r->name) == r);
-		CHECK(r->grain > 0.0f && r->grain <= 1.0f && (r->even == 0.0f || r->even == 1.0f) && r->shine > 0.0f && r->shine <= 1.0f);
+		CHECK(r->grain > 0.0f && r->grain <= 1.0f && (r->even == 0.0f || r->even == 1.0f) && r->shine >= 0.0f && r->shine <= 1.0f);
+		CHECK(r->relief == 0.0f || r->relief == 1.0f);
 		CHECK(!r->of || (of && of < r && !of->of && of->w == r->w && of->h == r->h && !r->boxes));
 
 		for (b = r->boxes; b && (b->what >= 0); b++)
@@ -243,7 +244,14 @@ test_picture(void)
 	CHECK(rows == 30 && !rm_skin_rows[0].boxes && !rm_skin_rows[1].boxes);
 	/* the railgun is drawn as it was: all of the grain and of the highlight, drawn out or not */
 	CHECK(rm_skin_rows[0].grain == 1.0f && rm_skin_rows[1].grain == 1.0f && rm_skin_rows[0].even == 0.0f && rm_skin_rows[1].even == 0.0f);
-	CHECK(rm_skin_rows[0].shine == 1.0f && rm_skin_rows[1].shine == 1.0f);
+	CHECK(rm_skin_rows[0].shine == 1.0f && rm_skin_rows[1].shine == 1.0f && rm_skin_rows[0].relief == 1.0f && rm_skin_rows[1].relief == 1.0f);
+	/* a skin of 1997 of the ten has no slopes and no highlight, the re-release's has both */
+	{
+		const rm_skin_row_t *of97 = NAMED("models/weapons/v_blast/skin.pcx"), *ofrr = NAMED("models/weapons/v_blast/md5/skin.png");
+
+		CHECK(of97->relief == 0.0f && of97->shine == 0.0f);
+		CHECK(ofrr->relief == 1.0f && ofrr->shine > 0.0f);
+	}
 	CHECK(NAMED("models/weapons/v_blast/skin.pcx") && NAMED("models/weapons/v_blast/skin.pcx")->boxes && NAMED("models/weapons/v_handgr/md5/skin_glow.png"));
 	CHECK(NAMED("models/weapons/v_chain/md5/skin.png") && !NAMED("models/weapons/v_chain/md5/skin.png")->boxes && !NAMED("models/weapons/v_chain/md5/skin_glow.png"));
 }

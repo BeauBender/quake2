@@ -30,7 +30,7 @@
 #define MTL_SKIN_RELIEF 1.5f         /* the height of the painting's relief from black to white, in texels */
 #define MTL_SKIN_GRAIN_COLOUR 0.9f   /* how much a grain's height changes the colour */
 #define MTL_SKIN_SOFT_GRAIN 0.8f     /* the share of the grain that skin and cloth lose (TASK460) */
-#define MTL_SKIN_SOFT_RELIEF 0.5f    /* and of the relief's height */
+#define MTL_SKIN_SOFT_RELIEF 1.0f    /* and of the relief's height: all of it, as of the steeper borders (rm_skin_colour) */
 #define MTL_SKIN_EVEN_LO 2.25f       /* a texel not much longer than wide on the screen (up to 1.64 times: 1.64 + 1 / 1.64) keeps all of its grain */
 #define MTL_SKIN_EVEN_HI 4.25f       /* and one four times as long (4 + 1/4) none: drawn out so a grain is streaks */
 #define MTL_SKIN_FACING_LO 0.2f      /* a place seen this much from the side (its normal on the line to the eye) has no relief and no steeper border: what is taken from pixel to pixel is stairs there */
@@ -187,7 +187,7 @@ mtl_skin_shine(float ndh, float metal, float strength)
 /* rmb_alias_draw_t's skin */
 struct rm_skin_u
 {
-	float4 light;       /* to the light, in the model's space, unit length */
+	float4 light;       /* to the light, in the model's space, unit length; w: the row's share of the relief's slopes */
 	float4 eye;         /* to the eye from the model's origin, in the model's space */
 	float4 k;           /* x: r_skin_detail, at most MTL_SKIN_MAX; y: the row's share of the grain; z: 1 when the grain fades where a texel is drawn out, and the relief and the steeper borders where a place is seen from the side; w: the row's share of the highlight */
 };
@@ -216,7 +216,8 @@ rm_skin_colour(float3 c, texture2d<float> lo, texture2d<float> hi, sampler s, fl
 	const float dd = dot(d, d);
 	const float t = (dd > 1.0e-5f) ? dot(x - l, d) / dd : 0.5f;
 
-	const float t2 = mtl_skin_step(t, fwidth(t), mtl_skin_edge(sqrt(dd), strength));
+	/* TASK460: skin has no steeper borders: a hand's pieces lie side by side in its picture, and a pixel on the edge of one took the colour of the next, a dotted line across an arm */
+	const float t2 = mtl_skin_step(t, fwidth(t), mtl_skin_edge(sqrt(dd), strength * (1.0f - mtl_skin_soft(ls.a))));
 
 	what = ls.a;
 

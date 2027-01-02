@@ -35,7 +35,7 @@ typedef struct
 	short what;             /* RM_SKIN_SOFT or RM_SKIN_DULL, with or without RM_SKIN_WARM; a negative one ends a list */
 } rm_skin_box_t;
 
-/* a picture that gets detail: its size, rm_md5_sum of its w * h * 4 bytes as the loader decodes them, red first, for a glow picture its skin, and for a skin its boxes or NULL, the share of the grain's height that it takes (1 the railgun's), whether the grain fades where a texel is drawn out on the screen, and the relief and the steeper borders where a place is seen from the side (1) or not (0, the railgun), and the share of the highlight that its bare metal takes (1 the railgun's) */
+/* a picture that gets detail: its size, rm_md5_sum of its w * h * 4 bytes as the loader decodes them, red first, for a glow picture its skin, and for a skin its boxes or NULL, the share of the grain's height that it takes (1 the railgun's), whether the grain fades where a texel is drawn out on the screen, and the relief and the steeper borders where a place is seen from the side (1) or not (0, the railgun), the share of the highlight that its bare metal takes (1 the railgun's), and the share of the relief's slopes (0 for a skin of 1997, whose model has a seam at every border of a face) */
 typedef struct
 {
 	const char *name;
@@ -43,7 +43,7 @@ typedef struct
 	unsigned long long sum;
 	const char *of;
 	const rm_skin_box_t *boxes;
-	float grain, even, shine;
+	float grain, even, shine, relief;
 } rm_skin_row_t;
 
 extern const rm_skin_row_t rm_skin_rows[];   /* the weapons in the hand; ended by a NULL name */

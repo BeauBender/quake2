@@ -311,7 +311,7 @@ rm_skin_texel(rm_varying_gb in, constant rm_skin_u &sk, texture2d<float> tex, te
 	const float soft = mtl_skin_soft(what);
 	const float metal = mtl_skin_metal(s.r, s.g, s.b) * mtl_skin_bare(what);
 	const float grain = mtl_skin_grain(p.x, p.y, metal, texel) * (1.0f - MTL_SKIN_SOFT_GRAIN * soft) * sk.k.y * even;
-	const float h = (s.a * (MTL_SKIN_RELIEF - MTL_SKIN_RELIEF * MTL_SKIN_SOFT_RELIEF * soft) * facing + grain) * sk.k.x;   /* in texels */
+	const float h = (s.a * (MTL_SKIN_RELIEF - MTL_SKIN_RELIEF * MTL_SKIN_SOFT_RELIEF * soft) * facing * sk.light.w + grain) * sk.k.x;   /* in texels; sk.light.w: the row's share of the painting's relief (TASK460) */
 	float3 c = s.rgb * (1.0f + MTL_SKIN_GRAIN_COLOUR * grain * sk.k.x);
 
 	if (nl > 0.0f)

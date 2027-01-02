@@ -163,6 +163,7 @@ RM_Skin_Draw(const image_t *skin, const entity_t *e, const float (*axes)[3], rmb
 	d->skin[9] = row ? row->grain : 1.0f;
 	d->skin[10] = row ? row->even : 0.0f;
 	d->skin[11] = row ? row->shine : 1.0f;
+	d->skin[3] = row ? row->relief : 1.0f;
 
 	/* into the model's space, as rm_alias_lerp_setup turns a move: forward, left, up */
 	for (i = 0; e && (i < 3); i++)
