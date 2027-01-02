@@ -1061,6 +1061,41 @@ rm_rtw_relit(device const uint *hits, device const uint *relit, constant rm_mirr
 	return float3(mtl_rtdir_mirror_relit(row.r, l.r, top), mtl_rtdir_mirror_relit(row.g, l.g, top),
 			mtl_rtdir_mirror_relit(row.b, l.b, top));
 }
+
+/*
+ * TASK459 (r_burst): the fire of the view's bursts in moving water, at the
+ * place p of the water whose flat normal is nf, seen along dir; o is where
+ * the mirror's rays leave and end how far the room's went. The words are
+ * mtl_rtw_fine's (common/mtl_rtw_math.h): MTL_RTW_FIRE_RAYS directions
+ * about the warp's and the finer ripple's tilt, spread along the line in
+ * which the eye looks over the water, each as bright as its ripple's angle
+ * makes it. rgb is what the bursts add and a what they hide, as
+ * rm_mirror_fire gives them. No ray is traced.
+ */
+static float4
+rm_rtw_fire(constant rm_mirror_u &mir, constant rm_rtw_view &v, constant float *turb, float3 p, float3 o, float3 dir,
+		mtl_rtw_v3_t nf, mtl_rtw_axes_t ax, float end, float grain)
+{
+	const float3 n = rm_rtw_f3(nf);
+	const float ss = dot(p, rm_rtw_f3(ax.s)), tt = dot(p, rm_rtw_f3(ax.t));
+	const float ps = turb[mtl_rtw_warp_index(tt, v.time)], pt = turb[mtl_rtw_warp_index(ss, v.time)];
+	const mtl_rtw_slope_t fine = mtl_rtw_fine(ss, tt, v.time);
+	const mtl_rtw_v3_t u = mtl_rtw_unit(rm_rtw_v(dir - n * dot(dir, n)));
+	float4 all = float4(0.0f);
+
+	for (int k = 0; k < MTL_RTW_FIRE_RAYS; k++)
+	{
+		const float x = mtl_rtw_fire_tilt(k, MTL_RTW_FIRE_RAYS, grain);
+		const mtl_rtw_v3_t np = mtl_rtw_fire_normal(nf, ax, ps, pt, fine.s, fine.t, u, x, v.amp, MTL_RTW_FIRE_FINE, MTL_RTW_FIRE_SPREAD);
+		const float4 f = rm_mirror_fire(mir, o, rm_rtw_f3(mtl_rtw_reflect(rm_rtw_v(dir), np, nf)), end,
+				fract(grain + 0.61803399f * float(k)), MTL_RTW_FIRE_STEPS);
+
+		all += float4(f.rgb * mtl_rtw_fire_share(-dot(dir, rm_rtw_f3(np))), f.a) * (mtl_rtw_fire_soft(x) / float(MTL_RTW_FIRE_RAYS));
+	}
+
+	all.a = min(all.a, 1.0f);
+	return all;
+}
 #endif
 
 /*
@@ -1403,8 +1438,21 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 			 */
 			if (mir.n != 0u)
 			{
-				const float4 f = rm_mirror_fire(mir, o, r3, min(stop, (hit.type != intersection_type::none) ? hit.distance : MTL_RTW_FAR),
-						rm_mirror_grain(float2(RM_RTW_AT(px))));
+				const float end = min(stop, (hit.type != intersection_type::none) ? hit.distance : MTL_RTW_FAR);
+				const float grain = rm_mirror_grain(float2(RM_RTW_AT(px)));
+				float4 f;
+
+				if (v.amp > 0.0f)
+				{
+					/* the second round: in moving water streaks and patches of the fire, never its picture */
+					f = rm_rtw_fire(mir, v, turb, p, o, dir, nf, ax, end, grain);
+				}
+				else
+				{
+					/* a still pool is a clean mirror: the room's own ray, and the fire as bright as the angle makes it */
+					f = rm_mirror_fire(mir, o, r3, end, grain, MTL_BURST_MIRROR_STEPS);
+					f.rgb *= mtl_rtw_fire_share(-dot(dir, n));
+				}
 
 				if (f.a > 0.0f)
 				{
@@ -1415,6 +1463,20 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 #endif
 		}
 	}
+
+#ifndef RM_RTW_RS_TU
+	/*
+	 * TASK459: in a frame with a burst in it every reflection is stored at a part of itself and says so in its class
+	 * (mtl_rtw_stored), so that the fire in the water can be brighter than the 1 that the 8 bits hold.
+	 */
+	if ((mir.n != 0u) && water)
+	{
+		rm_rtw_px s = rm_rtw_px_out(rc, wd, water, trans, eyes, from);
+
+		s.refl = float4(rc * (1.0f / MTL_RTW_FIRE_MOST), float(mtl_rtw_class(1, trans != 0, from | MTL_RTW_CLASS_FIRE)) / 255.0f);
+		return s;
+	}
+#endif
 
 	return rm_rtw_px_out(rc, wd, water, trans, eyes, from);
 }
@@ -1507,6 +1569,15 @@ rm_fragment_rtw_blend(rm_fs_varying in [[stage_in]],
 		discard_fragment();
 	}
 
+	/* TASK459: a frame with a burst in it, whose fire in the water can be brighter than 1 */
+	if (cls & MTL_RTW_CLASS_FIRE)
+	{
+		const float3 lit = r.rgb * mtl_rtw_stored(cls);
+		const mtl_rgba_t c = mtl_rtw_carry(lit.r, lit.g, lit.b, k);
+
+		return float4(c.r, c.g, c.b, c.a);
+	}
+
 	return float4(r.rgb, k);
 }
 
@@ -1580,7 +1651,18 @@ rm_fragment_rtw_trans(rm_varying3d in [[stage_in]],
 			mtl_rtw_is_trans_water(cls, wdist.read(px).r,
 				distance(rm_rtw_unproject(v, in.position.xy, in.position.z), v.eye.xyz)))
 		{
-			c = mtl_rtw_blend(c, r.r, r.g, r.b, v.reflect, cls & MTL_RTW_CLASS_FROM);
+			/* TASK459: a frame with a burst in it, whose fire in the water can be brighter than 1 */
+			if (cls & MTL_RTW_CLASS_FIRE)
+			{
+				const float3 lit = r.rgb * mtl_rtw_stored(cls);
+				const mtl_rgba_t m = mtl_rtw_blend(c, lit.r, lit.g, lit.b, v.reflect, cls & MTL_RTW_CLASS_FROM);
+
+				c = mtl_rtw_carry(m.r, m.g, m.b, m.a);
+			}
+			else
+			{
+				c = mtl_rtw_blend(c, r.r, r.g, r.b, v.reflect, cls & MTL_RTW_CLASS_FROM);
+			}
 		}
 	}
 
@@ -1626,11 +1708,11 @@ rm_fragment_rtw_trans_refract(rm_varying3d in [[stage_in]],
 				distance(rm_rtw_unproject(v, in.position.xy, in.position.z), v.eye.xyz)))
 		{
 			has = true;
-			mirror = r.rgb;
+			mirror = r.rgb * mtl_rtw_stored(cls);   /* TASK459: times 1, or what a frame with a burst in it stores it at */
 
 			{
 				/* what today's mirror makes of the face's colour */
-				const mtl_rgba_t m = mtl_rtw_blend(c, r.r, r.g, r.b, v.reflect, cls & MTL_RTW_CLASS_FROM);
+				const mtl_rgba_t m = mtl_rtw_blend(c, mirror.r, mirror.g, mirror.b, v.reflect, cls & MTL_RTW_CLASS_FROM);
 
 				/* the light that it adds to the pixel, at the face's stock share: the bend takes none of it away */
 				glint = max(float3(m.r - c.r, m.g - c.g, m.b - c.b), 0.0f) * c.a;
@@ -1658,7 +1740,7 @@ rm_fragment_rtw_trans_refract(rm_varying3d in [[stage_in]],
 
 			if ((c2 & MTL_RTW_CLASS_WATER) && (c2 & MTL_RTW_CLASS_TRANS) && ((c2 & MTL_RTW_CLASS_FROM) != MTL_RTW_MISS))
 			{
-				mirror = r2.rgb;
+				mirror = r2.rgb * mtl_rtw_stored(c2);
 			}
 		}
 

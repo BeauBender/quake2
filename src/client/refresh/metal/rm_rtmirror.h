@@ -52,6 +52,27 @@ static_assert(sizeof(rm_mirror_u) == 464, "rm_mirror_u_t's 464 bytes");
 
 #include "rm_burststep.h"
 
+/*
+ * The sample of a mirror's ray: for a step of dt units that is before units
+ * short of the thing behind the burst on the ray. It adds the sample's fire
+ * and smoke to sum and takes what the sample covers from trans.
+ */
+static void
+rm_burst_sample(float3 p, float3 e, float before, float dt, float age, float life, float col, uint seed,
+		mtl_burst_rgb_t room, float flash, float left, thread float3 &sum, thread float &trans)
+{
+	const rm_burst_lit_t l = rm_burst_lit(p, e, age, life, col, seed, room, flash);
+	const float dens = l.dens * mtl_burst_touch(before);   /* it thins before the level */
+
+	if (dens > 0.0f)
+	{
+		const float cover = mtl_burst_cover(dens, l.fire, dt, left);
+
+		sum += trans * cover * l.colour;
+		trans *= 1.0f - cover;
+	}
+}
+
 /* a number for the pixel, 0..1, that differs from its neighbours': where along its first step a mirror's ray starts in a burst */
 static float
 rm_mirror_grain(float2 p)
@@ -64,7 +85,8 @@ rm_mirror_grain(float2 p)
  * ray, which leaves from in the unit direction dir and stops after end
  * units at the first thing it meets. The noise and the colours are the
  * burst's own (common/mtl_burst_math.h, which rm_fragment_burst marches
- * with up to MTL_BURST_STEPS samples); here MTL_BURST_MIRROR_STEPS samples
+ * with up to MTL_BURST_STEPS samples); here steps samples, MTL_BURST_MIRROR_STEPS
+ * or for moving water MTL_RTW_FIRE_STEPS,
  * cross the ray's stretch inside each burst (mtl_burst_span), so the fire
  * stands in the mirror where the burst is, at its size and at its age. rgb
  * is what the bursts add, a how much they hide of what the ray found
@@ -73,7 +95,7 @@ rm_mirror_grain(float2 p)
  * Nothing here is a light: the ray's colour alone changes.
  */
 static float4
-rm_mirror_fire(constant rm_mirror_u &mir, float3 from, float3 dir, float end, float grain)
+rm_mirror_fire(constant rm_mirror_u &mir, float3 from, float3 dir, float end, float grain, const int steps)
 {
 	float4 all = float4(0.0f);
 
@@ -86,7 +108,7 @@ rm_mirror_fire(constant rm_mirror_u &mir, float3 from, float3 dir, float end, fl
 		const float age = mir.u[k].eye.w, life = mir.u[k].fwd.w;
 		const float left = mtl_burst_left(age, life);
 		const float flash = mtl_burst_flash(age) * mir.u[k].light.w;
-		const float dt = (s.t1 - s.t0) / float(MTL_BURST_MIRROR_STEPS);
+		const float dt = (s.t1 - s.t0) / float(steps);
 		float t = s.t0 + dt * grain, trans = 1.0f;
 		float3 sum = float3(0.0f);
 		mtl_burst_rgb_t room;
@@ -101,7 +123,7 @@ rm_mirror_fire(constant rm_mirror_u &mir, float3 from, float3 dir, float end, fl
 		room.b = mir.u[k].light.z;
 
 		/* it stops where nothing of what is behind is left to see */
-		for (int i = 0; (i < MTL_BURST_MIRROR_STEPS) && (trans > 0.02f); i++, t += dt)
+		for (int i = 0; (i < steps) && (trans > 0.02f); i++, t += dt)
 		{
 			rm_burst_sample(ro + dir * t, o + d * t, end - t, dt, age, life, mir.u[k].col, mir.u[k].seed, room, flash, left, sum, trans);
 		}

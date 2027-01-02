@@ -115,6 +115,7 @@ mtl_rtw_inst_mask_ws(unsigned mask, unsigned norefl, unsigned alias)
 #define MTL_RTW_CLASS_TRANS 0x8u   /* in front of the raster's surface (translucent water, drawn by the forward pass) */
 #define MTL_RTW_CLASS_FROM 0x3u    /* the choice, MTL_RTW_MISS, _LIT or _SKY */
 #define MTL_RTW_CLASS_WS MTL_RTW_WS   /* the choice was shaded in world space */
+#define MTL_RTW_CLASS_FIRE 0x20u   /* TASK459: a frame with a burst in it; the reflection is stored at a part of itself (mtl_rtw_stored) */
 
 /*
  * TASK158: the class byte its separate candidates' raster wrote where a
@@ -148,11 +149,13 @@ typedef struct
 #define MTL_RTW_FLOOR floor
 #define MTL_RTW_TRUNC trunc
 #define MTL_RTW_LOG2 log2
+#define MTL_RTW_SIN sin
 #else
 #include <math.h>
 #define MTL_RTW_FLOOR floorf
 #define MTL_RTW_TRUNC truncf
 #define MTL_RTW_LOG2 log2f
+#define MTL_RTW_SIN sinf
 #endif
 
 static inline mtl_rtw_v3_t
@@ -333,6 +336,31 @@ mtl_rtw_normal(mtl_rtw_v3_t n, mtl_rtw_axes_t a, float ps, float pt, float amp)
 }
 
 /*
+ * TASK459: the normal that mirrors a burst's fire (see mtl_rtw_fine's
+ * words below): n tilted as mtl_rtw_normal tilts it, by the warp (ps, pt)
+ * and fs and ft of the finer ripple together, and by x of the spread (-1
+ * to 1) along u, the unit direction in the plane in which the eye looks
+ * over the water. n in still water.
+ */
+static inline mtl_rtw_v3_t
+mtl_rtw_fire_normal(mtl_rtw_v3_t n, mtl_rtw_axes_t a, float ps, float pt, float fs, float ft, mtl_rtw_v3_t u, float x,
+		float amp, float fine, float spread)
+{
+	const mtl_rtw_v3_t s = mtl_rtw_unit(mtl_rtw_mad(a.s, -mtl_rtw_dot(a.s, n), n));
+	const mtl_rtw_v3_t t = mtl_rtw_unit(mtl_rtw_mad(a.t, -mtl_rtw_dot(a.t, n), n));
+	mtl_rtw_v3_t m;
+
+	if (!(amp > 0.0f))
+	{
+		return n;
+	}
+
+	m = mtl_rtw_mad(n, amp * (ps + fine * fs), s);
+	m = mtl_rtw_mad(m, amp * (pt + fine * ft), t);
+	return mtl_rtw_unit(mtl_rtw_mad(m, amp * spread * x, u));
+}
+
+/*
  * TASK459 (r_rt_mirror_models): the tilt that a figure is mirrored with in
  * moving water, a part of the water's (amp). The whole tilt moves the end of
  * a ray that goes 300 units by the width of a soldier and more, each ripple
@@ -346,6 +374,117 @@ static inline float
 mtl_rtw_figure(float amp)
 {
 	return (amp > 0.0f) ? amp * MTL_RTW_FIGURE : 0.0f;
+}
+
+/*
+ * TASK459, the second round (r_burst): a burst's fire in moving water.
+ * One ray along the warp's tilt gave one sheared picture of the fire with
+ * edges in it: the warp has few, large waves (50 units), and each slope of
+ * one mirrors a whole piece of the burst. Water that mirrors a flame shows
+ * streaks and patches of its colour, drawn out toward the eye and broken
+ * by the ripples. So for a burst alone, and only in water that moves:
+ * - a finer ripple lies on the warp's (mtl_rtw_fine), MTL_RTW_FIRE_FINE of
+ *   its tilt;
+ * - the pixel looks along MTL_RTW_FIRE_RAYS directions, their normals
+ *   spread over MTL_RTW_FIRE_SPREAD of the tilt each way along the line
+ *   in which the eye looks over the water (mtl_rtw_fire_tilt), where many
+ *   waves fall into one pixel; those at the spread's ends count less
+ *   (mtl_rtw_fire_soft), so a streak ends softly;
+ * - each direction marches a burst with MTL_RTW_FIRE_STEPS samples:
+ *   MTL_RTW_FIRE_RAYS times MTL_RTW_FIRE_STEPS for a pixel and a burst
+ *   that meet, where a still pool's one ray takes MTL_BURST_MIRROR_STEPS;
+ * - the fire is as bright as the angle of each ripple makes it
+ *   (mtl_rtw_fire_share), in a still pool too, up to MTL_RTW_FIRE_MOST
+ *   times its colour.
+ * No ray is traced for any of it.
+ */
+#define MTL_RTW_FIRE_RAYS 4
+#define MTL_RTW_FIRE_STEPS 5
+#define MTL_RTW_FIRE_FINE 0.75f
+#define MTL_RTW_FIRE_SPREAD 0.5f
+#define MTL_RTW_FIRE_MOST 4.0f
+
+typedef struct
+{
+	float s, t;
+} mtl_rtw_slope_t;
+
+/*
+ * The finer ripple at the place (s, t) of the water's plane, in units, at
+ * the warp's time: its tilt along s and along t, each -1 to 1. Three waves
+ * of 18.7, 10.8 and 6.1 units that go three ways and are not in step, each
+ * faster for its length by the warp's clock (50 units in 2 pi seconds), as
+ * TASK440's are. The first is r_refract's finer wave (mtl_rfr_wave), so
+ * the fire breaks where the pool's floor wobbles. As with the warp, the
+ * tilt along s goes by the place along t first. Nothing for no number.
+ */
+static inline mtl_rtw_slope_t
+mtl_rtw_fine(float s, float t, float time)
+{
+	mtl_rtw_slope_t f = { 0.0f, 0.0f };
+
+	if (!mtl_rtt_finite(s) || !mtl_rtt_finite(t) || !mtl_rtt_finite(time))
+	{
+		return f;
+	}
+
+	f.s = 0.5f * MTL_RTW_SIN(t * 0.29f + s * 0.17f - time * 1.7f) + 0.3f * MTL_RTW_SIN(s * 0.49f - t * 0.31f + time * 2.16f) +
+		0.2f * MTL_RTW_SIN(t * 0.83f - s * 0.61f - time * 2.87f);
+	f.t = 0.5f * MTL_RTW_SIN(s * 0.29f + t * 0.17f - time * 1.7f) + 0.3f * MTL_RTW_SIN(t * 0.49f - s * 0.31f + time * 2.16f) +
+		0.2f * MTL_RTW_SIN(s * 0.83f - t * 0.61f - time * 2.87f);
+	return f;
+}
+
+/*
+ * The k-th of n tilts across the spread, -1 to 1: the spread is cut into n
+ * equal parts and the k-th is met at grain (0 to 1) of its width, so that
+ * the pixels of a neighbourhood, each with its own grain, fill the spread
+ * between them. 0, the middle, for a part or a grain that there is not.
+ */
+static inline float
+mtl_rtw_fire_tilt(int k, int n, float grain)
+{
+	if ((n <= 0) || (k < 0) || (k >= n) || !(grain >= 0.0f) || !(grain <= 1.0f))
+	{
+		return 0.0f;
+	}
+
+	return 2.0f * ((float)k + grain) / (float)n - 1.0f;
+}
+
+/* what a direction at x of the spread counts: most in the middle, nothing at the ends and past them, 1 in the mean over the spread */
+static inline float
+mtl_rtw_fire_soft(float x)
+{
+	if (!(x > -1.0f) || !(x < 1.0f))
+	{
+		return 0.0f;
+	}
+
+	return 1.5f * (1.0f - x * x);
+}
+
+/*
+ * How many times its colour a burst's fire has in water, by cosi, the
+ * cosine of the angle between the way to the eye and the normal of the
+ * ripple that mirrors it: 1 seen from straight above, which is what the
+ * room has in the water at every angle, and MTL_RTW_FIRE_MOST along the
+ * surface, by Schlick's curve with the third power, as the lamps' mirror
+ * of r_refract has it (mtl_rfr_mirror). So the ripple that leans away
+ * from the eye, toward the fire, is the bright one. 1 for no number.
+ */
+static inline float
+mtl_rtw_fire_share(float cosi)
+{
+	float g;
+
+	if (!(cosi >= 0.0f))
+	{
+		return (cosi < 0.0f) ? MTL_RTW_FIRE_MOST : 1.0f;
+	}
+
+	g = (cosi < 1.0f) ? 1.0f - cosi : 0.0f;
+	return 1.0f + (MTL_RTW_FIRE_MOST - 1.0f) * g * g * g;
 }
 
 /*
@@ -855,6 +994,52 @@ mtl_rtw_blend(mtl_rgba_t c, float rr, float rg, float rb, float k, unsigned from
 }
 
 /*
+ * TASK459: what a stored reflection of class cls is multiplied with where
+ * it is read: in a frame with a burst in it the kernel stores every
+ * reflection at 1 / MTL_RTW_FIRE_MOST of itself, so that the fire in the
+ * water can be brighter than the 1 that the 8 bits hold. Else 1.
+ */
+static inline float
+mtl_rtw_stored(unsigned cls)
+{
+	return (cls & MTL_RTW_CLASS_FIRE) ? MTL_RTW_FIRE_MOST : 1.0f;
+}
+
+/*
+ * TASK459: a face's colour (r, g, b), which a burst's fire in the water
+ * can bring above 1, with its alpha a, as the blend can lay it over what
+ * is behind the face. The blend adds colour times alpha and cuts a colour
+ * at 1 before that; so where colour times alpha is more than the alpha,
+ * the alpha rises to that product (to 1 at most) and the colour is what
+ * gives the same product again. A colour that the alpha can carry, and
+ * one without a number, is returned as it is.
+ */
+static inline mtl_rgba_t
+mtl_rtw_carry(float r, float g, float b, float a)
+{
+	const float top = (r > g) ? ((r > b) ? r : b) : ((g > b) ? g : b);
+	mtl_rgba_t c;
+	float up;
+
+	c.r = r;
+	c.g = g;
+	c.b = b;
+	c.a = a;
+
+	if (!(a > 0.0f) || !(top * a > a))
+	{
+		return c;
+	}
+
+	up = (top * a < 1.0f) ? top * a : 1.0f;
+	c.r = r * a / up;
+	c.g = g * a / up;
+	c.b = b * a / up;
+	c.a = up;
+	return c;
+}
+
+/*
  * The class byte of a pixel: 0 when no water was found; else water, the
  * translucent bit when the water lies in front of the raster's surface,
  * and where its reflection came from (with MTL_RTW_WS, TASK158).
@@ -867,7 +1052,8 @@ mtl_rtw_class(int water, int trans, unsigned from)
 		return 0u;
 	}
 
-	return MTL_RTW_CLASS_WATER | (trans ? MTL_RTW_CLASS_TRANS : 0u) | (from & (MTL_RTW_CLASS_FROM | MTL_RTW_CLASS_WS));
+	return MTL_RTW_CLASS_WATER | (trans ? MTL_RTW_CLASS_TRANS : 0u) |
+		(from & (MTL_RTW_CLASS_FROM | MTL_RTW_CLASS_WS | MTL_RTW_CLASS_FIRE));
 }
 
 /*

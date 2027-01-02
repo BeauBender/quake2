@@ -1209,7 +1209,8 @@ rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constan
 	 */
 	if (mir.n != 0u)
 	{
-		const float4 f = rm_mirror_fire(mir, p, dir, (relit.end > 0.0f) ? relit.end : MTL_RTSUN_RANGE, rm_mirror_grain(float2(px)));
+		const float4 f = rm_mirror_fire(mir, p, dir, (relit.end > 0.0f) ? relit.end : MTL_RTSUN_RANGE, rm_mirror_grain(float2(px)),
+				MTL_BURST_MIRROR_STEPS);
 
 		c = f.rgb * ((v.bounce.z > 0.0f) ? v.bounce.z : 1.0f) + c * (1.0f - f.a);
 		under = 1.0f - f.a;

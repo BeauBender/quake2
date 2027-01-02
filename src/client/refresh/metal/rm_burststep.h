@@ -72,25 +72,4 @@ rm_burst_lit(float3 p, float3 e, float age, float life, float col, uint seed, mt
 	return l;
 }
 
-/*
- * The sample of a mirror's ray: for a step of dt units that is before units
- * short of the thing behind the burst on the ray. It adds the sample's fire
- * and smoke to sum and takes what the sample covers from trans.
- */
-static void
-rm_burst_sample(float3 p, float3 e, float before, float dt, float age, float life, float col, uint seed,
-		mtl_burst_rgb_t room, float flash, float left, thread float3 &sum, thread float &trans)
-{
-	const rm_burst_lit_t l = rm_burst_lit(p, e, age, life, col, seed, room, flash);
-	const float dens = l.dens * mtl_burst_touch(before);   /* it thins before the level */
-
-	if (dens > 0.0f)
-	{
-		const float cover = mtl_burst_cover(dens, l.fire, dt, left);
-
-		sum += trans * cover * l.colour;
-		trans *= 1.0f - cover;
-	}
-}
-
 #endif
