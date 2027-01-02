@@ -1713,6 +1713,80 @@ room_air_read(float k)
 	return sum;
 }
 
+#define GRID_SIDE 48
+
+/*
+ * The returned light's smoothing (rm_rtlive_add) alone, over a floor whose
+ * returned light is a regular pattern of every second row (1), column (2) or
+ * both (3), between 0 and 1: near the middle what is left is its mean. With
+ * taps that are all an even number of pixels away the whole pattern is left.
+ * The most that a pixel is off the mean, of 0.5.
+ */
+static float
+smooth_grid(int way)
+{
+	static const float inv[16] = { 100, 0, 0, 0, 0, 100, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 };
+	static float in[GRID_SIDE * GRID_SIDE * 4], none[GRID_SIDE * GRID_SIDE * 4];
+	static unsigned char out[GRID_SIDE * GRID_SIDE * 8];
+	rm_rtdir_view_t v = { .vp = { 0, 0, GRID_SIDE, GRID_SIDE }, .eye = { 0, 0, 100, 0 }, .exposure = 1, .sun = { 0, 0, 0, 4 } };
+	const mtl_rtlive_t k = { 1, 0, 1, 1 };
+	MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float
+			width:GRID_SIDE height:GRID_SIDE mipmapped:NO];
+	id<MTLFunction> f = [rmb_library() newFunctionWithName:@"rm_rtlive_add"];
+	id<MTLComputePipelineState> pipe = f ? [rmb_device newComputePipelineStateWithFunction:f error:nil] : nil;
+	id<MTLComputeCommandEncoder> ce;
+	id<MTLTexture> done;
+	float most = 0;
+	int i, x, y;
+
+	CHECK(pipe && rmb_gbuf_textures(RM_GB_PATH_GBUFFER, GRID_SIDE, GRID_SIDE, 0, 0, 0));
+
+	if (!pipe)
+	{
+		return 1;
+	}
+
+	memcpy(v.inv, inv, sizeof(inv));
+
+	for (i = 0; i < GRID_SIDE * GRID_SIDE; i++)
+	{
+		in[4 * i] = in[4 * i + 1] = in[4 * i + 2] =
+			(float)(((way & 1) * (i / GRID_SIDE) + (way >> 1) * (i % GRID_SIDE)) & 1);
+		in[4 * i + 3] = none[4 * i + 3] = 1;
+	}
+
+	td.storageMode = MTLStorageModePrivate;
+	td.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+	done = [rmb_device newTextureWithDescriptor:td];
+	cmdbuf = [rmb_queue commandBuffer];
+	gbuffer(0, 0);
+	[raster_enc endEncoding];
+	raster_enc = pass_enc = nil;
+	ce = [cmdbuf computeCommandEncoder];
+	[ce setComputePipelineState:pipe];
+	[ce setTexture:t_depth atIndex:0];
+	[ce setTexture:t_normal atIndex:1];
+	[ce setTexture:tiles_texture(MTLPixelFormatRGBA32Float, GRID_SIDE, none, 16) atIndex:3];
+	[ce setTexture:tiles_texture(MTLPixelFormatRGBA32Float, GRID_SIDE, in, 16) atIndex:4];
+	[ce setTexture:done atIndex:5];
+	[ce setBytes:&v length:sizeof(v) atIndex:0];
+	[ce setBytes:&k length:sizeof(k) atIndex:6];
+	[ce dispatchThreads:MTLSizeMake(GRID_SIDE, GRID_SIDE, 1) threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
+	[ce endEncoding];
+	light_read(done, GRID_SIDE, out);
+
+	/* the pixels whose taps are all in the view */
+	for (y = 8; y < GRID_SIDE - 8; y++)
+	{
+		for (x = 8; x < GRID_SIDE - 8; x++)
+		{
+			most = fmaxf(most, fabsf((float)((const __fp16 *)out)[4 * (y * GRID_SIDE + x)] - 0.5f));
+		}
+	}
+
+	return most;
+}
+
 static void
 rooms(void)
 {
@@ -1725,7 +1799,7 @@ rooms(void)
 	MTLTextureDescriptor *td = [MTLTextureDescriptor new];
 	float on[2], even[2], off[2], stock[2], share[2], glow[2], dark[2], scrap[2], m[3], air_at[3];
 	rm_rtdir_stats_t s;
-	float most = 0, tone = 0;
+	float most = 0, tone = 0, grid = 0;
 	char err[256] = "";
 	int i, n = 0;
 
@@ -1754,6 +1828,18 @@ rooms(void)
 	CHECK((n > SIDE * SIDE / 2) && (most < 0.5f / 255));
 	CHECK((tone == 0) || (tone <= MTL_RTEXP_WHITE + 0.01f));
 
+	/* the smoothing leaves no regular pattern, where MetalFX's denoiser takes the light with no filter after it */
+	what = "the returned light's smoothing";
+
+	for (i = 1; i < 4; i++)
+	{
+		const float left = smooth_grid(i);
+
+		CHECK(left < 0.125f);
+		grid = fmaxf(grid, 2 * left);
+	}
+
+	CHECK(rmb_gbuf_textures(RM_GB_PATH_GBUFFER, SIDE, SIDE, 0, 0, 0));
 	td.textureType = MTLTextureType2DArray;
 	td.pixelFormat = MTLPixelFormatRGBA16Unorm;
 	td.width = td.height = td.arrayLength = 1;
@@ -1795,9 +1881,9 @@ rooms(void)
 	room_view(1, 1, 0, 0, 2, scrap, &m[1]);
 	room_view(1, 1, 0, 0, 1, scrap, &m[2]);
 	CHECK((m[0] == 0) && (m[1] > 0.1f) && (m[1] < 2) && (fabsf(m[2] - m[1]) < 0.1f * m[1]));
-	printf("rmb_light_probe: the head room: %d pixels within %.5f, the brightest past the knee %.3f; the returned light %.4f beside %.4f, smoothed %.4f beside %.4f, "
+	printf("rmb_light_probe: the head room: %d pixels within %.5f, the brightest past the knee %.3f; the returned light %.4f beside %.4f, smoothed %.4f beside %.4f, %.3f of a grid left by that, "
 			"lamp off %.4f, the stock bounce %.4f, a glowing ceiling %.4f, the lightmap's share %.4f; measured %.4f and %.4f\n", n,
-			most, tone, on[1], on[0], even[1], even[0], off[1], stock[1], glow[1], share[1], m[1], m[2]);
+			most, tone, on[1], on[0], even[1], even[0], grid, off[1], stock[1], glow[1], share[1], m[1], m[2]);
 
 	/*
 	 * the light in the air before the view: counted in the measure a frame later, which the frame after reads; the
