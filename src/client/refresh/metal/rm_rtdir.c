@@ -976,6 +976,12 @@ rm_rtdir_live(unsigned show, float bounce, float k, float scale, float lightmap,
 	out->lightmap = rm_rtdir_hold(lightmap, 0.0f, 1.0f) * k;
 	out->rays = (unsigned)rm_rtdir_hold(rays, 1.0f, (float)MTL_RTLIVE_RAYS);
 	out->smooth = (smooth > 0.0f) ? 1u : 0u;
+
+	/* TASK446: no mood until the caller gives it one */
+	out->cool = 0.0f;
+	out->share = 1.0f;
+	out->knee = 0.0f;
+	out->pad = 0.0f;
 	return 1;
 }
 

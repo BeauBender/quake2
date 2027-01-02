@@ -4630,7 +4630,9 @@ test_bounce(void)
 		/* the live returned light: no view but the picture and the bounce's own; each parameter in its range */
 		CHECK(!rm_rtdir_live(1, 1, 1, 1, 1, 1, 1, &k) && !rm_rtdir_live(0, 0, 1, 1, 1, 1, 1, &k) &&
 			!rm_rtdir_live(0, 1, 1, NAN, 1, 1, 1, &k) && (k.scale == 9));
+		k.cool = k.share = k.knee = 9;
 		CHECK(rm_rtdir_live(0, 1, 2, 3, 0.25f, 2, 1, &k) && k.scale == 3 && k.lightmap == 0.5f && k.rays == 2 && k.smooth == 1);
+		CHECK(k.cool == 0 && k.share == 1 && k.knee == 0);   /* TASK446: a filled set has no mood until its caller gives it one */
 		CHECK(rm_rtdir_live(7, 1, 1, 99, 7, NAN, NAN, &k) && k.scale == MTL_RTLIVE_SCALE_MAX && k.lightmap == 1 && k.rays == 1 && k.smooth == 0);
 		CHECK(rm_rtdir_live(0, 1, 1, 1, NAN, 99, 0, &k) && k.lightmap == 0 && k.rays == MTL_RTLIVE_RAYS);
 	}
