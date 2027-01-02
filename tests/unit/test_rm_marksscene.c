@@ -30,6 +30,7 @@
 #define rmb_gbuf_marks t_ms_gbuf_marks
 #define rmb_marks_close t_ms_marks_close
 #define RM_Marks_NewMap t_ms_Marks_NewMap
+#define RM_Detail_Metal t_ms_Detail_Metal
 
 #include "../../src/client/refresh/metal/rm_marksscene.c"
 
@@ -51,6 +52,23 @@ static char *t_Cmd_Argv(int i) { return (char *)t_args[i]; }
 
 refimport_t ri = { .Cvar_Get = t_Cvar_Get, .Cmd_AddCommand = t_Cmd_AddCommand, .Cmd_RemoveCommand = t_Cmd_RemoveCommand,
 	.Cmd_Argc = t_Cmd_Argc, .Cmd_Argv = t_Cmd_Argv };
+
+static image_t t_image[RM_MARK_WALLS + 2];
+static int t_detail;                 /* this view draws the walls that can have detail with it */
+#define T_PLATE(i) (0.25f + 0.01f * (float)(i))   /* the plate of t_image[i] */
+
+/* rm_detailscene.c's: the plate of a wall that this view draws with detail */
+int
+RM_Detail_Metal(const image_t *image, float *rgb)
+{
+	if (!t_detail || !image || !image->detail)
+	{
+		return 0;
+	}
+
+	rgb[0] = rgb[1] = rgb[2] = T_PLATE(image - t_image);
+	return 1;
+}
 
 void R_Printf(int level, const char *msg, ...) { t_says++; }
 int RM_GB_Raster(void) { return t_raster; }
@@ -171,6 +189,8 @@ t_start(float value)
 	t_model.nodes = t_node;
 
 	t_uploads = t_frees = t_closes = t_draws = t_says = 0;
+	memset(t_image, 0, sizeof(t_image));
+	t_detail = 0;
 	t_raster = 1;
 	t_mode = RM_PRES_ENHANCED;
 	t_r_marks.value = value;
@@ -401,4 +421,67 @@ TEST(rm_marks_scene_makes_the_picture_with_the_map)
 	T_CHECK(t_view(1) > 0);
 	t_end();
 	T_EQ_INT(t_frees, 1);
+}
+
+/* TASK436: a dent on a wall that the view draws with detail (r_detail) has that wall's plate, on its faces alone,
+   and only in such a view; a new map forgets the walls */
+TEST(rm_marks_scene_a_dent_has_the_plate_of_a_wall_with_detail)
+{
+	long n, i, with = 0;
+
+	t_start(1);
+	t_image[1].detail = 5;                       /* its pictures are made */
+	t_image[2].detail_rgba = (byte *)t_image;    /* can have detail, when r_detail comes on */
+	t_tex[1].image = &t_image[1];
+	t_surf[T_SIDE * 3 + 3].texinfo = &t_tex[1];  /* the floor's face from 0 to 32 each way; its neighbours have no detail */
+	t_detail = 1;
+	t_hit("0", "1", "16", "0", "0", "0", "1");   /* over the edge to the next face */
+	n = t_view(1);
+	T_REQUIRE(n >= 6);
+
+	for (i = 0; i < n; i++)
+	{
+		/* by the triangle: the edge's vertices are both faces' */
+		const int own = (t_v[i - i % 3].pos[0] + t_v[i - i % 3 + 1].pos[0] + t_v[i - i % 3 + 2].pos[0] > 0.0f);
+
+		with += own;
+		T_CHECK(t_v[i].metal[0] == (own ? T_PLATE(1) : 0.0f) && t_v[i].metal[2] == t_v[i].metal[0]);
+	}
+
+	T_CHECK(with >= 3 && with < n);
+	/* a view without the detail (the setting off, a look that has none): the pixel's rule, as on every other wall */
+	t_detail = 0;
+	T_REQUIRE(t_view(1) == n);
+
+	for (i = 0; i < n; i++)
+	{
+		T_CHECK(t_v[i].metal[0] == 0.0f && t_v[i].metal[1] == 0.0f && t_v[i].metal[2] == 0.0f);
+	}
+
+	/* a wall whose pictures are made later, in the level: the dent that was there gets the plate then */
+	t_tex[1].image = &t_image[2];
+	t_hit("0", "16", "16", "0", "0", "0", "1");
+	t_detail = 1;
+	n = t_view(1) - n;
+	T_REQUIRE(n >= 3);
+	T_CHECK(t_v[t_nv - 1].metal[0] == 0.0f);
+	t_image[2].detail = 6;
+	T_REQUIRE(t_view(1) > n);
+	T_CHECK(t_v[t_nv - 1].metal[0] == T_PLATE(2));
+
+	/* RM_MARK_WALLS pictures of a map: a ninth's dents keep the pixel's rule. The next map starts anew */
+	for (i = 3; i <= RM_MARK_WALLS + 1; i++)
+	{
+		t_image[i].detail = 7;
+		t_tex[1].image = &t_image[i];
+		t_hit("0", "16", "16", "0", "0", "0", "1");
+		T_REQUIRE(t_view(1) >= 3);
+		T_CHECK(t_v[t_nv - 1].metal[0] == ((i <= RM_MARK_WALLS) ? T_PLATE(i) : 0.0f));
+	}
+
+	RM_Marks_NewMap();
+	t_hit("0", "16", "16", "0", "0", "0", "1");
+	T_REQUIRE(t_view(1) >= 3);
+	T_CHECK(t_v[0].metal[0] == T_PLATE(RM_MARK_WALLS + 1));
+	t_end();
 }

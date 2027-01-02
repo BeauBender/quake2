@@ -316,10 +316,13 @@ int rmb_gbuf_view_begin(int path, int rw, int rh, int stencil, const float *clea
 /*
  * TASK427: the shot marks, a draw of the open G-buffer raster after the
  * world and the models: nv vertices (rm_mark_vert_t of header/rm_marks.h,
- * 52 bytes each, as triangles) with the picture tex through sampler smp,
+ * 80 bytes each, as triangles) with the picture tex through sampler smp,
  * with mvp in viewport vp. Depth-tested as gl1 tests (less or equal),
  * a little towards the eye, and not written; only the albedo's colour is
- * written, blended by the fragment's alpha. 0 when nothing was drawn:
+ * written, blended by the fragment's alpha; and in a view whose walls with
+ * detail pack their tilt (rmb_gbuf_detail_packed) a second draw writes the
+ * alphas of the albedo and of the light under a dent: the wall's tilt
+ * with the bowl's (TASK436). 0 when nothing was drawn:
  * no raster is open, no vertex, a count that is no triangles, a texture
  * missing, a pipeline that cannot be made (said once) or no room in the
  * frame ring. rmb_marks.m.

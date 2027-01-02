@@ -48,12 +48,16 @@
 /* a line through the map, as CM_BoxTrace(start, end, no box, the world, MASK_SOLID); no surface where it ends at a door */
 typedef trace_t (*cl_marktrace_t)(const vec3_t start, const vec3_t end);
 
-/* where a mark goes: the place, the face's normal and the mark's size (1: the kind's own) */
+#define CL_MARK_AIM 0.96f       /* a hit this near the middle of the view (a cosine, 16 degrees) is the player's own shot */
+
+/* where a mark goes: the place, the face's normal, the mark's size (1: the kind's own) and the way the shot flew
+   (unit length, or all 0: nobody knows) */
 typedef struct
 {
 	vec3_t at;
 	vec3_t normal;
 	float scale;
+	vec3_t way;
 } cl_markhit_t;
 
 /*
@@ -71,6 +75,20 @@ int CL_MarkShotAt(cl_marktrace_t trace, const vec3_t pos, const vec3_t back, cl_
  * smaller the farther it is. The count, with hits[] filled.
  */
 int CL_MarkBlastAt(cl_marktrace_t trace, const vec3_t pos, cl_markhit_t hits[CL_MARK_BLAST_HITS]);
+
+/*
+ * TASK436. The message of a bullet's or a pellet's hit says neither who
+ * shot nor from where. 1 when the hit at pos is the player's own as far
+ * as the client can tell: it lies in front of the view at eye within
+ * CL_MARK_AIM of where that looks along forward (unit length), which
+ * holds every pellet of the super shotgun. way is then the way the shot
+ * flew, and else all 0: a soldier's shot leaves a straight one's mark.
+ */
+int CL_MarkOwn(const vec3_t eye, const vec3_t forward, const vec3_t pos, vec3_t way);
+
+/* the size of a bullet's or a pellet's mark: the player's machine gun 1, the chaingun (gun is the name of the model
+   in the player's hand) and a pellet smaller, a soldier's gun (own is 0) the smallest; 1 for every other kind */
+float CL_MarkSize(int kind, int own, const char *gun);
 
 /* the text of the renderer's command for a mark of kind (the renderer's RM_MARK_*): its length, 0 when it does not fit */
 int CL_MarkText(char *buf, size_t len, int kind, const cl_markhit_t *hit);

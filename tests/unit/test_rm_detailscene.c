@@ -399,3 +399,25 @@ TEST(rm_detail_scene_holds_its_settings)
 	T_CHECK(t_count == 0);
 	t_end();
 }
+
+/* TASK436: the marks ask for the plate of a wall, and get it for one that the view being drawn shows with detail */
+TEST(rm_detail_scene_tells_the_marks_its_plate)
+{
+	float rgb[3] = { -1, -1, -1 };
+
+	t_start();
+	t_cvar[0].value = 1;
+	T_CHECK(t_load(T_WAL, it_wall, 1, 0));
+	T_CHECK(!RM_Detail_Metal(&gltextures[0], rgb) && (rgb[0] == -1));   /* before its first view nothing is made */
+	T_CHECK(t_view(1));
+	T_CHECK(RM_Detail_Metal(&gltextures[0], rgb) && !memcmp(rgb, gltextures[0].detail_tone, sizeof(rgb)) && (rgb[0] > 0.0f));
+	rgb[0] = -1;
+	T_CHECK(!RM_Detail_Metal(NULL, rgb) && !RM_Detail_Metal(&gltextures[1], rgb));   /* no picture, and one without detail */
+	t_cvar[5].value = 0;   /* r_detail_scale 0 is no detail */
+	T_CHECK(!t_view(1) && !RM_Detail_Metal(&gltextures[0], rgb));
+	t_cvar[5].value = 1;
+	T_CHECK(!t_view(0) && !RM_Detail_Metal(&gltextures[0], rgb));   /* a view of another path */
+	t_cvar[0].value = 0;
+	T_CHECK(!t_view(1) && !RM_Detail_Metal(&gltextures[0], rgb) && (rgb[0] == -1));   /* the setting off */
+	t_end();
+}
