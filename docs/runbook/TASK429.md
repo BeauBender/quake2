@@ -77,7 +77,7 @@ the mip that fits the pixel, so nothing on it is finer than a pixel.
 
 `test_detail_rivets` (`tests/metal/rm_rtdir_test.c`) walks 400 panels of 29
 rivets as the raster numbers them: each has its own number; the states come in
-their shares; no two in a row are kin in size; every outline keeps within a tenth
+their shares; two in a row differ in size by a third of the range in the mean; every outline keeps within a tenth
 of the radius and none is a circle; the head ends at its outline, and before it
 where a piece is broken off; the crown has a quarter of the foot's lean at most
 and the head is no higher than two fifths of its radius; and no place gives what
