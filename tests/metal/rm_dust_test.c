@@ -397,6 +397,12 @@ a_few_pixels_wide(void)
 	CHECK(mtl_dust_tone(0.1f * MTL_DUST_KNEE) < 0.011f);
 	CHECK(mtl_dust_tone(0.2f * MTL_DUST_KNEE) < 0.25f * mtl_dust_tone(0.5f * MTL_DUST_KNEE));
 	CHECK(mtl_dust_tone(8.0f * MTL_DUST_KNEE) > 0.98f);
+	/* from the knee up the curve of a beam: twice the knee's light shows four fifths, three times nine tenths */
+	CHECK(mtl_dust_tone(2.0f * MTL_DUST_KNEE) == 0.8f);
+	CHECK(mtl_dust_tone(3.0f * MTL_DUST_KNEE) == 0.9f);
+	/* below it two powers faster: at half the knee's light a tenth of the knee's speck, at a third less than a fortieth */
+	CHECK(fabsf(mtl_dust_tone(0.5f * MTL_DUST_KNEE) - 0.05f) < 1.0e-6f);
+	CHECK(mtl_dust_tone(MTL_DUST_KNEE / 3.0f) < 0.0125f);
 	CHECK((mtl_dust_tone(1.0e30f) <= 1.0f) && (mtl_dust_tone(1.0e30f) > 0.99f));
 	CHECK((mtl_dust_tone(INFINITY) <= 1.0f) && (mtl_dust_tone(INFINITY) > 0.99f));
 

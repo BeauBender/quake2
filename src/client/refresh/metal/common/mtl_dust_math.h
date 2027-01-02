@@ -314,8 +314,12 @@ mtl_dust_energy(float sharp, float width)
 
 /*
  * What a speck shows of the air's light at its place (its brightest
- * channel, in the lightmap's units), 0 to 1: a half at MTL_DUST_KNEE, next
- * to nothing well below it, so a dark room has no specks, and never past 1.
+ * channel, in the lightmap's units), 0 to 1: a half at MTL_DUST_KNEE and
+ * never past 1. From the knee up it is the curve of a beam and of a lamp's
+ * glow, which show their specks. Below the knee it falls two powers
+ * faster, with the fourth power of the light: the faint light that fills a
+ * room shows next to no speck (a tenth of the knee's at half its light), or
+ * the specks before a dark wall read as stars.
  * It is held before the speck's own share is taken, so that in the
  * brightest shaft they still differ and are no field of equal stars.
  */
@@ -323,8 +327,9 @@ static inline float
 mtl_dust_tone(float v)
 {
 	const float q = (!(v > 0.0f) ? 0.0f : ((v < 1.0e6f) ? v : 1.0e6f)) / MTL_DUST_KNEE;
+	const float q2 = q * q;
 
-	return q * q / (1.0f + q * q);
+	return q2 / (1.0f + q2) * ((q2 < 1.0f) ? q2 : 1.0f);
 }
 
 /* what a speck's size gives it of light, from its number: a large one catches more */

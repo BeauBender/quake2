@@ -1327,7 +1327,9 @@ s/return 1.0f + amount \* (1.3f \* (a - 0.5f) + 0.7f \* (b - 0.5f));/return 1.1f
 s/const float fz = z - MTL_DUST_FLOW \* MTL_DUST_WIND_Z \* time;/const float fz = z - 40.0f * MTL_DUST_FLOW * time;/
 s/#define MTL_DUST_WISP 61.0f/#define MTL_DUST_WISP 3.0f/
 s/return !(v > 0.0f) ? 0.0f : ((v < MTL_DUST_STRENGTH_MAX) ? v : MTL_DUST_STRENGTH_MAX);/return (v < 0.0f) ? 0.0f : ((v < MTL_DUST_STRENGTH_MAX) ? v : MTL_DUST_STRENGTH_MAX);/
-s/return q \* q \/ (1.0f + q \* q);/return q \/ (1.0f + q);/
+s/return q2 \/ (1.0f + q2) \* ((q2 < 1.0f) ? q2 : 1.0f);/return q2 \/ (1.0f + q2);/
+s/return q2 \/ (1.0f + q2) \* ((q2 < 1.0f) ? q2 : 1.0f);/return q2 \/ (1.0f + q2) * q2;/
+s/const float q2 = q \* q;/const float q2 = q;/
 s/const float q = (!(v > 0.0f) ? 0.0f : ((v < 1.0e6f) ? v : 1.0e6f)) \/ MTL_DUST_KNEE;/const float q = v \/ MTL_DUST_KNEE;/
 EOT
 seg 7.06 "; dust ${math_said:-host test}, $math_mut mutants refused"

@@ -57,7 +57,8 @@ nothing. Its two settings are in `doc/040_cvarlist.md`.
   (`mtl_dust_tone`), or every speck in a bright shaft would be equally white: a
   field of stars.
 - **Hardly at all in the dark.** Below a knee (`MTL_DUST_KNEE`) a speck fades
-  with the square of the air's light. The faint light that fills most rooms of
+  with the fourth power of the air's light; from the knee up the curve is the
+  gentler one, and a beam's specks are what they were before that was added. The faint light that fills most rooms of
   the game, from light entities with no lamp, shows next to no specks; a shaft
   and the air about a lamp show all of them.
 - **Pale.** A speck's colour is a little more than half way from its light's to
