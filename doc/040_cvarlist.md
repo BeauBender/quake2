@@ -1332,7 +1332,7 @@ every other line of the console is.
   configuration; applies from the next frame.
 
 * **r_detail**: A trial: a wall shows its material up close: bare metal with
-  fine scratches, crusted rust with a few pits, round rivets and clean seams,
+  fine scratches, crusted rust with a few pits, worn rivets and clean seams,
   which take the light from the side it comes from. `0` (the
   default) is off, `1` on. Only the wall texture `e1u1/metal2_1` has it so
   far, and only the original game's picture of it or one that
