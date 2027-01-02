@@ -80,8 +80,11 @@ is left the wall is its stock picture, with the panel's rust and tone.
 
 *Ray traced* has four steps of polish for a pixel. The first wall scatters them
 over the pixels where they fade; on dark red walls that was a pattern of dots.
-The later rows take the next lower step place by place and scatter only the last
-and faintest one.
+Not scattered, each step is an edge. From the second on a place also mirrors the
+room, and rust does not: in the dark the metal had pale patches, which
+`r_rt_adapt` made glare. So the later rows are traced with the lowest step alone:
+they have the faint shine of rust, and send no mirror ray. In *Enhanced* their
+metal shines by its polish.
 
 ## With the shine of TASK451
 

@@ -1368,8 +1368,9 @@ every other line of the console is.
 
 * **r_detail_shine**: With `r_detail 1`, how strongly the bare metal shines,
   `0` (not at all) to `4`. The default is `1`. In *Enhanced* lights leave
-  highlights on it that move with the view; in *Ray traced* it also mirrors the
-  room, blurred. Rust hardly shines, and far away nothing of it is left.
+  highlights on it that move with the view; in *Ray traced* that of
+  `e1u1/metal2_1` also mirrors the room, blurred, and the other walls have a
+  faint shine alone. Rust hardly shines, and far away nothing of it is left.
 
 * **r_detail_scale**: With `r_detail 1`, how fine the material is: `1` (the
   default) has 8 of its texels for each of the wall's, `2` has 16. Above

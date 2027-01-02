@@ -860,9 +860,11 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	 * be a pattern of spots.
 	 */
 	/*
-	 * TASK429: of the later walls the polish goes place by place instead, each
-	 * to the next lower step, and no step is scattered over the pixels but the
-	 * last and faintest: on dark red walls the scatter was a pattern of dots.
+	 * TASK429: the later walls have only the faint shine of rust where the
+	 * light is traced, and no mirror. Scattered over the pixels the steps were
+	 * a pattern of dots on dark red walls, and not scattered each is an edge:
+	 * the room mirrored in metal beside rust in the dark made pale patches,
+	 * and r_rt_adapt made them glare. In Enhanced metal shines by its polish.
 	 */
 	const float shines = mtl_detail_fade(texels * 0.6f), dull = later ? mtl_clamp01(8.0f * shines) : mtl_detail_dull(shines);
 	const float polish = mix(later ? 0.0f : 0.4f, mtl_clamp01((1.0f - q.rust) * (1.0f - q.dull) * (0.9f + mtl_detail_signed(d.r) + 0.3f * q.worn)), apart) * shines;
@@ -875,7 +877,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 
 		/* four steps; where it fades, scattered over the pixels, so that no step shows as a line */
 		const float scatter = fract(52.9829189f * fract(dot(floor(in.position.xy), float2(0.06711056f, 0.00583715f))));
-		const int level = int(polish * 3.0f + mix(scatter, 0.5f, later ? 1.0f : apart));
+		const int level = later ? 0 : int(polish * 3.0f + mix(scatter, 0.5f, apart));
 
 		/* far away no tilt and no shine: the light's alpha stays 0 */
 		if (mtl_detail_plain(level, dull, scatter))

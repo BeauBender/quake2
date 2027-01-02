@@ -1638,8 +1638,8 @@ static const struct
 	{ 0, "mtl_detail_rivet_head(rv, own, c.x, c.y, ", "the rivets' heads are not those that are tested" },
 	{ 0, "const float shines = mtl_detail_fade(texels * 0.6f), dull = later ? mtl_clamp01(8.0f * shines) : mtl_detail_dull(shines);", "the shine does not fade" },
 	{ 0, ", apart) * shines;", "the shine does not fade" },
-	/* TASK429: the steps of a later wall's polish are not scattered: on dark walls that was a pattern of dots */
-	{ 0, "const int level = int(polish * 3.0f + mix(scatter, 0.5f, later ? 1.0f : apart));", "a later wall's polish is scattered over the pixels" },
+	/* TASK429: a later wall is traced without a mirror, whose edges beside rust were pale patches in the dark */
+	{ 0, "const int level = later ? 0 : int(polish * 3.0f + mix(scatter, 0.5f, apart));", "a later wall has a mirror" },
 	{ 0, DETAIL_PLAIN, "the traced shine does not fade" },
 	{ 0, DETAIL_GAIN, "the raster's shine does not fade" },
 	{ 0, DETAIL_RATIO, "the raster's light does not take the bump" },
@@ -1708,7 +1708,7 @@ test_detail_unit(void)
 		{ "gain-unpacked", 1, "(world && mtl_detail_packed(code.y)) ? shine", "world ? shine", "a pixel without a tilt shines" },
 		{ "plain-left-out", 0, DETAIL_PLAIN, "", "the traced shine does not fade" },
 		{ "dull-never", 0, "mtl_detail_gain(polish, dull);", "mtl_detail_gain(polish, 1.0f);", "the raster's shine does not fade" },
-		{ "later-scattered", 0, "mix(scatter, 0.5f, later ? 1.0f : apart)", "mix(scatter, 0.5f, apart)", "a later wall's polish is scattered over the pixels" },
+		{ "later-mirrors", 0, "later ? 0 : int(polish", "int(polish", "a later wall has a mirror" },
 		{ "panel-in-world", 0, "wall.x, wall.y, wall.z, dot(", "wn.x, wn.y, wn.z, dot(", "a turning door does not keep its panels" },
 	};
 
