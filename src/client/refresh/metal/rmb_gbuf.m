@@ -107,6 +107,12 @@ static int detail_tex, detail_plate, detail_pack, detail_shapes, detail_plain, d
 static rm_detail_t detail_wall;
 static float detail_shine;     /* TASK430: r_detail_shine, for the trace */
 static rm_plights_t detail_lights;
+/* TASK437: a skin with detail: the forward pass's alias pipeline, its glow picture's, and the raster's without and with the surface */
+static id<MTLRenderPipelineState> gbk_pipes[4];
+static int skin_pipes_state;   /* as pipes_state, made at the first draw of such a skin */
+static bool fn_skin;           /* the functions that are being made are theirs */
+static const rmb_alias_draw_t *skin_d;   /* the alias draw that comes next, when its skin has detail */
+static int skin_bound;         /* rmb_gbuf_pipe3d gave that draw one of the three */
 
 /* the view */
 static int pass_kind, view_path, view_scaled, view_cleared;
@@ -305,6 +311,7 @@ rmb_gbuf_fn(NSString *name, int kind, int normals, int atest, int surf, int deta
 	[fc setConstantValue:&a type:MTLDataTypeBool atIndex:4];
 	[fc setConstantValue:&s type:MTLDataTypeBool atIndex:5];
 	[fc setConstantValue:&dt type:MTLDataTypeBool atIndex:6];
+	[fc setConstantValue:&fn_skin type:MTLDataTypeBool atIndex:7];
 	return [rmb_library() newFunctionWithName:name constantValues:fc error:e];
 }
 
@@ -473,7 +480,7 @@ rmb_gbuf_new_motion(int which, NSError **e)
 
 		rmb_gbuf_stock_names(which, &vs, &fs);
 		d.vertexFunction = [rmb_library() newFunctionWithName:vs];
-		d.fragmentFunction = [rmb_library() newFunctionWithName:fs];
+		d.fragmentFunction = [rmb_library() newFunctionWithName:fn_skin ? @"rm_fragment_glow_sharp" : fs];
 		d.colorAttachments[1].writeMask = MTLColorWriteMaskNone;
 	}
 	else
@@ -681,6 +688,11 @@ rmb_gbuf_free_pipes(void)
 	rmb_gbuf_state(&gbd_pipes[0], nil);
 	rmb_gbuf_state(&gbd_pipes[1], nil);
 	detail_pipes_state = 0;
+	rmb_gbuf_state(&gbk_pipes[0], nil);
+	rmb_gbuf_state(&gbk_pipes[1], nil);
+	rmb_gbuf_state(&gbk_pipes[2], nil);
+	rmb_gbuf_state(&gbk_pipes[3], nil);
+	skin_pipes_state = 0;
 
 	for (i = 0; i < RMB_DS_COUNT; i++)
 	{
@@ -835,6 +847,37 @@ rmb_gbuf_detail_pipes(void)
 	}
 
 	return detail_pipes_state > 0;
+}
+
+/* TASK437: the pipelines of a skin with detail; failed once, never again in the session (the skin is then drawn as without) */
+static int
+rmb_gbuf_skin_pipes(void)
+{
+	NSError *e = nil;
+
+	if (skin_pipes_state)
+	{
+		return skin_pipes_state > 0;
+	}
+
+	@autoreleasepool
+	{
+		fn_skin = true;
+		rmb_gbuf_state(&gbk_pipes[0], rmb_gbuf_new_motion(RM_PIPE_ALIAS, &e));
+		rmb_gbuf_state(&gbk_pipes[1], rmb_gbuf_new_motion(RM_PIPE_ALIAS_GLOW, &e));
+		rmb_gbuf_state(&gbk_pipes[2], rmb_gbuf_new_raster(RM_PIPE_ALIAS, 0, 0, &e));
+		rmb_gbuf_state(&gbk_pipes[3], rmb_gbuf_new_raster(RM_PIPE_ALIAS, 1, 0, &e));
+		fn_skin = false;
+		skin_pipes_state = (gbk_pipes[0] && gbk_pipes[1] && gbk_pipes[2] && gbk_pipes[3]) ? 1 : -1;
+
+		if (skin_pipes_state < 0)
+		{
+			fprintf(stderr, "ref_metal: r_skin_detail is off: its pipelines were not built: %s\n",
+					e ? e.localizedDescription.UTF8String : "a function is missing");
+		}
+	}
+
+	return skin_pipes_state > 0;
 }
 
 static int
@@ -1409,6 +1452,19 @@ rmb_gbuf_pipe3d(int pipe)
 	}
 
 	/*
+	 * TASK437: a skin with detail, in the forward pass with the motion (Enhanced draws the weapon in the hand there) or in
+	 * the raster (Ray traced does, its models are traced), and its glow picture; not in the bloom's sources
+	 */
+	skin_bound = skin_d && !glow_target && (((pass_kind == RMB_GB_PASS_RASTER) && (pipe == RM_PIPE_ALIAS)) ||
+		((pass_kind == RMB_GB_PASS_MOTION) && ((pipe == RM_PIPE_ALIAS) || (pipe == RM_PIPE_ALIAS_GLOW)))) &&
+		rmb_gbuf_skin_pipes();
+
+	if (skin_bound)
+	{
+		return gbk_pipes[(pass_kind == RMB_GB_PASS_RASTER) ? (view_surf ? 3 : 2) : (pipe == RM_PIPE_ALIAS_GLOW)];
+	}
+
+	/*
 	 * the rule is rm_rtfx_pipe's (host-tested); an effect's forward pipeline comes back in fx_fwd. TASK425: none for the
 	 * bloom's sources, where water is a cover and the reflection on it is no light of its own
 	 */
@@ -1583,6 +1639,12 @@ rmb_gbuf_detail_packed(void)
 }
 
 void
+rmb_gbuf_set_skin(const rmb_alias_draw_t *d)
+{
+	skin_d = (d && d->skin_lo && d->skin_hi) ? d : NULL;
+}
+
+void
 rmb_gbuf_set_flatlight(float level)
 {
 	flat_level = level;
@@ -1738,6 +1800,21 @@ rmb_gbuf_bind_alias(id<MTLRenderCommandEncoder> enc, int pipe, const rm_avert_t 
 	rm_gb_avx_t *x;
 	unsigned i;
 	const int opaque = (pipe == RM_PIPE_ALIAS) || (pipe == RM_PIPE_ALIAS_ATEST) || (pipe == RM_PIPE_ALIAS_SHELL);
+
+	/* TASK437: what the pipeline of a skin with detail reads, when rmb_gbuf_pipe3d gave this draw one */
+	if (skin_bound)
+	{
+		id<MTLTexture> lo = rmb_texture_for_draw(skin_d->skin_lo), hi = rmb_texture_for_draw(skin_d->skin_hi);
+
+		if (!lo || !hi)
+		{
+			return 0;
+		}
+
+		[enc setFragmentTexture:lo atIndex:6];
+		[enc setFragmentTexture:hi atIndex:7];
+		[enc setFragmentBytes:skin_d->skin length:sizeof(skin_d->skin) atIndex:7];
+	}
 
 	if (!((pass_kind == RMB_GB_PASS_RASTER) || ((pass_kind == RMB_GB_PASS_MOTION) && opaque)))
 	{

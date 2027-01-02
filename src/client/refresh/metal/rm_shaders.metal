@@ -38,6 +38,7 @@ using namespace metal;
 #include "common/mtl_retro_math.h"
 #include "common/mtl_hdr_math.h"
 #include "common/mtl_bloom_math.h"
+#include "common/mtl_skin_math.h"   /* TASK437: rm_fragment_glow_sharp */
 
 constant int rm_texenv [[function_constant(0)]];       /* rm_texenv_t */
 constant bool rm_alpha_test [[function_constant(1)]];
@@ -237,6 +238,24 @@ rm_fragment_world_color(rm_varying3d in [[stage_in]],
 	mtl_rgba_t c = mtl_world_color(rm_rgba(saturate(in.color)), rm_rgba(tex.sample(smp, in.uv)));
 
 	return float4(c.r, c.g, c.b, c.a);
+}
+
+/*
+ * TASK437: rm_fragment_world_color for the glow picture of a skin with
+ * detail: what the picture adds, its colour times its alpha, read as
+ * the skin is (common/mtl_skin_math.h), in the pipeline's blend.
+ */
+fragment float4
+rm_fragment_glow_sharp(rm_varying3d in [[stage_in]],
+		texture2d<float> tex [[texture(0)]],
+		sampler smp [[sampler(0)]],
+		texture2d<float> lo [[texture(6)]],
+		texture2d<float> hi [[texture(7)]],
+		constant rm_skin_u &sk [[buffer(7)]])
+{
+	const float4 v = saturate(in.color), g = rm_skin_smooth(tex, smp, in.uv);
+
+	return float4(v.rgb * saturate(rm_skin_colour(g.rgb * g.a, lo, hi, smp, in.uv, mtl_skin_glow(sk.k.x), 0.0f).rgb), v.a);
 }
 
 /*

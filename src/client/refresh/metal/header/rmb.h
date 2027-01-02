@@ -2509,7 +2509,13 @@ typedef struct
 	float soft;             /* r_particle_soft (TASK428), blended and textured (a sprite): above 0 the range in units over which it
 	                           fades where it meets the level; only where the view has the level's depth (rmb_gbuf_set_soft),
 	                           else and with 0 the stock draw */
+	/* TASK437: a skin with detail (rm_skin.c), 0 for none: the textures of its darkest and lightest colours, and rm_skin_u */
+	int skin_lo, skin_hi;
+	float skin[12];         /* to the light and to the eye from the model's origin, in its own space; the strength, three unused */
 } rmb_alias_draw_t;
+
+/* TASK437: the alias draw that comes next, for the pipelines of a skin with detail (rmb_gbuf.m) */
+void rmb_gbuf_set_skin(const rmb_alias_draw_t *d);
 
 /*
  * Draws one alias entity (or, from N8, one sprite, beam, null model,

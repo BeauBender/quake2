@@ -161,6 +161,7 @@ typedef struct image_s
 	int detail_plain;                   /* and its picture without rivets and seams */
 	float detail_tone[6];               /* rm_detail_wall_t's tone */
 	float mean[3];                      /* TASK56: a sky image's mean colour as uploaded, 0 to 1 a channel (rm_rtsun_mean); 0 for the rest */
+	struct image_s *skin_detail[2];     /* TASK437: a skin with detail: its darkest and lightest colours (rm_skin.c); NULL for the rest */
 } image_t;
 
 /* the lightmap block of gl1 (BLOCK_WIDTH, BLOCK_HEIGHT), which the lightmap coordinates are relative to */
