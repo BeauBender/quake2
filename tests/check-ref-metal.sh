@@ -1566,7 +1566,8 @@ seg 7.057 "; ripples ${math_said:-host test}, $math_mut mutants refused"
 
 # the ripples' scene side (TASK440): tests/metal/rm_causticscene_test.c over rm_caustic.c, the map and the back end stubbed.
 # The mutants: the switch not asked, each thing that leaves a face out not looked at, a file's numbers not checked, the
-# highest water wrong, the table made in every view or kept while off
+# highest water wrong, the table made in every view or kept while off; of one water whose faces do not flow the same
+# way, one keeps its flow, or a water that flows one way loses it, or another model's or another height's is taken for it
 ctcsc="" ctcsc_mut=0
 ctcsc_test() { # <rm_caustic.c>: builds and runs it; 99 when it does not compile
 	# shellcheck disable=SC2086 # flags and san are word lists
@@ -1604,7 +1605,16 @@ s/at\[2\] = mid\[2\] - 2;/at[2] = mid[2] + 2;/
 s/if (fa->texinfo->flags & SURF_FLOWING)/if (0)/
 s/fy = fa->texinfo->vecs\[0\]\[1\];/fy = fa->texinfo->vecs[0][0];/
 s/(f >= wm->numsurfaces) || (f >= (long)w->size.surfs) ||/(f >= 1000000) ||/
-s/words\[first + k\] = word;/words[first] = word;/
+s/words\[tops\[i\].first + k\] = tops\[i\].word;/words[tops[i].first] = tops[i].word;/
+s/ctc_one_way(tops, ctc_faces);/ctc_one_way(tops, 0);/
+s/t\[k\].word = MTL_CTC_STILL;/t[k].word = MTL_CTC_NONE;/
+s/(t\[i\].model == t\[i - 1\].model) && //
+s/ && !(t\[i\].z - t\[i - 1\].z > CTC_LEVEL)//
+s/#define CTC_LEVEL 1.0f/#define CTC_LEVEL 0.0f/
+s/ways |= t\[k\].word != t\[from\].word;/ways |= t[k].word != MTL_CTC_STILL;/
+s/ways |= t\[k\].word != t\[from\].word;/ways |= (t[k].word ^ t[from].word) \& 15u;/
+s/qsort(t, (size_t)n, /qsort(t, 1, /
+s/^		from = i;$//
 s/z = m ? MTL_CTC_ANYWHERE : z;/z = z + 0.0f;/
 s/(!ctc_faces || (z > ctc_top)) ? z : ctc_top;/z;/
 s/(s < sub->nummodelsurfaces) && (head >= 0)/(s < sub->nummodelsurfaces) \&\& (head >= -1)/

@@ -97,6 +97,68 @@ ctc_face(const model_t *wm, const msurface_t *fa, mnode_t *head, float *z)
 			(over & (MASK_WATER | CONTENTS_SOLID)) != 0, fx, fy);
 }
 
+/* one face of the table: the model it is of, its height, its word and its triangles */
+typedef struct
+{
+	int model;
+	float z;
+	unsigned word;
+	unsigned long first, n;
+} ctc_top_t;
+
+/* two tops of one model no further apart than this are one water */
+#define CTC_LEVEL 1.0f
+
+static int
+ctc_order(const void *a, const void *b)
+{
+	const ctc_top_t *l = a, *r = b;
+
+	return (l->model != r->model) ? ((l->model < r->model) ? -1 : 1) : ((l->z > r->z) - (l->z < r->z));
+}
+
+/*
+ * The pattern goes along with water that flows. Where two faces of one
+ * water do not flow the same way (a current beside still water, a bend of
+ * a river) the lines under the one would stop at the other's edge, straight
+ * and hard. So all of such a water has the still one's pattern, which moves
+ * in its place; a water that flows one way as a whole keeps its own.
+ */
+static void
+ctc_one_way(ctc_top_t *t, long n)
+{
+	long i, k, from = 0;
+
+	if (n < 2)
+	{
+		return;
+	}
+
+	qsort(t, (size_t)n, sizeof(*t), ctc_order);
+
+	for (i = 1; i <= n; i++)
+	{
+		int ways = 0;
+
+		if ((i < n) && (t[i].model == t[i - 1].model) && !(t[i].z - t[i - 1].z > CTC_LEVEL))
+		{
+			continue;
+		}
+
+		for (k = from; k < i; k++)
+		{
+			ways |= t[k].word != t[from].word;
+		}
+
+		for (k = from; ways && (k < i); k++)
+		{
+			t[k].word = MTL_CTC_STILL;
+		}
+
+		from = i;
+	}
+}
+
 /* the map's table to the back end: a word for each triangle of its index buffer, the brush entities' among them */
 static void
 ctc_make(const model_t *wm)
@@ -104,22 +166,25 @@ ctc_make(const model_t *wm)
 	const rm_world_t *w = wm->world;
 	const unsigned long ntris = w->size.indices / 3;
 	unsigned *words;
+	ctc_top_t *tops;
+	long i;
 	int m, s;
 
 	ctc_made = 1;
 	ctc_faces = 0;
 	ctc_top = 0;
-	words = (ntris && w->recs && w->verts) ? calloc(ntris, sizeof(*words)) : NULL;
+	words = (ntris && w->recs && w->verts && (wm->numsurfaces > 0)) ? calloc(ntris, sizeof(*words)) : NULL;
+	tops = words ? calloc((size_t)wm->numsurfaces, sizeof(*tops)) : NULL;
 
-	for (m = 0; words && (m < wm->numsubmodels); m++)
+	for (m = 0; tops && (m < wm->numsubmodels); m++)
 	{
 		const model_t *sub = &wm->submodels[m];
 		const long head = rm_bmodel_headnode(sub->firstnode, wm->numnodes);
 
-		for (s = 0; (s < sub->nummodelsurfaces) && (head >= 0); s++)
+		for (s = 0; (s < sub->nummodelsurfaces) && (head >= 0) && (ctc_faces < wm->numsurfaces); s++)
 		{
 			const long f = (long)sub->firstmodelsurface + s;
-			unsigned long first, n, k;
+			unsigned long first, n;
 			unsigned word;
 			float z = 0;
 
@@ -136,15 +201,24 @@ ctc_make(const model_t *wm)
 				continue;
 			}
 
-			for (k = 0; k < n; k++)
-			{
-				words[first + k] = word;
-			}
+			tops[ctc_faces] = (ctc_top_t){ m, z, word, first, n };
 
 			/* a brush entity's water moves: with one the map has no highest water */
 			z = m ? MTL_CTC_ANYWHERE : z;
 			ctc_top = (!ctc_faces || (z > ctc_top)) ? z : ctc_top;
 			ctc_faces++;
+		}
+	}
+
+	ctc_one_way(tops, ctc_faces);
+
+	for (i = 0; i < ctc_faces; i++)
+	{
+		unsigned long k;
+
+		for (k = 0; k < tops[i].n; k++)
+		{
+			words[tops[i].first + k] = tops[i].word;
 		}
 	}
 
@@ -154,6 +228,7 @@ ctc_make(const model_t *wm)
 		rmb_caustic_set_water(NULL, 0);
 	}
 
+	free(tops);
 	free(words);
 }
 

@@ -134,6 +134,7 @@ static const row_t rows[FACES] = {
 #define HEIGHT(i) (10.0f * (float)((i) ^ 1))   /* not in their order: the last water is not the highest */
 
 static mleaf_t leaf;
+static float level[FACES];   /* how high each face lies */
 
 mleaf_t *
 Mod_PointInLeaf(const vec3_t p, mnode_t *node)
@@ -143,7 +144,7 @@ Mod_PointInLeaf(const vec3_t p, mnode_t *node)
 	(void)node;
 	leaf_asks++;
 	CHECK((i >= 0) && (i < FACES));
-	leaf.contents = (p[2] < HEIGHT(i)) ? rows[i].under : rows[i].over;
+	leaf.contents = (p[2] < level[i]) ? rows[i].under : rows[i].over;
 	return &leaf;
 }
 
@@ -206,6 +207,8 @@ main(void)
 
 	for (i = 0; i < FACES; i++)
 	{
+		level[i] = HEIGHT(i);
+
 		for (k = 0; k < 4; k++)
 		{
 			verts[4 * i + k].pos[0] = 100.0f * (float)i + ((k & 1) ? 20.0f : -20.0f);
@@ -315,6 +318,74 @@ main(void)
 	RM_Caustic_Map();
 	RM_Caustic_View(&view);
 	CHECK((set_calls == 3) && (got.high == MTL_CTC_ANYWHERE) && words[0] && !words[20] && words[22]);
+
+	/*
+	 * Water that flows one way keeps its flow; one that is partly still, or flows two ways, has the still pattern
+	 * as a whole, or its lines stop at the edge between two faces. Face 0 is still, 10 flows along y, and 11 here too
+	 */
+	map.numsubmodels = 1;
+	subs[0].nummodelsurfaces = FACES;
+	tex[11].flags |= SURF_FLOWING;
+
+	for (i = 0; i < 7; i++)
+	{
+		static const struct { float z0, z10, z11; int along, kind0, kind10, kind11; } waters[7] = {
+			{ 10, 300, 300, 1, MTL_CTC_STILL, MTL_CTC_FLOWS, MTL_CTC_FLOWS },       /* two faces that flow the same way */
+			{ 10, 300, 300, 0, MTL_CTC_STILL, MTL_CTC_STILL, MTL_CTC_STILL },       /* and not the same way */
+			{ 300, 300, 200, 1, MTL_CTC_STILL, MTL_CTC_STILL, MTL_CTC_FLOWS },      /* a current in still water */
+			{ 300, 100, 300, 1, MTL_CTC_STILL, MTL_CTC_FLOWS, MTL_CTC_STILL },      /* and another water between them in the map's order */
+			{ 300, 300.5f, 301, 1, MTL_CTC_STILL, MTL_CTC_STILL, MTL_CTC_STILL },   /* as good as level */
+			{ 300, 302, 302, 1, MTL_CTC_STILL, MTL_CTC_FLOWS, MTL_CTC_FLOWS },      /* a step between them */
+			{ 300, 300, 300, 1, MTL_CTC_STILL, MTL_CTC_FLOWS, MTL_CTC_FLOWS }       /* still water of another model */
+		};
+
+		for (k = 0; k < 4; k++)
+		{
+			verts[k].pos[2] = waters[i].z0;
+			verts[40 + k].pos[2] = waters[i].z10;
+			verts[44 + k].pos[2] = waters[i].z11;
+		}
+
+		if (i == 6)
+		{
+			map.numsubmodels = 2;
+			subs[0].firstmodelsurface = 1;
+			subs[0].nummodelsurfaces = FACES - 1;
+			subs[1].firstmodelsurface = 0;
+			subs[1].nummodelsurfaces = 1;
+		}
+
+		tex[11].vecs[0][0] = waters[i].along ? 0.0f : 2.0f;
+		tex[11].vecs[0][1] = waters[i].along ? 2.0f : 0.0f;
+		level[0] = waters[i].z0;
+		level[10] = waters[i].z10;
+		level[11] = waters[i].z11;
+		RM_Caustic_Map();
+		RM_Caustic_View(&view);
+		checks++;
+
+		if (((words[0] & 15u) != (unsigned)waters[i].kind0) || ((words[20] & 15u) != (unsigned)waters[i].kind10) ||
+			((words[22] & 15u) != (unsigned)waters[i].kind11) || (words[1] != words[0]) || (words[21] != words[20]))
+		{
+			failures++;
+			printf("FAIL water %d: the words %u %u %u\n", i, words[0], words[20], words[22]);
+		}
+	}
+
+	for (k = 0; k < 4; k++)
+	{
+		verts[k].pos[2] = HEIGHT(0);
+		verts[40 + k].pos[2] = HEIGHT(10);
+		verts[44 + k].pos[2] = HEIGHT(11);
+	}
+
+	level[0] = HEIGHT(0);
+	level[10] = HEIGHT(10);
+	level[11] = HEIGHT(11);
+	tex[11].flags = rows[11].flags;
+	subs[0].firstmodelsurface = 0;
+	subs[0].nummodelsurfaces = 1;
+	subs[1].firstmodelsurface = 11;
 
 	/* one whose tree is not in the map is left out */
 	subs[1].firstnode = 7;
