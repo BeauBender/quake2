@@ -881,7 +881,7 @@ rm_fragment_resolve(rm_fs_varying in [[stage_in]],
 		discard_fragment();
 	}
 
-	return rm_gb_f4(mtl_gb_resolve(rm_gb_rgba(albedo.read(px)), rm_gb_rgba(light.read(px)), m, r.env, r.scale, r.lim));
+	return rm_gb_f4(mtl_gb_held(mtl_gb_resolve(rm_gb_rgba(albedo.read(px)), rm_gb_rgba(light.read(px)), m, r.env, r.scale, r.lim), m, r.lim, r.top));
 }
 
 /* the copy of a render-size view: dst and src as (x0, y0, x1, y1), dst in clip coordinates, src in texture coordinates */

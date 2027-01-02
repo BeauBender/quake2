@@ -38,6 +38,7 @@
 #include "header/rm_rtdir.h"
 #include "header/rm_rtair.h"
 #include "header/rmb_internal.h"
+#include "common/mtl_rtexp_math.h"
 
 #if !__has_feature(objc_arc)
 #error "rmb_rtair.m is written for ARC: compile it with -fobjc-arc"
@@ -140,6 +141,7 @@ rmb_rtair_close(void)
 		RMB_RTA_SET(t_kept[1], nil);
 	}
 
+	rmb_rtdir_set_air(nil, 0);
 	air_open = view_set = traced = last.valid = 0;
 }
 
@@ -245,7 +247,8 @@ rmb_rtair_fx_trace(rmb_rtfx_io_t *io)
 				fabsf(now.eye[2] - last.eye[2]) < 128.0f)) ? RMB_RTA_KEEP : 0.0f;
 		memcpy(view.prev, last.mvp, sizeof(view.prev));
 		memcpy(view.vp, last.vp, sizeof(view.vp));
-		dview = f.view;
+		/* in Ray traced too the light as it is before its brightness follows, drawn darker where the view is */
+		dview = f.plain;
 
 		[ce setComputePipelineState:trace_pipe];
 		[ce setTexture:io->depth atIndex:0];
@@ -267,6 +270,8 @@ rmb_rtair_fx_trace(rmb_rtfx_io_t *io)
 	}
 
 	kept = 1 - kept;
+	rmb_rtdir_set_air(t_kept[kept], view.strength);   /* before the brightness: the measure takes it out of the walls' too */
+	view.strength *= mtl_rtexp_air(f.bright);
 	last = now;
 	last.valid = 1;
 	traced = 1;

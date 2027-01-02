@@ -58,8 +58,10 @@ air stands in the same table, and would ask itself without end.
   which is what keeps a monster in a dark room visible.
 - The lights of shots and explosions are left out: the picture is kept over the
   frames, so a flash would leave a trail.
-- It takes the exposure of the map and the sun as the direct light has them, so one number looks the same in
-  both looks.
+- It takes the same exposure and the same sun in both looks (`rmb_rtdir_set_plain`), whatever
+  `r_rt_adapt` and `r_rt_live` (TASK433) do to the walls, so one number looks the same in
+  both. A dark room that is lifted keeps its haze as it is; a bright view that is taken
+  down takes the haze down too. What both on do to each other is in `TASK433.md`.
 - A lamp that fills the eye's own place would give a light without end: what one
   ray brings is held to `MTL_RTA_STORE`, and a value that is no number is stored as 0.
 - The history starts anew after a view that was left out, a new size, and a jump
@@ -93,7 +95,8 @@ name. It stays off by default.
 `rm_fragment_rta` (`rm_rtair.metal`) is the one place where all of the air's light, the
 sun's and the lamps', goes into the picture: a colour multiplied into `sum` before the
 tone keeps its look there. The sun's alone is the line `sun` in `rm_rta_trace`, where
-`MTL_RTA_PALE` and its warm white stand.
+`MTL_RTA_PALE` and its warm white stand. The measure of `r_rt_adapt` (TASK433) reads the
+air before that place, so a strong tint belongs into it too.
 
 ## Pictures
 
