@@ -46,7 +46,9 @@
 extern id<MTLDevice> rmb_device;
 extern rm_ledger_t rmb_ledger;
 
-static id<MTLComputePipelineState> pipe;
+_Static_assert(sizeof(mtl_ctc_view_t) == 32, "the view is rm_rtcaustic.metal's 32 bytes");
+
+static id<MTLComputePipelineState> ctc_pipe;
 static int refused;
 static id<MTLBuffer> water;                 /* mtl_ctc_word for each triangle of the map */
 static unsigned nwater;
@@ -75,7 +77,7 @@ rmb_caustic_close(void)
 {
 	@autoreleasepool
 	{
-		RMB_CAUSTIC_SET(pipe, nil);
+		RMB_CAUSTIC_SET(ctc_pipe, nil);
 		RMB_CAUSTIC_SET(water, nil);
 		RMB_CAUSTIC_SET(t_out, nil);
 	}
@@ -120,14 +122,14 @@ rmb_caustic_open(id<MTLTexture> light)
 		return 0;
 	}
 
-	if (!pipe)
+	if (!ctc_pipe)
 	{
 		NSError *e = nil;
 		id<MTLFunction> f = rmb_library() ? [rmb_library() newFunctionWithName:@"rm_caustic_light"] : nil;
 
-		RMB_CAUSTIC_SET(pipe, f ? [rmb_device newComputePipelineStateWithFunction:f error:&e] : nil);
+		RMB_CAUSTIC_SET(ctc_pipe, f ? [rmb_device newComputePipelineStateWithFunction:f error:&e] : nil);
 
-		if (!pipe)
+		if (!ctc_pipe)
 		{
 			refused = 1;
 			fprintf(stderr, "ref_metal: r_rt_caustics is off: %s\n", e ? e.localizedDescription.UTF8String : "the function is missing");
@@ -157,7 +159,7 @@ rmb_caustic_open(id<MTLTexture> light)
 }
 
 id<MTLTexture>
-rmb_caustic_light(rmb_rtfx_io_t *io, id<MTLTexture> light)
+rmb_caustic_light(rmb_rtfx_io_t *io, id<MTLTexture> was, id<MTLTexture> light, int toned)
 {
 	const int asked = view_set;
 	unsigned long fno = 0;
@@ -167,7 +169,7 @@ rmb_caustic_light(rmb_rtfx_io_t *io, id<MTLTexture> light)
 
 	view_set = 0;
 
-	if (!asked || !water || !light || !io->depth || !io->normal || !io->material || !rmb_rtdir_frame(&f) || f.view.show)
+	if (!asked || !water || !light || !was || (was.width != light.width) || (was.height != light.height) || !io->depth || !io->normal || !io->material || !rmb_rtdir_frame(&f) || f.view.show)
 	{
 		return light;
 	}
@@ -186,12 +188,15 @@ rmb_caustic_light(rmb_rtfx_io_t *io, id<MTLTexture> light)
 			return light;
 		}
 
-		[ce setComputePipelineState:pipe];
+		[ce setComputePipelineState:ctc_pipe];
 		[ce setTexture:io->depth atIndex:0];
 		[ce setTexture:io->normal atIndex:1];
 		[ce setTexture:io->material atIndex:2];
 		[ce setTexture:light atIndex:3];
 		[ce setTexture:t_out atIndex:4];
+		[ce setTexture:was atIndex:5];
+		view.unit = toned ? MTL_RTEXP_HEAD : 1.0f;
+		view.top = toned ? MTL_RTEXP_WHITE : f.view.sun[3];
 		[ce setBytes:&f.view length:sizeof(f.view) atIndex:0];
 		[ce setBytes:f.styles length:3 * RM_RTL_STYLES * sizeof(float) atIndex:1];
 		[ce setBytes:&view length:sizeof(view) atIndex:6];

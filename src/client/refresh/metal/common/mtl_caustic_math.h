@@ -60,20 +60,23 @@
 #define MTL_CTC_MOST 2.0f
 
 /* how strongly the waves gather the light, at most: from about 0.8 on the lines close to a hard net */
-#define MTL_CTC_FOCUS 0.72f
+#define MTL_CTC_FOCUS 0.78f
 
 /* the depth in units at which the waves have half of that: at the surface the light is not gathered yet */
 #define MTL_CTC_NEAR 9.0f
 
 /* the depth at which deep water has left 37 % of the contrast, and the depth where nothing of it is left */
-#define MTL_CTC_DEEP 190.0f
-#define MTL_CTC_END 640.0f
+#define MTL_CTC_DEEP 320.0f
+#define MTL_CTC_END 900.0f
 
 /* a line is at most this much brighter than the even floor */
-#define MTL_CTC_CAP 4.5f
+#define MTL_CTC_CAP 6.0f
 
 /* what that and the last step's error take of the pattern's mean, measured: this times the square of the gathering, given back */
-#define MTL_CTC_MEAN 0.056f
+#define MTL_CTC_MEAN 0.030f
+
+/* the most that a floor as bright as the picture can show gives way for its lines */
+#define MTL_CTC_GIVE 0.42f
 
 /* the steps that look for the place on the surface whose light lands here */
 #define MTL_CTC_STEPS 4
@@ -234,17 +237,36 @@ mtl_ctc_pattern(float x, float y, float t, float focus)
 
 /*
  * The factor of a light whose way to a place under water crosses the
- * surface depth units above it: 1 at the surface, in the deep, where a
- * pixel covers too much of the floor, and for a strength of 0. rest is
- * what else there is to take off the contrast (MTL_CTC_PANEL, or 1).
+ * surface where the pattern is this: 1 for no contrast and for what is no
+ * number, never below 0.
  */
 static inline float
-mtl_ctc_factor(float pattern, float depth, float size, float strength, float rest)
+mtl_ctc_factor(float pattern, float contrast)
 {
-	const float k = strength * rest * mtl_ctc_fade(depth) * mtl_ctc_far(size);
-	const float f = 1.0f + k * (pattern - 1.0f);
+	const float f = 1.0f + contrast * (pattern - 1.0f);
 
 	return !mtl_rtt_finite(f) ? 1.0f : ((f > 0.0f) ? f : 0.0f);
+}
+
+/* the contrast of one light's lines: the setting's strength, what the kind of light leaves, the depth and the size of a pixel */
+static inline float
+mtl_ctc_contrast(float depth, float size, float strength, float rest)
+{
+	return strength * rest * mtl_ctc_fade(depth) * mtl_ctc_far(size);
+}
+
+/*
+ * What a floor that is as bright as the picture can show gives way, so that
+ * its lines can be seen: lit is its strongest channel, top the most that a
+ * channel can be, contrast that of the lines on it. Without lines it is 1,
+ * and it is next to 1 for a floor that is not near the top.
+ */
+static inline float
+mtl_ctc_room(float lit, float top, float contrast)
+{
+	const float r = (top > 0.0f) ? mtl_ctc_01(lit / top) : 0.0f;
+
+	return 1.0f - MTL_CTC_GIVE * r * r * mtl_ctc_01(contrast);
 }
 
 /* what the table of the map's triangles says of one: no face whose light ripples, the top of still water, the top of flowing water */
@@ -286,7 +308,7 @@ mtl_ctc_flow(unsigned word, int part)
 	return ((word & 15u) != MTL_CTC_FLOWS) ? 0.0f : (float)((word >> (part ? 16 : 4)) & 4095u) / 2047.0f - 1.0f;
 }
 
-/* mtl_ctc_view_t.top where water may be at any height */
+/* mtl_ctc_view_t.high where water may be at any height */
 #define MTL_CTC_ANYWHERE 1.0e9f
 
 /* rm_rtcaustic.metal's view, beside the direct light's own */
@@ -295,7 +317,10 @@ typedef struct
 	float time;         /* mtl_ctc_time */
 	float strength;     /* mtl_ctc_strength, above 0 */
 	float pixel;        /* what a pixel covers at one unit of distance */
-	float top;          /* the highest water of the map: nothing above it is under any */
+	float high;         /* the highest water of the map: nothing above it is under any */
+	float unit;         /* the lights' sum over what the traced light's picture holds (the back end's: TASK433's head room) */
+	float top;          /* the most that a channel of the shown light is (the back end's) */
+	float pad[2];
 } mtl_ctc_view_t;
 
 #endif /* MTL_CAUSTIC_MATH_H */

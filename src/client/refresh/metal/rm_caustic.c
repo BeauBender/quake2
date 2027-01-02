@@ -181,9 +181,10 @@ RM_Caustic_View(const rm_view_t *view)
 		return;
 	}
 
+	memset(&v, 0, sizeof(v));
 	v.time = mtl_ctc_time(r_newrefdef.time);
 	v.strength = strength;
 	v.pixel = 2.0f * tanf(r_newrefdef.fov_y * (float)M_PI / 360.0f) / (float)view->vp.h;
-	v.top = ctc_top;
+	v.high = ctc_top;
 	rmb_caustic_set_view(&v);
 }

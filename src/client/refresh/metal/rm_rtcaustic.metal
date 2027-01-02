@@ -25,7 +25,9 @@
  * whether the pixel is under water and how deep: a light whose way crosses
  * the top of water from below is stronger or weaker by the surface's
  * pattern at that place, and what all of them change the pixel's light by
- * goes onto it. A pixel whose ways cross none keeps its light to the bit.
+ * goes onto it, after the picture's brightness was made (rm_rtexp_tone), so
+ * that the lines are not pressed flat with it. A pixel whose ways cross no
+ * water keeps its light to the bit.
  *
  * It takes rm_rtdir.metal's helpers by including it, its two entry points
  * renamed first: that file's kernel is as it was.
@@ -38,7 +40,7 @@
 #include "rm_rtdir.metal"
 #include "common/mtl_caustic_math.h"
 
-static_assert(sizeof(mtl_ctc_view_t) == 16, "rm_caustic.h's 16 bytes");
+static_assert(sizeof(mtl_ctc_view_t) == 32, "the host's 32 bytes (rmb_rtcaustic.m)");
 
 /* the most lights of a pixel, strongest first, whose ripples are asked for */
 #define RM_CAUSTIC_LIGHTS 12
@@ -103,9 +105,10 @@ rm_caustic_way(ray r, bool sky, instance_acceleration_structure ias, device cons
 /*
  * What the surface does to the light that comes to o from the unit
  * direction dir, through the water word at the distance at: its factor
- * less 1. 0 from below and where no water is on the way.
+ * less 1, and the contrast of its lines. Both 0 from below and where no
+ * water is on the way.
  */
-static float
+static float2
 rm_caustic_of(constant mtl_ctc_view_t &k, float3 o, float3 dir, uint word, float at, float size, float rest)
 {
 	const float depth = at * dir.z, aside = length(dir.xy);
@@ -113,13 +116,16 @@ rm_caustic_of(constant mtl_ctc_view_t &k, float3 o, float3 dir, uint word, float
 
 	if ((word == MTL_CTC_NONE) || !(depth > 0.0f))
 	{
-		return 0.0f;
+		return float2(0.0f);
 	}
 
 	/* the light's way under water is steeper than in the air */
 	q = o.xy + dir.xy * (depth * mtl_ctc_lean(aside) / max(aside, 0.0001f));
 	q -= float2(mtl_ctc_flow(word, 0), mtl_ctc_flow(word, 1)) * (MTL_CTC_FLOW * k.time);
-	return mtl_ctc_factor(mtl_ctc_pattern(q.x, q.y, k.time, mtl_ctc_focus(depth)), depth, size, k.strength, rest) - 1.0f;
+
+	const float c = mtl_ctc_contrast(depth, size, k.strength, rest);
+
+	return float2(mtl_ctc_factor(mtl_ctc_pattern(q.x, q.y, k.time, mtl_ctc_focus(depth)), c) - 1.0f, c);
 }
 
 kernel void
@@ -139,10 +145,11 @@ rm_caustic_light(depth2d<float, access::read> depth [[texture(0)]],
 		device const uint *water [[buffer(8)]],
 		device const rm_rtdir_light *lights [[buffer(9)]],
 		constant uint &nwater [[buffer(10)]],
+		texture2d<float, access::read> traced [[texture(5)]],
 		uint2 px [[thread_position_in_grid]])
 {
 	float4 l;
-	float3 all = float3(0.0f), more = float3(0.0f);
+	float3 all = float3(0.0f), more = float3(0.0f), lines = float3(0.0f);
 	float d = 1.0f;
 	float4 nn = float4(0.0f);
 
@@ -161,7 +168,7 @@ rm_caustic_light(depth2d<float, access::read> depth [[texture(0)]],
 
 	const float3 p = rm_rtdir_position(v, px, d);
 
-	if (!(mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a)) || !(p.z < k.top))
+	if (!(mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a)) || !(p.z < k.high))
 	{
 		light_out.write(l, px);
 		return;
@@ -183,8 +190,11 @@ rm_caustic_light(depth2d<float, access::read> depth [[texture(0)]],
 		{
 			const float3 e = v.sun.rgb * nl;
 
+			const float2 c = rm_caustic_of(k, o, v.sun_dir.xyz, word, at, size, 1.0f);
+
 			all += e;
-			more += e * rm_caustic_of(k, o, v.sun_dir.xyz, word, at, size, 1.0f);
+			more += e * c.x;
+			lines += e * c.y;
 		}
 	}
 
@@ -241,19 +251,25 @@ rm_caustic_light(depth2d<float, access::read> depth [[texture(0)]],
 			}
 
 			const float3 rgb = w.color.rgb * float3(styles[(uint)w.color.w & 255u]);
-			const float3 e = part * c.s[j] * (rgb / mtl_rtdir_top(rgb.r, rgb.g, rgb.b));
+			const float3 raw = part * c.s[j] * (rgb / mtl_rtdir_top(rgb.r, rgb.g, rgb.b));
+			const float3 e = raw * (MTL_RTDIR_UNIT * v.exposure);
+			const float2 f = rm_caustic_of(k, o, to / len, word, at, size, (w.spot.w == MTL_RTDIR_EMITTER) ? MTL_CTC_PANEL : 1.0f);
 
-			mtl_rtdir_found(&st, e.r, e.g, e.b);
-			all += e * (MTL_RTDIR_UNIT * v.exposure);
-			more += e * (MTL_RTDIR_UNIT * v.exposure) *
-				rm_caustic_of(k, o, to / len, word, at, size, (w.spot.w == MTL_RTDIR_EMITTER) ? MTL_CTC_PANEL : 1.0f);
+			mtl_rtdir_found(&st, raw.r, raw.g, raw.b);
+			all += e;
+			more += e * f.x;
+			lines += e * f.y;
 		}
 	}
 
-	/* of the light as it is shown here, smoothed and with the bounce, the share that these lights have in it changes */
-	if (any(more != 0.0f))
+	/* of the whole light here, smoothed and with the bounce, the share that these lights have in it changes */
+	if (any(lines > 0.0f))
 	{
-		l.rgb = clamp(l.rgb * (1.0f + more / max(max(all, l.rgb), 0.0001f)), 0.0f, v.sun.w);
+		const float3 whole = max(max(all, k.unit * traced.read(px).rgb), 0.0001f);
+		const float3 share = lines / whole;
+
+		l.rgb *= (1.0f + more / whole) * mtl_ctc_room(max(l.r, max(l.g, l.b)), k.top, max(share.r, max(share.g, share.b)));
+		l.rgb = min(l.rgb, k.top);
 	}
 
 	light_out.write(l, px);

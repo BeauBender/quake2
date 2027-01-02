@@ -19,7 +19,7 @@
  *
  * The ripples of light on what lies under water (r_rt_caustics, TASK440),
  * in the Ray traced look: a pass over the direct light after it was
- * accumulated and smoothed (rmb_rtdir_fx_trace), so that the lines are
+ * accumulated and smoothed and its brightness made (rmb_rtdir_fx_trace), so that the lines are
  * neither blurred nor leave a trail. The scene's side is rm_caustic.c, the
  * Metal back end's rmb_rtcaustic.m, the shader rm_rtcaustic.metal, and the
  * arithmetic common/mtl_caustic_math.h. It has no row in the effect table:
@@ -52,8 +52,12 @@ void rmb_caustic_set_view(const mtl_ctc_view_t *v);
 void rmb_caustic_close(void);
 
 #ifdef __OBJC__
-/* the light with the ripples in it, or light itself where this view has none; after the trace, before its brightness */
-id<MTLTexture> rmb_caustic_light(rmb_rtfx_io_t *io, id<MTLTexture> light);
+/*
+ * The light with the ripples in it, or light itself where this view has
+ * none. was: the accumulated light, before its brightness was made; light:
+ * the one that is shown (toned: rm_rtexp_tone's, else was itself).
+ */
+id<MTLTexture> rmb_caustic_light(rmb_rtfx_io_t *io, id<MTLTexture> was, id<MTLTexture> light, int toned);
 #endif
 
 #endif /* RM_CAUSTIC_H */
