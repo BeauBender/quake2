@@ -84,6 +84,10 @@
 #define MTL_MOOD_BACK 0.6f
 #define MTL_MOOD_MODEL 0.7f
 
+/* the light that a model takes from the room is this many times as strong, and the least that a model has (mtl_mood_model) */
+#define MTL_MOOD_MODEL_GAIN 1.25f
+#define MTL_MOOD_MODEL_FLOOR 0.2f
+
 /* of the strength of the light that walls give back (r_rt_live_scale), what is left */
 #define MTL_MOOD_LIVE 0.12f
 
@@ -164,7 +168,7 @@ mtl_mood_brown(float r, float g, float b)
 	}
 
 	t = (g - b) / (r - b);
-	return mtl_mood_step(0.08f, 0.25f, t) * (1.0f - mtl_mood_step(0.78f, 0.96f, t));
+	return mtl_mood_step(0.25f, 0.4f, t) * (1.0f - mtl_mood_step(0.78f, 0.96f, t));
 }
 
 /*
@@ -232,6 +236,37 @@ mtl_mood_light(float r, float g, float b, float k)
 	o.r = r + (y * 0.86f - r) * k;
 	o.g = g + (y * 1.0245f - g) * k;
 	o.b = b + (y * 1.17f - b) * k;
+	return o;
+}
+
+/*
+ * A model's light with the mood: the light of the room where it stands,
+ * which is what a model has where no lamp reaches it. It loses warmth as
+ * the other lights do (MTL_MOOD_MODEL), is a little stronger than the
+ * room's (MTL_MOOD_MODEL_GAIN) and never less than a cold floor
+ * (MTL_MOOD_MODEL_FLOOR): the walls of a dark room are darker with the
+ * mood, and a monster before them is still seen as a shape.
+ */
+static inline mtl_mood_rgb_t
+mtl_mood_model(float r, float g, float b)
+{
+	mtl_mood_rgb_t o = mtl_mood_light(r, g, b, MTL_MOOD_MODEL);
+	float y;
+
+	o.r *= MTL_MOOD_MODEL_GAIN;
+	o.g *= MTL_MOOD_MODEL_GAIN;
+	o.b *= MTL_MOOD_MODEL_GAIN;
+	y = mtl_mood_luma(o.r, o.g, o.b);
+
+	if (!(y >= MTL_MOOD_MODEL_FLOOR))
+	{
+		const float add = MTL_MOOD_MODEL_FLOOR - ((y > 0.0f) ? y : 0.0f);
+
+		o.r += add * 0.86f;
+		o.g += add * 1.0245f;
+		o.b += add * 1.17f;
+	}
+
 	return o;
 }
 

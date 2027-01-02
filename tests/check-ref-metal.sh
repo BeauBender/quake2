@@ -85,7 +85,7 @@
 #     tests/metal/rm_mood_test.c, the mood of the Ray traced look: what keeps
 #     its colour, the dark that is cold and still read, the light that loses
 #     warmth and not brightness, and the limits of the brightness with it
-#     (common/mtl_mood_math.h, TASK446; sixteen mutants of the header must
+#     (common/mtl_mood_math.h, TASK446; twenty mutants of the header must
 #     fail it),
 #     tests/metal/rm_rtptemporal_test.c, RT-primary's temporal accumulation
 #     (common/mtl_rtp_math.h, TASK190 slice 1), with five mutants of the
@@ -1272,6 +1272,10 @@ s/ \* (1.0f - mtl_mood_step(0.78f, 0.96f, t));/;/
 s/#define MTL_MOOD_LIVE 0.12f/#define MTL_MOOD_LIVE 1.0f/
 s/#define MTL_MOOD_FLASH 0.5f/#define MTL_MOOD_FLASH 1.0f/
 s/#define MTL_MOOD_FLASH_REACH 0.3f/#define MTL_MOOD_FLASH_REACH 1.0f/
+s/	o.g \*= MTL_MOOD_MODEL_GAIN;/	o.g *= 1.0f;/
+s/	if (!(y >= MTL_MOOD_MODEL_FLOOR))/	if (y < 0.0f)/
+s/		o.b += add \* 1.17f;/		o.b += add * 0.5f;/
+s/return mtl_mood_step(0.25f, 0.4f, t) \*/return mtl_mood_step(0.08f, 0.25f, t) */
 EOT
 seg 7.22 "; mood ${math_said:-host test}, $math_mut mutants refused"
 

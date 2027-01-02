@@ -2402,7 +2402,8 @@ is.
   dark turns blue-green instead of brown and is lifted a little, so that
   a shape in the dark is still seen. The light of the sky, the sun and
   the sun in the air (`r_rt_air`) loses most of its warmth, and so does
-  the light a model takes. With `r_rt_live`, the light that walls give
+  the light a model takes from its room, which is a little stronger and
+  never less than a floor. With `r_rt_live`, the light that walls give
   back is an eighth as strong and cooler, and a moving light is half as
   strong and reaches less far; with `r_rt_adapt`, a dark room is lifted
   by two thirds of a stop at most, toward a darker mean, and the

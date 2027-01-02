@@ -95,6 +95,7 @@ test_kept(void)
 	CHECK(same(255, 70, 30));     /* the red sky */
 	CHECK(same(30, 60, 255));     /* a blue light */
 	CHECK(same(210, 200, 30));    /* a yellow sign: yellow is not the brown of a wall */
+	CHECK(same(110, 35, 10));     /* a dim display of orange-red: nearer to red than a wall's brown is */
 	CHECK(keep(200, 30, 20) == 1.0f);
 	CHECK(keep(255, 180, 0) == 1.0f);
 }
@@ -170,11 +171,11 @@ test_all(void)
 	}
 }
 
-/* the dark is weighed as the eye weighs it at night: of two dark things equally bright by day, the red one falls */
+/* the dark is weighed as the eye weighs it at night: of two dark things equally bright by day, the warm one falls */
 static void
 test_night(void)
 {
-	const float red[3] = { 90.0f / 255.0f, 38.0f / 255.0f, 30.0f / 255.0f };
+	const float red[3] = { 90.0f / 255.0f, 52.0f / 255.0f, 30.0f / 255.0f };
 	const float y = mtl_mood_luma(red[0], red[1], red[2]);
 	/* a blue-green of the same brightness by day: g = b, r half of them */
 	const float c = y / (0.5f * 0.2126f + 0.7152f + 0.0722f);
@@ -210,6 +211,26 @@ test_light(void)
 	CHECK(warm < 0.8f);
 	/* no light stays none */
 	CHECK(luma(mtl_mood_light(0.0f, 0.0f, 0.0f, 1.0f)) == 0.0f);
+}
+
+/* a model: the room's light a little stronger, colder, and never less than the floor */
+static void
+test_model(void)
+{
+	const mtl_mood_rgb_t lit = mtl_mood_model(1.0f, 0.7f, 0.4f), dark = mtl_mood_model(0.05f, 0.03f, 0.02f),
+		none = mtl_mood_model(0.0f, 0.0f, 0.0f);
+
+	/* in the light: the gain, and colder than it was */
+	CHECK(fabsf(luma(lit) - MTL_MOOD_MODEL_GAIN * mtl_mood_luma(1.0f, 0.7f, 0.4f)) < 1e-4f);
+	CHECK(lit.r / lit.b < 0.5f * 1.0f / 0.4f);
+	/* in the dark and in none: the floor, blue above red */
+	CHECK(fabsf(luma(dark) - MTL_MOOD_MODEL_FLOOR) < 1e-4f);
+	CHECK(fabsf(luma(none) - MTL_MOOD_MODEL_FLOOR) < 1e-4f);
+	CHECK((dark.b > dark.r) && (none.b > none.r));
+	/* the order of two lights stays */
+	CHECK(luma(mtl_mood_model(0.6f, 0.6f, 0.6f)) > luma(mtl_mood_model(0.4f, 0.4f, 0.4f)));
+	CHECK((MTL_MOOD_MODEL_GAIN >= 1.0f) && (MTL_MOOD_MODEL_GAIN <= 1.5f));
+	CHECK((MTL_MOOD_MODEL_FLOOR > 0.0f) && (MTL_MOOD_MODEL_FLOOR <= 0.3f));
 }
 
 /* the brightness that follows the view: a dark room is lifted by less than a stop, a bright one taken down by less than half of one */
@@ -257,6 +278,7 @@ main(void)
 	test_all();
 	test_night();
 	test_light();
+	test_model();
 	test_adapt();
 	test_nan();
 	printf("rm_mood_test: %d checks, %d failed\n", checks, failed);
