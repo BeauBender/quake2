@@ -53,6 +53,8 @@
 #include "common/mtl_retro_math.h"
 #include "common/mtl_hdr_math.h"
 #include "common/mtl_bloom_math.h"
+#include "common/mtl_refract_math.h"   /* TASK439 */
+#include "header/rm_rtshadow.h"        /* TASK439: rm_rts_invert */
 #include <time.h>
 
 refimport_t ri;
@@ -1548,6 +1550,48 @@ R_DrawEntitiesSplit(int raster)
 			R_DrawEntity(&r_newrefdef.entities[i], &depth_write);
 		}
 	}
+}
+
+/*
+ * r_refract (TASK439, docs/runbook/TASK439.md), 0 by default: before the
+ * translucent surfaces of a GBUFFER view's forward pass. In the looks
+ * Enhanced and Ray traced, and in a view that has such a surface, the back
+ * end copies the picture and its depth, and rm_surf.c's faces then bend
+ * what is behind them (R_RefractFaces). Off, and in Stock and Retro,
+ * nothing is copied and every draw is the stock one.
+ */
+void
+R_RefractView(const rm_view_t *view)
+{
+	rm_refract_view_t v;
+
+	/* the picture is copied only for a view that has a see-through face */
+	if (!r_refract || !mtl_rfr_on(R_BloomLook(), RM_Effect(r_refract)) || !R_RefractFaces(1))
+	{
+		(void)R_RefractFaces(0);
+		return;
+	}
+
+	memset(&v, 0, sizeof(v));
+
+	if (!rm_rts_invert(view->mvp, v.inv))
+	{
+		(void)R_RefractFaces(0);
+		return;
+	}
+
+	memcpy(v.mvp, view->mvp, sizeof(v.mvp));
+	v.eye[0] = r_origin[0];
+	v.eye[1] = r_origin[1];
+	v.eye[2] = r_origin[2];
+	v.eye[3] = r_newrefdef.time;
+	v.rect[0] = (float)view->vp.x;
+	v.rect[1] = (float)view->vp.y;
+	v.rect[2] = (float)view->vp.w;
+	v.rect[3] = (float)view->vp.h;
+	v.set[1] = (r_newrefdef.rdflags & RDF_UNDERWATER) ? 1.0f : 0.0f;
+	v.set[2] = (RM_PresentationMode() == RM_PRES_RTPRIMARY) ? 1.0f : 0.0f;
+	(void)R_RefractFaces(rmb_gbuf_set_refract(&v));
 }
 
 /*

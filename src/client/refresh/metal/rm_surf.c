@@ -53,8 +53,6 @@
 #include "common/mtl_bloom_math.h"
 #include "common/mtl_iq_math.h"   /* TASK110 slice 3a: the region view's forward codes */
 #include "common/mtl_refract_math.h"   /* TASK439 */
-#include "header/rm_rtshadow.h"        /* TASK439: rm_rts_invert */
-#include "header/rm_rtgate.h"          /* TASK439: the looks' values */
 
 int r_framecount;     /* used for dlight push checking */
 int r_visframecount;  /* bumped when going to a new PVS */
@@ -596,38 +594,16 @@ R_RefractKind(const msurface_t *s)
 	return (s->texinfo->flags & SURF_FLOWING) ? MTL_RFR_FLOW : MTL_RFR_WATER;
 }
 
-void
-R_RefractView(const rm_view_t *view)
+/*
+ * R_RefractView's word (rm_main.c) for the faces that R_DrawAlphaSurfaces
+ * draws next: with on they bend what is behind them. 0 when on is 0 or the
+ * walk left no translucent surface, and then nothing need be copied.
+ */
+int
+R_RefractFaces(int on)
 {
-	rm_refract_view_t v;
-
-	r_refract_view = 0;
-
-	/* the picture is copied only for a view that has a see-through face */
-	if (!r_refract || !mtl_rfr_on(R_BloomLook(), RM_Effect(r_refract)) || !r_alpha_surfaces)
-	{
-		return;
-	}
-
-	memset(&v, 0, sizeof(v));
-
-	if (!rm_rts_invert(view->mvp, v.inv))
-	{
-		return;
-	}
-
-	memcpy(v.mvp, view->mvp, sizeof(v.mvp));
-	v.eye[0] = r_origin[0];
-	v.eye[1] = r_origin[1];
-	v.eye[2] = r_origin[2];
-	v.eye[3] = r_newrefdef.time;
-	v.rect[0] = (float)view->vp.x;
-	v.rect[1] = (float)view->vp.y;
-	v.rect[2] = (float)view->vp.w;
-	v.rect[3] = (float)view->vp.h;
-	v.set[1] = (r_newrefdef.rdflags & RDF_UNDERWATER) ? 1.0f : 0.0f;
-	v.set[2] = (RM_PresentationMode() == RM_PRES_RTPRIMARY) ? 1.0f : 0.0f;
-	r_refract_view = rmb_gbuf_set_refract(&v);
+	r_refract_view = (on && r_alpha_surfaces) ? 1 : 0;
+	return r_refract_view;
 }
 
 /*

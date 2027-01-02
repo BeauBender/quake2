@@ -250,6 +250,7 @@ void R_DrawWorld(const rm_view_t *view);
 void R_DrawAlphaSurfaces(const rm_view_t *view);
 /* TASK439: before them in a GBUFFER view's forward pass, tells the back end to copy the picture when they bend what is behind them */
 void R_RefractView(const rm_view_t *view);
+int R_RefractFaces(int on);   /* rm_surf.c: 1 when the view's translucent surfaces will bend what is behind them */
 
 /* TASK425: whether the world drawn last has a light surface in view, those surfaces drawn again, and brush entities' while on is set */
 int R_GlowWorldAny(void);
