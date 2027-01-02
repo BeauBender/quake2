@@ -8,11 +8,11 @@ of, which ways were weighed, what the trial draws and what holds it. Off by defa
 
 The client (`src/client/cl_tempentities.c`) makes an entity for each explosion and hands it to the renderer as a model:
 
-| The explosion of | Model | Frames | Life |
+| The explosion of | Model | Frames of the run | Shown for |
 |---|---|---|---|
-| a rocket, a barrel's first blast, the plasma, monsters' rockets (`TE_ROCKET_EXPLOSION`, `TE_EXPLOSION1` and their kin) | `models/objects/r_explode/tris.md2`, frames `explode1` to `15` or `explodb1` to `15`, one of the two by chance | 15 | 1.5 s |
-| a grenade, a barrel (`TE_GRENADE_EXPLOSION`, `TE_EXPLOSION2`) | the same model, frames `explodc1` to `19`: a column that rises about 100 units | 19 | 1.9 s |
-| `TE_EXPLOSION1_BIG` | `models/objects/r_explode2/tris.md2`, which the base game's data does not hold | 15 | 1.5 s |
+| a rocket, a barrel's first blast, the plasma, monsters' rockets (`TE_ROCKET_EXPLOSION`, `TE_EXPLOSION1` and their kin) | `models/objects/r_explode/tris.md2`, frames `explode1` to `15` or `explodb1` to `15`, one of the two by chance | 15 | 1.4 s |
+| a grenade, a barrel (`TE_GRENADE_EXPLOSION`, `TE_EXPLOSION2`) | the same model, frames `explodc1` to `19`: a column that rises about 100 units | 19 | 1.8 s |
+| `TE_EXPLOSION1_BIG` | `models/objects/r_explode2/tris.md2`, which the base game's data does not hold | 15 | 1.4 s |
 | the blaster's and the flechette's hit | `models/objects/explode/tris.md2`, 48 faces, 5 frames | 4 | 0.4 s |
 | the BFG | the sprite `sprites/s_bfg2.sp2`, blended | 4 | 0.4 s |
 
@@ -55,8 +55,9 @@ not the view weapon, a shell, a beam or a model with a skin of its own (`rm_burs
 - **Place, size, time.** The frame's box in the model file, mixed with the old frame's by the client's `backlerp`, around
   the entity's origin and turned by its angles, is the burst's box; an ellipsoid 1.4 times that box holds the fire, which
   ends inside it, in the mean at the box (`rm_burst_shape`). The age is the frame's place in its run of frame names
-  (`explode1` .. `explode15`) in tenths of a second, the life the run's length (`rm_burst_run`). Nothing is kept from
-  frame to frame: the game says where and when at each frame, as it does for the model.
+  (`explode1` .. `explode15`) in tenths of a second, the life the run's length less one, since the client shows the
+  frames of a run but the last (`rm_burst_run`). Nothing is kept from frame to frame: the game says where and when at
+  each frame, as it does for the model.
 - **Never more than the model.** What is left of the burst (`mtl_burst_left`) is all of it for 0.85 s, then less, and
   at no age more than the model's own alpha; what a pixel covers is held to it (`mtl_burst_keep`). A monster behind a
   burst is seen no later than behind the model.
@@ -85,8 +86,10 @@ shader and the host test share.
 - The bloom's source pass draws the entity again, so with `r_bloom 1` the fire glows as the model did (seen in both
   looks, also with `r_hdr 1` and with `r_particle_soft`, `r_detail`, `r_skin_detail`, `r_rt_air`, `r_rt_live` and
   `r_rt_adapt` on).
-- Where the fire cannot be drawn, the model is: no G-buffer view, no copy of the depth, a pipeline that was refused, a
-  frame with no run, a box that is no number or larger than 1024 units a side.
+- Where the fire cannot be drawn, the model is: no G-buffer view, no copy of the depth, a pipeline that was refused
+  (one line says so, `ref_metal: r_burst is off: its pipeline was not built`, which the pin harness knows as a fallback:
+  `scripts/pins.sh`), a frame with no run, a box that is no number or larger than 1024 units a side.
+- The pipeline is made at the first burst and freed with the renderer (`R_BurstShutdown`).
 
 ## What holds it
 
@@ -110,6 +113,7 @@ shader and the host test share.
 - Where a burst stands in a niche, the niche's edge cuts it in a straight line, as it cut the model.
 - A mirror of water and the ray-traced scene never held the ball and do not hold the fire.
 - The fire does not shade itself: a lump has no lit and no dark side but by its height.
+- From arm's length the fire is soft: the noise has four sizes and none finer.
 - No speed was measured. The cost is 40 noise samples for each pixel of the burst's box; a burst that fills the screen
   is the worst case.
 - `TE_EXPLOSION1_BIG`'s model is not in the base game's data and was not seen; the blaster's small burst and the BFG's

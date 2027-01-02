@@ -116,7 +116,7 @@ rmb_burst_ready(void)
 
 			if (burst_state < 0)
 			{
-				NSLog(@"ref_metal: r_burst is off, its pipeline was not built%s%@", e ? ": " : "",
+				NSLog(@"ref_metal: r_burst is off: its pipeline was not built%s%@", e ? ": " : "",
 						e ? e.localizedDescription : @"");
 			}
 		}
@@ -136,7 +136,12 @@ rmb_burst_bind(id<MTLRenderCommandEncoder> enc)
 {
 	id<MTLTexture> depth = rmb_gbuf_soft_depth();
 
-	if (!enc || !depth || (burst_state <= 0) || !rmb_fmt_bind(enc, burst_pipe))
+	if (!enc || !depth || (burst_state <= 0))
+	{
+		return 0;
+	}
+
+	if (!rmb_fmt_bind(enc, burst_pipe))
 	{
 		return 0;
 	}

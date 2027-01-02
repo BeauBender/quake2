@@ -882,6 +882,7 @@ RI_Shutdown(void)
 	ri.Cmd_RemoveCommand("metal_hdr_info");
 	ri.Cmd_RemoveCommand("metal_hdr_probe");
 	RM_Marks_Shutdown();   /* r_mark and the marks' picture (TASK427) */
+	R_BurstShutdown();     /* r_burst's pipeline */
 	Mod_FreeAll();
 	RM_ShutdownDraw();
 	RM_Detail_Shutdown();

@@ -45,7 +45,6 @@
 #include "common/mtl_iq_math.h"    /* TASK110 slice 3a: the forward marks of the region view */
 #include "header/rm_metalfx.h"
 #include "header/rmb_internal.h"
-#include "header/rm_burst.h"
 
 #if !__has_feature(objc_arc)
 #error "rmb_gbuf.m is written for ARC: compile it with -fobjc-arc"
@@ -1874,7 +1873,6 @@ rmb_gbuf_release(void)
 	{
 		rmb_gbuf_free_textures();
 		rmb_gbuf_free_pipes();
-		rmb_burst_close();   /* r_burst */
 		pipes_state = 0;
 	}
 

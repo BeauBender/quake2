@@ -49,7 +49,6 @@
 #include "header/rm_gbuf.h"
 #include "header/rm_metalfx.h"
 #include "header/rmb_internal.h"
-#include "header/rm_burst.h"
 #include "common/mtl_ring.h"
 #include "common/mtl_retro_math.h"
 #include "common/mtl_bloom_math.h"

@@ -125,7 +125,7 @@ R_BurstDraw(const entity_t *currententity, const model_t *currentmodel, const rm
 
 	/* the light a white model would have there, for the smoke (TASK428's rule for smoke) */
 	R_LightPoint(&e, b.centre, light);
-	rm_burst_uniform(&b, r_origin, vpn, light, RM_Effect(r_burst), &u);
+	rm_burst_uniform(&b, r_origin, vpn, light, 1.0f, &u);
 	u.a = view->proj[10];
 	u.b = view->proj[14];
 	rmb_burst_set(&u);
@@ -137,4 +137,10 @@ R_BurstDraw(const entity_t *currententity, const model_t *currentmodel, const rm
 	d.burst = 1;
 	(void)rmb_draw_alias(b_verts, (unsigned)nv, b_idx, (unsigned long)ni, &d, view->mvp, &view->vp);
 	return 1;
+}
+
+void
+R_BurstShutdown(void)
+{
+	rmb_burst_close();
 }
