@@ -181,4 +181,12 @@ void rm_screen_glass(int row, rm_detail_t *d);
  */
 void rm_screen_light(int row, const unsigned char *rgba, int w, int h, unsigned char *out);
 
+/*
+ * TASK452: the display of a screen, sharp (rm_displays.c). The picture of
+ * the screen of row, RM_DISPLAY_SCALE times as large each way as its .wal's.
+ * 0 for a row that there is not.
+ */
+#define RM_DISPLAY_SCALE 8
+int rm_display_size(int row, int *w, int *h);
+
 #endif
