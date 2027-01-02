@@ -26,6 +26,7 @@
 
 #include <math.h>
 #include "header/client.h"
+#include "refresh/metal/common/rm_pres_table.h"   /* TASK448: the looks' table, as the video menu reads it */
 
 #ifdef __APPLE__
 #include <TargetConditionals.h>
@@ -37,6 +38,181 @@
  * they spawn short-lived lasers repeatedly
  */
 #define LASERLERP_NSKIPS 2
+
+/*
+ * TASK448: the player's own body for the mirrors and the shadows of the
+ * Ray traced look (r_rt_body, docs/runbook/TASK448.md). The list of the
+ * frame never holds it, as before: CL_AddPacketEntities keeps it aside
+ * here, the body and the weapon it carries, and CL_AddViewerBody puts
+ * them behind the list after it is sorted, where places are left. The
+ * renderer takes them off the end again before it reads the list, so no
+ * other entity changes its place, and no look but the Ray traced one is
+ * handed them at all.
+ */
+#define CL_BODY_MAX 2
+
+static entity_t cl_body[CL_BODY_MAX];
+static int cl_nbody;
+static vec3_t cl_body_origin;   /* where it stands in this frame: CL_CalcViewValues, CL_ViewerBodyOrigin */
+
+int
+CL_ViewerBodyLevel(float pres, float body)
+{
+	float v = body;
+
+	/* the look as the video menu reads r_presentation, a fraction cut off: the Ray traced one alone */
+	if (!(pres >= (float)RM_PRES_RTPRIMARY) || !(pres < (float)(RM_PRES_RTPRIMARY + 1)))
+	{
+		return 0;
+	}
+
+	/* the look's own value where its table has one, as the renderer reads it; else the player's */
+	rm_pres_row(RM_PRES_RTPRIMARY, "r_rt_body", &v);
+
+	return (v >= 2.0f) ? 2 : ((v >= 1.0f) ? 1 : 0);
+}
+
+void
+CL_ViewerBodyOrigin(const float *vieworg, const float *oldoffset, const float *offset, float lerp, float *out)
+{
+	int i;
+
+	for (i = 0; i < 3; i++)
+	{
+		out[i] = vieworg[i] - (oldoffset[i] + lerp * (offset[i] - oldoffset[i]));
+	}
+}
+
+int
+CL_AddViewerBody(entity_t *list, int n, int max)
+{
+	int i;
+
+	for (i = 0; list && (i < cl_nbody) && (n >= 0) && (n < max); i++)
+	{
+		list[n++] = cl_body[i];
+	}
+
+	return n;
+}
+
+/* the model of an entity's second model index: a player's weapon by its skin number, else the map's model */
+static struct model_s *
+CL_LinkedModel2(const entity_state_t *s1)
+{
+	struct model_s *model;
+
+	if (s1->modelindex2 == 255)
+	{
+		/* custom weapon */
+		const clientinfo_t *ci = &cl.clientinfo[s1->skinnum & 0xff];
+		int i = (s1->skinnum >> 8); /* 0 is default weapon model */
+
+		if (!cl_vwep->value || (i < 0) || (i > MAX_CLIENTWEAPONMODELS - 1))
+		{
+			i = 0;
+		}
+
+		model = ci->weaponmodel[i];
+
+		if (!model)
+		{
+			if (i != 0)
+			{
+				model = ci->weaponmodel[0];
+			}
+
+			if (!model)
+			{
+				model = cl.baseclientinfo.weaponmodel[0];
+			}
+		}
+	}
+	else
+	{
+		model = CL_DrawModel(s1->modelindex2);
+	}
+
+	return model;
+}
+
+/* the defender sphere's shell as a second model, which is drawn see-through */
+static qboolean
+CL_LinkedShell2(const entity_state_t *s1)
+{
+	return (s1->modelindex2 > 0) && (s1->modelindex2 < MAX_MODELS) &&
+		!Q_strcasecmp(cl.configstrings[CS_MODELS + (s1->modelindex2)],
+				"models/items/shell/tris.md2");
+}
+
+/*
+ * Keeps the viewer's own entity aside, as ent has it so far: its model,
+ * skin and frames as every other player's. It stands where the eye of
+ * this frame is (cl_body_origin), not where the server's last two frames
+ * put it, and alive it turns with this frame's view, by the game's own
+ * rule for a player's model (ClientEndServerFrame: the yaw, a third of
+ * the pitch); its roll, and the turn of a dead or frozen player, whose
+ * view the server moves, stay the server's. None where the list would
+ * show nothing or a see-through model of another player either.
+ */
+static void
+CL_ViewerBody(const entity_state_t *s1, const entity_t *ent, unsigned int effects, unsigned int renderfx)
+{
+	static const cvar_t *pres, *body;
+	entity_t *b;
+
+	if (!pres)
+	{
+		pres = Cvar_FindVar("r_presentation");
+	}
+
+	if (!body)
+	{
+		body = Cvar_FindVar("r_rt_body");
+	}
+
+	if (!pres || !body || !CL_ViewerBodyLevel(pres->value, body->value))
+	{
+		return;
+	}
+
+	if (!s1->modelindex || !ent->model || (renderfx & (RF_TRANSLUCENT | RF_BEAM)) ||
+		(effects & (EF_BFG | EF_PLASMA | EF_SPHERETRANS)))
+	{
+		return;
+	}
+
+	b = &cl_body[cl_nbody++];
+	*b = *ent;
+	VectorCopy(cl_body_origin, b->origin);
+	VectorCopy(cl_body_origin, b->oldorigin);
+
+	if (cl.frame.playerstate.pmove.pm_type < PM_DEAD)
+	{
+		const float pitch = cl.predicted_angles[PITCH];
+
+		/* the pitch between -180 and 180: above the horizon it comes as an angle past 180 */
+		b->angles[PITCH] = (pitch - 360.0f * floorf((pitch + 180.0f) / 360.0f)) / 3.0f;
+		b->angles[YAW] = cl.predicted_angles[YAW];
+	}
+
+	if (s1->modelindex2 && !CL_LinkedShell2(s1))
+	{
+		struct model_s *weapon = CL_LinkedModel2(s1);
+
+		if (weapon)
+		{
+			entity_t *w = &cl_body[cl_nbody++];
+
+			*w = *b;
+			w->model = weapon;
+			w->skin = NULL; /* never use a custom skin on others */
+			w->skinnum = 0;
+			w->flags = RF_VIEWERMODEL;
+			w->alpha = 0;
+		}
+	}
+}
 
 void
 CL_AddPacketEntities(frame_t *frame)
@@ -68,6 +244,8 @@ CL_AddPacketEntities(frame_t *frame)
 
 	/* brush models can auto animate their frames */
 	autoanim = (int)((2u * (unsigned)cl.time) / 1000u);
+
+	cl_nbody = 0;   /* TASK448: this frame's list has no body of the player's own yet */
 
 	for (pnum = 0; pnum < frame->num_entities; pnum++)
 	{
@@ -322,6 +500,9 @@ CL_AddPacketEntities(frame_t *frame)
 				V_AddLight(ent.origin, 225, -1.0f, -1.0f, -1.0f);
 			}
 
+			/* TASK448: kept aside for the mirrors and shadows of the Ray traced look; the list never gets it here */
+			CL_ViewerBody(s1, &ent, effects, renderfx);
+
 			continue;
 		}
 
@@ -428,41 +609,10 @@ CL_AddPacketEntities(frame_t *frame)
 		/* duplicate for linked models */
 		if (s1->modelindex2)
 		{
-			if (s1->modelindex2 == 255)
-			{
-				/* custom weapon */
-				ci = &cl.clientinfo[s1->skinnum & 0xff];
-				i = (s1->skinnum >> 8); /* 0 is default weapon model */
-
-				if (!cl_vwep->value || (i < 0) || (i > MAX_CLIENTWEAPONMODELS - 1))
-				{
-					i = 0;
-				}
-
-				ent.model = ci->weaponmodel[i];
-
-				if (!ent.model)
-				{
-					if (i != 0)
-					{
-						ent.model = ci->weaponmodel[0];
-					}
-
-					if (!ent.model)
-					{
-						ent.model = cl.baseclientinfo.weaponmodel[0];
-					}
-				}
-			}
-			else
-			{
-				ent.model = CL_DrawModel(s1->modelindex2);
-			}
+			ent.model = CL_LinkedModel2(s1);
 
 			/* check for the defender sphere shell and make it translucent */
-			if ((s1->modelindex2 > 0) && (s1->modelindex2 < MAX_MODELS) &&
-				!Q_strcasecmp(cl.configstrings[CS_MODELS + (s1->modelindex2)],
-						"models/items/shell/tris.md2"))
+			if (CL_LinkedShell2(s1))
 			{
 				ent.alpha = 0.32f;
 				ent.flags = RF_TRANSLUCENT;
@@ -841,6 +991,11 @@ CL_CalcViewValues(void)
 							ops->viewoffset[i]));
 		}
 	}
+
+	/* TASK448: the player's own body stands under that eye: the view's place without the eyes' height above it */
+	CL_ViewerBodyOrigin(cl.refdef.vieworg, ops->viewoffset, ps->viewoffset,
+			((cl_predict->value) && !(cl.frame.playerstate.pmove.pm_flags & PMF_NO_PREDICTION)) ? cl.lerpfrac : lerp,
+			cl_body_origin);
 
 	/* if not running a demo or on a locked frame, add the local angle movement */
 	if (cl.frame.playerstate.pmove.pm_type < PM_DEAD)

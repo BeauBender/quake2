@@ -1912,6 +1912,7 @@ RI_RenderFrame(refdef_t *fd)
 	}
 
 	fd = &view;
+	RM_RT_BodyTake(&view);   /* TASK448: the player's own body leaves the list here; the traced scene alone takes it back */
 
 	RM_PresBelow(fd);
 	RM_MD5_View(fd);   /* before the scene and the raster ask what each entity is drawn from (TASK270) */

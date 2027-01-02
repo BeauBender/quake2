@@ -82,6 +82,20 @@ using namespace metal::raytracing;
 #define RM_RTW_HITS_A , hits, skins
 #endif
 
+/*
+ * TASK448: the reflection ray of those two kernels meets the player's own
+ * body too (its mask bit, common/mtl_rtbody_math.h), which the table
+ * colours as any model the picture does not show. The render stage's pass
+ * has no table and sends the ray of before.
+ */
+#include "common/mtl_rtbody_math.h"
+
+#ifdef RM_RTW_RS_TU
+#define RM_RTW_WS_MASK MTL_RTW_MASK
+#else
+#define RM_RTW_WS_MASK mtl_rtbody_mirror_ray(MTL_RTW_MASK)
+#endif
+
 /* rm_rtwater.h's rm_rtw_view_t */
 struct rm_rtw_view
 {
@@ -1143,7 +1157,7 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 
 			/* the first hit: every face stops it, the water and translucent faces too (design section 1); past an alias model the picture does not show it goes on, see TASK158 below */
 			isect.assume_geometry_type(geometry_type::triangle);
-			hit = isect.intersect(ray(o, r3, 0.0f, MTL_RTW_FAR), ias, MTL_RTW_MASK);
+			hit = isect.intersect(ray(o, r3, 0.0f, MTL_RTW_FAR), ias, RM_RTW_WS_MASK);
 
 			/*
 			 * TASK158: what is passed over is exactly this: an alias model the
@@ -1158,7 +1172,7 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 			 * it. A hidden brush model (a door, a plat) is not passed over: it
 			 * is a map face and is shaded in world space where it stands.
 			 */
-			uint qmask = MTL_RTW_MASK;
+			uint qmask = RM_RTW_WS_MASK;
 			int map = 0;
 			float4 acc = float4(0.0f, 0.0f, 0.0f, 1.0f);   /* TASK442: the models on the way, and what still gets through */
 

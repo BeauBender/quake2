@@ -174,6 +174,9 @@ typedef struct
 	   and RT6's reflection rays too (mtl_rtw_inst_mask); RM_RT_NOSHADE, set by RM_RT_Frame, for AO's and the
 	   Ray traced look's rays alone (TASK453) */
 	unsigned noao;
+	/* TASK448: the level (1, 2) at which the viewer's own body or its weapon is in the scene (rm_rt_instances_body),
+	   whose mask is mtl_rtbody_inst_mask's alone; 0 for every other instance */
+	unsigned body;
 	/* the object-to-world transform, column-major 4 by 3: three basis columns, then the translation (MTLPackedFloat4x3) */
 	float xform[12];
 } rm_rt_inst_t;
@@ -213,6 +216,18 @@ void rm_rt_transform(const float *origin, const float *angles, int brush, float 
 #define RM_RT_RF_VIEWERMODEL 0x2
 int rm_rt_instances(const rm_rt_ent_t *ents, long n, int world, int gunshadow, float hand, rm_rt_inst_t *out,
 		int cap, rm_rt_excl_t *excl);
+
+/*
+ * TASK448: rm_rt_instances with the level body (mtl_rtbody_level's, 0 to
+ * 2) written into the body field of each instance of the viewer's own
+ * body (an alias entity with RF_VIEWERMODEL: the body, and the weapon it
+ * carries). At 0 this is rm_rt_instances, whose instances all have body
+ * 0. A brush entity with the flag is never the body. The list it is
+ * given holds the body only where the scene asks for it
+ * (rm_rtscene.c's RM_RT_BodyTake takes it off the list first).
+ */
+int rm_rt_instances_body(const rm_rt_ent_t *ents, long n, int world, int gunshadow, float hand, unsigned body,
+		rm_rt_inst_t *out, int cap, rm_rt_excl_t *excl);
 
 /* The bytes of an instance descriptor (MTLAccelerationStructureInstanceDescriptor) and of a lerped vertex. */
 #define RM_RT_INSTANCE_BYTES 64
@@ -382,6 +397,13 @@ void rmb_rt_model_free(int mid);
  */
 int rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nlerps, int shadows,
 		rm_rt_frame_stats_t *s);
+
+/*
+ * TASK448: the index, in the instance structure of the last rmb_rt_frame,
+ * of the viewer's own body whose entity is ent (an instance with a body
+ * level); ~0 when that frame has none of it.
+ */
+unsigned rmb_rt_body_instance(int ent);
 
 /*
  * The GPU times (ms) of the timed frames that completed since the last

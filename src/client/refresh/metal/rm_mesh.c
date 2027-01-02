@@ -290,6 +290,12 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 		return 0;
 	}
 
+	/* TASK448: the viewer's own body is for the traced mirrors and shadows alone: no draw, no plain shadow, no glow */
+	if (currententity->flags & RF_VIEWERMODEL)
+	{
+		return 1;
+	}
+
 	/* r_burst: the fire of an explosion in the place of its model, where the pass that is open can draw it */
 	if ((s_pass_mode != RM_ALIAS_SHADOW) && R_BurstDraw(currententity, currentmodel, view))
 	{

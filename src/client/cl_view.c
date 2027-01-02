@@ -747,6 +747,13 @@ V_RenderView(float stereo_separation)
 		qsort(cl.refdef.entities, cl.refdef.num_entities,
 				sizeof(cl.refdef.entities[0]), (int (*)(const void *, const void *))
 				entitycmpfnc);
+
+		/* TASK448: the player's own body for the Ray traced look's mirrors, behind the sorted
+		   list and only where places are left: the renderer takes it off the end again */
+		if (cl_add_entities->value)
+		{
+			cl.refdef.num_entities = CL_AddViewerBody(r_entities, cl.refdef.num_entities, MAX_ENTITIES);
+		}
 	}
 
 	cl.refdef.x = scr_vrect.x;

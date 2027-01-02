@@ -1094,6 +1094,12 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 	{
 		rm_gb_screen_px(in.uv, dt, out.albedo, out.material);
 		rm_gb_display_px(in.uv, dt, shapes, out.albedo);   /* TASK452 */
+
+		/* TASK450: the glass has no light of the room; what stands here is what it mirrors, and the trace alone writes that */
+		if (out.material == MTL_GB_MAT_GLASS)
+		{
+			out.light = float4(0.0f, 0.0f, 0.0f, 1.0f);
+		}
 	}
 
 	return out;
@@ -1202,6 +1208,12 @@ rm_fragment_resolve(rm_fs_varying in [[stage_in]],
 	if (m == MTL_GB_MAT_NONE)
 	{
 		discard_fragment();
+	}
+
+	/* TASK450: a screen's glass is its own colour and what it mirrors */
+	if (m == MTL_GB_MAT_GLASS)
+	{
+		return rm_gb_f4(mtl_gb_glass(rm_gb_rgba(albedo.read(px)), rm_gb_rgba(light.read(px))));
 	}
 
 	return rm_gb_f4(mtl_gb_held(mtl_gb_resolve(rm_gb_rgba(albedo.read(px)), rm_gb_rgba(light.read(px)), m, r.env, r.scale, r.lim), m, r.lim, r.top));
@@ -1343,6 +1355,43 @@ rm_fx_dn_inputs(texture2d<float, access::read> nrm [[texture(0)]],
 
 	o_nrm.write(float4(u.r, u.g, u.b, 0.0f), gid);
 	o_alb.write(float4(alb.read(gid).rgb, 1.0f), gid);
+	o_rough.write(float4(1.0f, 0.0f, 0.0f, 0.0f), gid);
+	o_spec.write(float4(0.0f), gid);
+}
+
+/*
+ * TASK450 (r_rt_glass): the same inputs for a view whose monitors' glass
+ * mirrors. A pixel of the glass tells the scaler its whole colour as its
+ * albedo, what the display shows and what the glass mirrors, which is the
+ * frame's own pixel (color): the light that the scaler takes out of it is
+ * then 1 whatever stands in the glass. With the display's albedo alone the
+ * mirror's part came out as a light many times the display's in the
+ * channels that a sign lacks, and the scaler spread it over the signs
+ * beside it as a violet tint. Every other pixel is rm_fx_dn_inputs's.
+ */
+kernel void
+rm_fx_dn_inputs_glass(texture2d<float, access::read> nrm [[texture(0)]],
+		texture2d<float, access::read> alb [[texture(1)]],
+		texture2d<float, access::write> o_nrm [[texture(2)]],
+		texture2d<float, access::write> o_alb [[texture(3)]],
+		texture2d<float, access::write> o_rough [[texture(4)]],
+		texture2d<float, access::write> o_spec [[texture(5)]],
+		texture2d<uint, access::read> mat [[texture(6)]],
+		texture2d<float, access::read> color [[texture(7)]],
+		uint2 gid [[thread_position_in_grid]])
+{
+	if ((gid.x >= o_nrm.get_width()) || (gid.y >= o_nrm.get_height()))
+	{
+		return;
+	}
+
+	const float4 n = nrm.read(gid);
+	const mtl_rgba_t u = mtl_gb_unnormal(n.r, n.g, n.b, n.a);
+	const bool glass = (gid.x < mat.get_width()) && (gid.y < mat.get_height()) && (gid.x < color.get_width()) &&
+		(gid.y < color.get_height()) && (mat.read(gid).r == MTL_GB_MAT_GLASS);
+
+	o_nrm.write(float4(u.r, u.g, u.b, 0.0f), gid);
+	o_alb.write(float4(glass ? saturate(color.read(gid).rgb) : alb.read(gid).rgb, 1.0f), gid);
 	o_rough.write(float4(1.0f, 0.0f, 0.0f, 0.0f), gid);
 	o_spec.write(float4(0.0f), gid);
 }

@@ -473,7 +473,8 @@ static const char *const kernel_defines[] = {
 	"\n" \
 	"\t\t\tt.rays++;\n" \
 	"\n" \
-	"\t\t\tif ((len > 1.0f) && (rm_rtdir_seen(ray(o, to / len, 0.0f, len - 1.0f), ias, inst, tmat, ntris, 0u) < 0.5f))\n" \
+	"\t\t\tif ((len > 1.0f) && (rm_rtdir_seen_of(ray(o, to / len, 0.0f, len - 1.0f), ias, inst, tmat, ntris, 0u,\n" \
+	"\t\t\t\t\tmtl_rtbody_shadow_ray(MTL_RTAO_MASK, t.own)) < 0.5f))\n" \
 	"\t\t\t{\n" \
 	"\t\t\t\tcontinue;\n" \
 	"\t\t\t}\n" \
@@ -518,7 +519,8 @@ static const char *const kernel_defines[] = {
 	"\t\t\tt.rays++;\n" \
 	"\n" \
 	"\t\t\tif ((len > 1.0f) &&\n" \
-	"\t\t\t\t(rm_rtdir_seen(ray(o, to / len, 0.0f, len - 1.0f), ias, inst, tmat, ntris, mtl_rtdir_dlight_bit(i)) < 0.5f))\n" \
+	"\t\t\t\t(rm_rtdir_seen_of(ray(o, to / len, 0.0f, len - 1.0f), ias, inst, tmat, ntris, mtl_rtdir_dlight_bit(i),\n" \
+	"\t\t\t\t\tmtl_rtbody_shadow_ray(MTL_RTAO_MASK, t.own)) < 0.5f))\n" \
 	"\t\t\t{\n" \
 	"\t\t\t\tcontinue;\n" \
 	"\t\t\t}\n" \
@@ -708,7 +710,8 @@ kernel_broken(const char *src)
 	r = pin_and(pin_count(dir.body, dir.nbody, KERNEL_WALK, 1),
 		pin_count(dir.body, dir.nbody, KERNEL_KEEP, 1));
 
-	if ((r != PIN_OK) || (count_in(text, strlen(text), "rm_rtdir_seen(") != 3) ||
+	if ((r != PIN_OK) || (count_in(text, strlen(text), "rm_rtdir_seen_of(") != 4) ||
+		(count_in(text, strlen(text), "rm_rtdir_seen(") != 1) ||
 		(count_in(dir.body, dir.nbody, "mtl_rtdir_keep(") != 1) ||
 		(count_in(dir.body, dir.nbody, "mtl_rtdir_keep_rank(") != 1) || (words_in(dir.body, dir.nbody, "st") != 6) ||
 		(count_in(dir.body, dir.nbody, "k.n") != 2) || (count_in(dir.body, dir.nbody, "k.s") != 1))
@@ -733,7 +736,7 @@ kernel_broken(const char *src)
 		r = pin_count(dyn.body, dyn.nbody, KERNEL_DYN, 1);
 
 		if ((r != PIN_OK) || (count_in(text, strlen(text), "mtl_rtdir_dlight_walk(") != 1) ||
-			(count_in(dyn.body, dyn.nbody, "rm_rtdir_seen(") != 1) || (count_in(text, strlen(text), "rm_rtdir_dyn(") != 2) ||
+			(count_in(dyn.body, dyn.nbody, "rm_rtdir_seen_of(") != 1) || (count_in(text, strlen(text), "rm_rtdir_dyn(") != 2) ||
 			(count_in(text, strlen(text), "dl[") != 1))
 		{
 			return PIN_WHY((r != PIN_OK) ? r : PIN_BROKEN,
@@ -1740,7 +1743,11 @@ test_detail_unit(void)
 	printf("rm_rtdir_test: %d detail mutants refused\n", refused);
 
 	CHECK(stock_unit(src, detail));
-	CHECK(count_in(detail, strlen(detail), ".read(") == 2);
+	/* TASK450: and the three of the glass's kernel: the material, the depth and the normal of a pixel of the glass */
+	CHECK(count_in(detail, strlen(detail), ".read(") == 5);
+	CHECK(count_in(detail, strlen(detail), "mat.read(px).r != MTL_GB_MAT_GLASS") == 1);
+	CHECK(count_in(detail, strlen(detail), "depth.read(px)") == 1);
+	CHECK(count_in(detail, strlen(detail), "normal.read(px)") == 1);
 	CHECK(count_in(detail, strlen(detail), "albedo.read(px).a") == 1);
 	CHECK(count_in(detail, strlen(detail), "lm.read(px).a") == 1);
 }
@@ -1815,7 +1822,8 @@ test_no_lightmap_kernel(void)
 		{ "seen-before-ray", { { "\t\tmtl_rtdir_found(&st, add.r, add.g, add.b);\n", "" },
 			{ "\t\tif (v.show != 3u)\n\t\t{\n\t\t\tconst float3 to = l.pos.xyz - o;\n",
 				"\t\tmtl_rtdir_found(&st, 0.0f, 0.0f, 0.0f);\n\n\t\tif (v.show != 3u)\n\t\t{\n\t\t\tconst float3 to = l.pos.xyz - o;\n" } } },
-		{ "vis-ignored", { { "ias, inst, tmat, ntris, 0u) < 0.5f))", "ias, inst, tmat, ntris, 0u) < -1.0f))" } } },
+		{ "vis-ignored", { { "mtl_rtbody_shadow_ray(MTL_RTAO_MASK, t.own)) < 0.5f))\n\t\t\t{\n\t\t\t\tcontinue;\n\t\t\t}\n\n\t\t\tt.lit++;",
+			"mtl_rtbody_shadow_ray(MTL_RTAO_MASK, t.own)) < -1.0f))\n\t\t\t{\n\t\t\t\tcontinue;\n\t\t\t}\n\n\t\t\tt.lit++;" } } },
 		/* TASK419: the walk's start: no candidate left, the lights all found, a light found that is not there; the weights */
 		{ "walk-no-rest", { { "\tmtl_rtdir_keep_rank(&k);\n", "\tmtl_rtdir_keep_rank(&k);\n\tk.n = 0u;\n" } } },
 		{ "walk-end", { { "st = mtl_rtdir_begin();\n", "st = mtl_rtdir_begin();\n\tst.seen = MTL_RTDIR_MAX_TRACED - 1u;\n" } } },
@@ -1830,12 +1838,12 @@ test_no_lightmap_kernel(void)
 		{ "cell-axes", { { "mtl_rtdir_grid_cell(p.x, p.y, p.z,", "mtl_rtdir_grid_cell(p.y, p.x, p.z," } } },
 		{ "cell-empty", { { "grid[MTL_RTDIR_GRID_HEAD + cell + 1u]", "grid[MTL_RTDIR_GRID_HEAD + cell]" } } },
 		/* TASK188 slice 3b: the dynamic lights' term and the emissive faces' own light */
-		{ "dlight-noshadow", { { "\t\t\tif ((len > 1.0f) &&\n\t\t\t\t(rm_rtdir_seen(",
-			"\t\t\tif ((len > 1.0f) && (v.nself == 12345u) &&\n\t\t\t\t(rm_rtdir_seen(" } } },
+		{ "dlight-noshadow", { { "\t\t\tif ((len > 1.0f) &&\n\t\t\t\t(rm_rtdir_seen_of(",
+			"\t\t\tif ((len > 1.0f) && (v.nself == 12345u) &&\n\t\t\t\t(rm_rtdir_seen_of(" } } },
 		{ "dlight-unbounded", { { "mtl_rtdir_dlight_walk(i, v.ndlights)", "(i < v.ndlights)" } } },
 		{ "dlight-falloff", { { "\t\tconst float a = rm_rtdir_move(d, p, n);\n",
 			"\t\tconst float a = d.pos.w - distance(p, d.pos.xyz);\n" } } },
-		{ "dlight-no-carrier", { { "ntris, mtl_rtdir_dlight_bit(i)) < 0.5f))", "ntris, 0u) < 0.5f))" } } },
+		{ "dlight-no-carrier", { { "ntris, mtl_rtdir_dlight_bit(i),\n", "ntris, 0u,\n" } } },
 		{ "dlight-dropped", { { "(raw + dyn + own)", "(raw + own)" } } },
 		{ "self-ignored", { { "mtl_rtdir_self((tri < v.nself) ? self[tri] : 0u)", "mtl_rtdir_self(0u)" } } },
 		{ "self-unbounded", { { "mtl_rtdir_self((tri < v.nself) ? self[tri] : 0u)", "mtl_rtdir_self(self[tri])" } } },
@@ -3706,7 +3714,8 @@ test_self(void)
 	"\n" \
 	"\tif (!(v.sun_dir.w > 0.0f))\n" \
 	"\t{\n" \
-	"\t\tlit = rm_rtdir_sky_hit(ray(o, v.sun_dir.xyz, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris);\n" \
+	"\t\tlit = rm_rtdir_sky_hit_of(ray(o, v.sun_dir.xyz, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris,\n" \
+	"\t\t\tmtl_rtbody_shadow_ray(MTL_RTAO_MASK, t.own));\n" \
 	"\t\tt.sun_rays++;\n" \
 	"\t\tt.sun_lit += (lit > 0.5f) ? 1u : 0u;\n" \
 	"\t\treturn lit;\n" \
@@ -3719,7 +3728,8 @@ test_self(void)
 	"\t{\n" \
 	"\t\tconst mtl_rtao_v3_t d = mtl_rtdir_sun_ray(mtl_rtao_v3(v.sun_dir.x, v.sun_dir.y, v.sun_dir.z), v.sun_dir.w, k, u, w);\n" \
 	"\n" \
-	"\t\tlit += rm_rtdir_sky_hit(ray(o, float3(d.x, d.y, d.z), 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris);\n" \
+	"\t\tlit += rm_rtdir_sky_hit_of(ray(o, float3(d.x, d.y, d.z), 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris,\n" \
+	"\t\t\tmtl_rtbody_shadow_ray(MTL_RTAO_MASK, t.own));\n" \
 	"\t}\n" \
 	"\n" \
 	"\tt.sun_rays += MTL_RTDIR_SUN_RAYS;\n" \
@@ -3736,7 +3746,7 @@ test_self(void)
 	"\n" \
 	"\tfor (int layer = 0; layer <= MTL_RTSUN_LAYERS; layer++)\n" \
 	"\t{\n" \
-	"\t\tintersection_result<triangle_data, instancing> hit = isect.intersect(r, ias, MTL_RTAO_MASK);\n" \
+	"\t\tintersection_result<triangle_data, instancing> hit = isect.intersect(r, ias, mask);\n" \
 	"\t\tuint b, m = 0xffu, at;\n" \
 	"\n" \
 	"\t\tif (hit.type == intersection_type::none)\n" \
@@ -3802,7 +3812,7 @@ open_broken(const char *src)
 	strip_comments(src, text, sizeof(text));
 
 	if (!find_fn(text, "kernel void\nrm_rtdir_trace(", &k) || !find_fn(text, "static float3\nrm_rtdir_open(", &open) ||
-		!find_fn(text, "static float\nrm_rtdir_sky_hit(", &hit) || !find_fn(text, "static float4\nrm_rtdir_out_open(", &out))
+		!find_fn(text, "static float\nrm_rtdir_sky_hit_of(", &hit) || !find_fn(text, "static float4\nrm_rtdir_out_open(", &out))
 	{
 		return "rm_rtdir_open, rm_rtdir_sky_hit or rm_rtdir_out_open is not defined once";
 	}
@@ -3844,7 +3854,8 @@ open_broken(const char *src)
 
 	/* the rays and the noise: the two calls of the walk, the tile read twice and named nowhere else */
 	/* slice 2: and the bounce's two numbers, read in rm_rtdir_bounce (bounce_broken); TASK447: and the sun ray's two */
-	if ((count_in(text, strlen(text), "rm_rtdir_sky_hit(") != 4) || (count_in(text, strlen(text), "tile[") != 6) ||
+	if ((count_in(text, strlen(text), "rm_rtdir_sky_hit_of(") != 4) || (count_in(text, strlen(text), "rm_rtdir_sky_hit(") != 2) ||
+		(count_in(text, strlen(text), "tile[") != 6) ||
 		(words_in(text, strlen(text), "tile") != 13) || (count_in(text, strlen(text), "mtl_rtsky_at(") != 1))
 	{
 		return "the sky's and the sun's rays are not rm_rtdir_open's two, on the tile's noise";
@@ -3933,8 +3944,8 @@ test_open_kernel(void)
 		{ "sky-miss-lit", { { "\t\t\treturn 0.0f;\n\t\t}\n\n\t\tb = inst[2 * hit.instance_id];\n\n\t\tif (b != 0xffffffffu)",
 			"\t\t\treturn 1.0f;\n\t\t}\n\n\t\tb = inst[2 * hit.instance_id];\n\n\t\tif (b != 0xffffffffu)" } } },
 		{ "sky-any-face", { { "at = mtl_rtsky_at(m, layer);", "at = (m == m) ? MTL_RTSUN_AT_LIT : MTL_RTSUN_AT_LIT;" } } },
-		{ "sky-layers", { { "for (int layer = 0; layer <= MTL_RTSUN_LAYERS; layer++)\n\t{\n\t\tintersection_result<triangle_data, instancing> hit = isect.intersect(r, ias, MTL_RTAO_MASK);\n\t\tuint b, m = 0xffu, at;",
-			"for (int layer = 0; layer <= 64; layer++)\n\t{\n\t\tintersection_result<triangle_data, instancing> hit = isect.intersect(r, ias, MTL_RTAO_MASK);\n\t\tuint b, m = 0xffu, at;" } } },
+		{ "sky-layers", { { "for (int layer = 0; layer <= MTL_RTSUN_LAYERS; layer++)\n\t{\n\t\tintersection_result<triangle_data, instancing> hit = isect.intersect(r, ias, mask);\n\t\tuint b, m = 0xffu, at;",
+			"for (int layer = 0; layer <= 64; layer++)\n\t{\n\t\tintersection_result<triangle_data, instancing> hit = isect.intersect(r, ias, mask);\n\t\tuint b, m = 0xffu, at;" } } },
 		{ "sky-two-rays", { { "\t\tt.sky_rays++;\n",
 			"\t\tt.sky_rays++;\n\t\tsum += v.sky.rgb * rm_rtdir_sky_hit(ray(o, n, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris);\n" } } },
 		{ "sky-no-frame", { { "const float w = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 1u)], v.frame, 1u);",
@@ -4658,7 +4669,8 @@ bounce_broken(const char *src)
 	if ((words_in(text, strlen(text), "atlas") != 5) || (count_in(text, strlen(text), "atlas.sample(") != 1) ||
 		(words_in(k.body, k.nbody, "atlas") != 1) || (words_in(b.body, b.nbody, "atlas") != 2) ||
 		(count_in(text, strlen(text), "rm_rtdir_tri_lm(") != 2) || (words_in(text, strlen(text), "brec") != 4) ||
-		(count_in(text, strlen(text), "mtl_rtsky_bounce_at(") != 1) || (count_in(text, strlen(text), "rm_rtdir_seen(") != 3))
+		(count_in(text, strlen(text), "mtl_rtsky_bounce_at(") != 1) || (count_in(text, strlen(text), "rm_rtdir_seen_of(") != 4) ||
+		(count_in(text, strlen(text), "rm_rtdir_seen(") != 1))
 	{
 		return "the lightmap array or the bounce records are named outside the bounce";
 	}

@@ -72,6 +72,7 @@ typedef struct
 	rm_rtdir_dlight_t dl, dls[3];
 	int ndl, live, metered;
 	float meter_k, bright, sun[3], exposure;
+	float glass, glass_bright;   /* TASK450: rmb_rtdir_set_glass */
 } handed_t;
 
 static handed_t got;
@@ -139,6 +140,13 @@ int rmb_rtdir_set_tone(float contrast, unsigned long w, unsigned long h) { retur
 int rmb_rtdir_stats(rm_rtdir_stats_t *s, int cap) { (void)s; (void)cap; return 0; }
 void rmb_rtdir_lend(void) { }
 void rmb_rtdir_set_room(unsigned long n) { (void)n; }
+
+void
+rmb_rtdir_set_glass(float strength, float bright)
+{
+	got.glass = strength;
+	got.glass_bright = bright;
+}
 
 void
 rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *styles)
@@ -320,7 +328,9 @@ main(void)
 	RM_RTDir_Init(&caps);
 
 	/* with both off, and the measures of before dropped */
+	t_cvar("r_rt_glass", "0", 0)->value = 2;
 	plain = frame(0, 0, 1.2f);
+	CHECK((plain.glass == 2) && (plain.glass_bright == 1));   /* TASK450: the glass's strength, and no head room to take out */
 	CHECK(!plain.live && (plain.bright == 1) && (plain.metered == 1) && (plain.meter_k == 0) && (plain.view.bounce[1] == 0));
 	CHECK(RM_RTDir_Bright() == 0);
 
@@ -338,6 +348,9 @@ main(void)
 	/* the particles take the brightness that the view was handed over with (TASK428) */
 	CHECK(RM_RTDir_Bright() == h.bright);
 
+	/* and the glass of a monitor the same one, once (TASK450) */
+	CHECK((h.glass == 2) && (h.glass_bright == h.bright));
+
 	/* no tone pass, whatever refuses it: the view of both off, and the air before it too */
 	for (i = 0; i < 2; i++)
 	{
@@ -345,6 +358,7 @@ main(void)
 		h = frame(1, 1, i ? 0 : 1.2f);
 		CHECK(!memcmp(&h.view, &plain.view, sizeof(h.view)) && !memcmp(&h.dl, &plain.dl, sizeof(h.dl)));
 		CHECK(!h.live && (h.bright == 1) && (h.metered == 1) && (h.meter_k == 0) && (h.exposure == plain.exposure));
+		CHECK((h.glass == 2) && (h.glass_bright == 1));
 		CHECK(RM_RTDir_Bright() == 0);
 	}
 
@@ -363,6 +377,12 @@ main(void)
 	CHECK(!RM_RTDir_Active() && RM_RTDir_Lend());
 	RM_RTDir_View(&lent);
 	CHECK(RM_RTDir_Bright() == 0);
+
+	/* TASK450: no glass mirrors in a view that is lent, whatever is set */
+	memcpy(lent.world, lent.proj, sizeof(lent.world));
+	got.glass = 2;
+	RM_RTDir_View(&lent);
+	CHECK((got.glass == 0) && (RM_RTDir_Bright() == 0));
 
 	printf("rm_rtdirscene_test: %d checks, %d failed\n", checks, failures);
 	return failures != 0;

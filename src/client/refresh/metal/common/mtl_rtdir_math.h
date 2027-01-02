@@ -711,4 +711,144 @@ mtl_rtdir_light(float r, float g, float b, float exposure, float lim)
 	return mtl_light_hold(c, lim);
 }
 
+/*
+ * TASK450 (r_rt_glass): the glass of a monitor as a mirror. From the front
+ * it gives back MTL_RTDIR_GLASS_FRONT of the light that falls on it, a
+ * twentieth, as a pane of glass does; at a slant more, by the fifth power
+ * of how far the view leans (cosv is the cosine of the view and the glass's
+ * normal), and all of it along the glass. strength is the setting: 1 is
+ * that glass, 2 mirrors twice as much, never more than all. Nothing for a
+ * view from behind, for a strength not above 0 and for what is no number.
+ */
+#define MTL_RTDIR_GLASS_FRONT 0.05f
+
+/*
+ * A wall in the glass: the mirror's ray finds the face's mean colour, which
+ * is the mean of its picture's file, and the picture is drawn twice as
+ * bright as its file (gl1_intensity 2, as the screens' own numbers take it:
+ * mtl_gb_screen_lit).
+ */
+#define MTL_RTDIR_GLASS_WALL 2.0f
+
+static inline float
+mtl_rtdir_glass(float cosv, float strength)
+{
+	float lean, part;
+
+	if (!(cosv > 0.0f) || !(strength > 0.0f))
+	{
+		return 0.0f;
+	}
+
+	lean = (cosv < 1.0f) ? (1.0f - cosv) : 0.0f;
+	part = (MTL_RTDIR_GLASS_FRONT + (1.0f - MTL_RTDIR_GLASS_FRONT) * lean * lean * lean * lean * lean) * strength;
+	return (part < 1.0f) ? part : 1.0f;
+}
+
+/*
+ * One channel of what the trace writes for a pixel of the glass: the
+ * channel c of the colour that the mirror's ray found, whose largest
+ * channel is top, of which the glass gives back part. A colour here is an
+ * amount of light, as everywhere in the engine (a wall's is its picture
+ * times the light on it), and a pixel of the glass adds what it mirrors as
+ * the root of light (mtl_gb_glass): so the mirrored colour is the root of
+ * part times the light. A white thing from the front comes back as a
+ * little over a fifth; a dim room keeps more of itself, as the eye that
+ * looks into a black pane makes out what is dark there; and nothing comes
+ * back brighter than it is, which no mirror does. The hue is the thing's:
+ * every channel by the same factor. top is held to MTL_RTDIR_GLASS_TOP,
+ * which a lamp in the glass may reach; 0 for what is no number.
+ */
+#define MTL_RTDIR_GLASS_TOP 2.0f
+
+static inline float
+mtl_rtdir_glass_light(float c, float top, float part)
+{
+	if (!(c > 0.0f) || !(top > 0.0f) || !(part > 0.0f))
+	{
+		return 0.0f;
+	}
+
+	if (top > MTL_RTDIR_GLASS_TOP)
+	{
+		c *= MTL_RTDIR_GLASS_TOP / top;
+		top = MTL_RTDIR_GLASS_TOP;
+	}
+
+	c = (c < top) ? c : top;
+	return (part >= top) ? c : c * MTL_SQRT(part / top);
+}
+
+/*
+ * A model in the glass stands in the traced picture's light, which its row
+ * in the frame's table does not have: that is the stock light, the
+ * lightmap's under its feet (stock, one channel of it). traced is the
+ * direct light that the trace finds where the ray met the model, as the
+ * picture shows light, 0 to 1; room is what the room gives back there,
+ * which the direct light lacks: MTL_RTDIR_GLASS_ROOM of the stock light's
+ * grey (mtl_rtdir_glass_grey), the share that the returned light has in a
+ * lit room, without the lightmap's warmth. The two together are never
+ * less than MTL_RTDIR_GLASS_LEAST: the monitors stand in dark corners, where
+ * a figure that is looked at is next to black, and a player is to find
+ * themselves and a monster in the glass at first glance. That is no light
+ * of the room's: it is the glass's own rule, and the page of TASK450 says
+ * so. The factor that the model's colour in the glass is multiplied by: the
+ * light wanted over the light it has, and 1 where nothing can be said (no
+ * stock light, or a light that is no number).
+ */
+#define MTL_RTDIR_GLASS_ROOM 0.3f
+#define MTL_RTDIR_GLASS_LEAST 0.5f
+#define MTL_RTDIR_GLASS_BEFORE 8.0f   /* units before the model that its light is traced from */
+
+static inline float
+mtl_rtdir_glass_grey(float r, float g, float b)
+{
+	return MTL_RTDIR_GLASS_ROOM * (0.3f * r + 0.59f * g + 0.11f * b);
+}
+
+/* a row whose light is the model's own (a blast, a shell, a fullbright one: white or more) is not lit anew */
+static inline int
+mtl_rtdir_glass_lit(float r, float g, float b)
+{
+	return (r < 0.99f) || (g < 0.99f) || (b < 0.99f);
+}
+
+/*
+ * The part that a model in the glass comes back with: MTL_RTDIR_GLASS_MODEL
+ * times the room's, never more than all of it. At the setting 1 the room
+ * has a twentieth from the front, which keeps a wall dim and the display's
+ * black black, and a model comes back whole: as bright as it is, no more.
+ * A larger part for everything (2, 3, 4 times) made the figures next to no
+ * clearer, since a dim thing comes back whole from a fifth on, and laid a
+ * stronger flat cast over the glass at a slant.
+ */
+#define MTL_RTDIR_GLASS_MODEL 20.0f
+
+static inline float
+mtl_rtdir_glass_model(float part)
+{
+	if (!(part > 0.0f))
+	{
+		return 0.0f;
+	}
+
+	part *= MTL_RTDIR_GLASS_MODEL;
+	return (part < 1.0f) ? part : 1.0f;
+}
+
+static inline float
+mtl_rtdir_glass_relit(float stock, float traced, float room)
+{
+	float want = traced + room;
+
+	if (!(stock > 0.0f) || !(want >= 0.0f))
+	{
+		return 1.0f;
+	}
+
+	want = (want > MTL_RTDIR_GLASS_LEAST) ? want : MTL_RTDIR_GLASS_LEAST;
+	want = (want < 1.0f) ? want : 1.0f;
+	return want / ((stock > 1.0f / 256.0f) ? stock : (1.0f / 256.0f));
+}
+
 #endif

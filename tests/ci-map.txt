@@ -329,6 +329,7 @@ mutants check-ref-metal.sh tests/metal/*
 mutants check-ref-metal.sh tests/unit/test.h
 mutants check-ref-metal.sh tests/unit/test_rm_displays.c
 mutants check-ref-metal.sh tests/unit/test_rm_marks.c
+mutants check-ref-metal.sh tests/unit/test_rm_relief.c
 mutants check-ref-metal.sh tests/unit/test_rm_screenlight.c
 mutants check-ref-metal.sh tests/unit/test_rm_screenlightscene.c
 mutants check-ref-metal.sh tests/unit/test_rm_screens.c

@@ -45,6 +45,7 @@
 #include "header/rm_rttemporal.h"
 #include "header/rm_rthit.h"
 #include "common/mtl_mood_math.h"   /* TASK446: a model's light with the mood */
+#include "header/rm_rtbody.h"
 
 #define RT_MAX_AMODELS 512   /* rm_model.c's MAX_MOD_KNOWN */
 #define RT_TIMES 8192        /* the frames whose GPU times the summary spreads */
@@ -54,6 +55,8 @@ _Static_assert(offsetof(daliasframe_t, verts) == RM_MD2_FRAME_HEADER, "a frame's
 
 static cvar_t *r_rt_stats;
 static cvar_t *r_rt_gunshadow;
+static cvar_t *r_rt_body;       /* TASK448: the player's own body in the scene: 1 for the mirrors, 2 for its shadow too */
+static int rt_body_tail;        /* the entities RM_RT_BodyTake took off the end of this frame's list */
 static cvar_t *r_rt_stage;      /* 1 asks for the render stage (development; default 0), read by RM_RT_StageAsked alone (FIX364) */
 static cvar_t *r_rt_mirror_models;   /* TASK442: polished metal and water show the models a ray meets (RM_RT_Hits) */
 
@@ -139,6 +142,8 @@ RM_RT_Init(const rmb_caps_t *caps)
 	r_rt_gunshadow = ri.Cvar_Get("r_rt_gunshadow", "0", CVAR_ARCHIVE);
 	r_rt_stage = ri.Cvar_Get("r_rt_stage", "0", 0);
 	r_rt_mirror_models = ri.Cvar_Get("r_rt_mirror_models", "0", 0);
+	r_rt_body = ri.Cvar_Get("r_rt_body", "0", 0);
+	rt_body_tail = 0;
 	rt_device = caps->raytracing != 0;
 	rt_told = 0;
 	rt_refused = 0;
@@ -585,6 +590,11 @@ RM_RT_Carried(void)
  * them. lerps are the frame's, one an alias instance in inst's order, as
  * RM_RT_Skin left them: skin at 0 or more is an instance of the detailed
  * model. Off, or with no effect that reads it, the frame has no table.
+ *
+ * TASK448: the player's own body and the weapon it carries (an instance
+ * with a level in body, r_rt_body) have their rows whatever
+ * r_rt_mirror_models says, and with that at 0 they alone: a mirror's ray
+ * meets them by their own mask bit, and this is their skin and light.
  */
 static void
 RM_RT_Hits(const refdef_t *fd, const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps)
@@ -592,10 +602,16 @@ RM_RT_Hits(const refdef_t *fd, const rm_rt_inst_t *inst, int n, const rmb_rt_ler
 	static rm_rthit_inst_t say[RM_RT_MAX_INSTANCES];
 	static unsigned st[MTL_RTHIT_TRI * (RM_ALIAS_MAX_INDICES / 3)];
 	const long cap = (long)(sizeof(st) / sizeof(st[0]));
+	const int all = r_rt_mirror_models && (RM_Effect(r_rt_mirror_models) > 0);
 	refdef_t keep;
-	int i, k = 0;
+	int i, k = 0, own = 0;
 
-	if (!r_rt_mirror_models || !(RM_Effect(r_rt_mirror_models) > 0) || (!RM_RTW_Wanted() && !RM_RTDir_Wanted()))
+	for (i = 0; i < n; i++)
+	{
+		own |= (inst[i].body != 0);
+	}
+
+	if ((!all && !own) || (!RM_RTW_Wanted() && !RM_RTDir_Wanted()))
 	{
 		rmb_rt_hits(NULL, 0);
 		return;
@@ -624,7 +640,7 @@ RM_RT_Hits(const refdef_t *fd, const rm_rt_inst_t *inst, int n, const rmb_rt_ler
 		e = &fd->entities[inst[i].ent];
 		mod = e->model;
 
-		if ((inst[i].noao & 1u) || (l->mid <= 0))
+		if ((inst[i].body ? 0 : (!all || (inst[i].noao & 1u))) || (l->mid <= 0))
 		{
 			continue;
 		}
@@ -700,6 +716,25 @@ RM_RT_Hits(const refdef_t *fd, const rm_rt_inst_t *inst, int n, const rmb_rt_ler
 }
 
 void
+RM_RT_BodyTake(refdef_t *fd)
+{
+	rt_body_tail = 0;
+
+	if (fd && fd->entities && (fd->num_entities > 0) && (fd->num_entities <= RM_MAX_ENTITIES))
+	{
+		rt_body_tail = rm_rtbody_tail(&fd->entities[0].flags, sizeof(fd->entities[0]), fd->num_entities);
+		fd->num_entities -= rt_body_tail;
+	}
+}
+
+/* TASK448: the level at which this frame's scene has the player's own body: r_rt_body's, under the Ray traced look alone */
+static unsigned
+RM_RT_Body(void)
+{
+	return rt_body_tail ? mtl_rtbody_level(RM_Effect(r_rt_body), RM_PresentationMode() == RM_PRES_RTPRIMARY) : 0;
+}
+
+void
 RM_RT_Frame(const refdef_t *fd)
 {
 	static rm_rt_ent_t ents[RM_MAX_ENTITIES];
@@ -710,6 +745,7 @@ RM_RT_Frame(const refdef_t *fd)
 	rm_rt_excl_t excl;
 	double ta[RMB_FRAMES_IN_FLIGHT], ti[RMB_FRAMES_IN_FLIGHT];
 	int i, n, ne, nl = 0, k, gun, nlights = 0;
+	unsigned body;
 	const int fire = RM_RTDir_Live();   /* TASK453: a ball of fire is light and shades nothing */
 
 	rt_scene_ready = 0;
@@ -740,7 +776,9 @@ RM_RT_Frame(const refdef_t *fd)
 
 	/* TASK191 slice 3: the weapon casts no shadow while the models are traced, and no ray of its own pixels meets it */
 	gun = rm_rtm_gunshadow(RM_Effect(r_rt_gunshadow) != 0, RM_RTModel_Wants(fd));
-	ne = r_drawentities->value ? rm_entity_count(fd->num_entities) : 0;
+	/* TASK448: with the body, the entities RM_RT_BodyTake took off the list's end, which stand right behind it */
+	body = RM_RT_Body();
+	ne = r_drawentities->value ? rm_entity_count(fd->num_entities + (body ? rt_body_tail : 0)) : 0;
 
 	for (i = 0; i < ne; i++)
 	{
@@ -790,7 +828,7 @@ RM_RT_Frame(const refdef_t *fd)
 		}
 	}
 
-	n = rm_rt_instances(ents, ne, 1, gun, gl_lefthand->value, inst, RM_RT_MAX_INSTANCES, &excl);
+	n = rm_rt_instances_body(ents, ne, 1, gun, gl_lefthand->value, body, inst, RM_RT_MAX_INSTANCES, &excl);
 
 	/*
 	 * RT3's shadows: the lights each alias instance carries, which its shadow rays pass (rm_rts_carried);
@@ -809,6 +847,13 @@ RM_RT_Frame(const refdef_t *fd)
 
 			RM_RT_Lerp(&fd->entities[inst[i].ent], inst[i].model, &lerps[nl], mins, maxs);
 			RM_RT_Skin(&fd->entities[inst[i].ent], &lerps[nl++], mins, maxs);   /* the MD5 in the MD2's place (TASK270) */
+
+			/* TASK448: the flash of the player's own shot is a light the body carries, so it throws no shadow of the body */
+			if (inst[i].body)
+			{
+				rm_rtbody_reach(mins, maxs);
+			}
+
 			inst[i].carry = rm_rts_carried(inst[i].xform, mins, maxs, lights, nlights);
 			rt_carried |= inst[i].carry;
 
