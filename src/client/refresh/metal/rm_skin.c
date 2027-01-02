@@ -43,7 +43,19 @@ RM_Skin_Seen(const char *name, imagetype_t type, const byte *pic, int w, int h, 
 	free(s_made);
 	s_made = NULL;
 
-	if (!on || !rm_skin_row(name, 0, 0, NULL, NULL) || ((rgba = malloc(n * 12)) == NULL))
+	if (!on || ((row = rm_skin_row(name, 0, 0, NULL, NULL)) == NULL))
+	{
+		return;
+	}
+
+	/* another picture under the name, as large as it may be, is told by its size alone: none of it is copied */
+	if ((row->w != w) || (row->h != h))
+	{
+		R_Printf(PRINT_DEVELOPER, "r_skin_detail: %s: %dx%d is not the size of the game's picture: drawn as it is\n", name, w, h);
+		return;
+	}
+
+	if ((rgba = malloc(n * 12)) == NULL)
 	{
 		return;
 	}
