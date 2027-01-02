@@ -513,6 +513,7 @@ R_Register(void)
 	r_drawentities = ri.Cvar_Get("r_drawentities", "1", 0);
 	r_lerpmodels = ri.Cvar_Get("r_lerpmodels", "1", 0);
 	r_md5 = ri.Cvar_Get("r_md5", "0", CVAR_ARCHIVE);   /* read at model load (TASK270) */
+	r_md5_glow = ri.Cvar_Get("r_md5_glow", "0", CVAR_ARCHIVE);   /* off; the pictures at a registration, the draw each frame (TASK424) */
 	gl_lefthand = ri.Cvar_Get("hand", "0", CVAR_USERINFO | CVAR_ARCHIVE);
 	r_gunfov = ri.Cvar_Get("r_gunfov", "80", CVAR_ARCHIVE);
 	gl_shadows = ri.Cvar_Get("r_shadows", "0", CVAR_ARCHIVE);
@@ -1403,15 +1404,20 @@ _Static_assert((MTL_GLOW_SURF_LIGHT == SURF_LIGHT) && (MTL_GLOW_SURF_SKY == SURF
 _Static_assert((MTL_GLOW_RF_WEAPON == RF_WEAPONMODEL) && (MTL_GLOW_RF_FULLBRIGHT == RF_FULLBRIGHT) &&
 	(MTL_GLOW_RF_DEPTHHACK == RF_DEPTHHACK) && (MTL_GLOW_RF_BEAM == RF_BEAM), "the bloom's entity flags");
 
+int
+R_BloomLook(void)
+{
+	return mtl_bloom_look(rm_presentation == RM_PRES_ENHANCED, rm_presentation == RM_PRES_RTPRIMARY,
+			rm_presentation == RM_PRES_RETRO, rm_rtfx_wanted());
+}
+
 /* the bloom's strength for the view fd, 0 without it (TASK425; R_Bloom has the rule's words) */
 float
 R_BloomStrength(const refdef_t *fd)
 {
 	const float value = RM_Effect(r_bloom);
-	const int look = mtl_bloom_look(rm_presentation == RM_PRES_ENHANCED, rm_presentation == RM_PRES_RTPRIMARY,
-			rm_presentation == RM_PRES_RETRO, rm_rtfx_wanted());
 
-	return mtl_bloom_runs(value, look, (fd->rdflags & RDF_NOWORLDMODEL) != 0,
+	return mtl_bloom_runs(value, R_BloomLook(), (fd->rdflags & RDF_NOWORLDMODEL) != 0,
 			rm_rtfx_show_asked() || RM_GB_Show()) ? mtl_bloom_strength(value) : 0.0f;
 }
 
@@ -1509,8 +1515,9 @@ R_DrawEntitiesSplit(int raster)
 			R_AliasPassMode(raster ? RM_ALIAS_MODEL : RM_ALIAS_ALL);
 			R_DrawEntity(e, &depth_write);
 		}
-		else if (!raster && (split & RM_GB_ENT_SHADOW))
+		else if (!raster && ((split & RM_GB_ENT_SHADOW) || R_AliasGlows(e)))
 		{
+			/* the shadow of a rastered alias model, and over the resolved image its glow (TASK424) */
 			rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);
 			R_AliasPassMode(RM_ALIAS_SHADOW);
 			R_DrawEntity(e, &depth_write);
