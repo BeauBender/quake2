@@ -250,6 +250,35 @@ R_BurstHit(const entity_t *e, float frames, rm_burst_t *out)
 }
 
 /*
+ * TASK461: the game's flash (CL_SmokeAndFlash: a monster's muzzle, where a
+ * bullet or a shot's pellet hit), a white ball with flat faces for a tenth
+ * of a second: a small burst of light that faces the eye, as a bolt's hit
+ * with no face has it. Nothing says which way the wall faces there.
+ */
+static int
+R_BurstFlash(const entity_t *e, float frames, rm_burst_t *out)
+{
+	vec3_t normal;
+
+	VectorSubtract(r_origin, e->origin, normal);
+
+	if (DotProduct(normal, normal) < 1.0e-6f)
+	{
+		VectorSet(normal, 0.0f, 0.0f, 1.0f);
+	}
+
+	if (!rm_burst_flash(e->origin, normal, frames, out))
+	{
+		return 0;
+	}
+
+	/* one picture for its life: the tenth of a second the game made it in */
+	out->seed = rm_burst_seed(e->origin,
+			360.0f * (float)((int)floorf((r_newrefdef.time - 0.1f * frames) * 10.0f + 0.5f) & 1023));
+	return 1;
+}
+
+/*
  * The burst that stands for the entity of an explosion's model, by its frame's place in the run of the frames' names;
  * 0 for a model without such a run or with no shape, which is drawn as it is.
  */
@@ -279,6 +308,11 @@ R_BurstOf(const entity_t *currententity, const model_t *currentmodel, rm_burst_t
 			hdr->num_frames, e.frame, &index, &count))
 	{
 		return 0;
+	}
+
+	if (rm_burst_model(currentmodel->name) == RM_BURST_FLASH)
+	{
+		return R_BurstFlash(&e, (float)index - e.backlerp, out);
 	}
 
 	if (rm_burst_model(currentmodel->name) == RM_BURST_HIT)

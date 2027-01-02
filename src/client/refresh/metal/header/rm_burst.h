@@ -60,6 +60,7 @@ typedef struct
 /* what rm_burst_model says of a name, and rm_burst_takes of an entity: an explosion's fire, or the light of a bolt's hit (TASK461) */
 #define RM_BURST_FIRE 1
 #define RM_BURST_HIT 2
+#define RM_BURST_FLASH 3   /* TASK461: the game's flash, a white ball of a tenth of a second (CL_SmokeAndFlash) */
 
 /* rm_burst_t's hit: the light lies on the face that was hit, or no face was hit and it faces the eye */
 #define RM_BURST_HIT_FACE 1
@@ -126,6 +127,15 @@ int rm_burst_hit_dir(float pitch, float yaw, float *dir);
  * length.
  */
 int rm_burst_hit(const float *origin, const float *normal, int kind, int skin, float frames, rm_burst_t *out);
+
+/*
+ * TASK461: the game's flash at origin, frames of its run old, as a bolt's
+ * hit without a face (RM_BURST_HIT_FREE) that faces normal: the model
+ * lives a tenth of a second and the ball of a hit three, so the light
+ * runs its course three times as fast; its colour is the flash's own
+ * (tint 3, a yellow white). 0 as rm_burst_hit.
+ */
+int rm_burst_flash(const float *origin, const float *normal, float frames, rm_burst_t *out);
 
 /*
  * The run of frames that frame f belongs to among n frames, whose names

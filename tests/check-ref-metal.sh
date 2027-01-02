@@ -8588,6 +8588,11 @@ seg 21.58 "; the marks' host test, $marks_mut mutant refused"
 # one that outlives the ball; light past the room's end; tongues all around; tongues of one length; a pool that goes out at
 # once and tongues that leap to their length; a middle that stays white; yellow for orange; light in the air past a face's edge; light seen from behind the face; a wall
 # that hides nothing; a cover past 1; a light that hides nothing of what is behind it.
+# TASK461, the end of a burst is smoke: a fire that never goes out; a burst whose heat does not go out with it; a glow in the
+# smoke's middle that stays; smoke that is left after the burst's end; smoke of which less is left than of the fire; a sum that
+# is cut by what is left of the fire alone; smoke as thick on a ray's way as the fire was.
+# TASK461, the game's flash: its name taken for the ball of a hit; the orange of a blaster's bolt; a course that takes three
+# tenths of a second in a model that lives one; another file's sum; an orange for its yellow white.
 burst="" burst_mut=0
 burst_from="rm_burstpure.c common/mtl_shader_math.h common/mtl_burst_math.h"
 burst_copy() { for f in $burst_from; do cp "$rm_dir/$f" "${tmp:?}/burstm/$f" || return 1; done; }
@@ -8711,6 +8716,18 @@ mtl_burst_math@s/if (!(oz >= low))/if (0)/
 mtl_burst_math@s/float t0 = 0.0f, t1 = end, a, b;/float t0 = 0.0f, t1 = end + 1.0e30f, a, b;/
 mtl_burst_math@s/return (sum > 0.0f) ? (1.0f - MTL_BURST_EXP(-sum)) : 0.0f;/return (sum > 0.0f) ? sum : 0.0f;/
 mtl_burst_math@s/#define MTL_HIT_HIDES 0.7f/#define MTL_HIT_HIDES 0.0f/
+mtl_burst_math@s/return mtl_burst_ease(mtl_clamp01((age - 0.8f) \/ 0.4f));/return 0.0f * age;/
+mtl_burst_math@s/o.heat \*= 1.0f - mtl_burst_out(age);/o.heat *= 1.0f;/
+mtl_burst_math@s/g \*= 1.0f - mtl_burst_out(age);/g *= 1.0f;/
+mtl_burst_math@s/if (!(age < end) || !(age >= 0.0f))/if (!(age >= 0.0f))/
+mtl_burst_math@s/return t \* (2.0f - t);/return 0.3f * t;/
+mtl_burst_math@s/return smoke + (left - smoke) \* mtl_clamp01(fire);/return left + 0.0f * (smoke + fire);/
+mtl_burst_math@s/return mtl_burst_smoke_left(age, life) \* (1.0f - 0.5f \* mtl_burst_out(age));/return mtl_burst_smoke_left(age, life);/
+rm_burstpure@s/return RM_BURST_FLASH;$/return RM_BURST_HIT;/
+rm_burstpure@s/out->tint = 3;/out->tint = 0;/
+rm_burstpure@s/frames \* 3.0f, out)/frames, out)/
+rm_burstpure@s/0xdd4b7fa7f750b354ull/0xdd4b7fa7f750b355ull/
+mtl_burst_math@s/c.g = 0.82f + 0.18f \* w;/c.g = 0.44f + 0.18f * w;/
 EOT
 	fi
 fi
@@ -8742,6 +8759,15 @@ grep -q 'return rm_hit_walk(in.from, in.position.xy, u, float4(wall), float4(1.0
 	grep -q 'out = rm_hit_walk(in.from, in.position.xy, u, walls, shares, 4);' "$rm_dir/rm_burst.metal" &&
 	[ "$(grep -c 'if (u.m0.w != 0.0f)' "$rm_dir/rm_burst.metal")" = 2 ] ||
 	bad "rm_burst.metal: a bolt's hit is not marched by rm_hit_walk in the view and after the scaler"
+grep -q 'const float cover = mtl_burst_cover(dens, l.fire, dt, mtl_burst_left_of(l.fire, left, wisp));' "$rm_dir/rm_burst.metal" &&
+	grep -q 'const float wisp = mtl_burst_wisp(age, life);' "$rm_dir/rm_burst.metal" &&
+	grep -q 'burn\[k\] += trans\[k\] \* cover \* l.fire;' "$rm_dir/rm_burst.metal" &&
+	grep -q 'mtl_burst_keep(1.0f - trans\[k\], mtl_burst_left_of(burn\[k\] / max(1.0f - trans\[k\], 1.0e-6f), left, thick)));' "$rm_dir/rm_burst.metal" &&
+	grep -q 'const float thick = mtl_burst_smoke_left(age, life);' "$rm_dir/rm_burst.metal" ||
+	bad "rm_burst.metal's rm_burst_walk does not leave the smoke of a burst's end by mtl_burst_smoke_left"
+grep -q 'return R_BurstFlash(&e, (float)index - e.backlerp, out);' "$rm_dir/rm_burst.c" &&
+	grep -q 'if (!rm_burst_flash(e->origin, normal, frames, out))' "$rm_dir/rm_burst.c" ||
+	bad "rm_burst.c: the game's flash is not drawn as a hit's light without a face (R_BurstFlash)"
 grep -q 'if (!R_BurstTakes(&e) || !R_BurstOf(&e, e.model, &b) || b.hit)' "$rm_dir/rm_burst.c" ||
 	bad "rm_burst.c's R_BurstMirror hands a bolt's hit to the mirrors as a fire"
 awk '/b_cannot = 0;/ { c = NR } /if \(b->hit\)/ { if (c && !h) { h = NR } } /d.burst = RM_BURST_DRAW_DEPTH;/ { z = NR }

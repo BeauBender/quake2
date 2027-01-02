@@ -117,6 +117,8 @@ rm_burst_walk(float3 from, float2 pixel, constant rm_burst_u &u, float4 walls, f
 	const float disc = qb * qb - qa * qc;
 	const float age = u.eye.w, life = u.fwd.w;
 	const float left = mtl_burst_left(age, life);
+	const float thick = mtl_burst_smoke_left(age, life);   /* TASK461: what is left of its smoke, which is more at the end */
+	const float wisp = mtl_burst_wisp(age, life);          /* and how much of a sample's smoke counts on the way */
 	mtl_burst_rgb_t room;
 	const float flash = mtl_burst_flash(age) * u.light.w;
 	/* fewer samples for a burst that is small in the picture: its radius over its distance */
@@ -124,6 +126,7 @@ rm_burst_walk(float3 from, float2 pixel, constant rm_burst_u &u, float4 walls, f
 			max(min(length(u.m0.xyz), min(length(u.m1.xyz), length(u.m2.xyz))), 1.0e-6f)), age);
 	float t0, t1, dt, t, most = 1.0f, wall = walls[0];
 	float trans[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	float burn[4] = { 0.0f, 0.0f, 0.0f, 0.0f };   /* TASK461: how much of what each place's sum covers is fire */
 	float3 sum[4] = { float3(0.0f), float3(0.0f), float3(0.0f), float3(0.0f) };
 	float4 out = float4(0.0f);
 	int i, k;
@@ -132,7 +135,7 @@ rm_burst_walk(float3 from, float2 pixel, constant rm_burst_u &u, float4 walls, f
 	room.g = u.light.y;
 	room.b = u.light.z;
 
-	if (!(disc > 0.0f) || !(qa > 0.0f) || !(left > 0.0f))
+	if (!(disc > 0.0f) || !(qa > 0.0f) || !(thick > 0.0f))
 	{
 		discard_fragment();
 	}
@@ -175,9 +178,10 @@ rm_burst_walk(float3 from, float2 pixel, constant rm_burst_u &u, float4 walls, f
 
 			if (dens > 0.0f)
 			{
-				const float cover = mtl_burst_cover(dens, l.fire, dt, left);
+				const float cover = mtl_burst_cover(dens, l.fire, dt, mtl_burst_left_of(l.fire, left, wisp));
 
 				sum[k] += trans[k] * cover * l.colour;
+				burn[k] += trans[k] * cover * l.fire;
 				trans[k] *= 1.0f - cover;
 			}
 
@@ -191,7 +195,9 @@ rm_burst_walk(float3 from, float2 pixel, constant rm_burst_u &u, float4 walls, f
 
 	for (k = 0; k < taps; k++)
 	{
-		out += shares[k] * (float4(sum[k], 1.0f - trans[k]) * mtl_burst_keep(1.0f - trans[k], left));
+		/* TASK461: the fire's part of the sum covers no more than is left of the fire, the smoke's no more than is left of the smoke */
+		out += shares[k] * (float4(sum[k], 1.0f - trans[k]) *
+				mtl_burst_keep(1.0f - trans[k], mtl_burst_left_of(burn[k] / max(1.0f - trans[k], 1.0e-6f), left, thick)));
 	}
 
 	return out;

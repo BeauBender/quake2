@@ -42,6 +42,11 @@ rm_burst_model(const char *name)
 		return RM_BURST_HIT;
 	}
 
+	if (name && !strcmp(name, "models/objects/flash/tris.md2"))
+	{
+		return RM_BURST_FLASH;
+	}
+
 	return name && (!strcmp(name, "models/objects/r_explode/tris.md2") ||
 		!strcmp(name, "models/objects/r_explode2/tris.md2"));
 }
@@ -56,6 +61,7 @@ const rm_burst_file_t rm_burst_files[] = {
 	{ "models/objects/r_explode/tris.md2", 37464, 0xa9076fa45c13b442ull },
 	{ "models/objects/r_explode2/tris.md2", 37464, 0x7ea400a281a8e056ull },
 	{ "models/objects/explode/tris.md2", 2596, 0x2e114286b85d230dull },   /* TASK461: the ball of a bolt's hit, the original game's */
+	{ "models/objects/flash/tris.md2", 2020, 0xdd4b7fa7f750b354ull },     /* TASK461: the flash, the original game's */
 	{ NULL, 0, 0 }
 };
 
@@ -424,6 +430,18 @@ rm_burst_hit(const float *origin, const float *normal, int kind, int skin, float
 	out->seed = 0;
 	out->hit = free_ ? RM_BURST_HIT_FREE : RM_BURST_HIT_FACE;
 	out->tint = ((skin == 1) || (skin == 2)) ? skin : 0;
+	return 1;
+}
+
+int
+rm_burst_flash(const float *origin, const float *normal, float frames, rm_burst_t *out)
+{
+	if (!rm_burst_hit(origin, normal, RM_BURST_HIT_FREE, 0, frames * 3.0f, out))
+	{
+		return 0;
+	}
+
+	out->tint = 3;
 	return 1;
 }
 

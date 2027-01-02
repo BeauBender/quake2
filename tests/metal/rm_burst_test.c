@@ -1753,6 +1753,148 @@ hit_ray(float x, float y, float age, unsigned seed, int tint)
 	return o;
 }
 
+/* TASK461: the game's flash, a white ball of a tenth of a second, is a hit's light without a face, in its own colour */
+static void
+test_flash(void)
+{
+	static const float origin[3] = { 10.0f, 20.0f, 30.0f }, normal[3] = { 0.0f, 3.0f, 4.0f };
+	volatile float zero = 0.0f;
+	mtl_burst_rgb_t c;
+	rm_burst_t b;
+
+	CHECK(rm_burst_model("models/objects/flash/tris.md2") == RM_BURST_FLASH);
+	CHECK(rm_burst_takes(RM_RF_FULLBRIGHT, 0, "models/objects/flash/tris.md2", 1) != 0);
+	/* the welding sparks' flash is a beam; a mod's file of the model is not the game's; the game's flash is bright */
+	CHECK(rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_BEAM, 0, "models/objects/flash/tris.md2", 1) == 0);
+	CHECK(rm_burst_takes(RM_RF_FULLBRIGHT, 0, "models/objects/flash/tris.md2", 0) == 0);
+	CHECK(rm_burst_takes(0, 0, "models/objects/flash/tris.md2", 1) == 0);
+	CHECK(rm_burst_file("models/objects/flash/tris.md2", 2020, 0xdd4b7fa7f750b354ull) != 0);
+	CHECK(rm_burst_file("models/objects/flash/tris.md2", 2020, 0xdd4b7fa7f750b355ull) == 0);
+
+	memset(&b, 0, sizeof(b));
+	CHECK(rm_burst_flash(origin, normal, 0.5f, &b) == 1);
+	CHECK((b.hit == RM_BURST_HIT_FREE) && (b.tint == 3));
+	/* half of its tenth of a second is half of the three tenths of a hit */
+	CHECK(fabsf(b.age - 0.15f) < 1.0e-6f);
+	CHECK((fabsf(b.axis[2][1] - 0.6f) < 1.0e-6f) && (fabsf(b.axis[2][2] - 0.8f) < 1.0e-6f));
+	CHECK((b.centre[0] == 10.0f) && (b.half[0] == MTL_HIT_REACH * MTL_HIT_FREE_REACH));
+	CHECK(rm_burst_flash(origin, normal, zero / zero, &b) == 0);
+	CHECK(rm_burst_flash(NULL, normal, 0.5f, &b) == 0);
+
+	/* a yellow white that goes white with the heat */
+	c = mtl_hit_colour(0.0f, 3);
+	CHECK((c.r == 1.0f) && (c.g > 0.75f) && (c.g < 0.9f) && (c.b > 0.2f) && (c.b < 0.4f));
+	c = mtl_hit_colour(1.0f, 3);
+	CHECK((c.r == 1.0f) && (fabsf(c.g - 1.0f) < 1.0e-6f) && (fabsf(c.b - 1.0f) < 1.0e-6f));
+}
+
+/* TASK461: the end of a burst is smoke: the fire goes out, and the smoke has its own share of what is left */
+static void
+test_out(void)
+{
+	const mtl_burst_rgb_t room = { 1.0f, 1.0f, 1.0f }, dark = { 0.0f, 0.0f, 0.0f };
+	static const float lives[6] = { 0.5f, 1.1f, 1.3f, 1.5f, 1.6f, 3.0f };
+	volatile float zero = 0.0f;
+	float last = 0.0f;
+	int i, j, k, there = 0, burning = 0;
+
+	/* the fire: all of it for 0.8 s, half of it out where the model stops being opaque, out from 1.2 s on; it only goes out */
+	CHECK(mtl_burst_out(0.0f) == 0.0f);
+	CHECK(mtl_burst_out(0.8f) == 0.0f);
+	CHECK(fabsf(mtl_burst_out(1.0f) - 0.5f) < 1.0e-6f);
+	CHECK(mtl_burst_out(1.2f) == 1.0f);
+	CHECK(mtl_burst_out(5.0f) == 1.0f);
+
+	for (i = 0; i <= 160; i++)
+	{
+		const float o = mtl_burst_out(0.01f * (float)i);
+
+		CHECK((o >= last) && (o <= 1.0f));
+		last = o;
+	}
+
+	/* at 1.25 s nothing in a burst burns, and smoke is there; at 0.7 s it burns */
+	for (i = -4; i <= 4; i++)
+	{
+		for (j = -4; j <= 4; j++)
+		{
+			for (k = -4; k <= 4; k++)
+			{
+				const float ex = 0.2f * (float)i, ey = 0.2f * (float)j, ez = 0.2f * (float)k;
+				const mtl_burst_at_t late = mtl_burst_at(40.0f * ex, 40.0f * ey, 40.0f * ez, ex, ey, ez, 1.25f, 1.5f, 0.0f, 77u);
+				const mtl_burst_at_t young = mtl_burst_at(40.0f * ex, 40.0f * ey, 40.0f * ez, ex, ey, ez, 0.7f, 1.5f, 0.0f, 77u);
+
+				CHECK(late.heat == 0.0f);
+				CHECK(mtl_burst_fire(late.heat) == 0.0f);
+				there += (late.dens > 0.5f);
+				burning += (young.dens > 0.5f) && (young.heat > 0.5f);
+			}
+		}
+	}
+
+	CHECK(there >= 20);
+	CHECK(burning >= 20);
+
+	/* that smoke is dark, a little cold, lit by the room alone: in a dark room it is black; at 0.5 s its middle had the fire's glow */
+	for (i = 0; i < 3; i++)
+	{
+		for (j = 0; j < 3; j++)
+		{
+			for (k = -1; k <= 1; k++)
+			{
+				const mtl_burst_rgb_t lit = mtl_burst_smoke(0.2f + 0.3f * (float)i, 0.1f + 0.4f * (float)j, (float)k, room, dark, 1.25f);
+				const mtl_burst_rgb_t unlit = mtl_burst_smoke(0.2f + 0.3f * (float)i, 0.1f + 0.4f * (float)j, (float)k, dark, dark, 1.25f);
+
+				CHECK((lit.r > 0.01f) && (lit.r < 0.35f) && (lit.g < 0.35f) && (lit.b < 0.35f) && (lit.r <= lit.b));
+				CHECK((unlit.r == 0.0f) && (unlit.g == 0.0f) && (unlit.b == 0.0f));
+			}
+		}
+	}
+
+	CHECK(mtl_burst_smoke(0.5f, 0.1f, 0.0f, dark, dark, 0.5f).r > 0.05f);
+
+	/*
+	 * What is left of the smoke: all of it for 0.87 s, none at the burst's end and after it, which is the game's; never
+	 * less than of the fire and never more than 1; it falls without a step.
+	 */
+	CHECK(mtl_burst_smoke_left(0.5f, 1.5f) == 1.0f);
+	CHECK(mtl_burst_smoke_left(1.5f, 1.5f) == 0.0f);
+	CHECK(mtl_burst_smoke_left(2.0f, 1.5f) == 0.0f);
+	CHECK(mtl_burst_smoke_left(-0.1f, 1.5f) == 0.0f);
+	CHECK(mtl_burst_smoke_left(zero / zero, 1.5f) == 0.0f);
+	CHECK((mtl_burst_smoke_left(1.2f, 1.5f) > 0.7f) && (mtl_burst_smoke_left(1.2f, 1.5f) < 0.75f));
+	CHECK(mtl_burst_smoke_left(1.499f, 1.5f) < 0.01f);
+
+	for (j = 0; j < 6; j++)
+	{
+		last = 1.0f;
+
+		for (i = 0; i <= 480; i++)
+		{
+			const float age = (float)i / 240.0f;
+			const float s = mtl_burst_smoke_left(age, lives[j]), l = mtl_burst_left(age, lives[j]);
+
+			CHECK((s >= l) && (s <= 1.0f) && (s >= 0.0f));
+			CHECK(fabsf(s - last) < 0.04f);
+			CHECK((l > 0.0f) == (s > 0.0f));
+			last = s;
+		}
+	}
+
+	/* on a ray's way the smoke counts as what is left of it while the fire burns, and half of that once it is out */
+	CHECK(mtl_burst_wisp(0.5f, 1.5f) == 1.0f);
+	CHECK(fabsf(mtl_burst_wisp(1.25f, 1.5f) - 0.5f * mtl_burst_smoke_left(1.25f, 1.5f)) < 1.0e-6f);
+	CHECK((mtl_burst_wisp(1.0f, 1.5f) > 0.5f * mtl_burst_smoke_left(1.0f, 1.5f)) && (mtl_burst_wisp(1.0f, 1.5f) < mtl_burst_smoke_left(1.0f, 1.5f)));
+	CHECK((mtl_burst_wisp(1.45f, 1.5f) > 0.0f) && (mtl_burst_wisp(1.5f, 1.5f) == 0.0f));
+
+	/* a sample, or a ray's sum: the fire's part by what is left of the fire, the smoke's by what is left of the smoke */
+	CHECK(fabsf(mtl_burst_left_of(1.0f, 0.2f, 0.7f) - 0.2f) < 1.0e-6f);
+	CHECK(mtl_burst_left_of(0.0f, 0.2f, 0.7f) == 0.7f);
+	CHECK(fabsf(mtl_burst_left_of(0.5f, 0.2f, 0.7f) - 0.45f) < 1.0e-6f);
+	CHECK(fabsf(mtl_burst_left_of(2.0f, 0.2f, 0.7f) - 0.2f) < 1.0e-6f);
+	CHECK(mtl_burst_left_of(-1.0f, 0.2f, 0.7f) == 0.7f);
+}
+
 /* the farthest of 40 places along a direction (turn, 1 once around) where such a pixel covers a tenth or more, 0..1 */
 static float
 hit_reach(float turn, float age, unsigned seed)
@@ -2205,6 +2347,8 @@ int
 main(void)
 {
 	test_hit();
+	test_flash();
+	test_out();
 	test_late();
 	test_setting();
 	test_takes();

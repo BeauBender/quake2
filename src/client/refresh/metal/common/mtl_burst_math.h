@@ -186,6 +186,73 @@ mtl_burst_left(float age, float life)
 	return 0.34f * t * (0.4f + 0.6f * t);
 }
 
+/*
+ * TASK461: how much of a burst's fire is out at an age, 0..1: none of it
+ * for 0.8 s, half where the game's model stops being opaque, all of it
+ * from 1.2 s on. What is left then is smoke, which gives no light: the
+ * burst ended as a thin orange haze before, and never went dark.
+ */
+static inline float
+mtl_burst_out(float age)
+{
+	return mtl_burst_ease(mtl_clamp01((age - 0.8f) / 0.4f));
+}
+
+/*
+ * TASK461: how much of a burst's smoke is left at an age, 0..1, as
+ * mtl_burst_left says it of the fire: all of it for 0.87 s and none at
+ * the burst's end, which is the game's, and it falls without a step. In
+ * between it is more than the fire's and more than the game's own burst
+ * hides at that age: smoke that covers a third and less of what is behind
+ * it is a grey veil and not smoke. It is never more than the 1 that the
+ * game's model hides while it is opaque, and not for longer than the
+ * model lives.
+ */
+static inline float
+mtl_burst_smoke_left(float age, float life)
+{
+	const float end = (life < 1.6f) ? ((life > 1.1f) ? life : 1.1f) : 1.6f;
+	float t;
+
+	if (!(age < end) || !(age >= 0.0f))
+	{
+		return 0.0f;
+	}
+
+	if (age < 0.87f)
+	{
+		return 1.0f;
+	}
+
+	t = 1.0f - (age - 0.87f) / (end - 0.87f);
+	return t * (2.0f - t);
+}
+
+/*
+ * TASK461: how much of a sample's smoke counts on a ray's way through a
+ * burst at an age: what is left of the smoke (mtl_burst_smoke_left), and
+ * half of that once the fire is out. Smoke as thick as the fire was
+ * takes all the light on every ray, and the sum is then cut to what is
+ * left: a flat grey pane with a torn rim. Thin, a ray through a lump
+ * takes more than one through a cleft, and the smoke has lumps.
+ */
+static inline float
+mtl_burst_wisp(float age, float life)
+{
+	return mtl_burst_smoke_left(age, life) * (1.0f - 0.5f * mtl_burst_out(age));
+}
+
+/*
+ * TASK461: what is left of a sample, or of a ray's sum, of which fire is
+ * burning, 0..1: the fire's part by left (mtl_burst_left) and the smoke's
+ * by smoke (mtl_burst_smoke_left).
+ */
+static inline float
+mtl_burst_left_of(float fire, float left, float smoke)
+{
+	return smoke + (left - smoke) * mtl_clamp01(fire);
+}
+
 /* the size of the noise's largest lumps at an age, in the game's units: they grow as the burst does */
 static inline float
 mtl_burst_lump(float age)
@@ -640,6 +707,7 @@ mtl_burst_at(float x, float y, float z, float ex, float ey, float ez, float age,
 	inside = mtl_burst_inside(r, o.n, lobe, age, life);
 	o.dens = mtl_burst_density(r, o.n, lobe, age, life) * mtl_burst_thin(inside, age) * mtl_clamp01((1.0f - rim) * 6.0f);
 	o.heat = mtl_burst_heat(r, o.n, inside, age);
+	o.heat *= 1.0f - mtl_burst_out(age);   /* TASK461: the fire goes out, and what is left is smoke */
 	o.r = r;
 	return o;
 }
@@ -660,9 +728,10 @@ mtl_burst_smoke(float n, float r, float up, mtl_burst_rgb_t light, mtl_burst_rgb
 {
 	const float open = 0.3f + 0.9f * mtl_clamp01((r - 0.35f) * 1.7f);
 	const float k = open * (0.7f + 0.6f * n) * (0.72f + 0.4f * ((up > -1.0f) ? ((up < 1.0f) ? up : 1.0f) : -1.0f));
-	const float g = 0.55f * mtl_clamp01((mtl_burst_cool(age) - 0.3f) * 1.43f) * mtl_clamp01(1.15f - 1.5f * r);
+	float g = 0.55f * mtl_clamp01((mtl_burst_cool(age) - 0.3f) * 1.43f) * mtl_clamp01(1.15f - 1.5f * r);
 	mtl_burst_rgb_t o;
 
+	g *= 1.0f - mtl_burst_out(age);   /* TASK461: nothing burns in the middle any more */
 	o.r = 0.20f * (k * light.r + 0.5f * c.r + g);
 	o.g = 0.205f * (k * light.g + 0.5f * c.g + 0.55f * g);
 	o.b = 0.215f * (k * light.b + 0.5f * c.b + 0.18f * g);
@@ -942,6 +1011,13 @@ mtl_hit_colour(float heat, int tint)
 		c.r = 0.24f + 0.76f * w2;
 		c.g = 0.52f + 0.48f * w;
 		c.b = 1.0f;
+	}
+	else if (tint == 3)
+	{
+		/* the game's flash: a yellow white */
+		c.r = 1.0f;
+		c.g = 0.82f + 0.18f * w;
+		c.b = 0.3f + 0.7f * w3;
 	}
 	else
 	{
