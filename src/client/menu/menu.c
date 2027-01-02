@@ -1165,7 +1165,7 @@ M_EndWaitFor(menuframework_s *m, int key)
 
 	if (key == '^' || key == '~' || key == '`')
 	{
-		Menu_SetStatusBar(m, "that key cannot be bound, ENTER to choose another");
+		Menu_SetStatusBar(m, "that key cannot be bound, ENTER to retry");
 	}
 }
 
