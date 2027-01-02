@@ -1,0 +1,44 @@
+# The rows of tests/check-metal-struct-fields.sh (FIX582). A struct that a
+# shader reads from a buffer is compared with the host's of its name (X with
+# X_t or X, rm_ or rmb_) and needs no row. A row is for one that is not:
+#
+#   pair <shader's file, or *> <X> <host's> whole|prefix [why]
+#       the host's struct has another name. <file>:<variable> is a struct with
+#       no name. prefix: the shader's ends before the host's, on purpose.
+#   split <X> <host's array> <name> ...
+#       the host has an array where the shader has one field for each number:
+#       their names in the array's order, which the host's code sets.
+#   numbers <X> | <type and name of each field> | <who fills it, and why it has no struct>
+#       the host fills it as plain numbers, so there is nothing to compare; the
+#       shader's fields are held to the row. "-" where they are no plain fields.
+#   host <Y> <why>
+#       a back end hands the bytes of Y over and no shader has a struct for it.
+#
+# A row that matches nothing is refused.
+
+pair * rm_uniforms_mv rm_gb_uniforms_t whole
+pair * rm_uniforms_resolve rm_gb_resolve_t whole
+pair * rm_rtw_light rm_rts_light_t whole the water reads the shadows' lights
+pair * rm_vertex2d rmb_vert2d_t whole
+pair * rm_soft rmb_gbuf.m:soft_u whole
+pair * mtl_rfr_view rm_refract_view_t whole
+pair * rm_uniforms_show rmb_gbuf.m:u whole
+pair rm_shaders.metal rm_uniforms_lm rmb_uniforms_lm_t prefix it stops before flat, which rm_gbuf.metal alone reads
+pair * rm_rtp_dirview rm_rtdir_view_t prefix the temporal step reads the view's head alone
+
+# rm_detailscene.c and rm_detail.c fill the first two, rm_material_wall the third
+split rm_detail tile tile_s tile_t
+split rm_detail size size_u size_v
+split rm_detail worn worn_mid worn_spread worn_stain worn_level worn_width worn_tint
+
+numbers rm_uniforms2d | float4x4 mvp | rmb_encode.m, rmb_draw_2d_idx: the sixteen numbers of one matrix
+numbers rm_params2d | float sharp; float bright; float2 pad | rmb_encode.m, rmb_draw_2d_idx: params[4]
+numbers rm_uniforms_blit | float4 dst; float4 src | rmb_gbuf.m, the blit: u[8], two corners of each rectangle
+numbers rm_ripple | float4 rect; float4 time | rmb_encode.m, rmb_ripple_pass: r[8]
+numbers rm_bloom | float4 rect; float4 arg | rmb_encode.m, rmb_bloom_pass: b[8]
+numbers rm_skin_u | float4 light; float4 eye; float4 k | rmb_gbuf.m, from skin[12] of rmb_alias_draw_t
+numbers rm_rtd_lo | uint div; uint radius | rmb_rtao.m: dlo[2]
+numbers rm_rtdir_geom | uint nverts; uint ntris; uint stride4; uint world | rmb_rt.m, rmb_rt_geometry: g[4]; g0[4] without a map
+numbers rm_rtw_geom | uint nverts; uint ntris; uint stride4; uint world | rmb_rt.m, rmb_rt_geometry: g[4]
+numbers rm_rts_mapn | uint ntris; uint nsurf; uint nverts; uint pad | rmb_rtshadow.m: m_n[4]
+numbers rm_rtw_texs | - | an argument buffer of textures: Metal's encoder, made from the shader's own function, writes it

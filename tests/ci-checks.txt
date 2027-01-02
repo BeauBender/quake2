@@ -51,6 +51,7 @@ check-macos-app.sh
 check-memory-rules.sh
 check-menu-audit.sh
 check-metal-struct-copies.sh
+check-metal-struct-fields.sh
 check-metalfx-report.sh
 check-mode-size.sh
 check-no-putenv.sh
