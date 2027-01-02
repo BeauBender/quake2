@@ -177,3 +177,12 @@ made until `r_screens` is on in *Ray traced*, a mod's picture is left alone,
 and a wall's detail and a screen beside each other.
 `tests/check-ref-metal.sh` builds the first of them alone and refuses 16
 mutants of the rule, each by the check that is its own.
+
+## Measured again with the other tickets
+
+Made on the branch that holds all of these tickets, *Ray traced*. A step is the mean change of a picture to the next, in
+levels of 255. Where a run with the setting off was made twice, the two were the same to the byte.
+
+- **The halo takes the display** (base2, a terminal), `r_bloom` from 0 to 1. With `r_screens 1` the display's mean goes from
+  60 36 26 to 120 60 43 (red, green, blue) and the ring above it from 7 5 3 to 54 22 15. With `r_screens 0` neither
+  changes. The glow is strong: it veils the signs.

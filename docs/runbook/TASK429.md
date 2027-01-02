@@ -147,5 +147,22 @@ the others are within 1 in 100.
   rusty head on rusty plate is found by its shadow and the rust at its foot.
 - In *Ray traced* a bare patch on a head glints hard under a lamp: the four
   steps of polish are TASK430's, and are the same for the plate.
-- Nothing that moves was looked at by eye: only stills, and the measure above.
+- Of what moves, only the walks and demos of the last section were looked at by eye.
 - The frame rate.
+
+## Measured again with the other tickets
+
+Made on the branch that holds all of these tickets, *Ray traced*. A step is the mean change of a picture to the next, in
+levels of 255. Where a run with the setting off was made twice, the two were the same to the byte, but for the pool of
+waste2.
+
+- **A walk past the mossy grate and one past a rock** (base2, 1280x720, 1/60 s a picture, 240 pictures, `r_material 1`).
+  `r_detail` from 0 to 1: the mean step goes from 0.580 to 0.609 at the grate and from 1.089 to 1.227 at the rock. With
+  MetalFX's denoiser from half size: 0.352 to 0.334 and 0.333 to 0.410. At most 5 pixels in a million leave their colour
+  and are back in the next picture. Five pictures in a row were looked at for each: nothing crawls.
+- **demo1 and demo2 with MetalFX** (640x360, each picture). With its denoiser the mean step goes from 9.118 to 9.202 and
+  from 8.466 to 8.522. The largest gain of one step is 5.5, in demo1 at picture 390: the player backs away fast from a
+  green slatted wall close by, whose slots are dark now.
+- **Sky** (base1): the same to the byte. **Water** (waste2, one picture): in the middle of the pool no pixel differs by
+  more than 2 levels; the walls round it do. A second run with 0 differed from the first in 17 of 77 pictures, so this
+  pair says less than the others.

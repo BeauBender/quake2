@@ -1282,7 +1282,7 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 	}
 
 #ifdef RM_RTDIR_DETAIL_TU
-	const float2 code = world ? float2(albedo.read(px).a, lm.read(px).a) : float2(0.0f);
+	const float2 code = (world && mtl_detail_told(shine)) ? float2(albedo.read(px).a, lm.read(px).a) : float2(0.0f);
 
 	/* the face tilted by the two alphas that rm_gb_detail_px packed */
 	t.bent = world ? mtl_detail_untilt(normalize(nn.xyz * 2.0f - 1.0f), code.x, code.y) : float3(0.0f);

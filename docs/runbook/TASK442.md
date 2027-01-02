@@ -81,7 +81,8 @@ uploaded by `rmb_rt_hit_frame` (`rmb_rt.m`):
   and lying counts are refused with no read past the end (address sanitizer); the 128 skins; the light's and the
   solidity's bits; and the lines of the two shaders that ask the table. The check refuses 20 scratch mutants of the
   two headers and the two shaders, a shader's by the line that names what it broke.
-- `r_rt_mirror_models` is in the table of `rm_rtgate.c` and in the speed-free list of `tests/unit/test_optimize.c`.
+- `r_rt_mirror_models` is in the table of `rm_rtgate.c`, and the speed measurement holds it at 0
+  (`Optimize_SpeedCvar`): with the water's mirror on, as there, the table of models is work of each frame.
 - Off is the picture of the commit before. Both engines played demo1 with the pin capture (640 x 360, a fixed seed)
   in *Stock*, *Retro*, *Enhanced* as the menu writes it, *Ray traced*, and *Ray traced* with `r_detail 1`: 688
   frames in each, 3440 in all, are equal byte for byte, and again with this engine run from the other one's
@@ -114,3 +115,15 @@ of [TASK432](TASK432.md); with the detailed models, with `r_rt_adapt` and `r_rt_
 
 Since [TASK459](TASK459.md) a model that the water of *Ray traced* mirrors has the light of the room and not the stock
 light of its row, and a figure in moving water keeps its outline. Metal and floors mirror a model as above.
+
+## Measured again with the other tickets
+
+Made on the branch that holds all of these tickets, *Ray traced*. A step is the mean change of a picture to the next, in
+levels of 255. Where a run with the setting off was made twice, the two were the same to the byte.
+
+- **A see-through model over base1's pool** is see-through in the mirror too: fainter than itself, with the floor under
+  the water seen through it.
+- **A turning view with a large mirrored model** (base1's pool, 1280x720, 1/60 s a picture, 315 pictures): from 0 to 1 the
+  mean step goes from 3.831 to 5.409, and with MetalFX's denoiser from 3.359 to 4.048, since a large light shape now
+  moves in the waves. The pixels that blink are fewer (4269 to 3947 in a million; 3026 to 2287). Five pictures in a row
+  show clean edges, no trail and no band. With a small mirrored soldier no step grows by more than 0.1.

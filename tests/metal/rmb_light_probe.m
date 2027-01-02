@@ -90,6 +90,7 @@
 #include "header/rm_rtwater.h"
 #include "header/rm_rtair.h"
 #include "common/mtl_shader_math.h"
+#include "header/rm_gloss.h"
 
 /* a probe built where the Metal compiler is not installed names another source of the library here */
 #ifndef RMB_PROBE_LIBRARY
@@ -2380,6 +2381,48 @@ mirror_view(float lm, float head)
 	return sum;
 }
 
+/*
+ * TASK430: a lit wall of no class with r_rt_gloss on or off and no wall's detail in the frame. Its lightmap's alpha is the
+ * map's own and no tilt: the light is the same to the byte. into: the light as it is stored.
+ */
+static void
+unpacked_view(int gloss, float alpha, unsigned short *into)
+{
+	static const float inv[16] = { 100, 0, 0, 0, 0, 100, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 }, styles[3 * STYLES] = { 1, 1, 1 };
+	static unsigned words[MTL_GLOSS_HEAD + 64];   /* 64 triangles, none of a class that mirrors */
+	const rm_gloss_t g = { .strength = 1, .head = 1, .top = 1 };
+	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
+	rm_rtdir_view_t v = { .vp = { 0, 0, SIDE, SIDE }, .eye = { 50, 0, 100, 0 }, .exposure = 1, .nlights = 1 };
+	rm_rt_frame_stats_t fs = { 0 };
+	rmb_rtfx_io_t io = { 0 };
+
+	words[0] = 64;
+	CHECK(rmb_rtdir_set_gloss_map(words, MTL_GLOSS_HEAD + 64));
+	frame_no++;
+	ring_at = 0;
+	cmdbuf = [rmb_queue commandBuffer];
+	CHECK(rmb_rt_frame(&world, 1, NULL, 0, 1, &fs) == 1);
+	memcpy(v.inv, inv, sizeof(inv));
+	CHECK(rmb_rtdir_prepare(SIDE, SIDE));
+	rmb_rtdir_set_dlights(NULL, 0);
+	rmb_rtdir_set_view(&v, styles);
+	rmb_rtdir_set_gloss(gloss ? &g : NULL);
+	(void)rmb_rtdir_set_tone(0, SIDE, SIDE);
+	(void)rmb_rtdir_temporal(NULL, SIDE, SIDE);
+	CHECK(!rmb_gbuf_detail_packed());
+	tilt_l = alpha;
+	gbuffer(0.5, 0.5);
+	tilt_l = 1;
+	io.depth = t_depth;
+	io.normal = t_normal;
+	io.material = t_material;
+	io.albedo = t_albedo;
+	io.lightmap = io.light = t_light;
+	rmb_rtdir_fx_trace(&io);
+	light_read(io.light, SIDE, (unsigned char *)into);
+	rmb_rtdir_set_gloss(NULL);
+}
+
 /* TASK433: the head room where it meets what was there before: a history and a measure of another view, and a stored light */
 static void
 seams(void)
@@ -2459,6 +2502,29 @@ seams(void)
 	printf("rmb_light_probe: the head room's seams: off %.4f, the first view on %.4f, the first off %.4f; measured %.4f, in a darker map %.4f; "
 			"a mirrored lightmap %.4f, %.4f, %.4f, with the head room %.4f, %.4f, %.4f, at brightness 2 %.4f, %.4f, %.4f\n", off, on, back,
 			old, m, lit[0], lit[1], lit[2], at[0][0], at[1][0], at[2][0], at[0][1], at[1][1], at[2][1]);
+
+	what = "r_rt_gloss without a wall's detail";
+
+	for (i = 0; i < 3; i++)
+	{
+		static const float alpha[3] = { 0.2f, 0.6f, 1 };
+		static unsigned short plain[4 * SIDE * SIDE], gloss[4 * SIDE * SIDE];
+		unsigned most = 0, apart = 0;
+		int j;
+
+		unpacked_view(0, alpha[i], plain);
+		unpacked_view(1, alpha[i], gloss);
+
+		for (j = 0; j < 4 * SIDE * SIDE; j++)
+		{
+			most = ((j % 4 < 3) && (plain[j] > most)) ? plain[j] : most;
+			apart += plain[j] != gloss[j];
+		}
+
+		CHECK((most > 3000) && (apart == 0));
+		printf("rmb_light_probe: no detail, the lightmap's alpha %.1f: %u values differ with r_rt_gloss, the brightest %u\n", alpha[i], apart, most);
+	}
+
 	rmb_rtdir_close();
 	room_atlas = nil;
 	CHECK(rmb_rtdir_open(err, sizeof(err)));

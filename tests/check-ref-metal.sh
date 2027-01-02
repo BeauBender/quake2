@@ -8140,6 +8140,7 @@ rmb_rtair.m~rmb_rtair_fx_trace~dview = f.plain;~dview = f.view;
 rmb_rtair.m~rmb_rtair_fx_trace~*= mtl_rtexp_air(f.bright)~*= 1.0f
 rmb_rtair.m~rmb_rtair_fx_trace~rmb_rtdir_set_air(t_kept[kept], view.strength);~;
 rmb_rtdir.m~rmb_rtdir_detail~@"rm_rtdir_trace_detail"~@"rm_rtdir_trace_detial"
+rmb_rtdir.m~rmb_rtdir_trace~: MTL_DETAIL_UNTOLD;~: 0.0f;
 rmb_rtair.m~rmb_rtair_sky_pipe~rgbBlendOperation = MTLBlendOperationMax;~rgbBlendOperation = MTLBlendOperationAdd;
 rmb_rtair.m~rmb_rtair_fx_post~if (io->open_albedo && io->open_albedo(io))~if (io->open_albedo && (did > 1))
 EOF
@@ -8241,6 +8242,8 @@ else
 			bad "the light's GPU probe did not compare the sun's tiles with the library without skips (TASK420)"
 		[ "$(grep -c '^rmb_light_probe: the detailed wall, traced: ' "${tmp:?}/probe.out")" = 1 ] || bad "the light's GPU probe traced no wall with detail (FIX582)"
 		wall_rt="drawn"
+		[ "$(grep -c "^rmb_light_probe: no detail, the lightmap's alpha .*: 0 values differ with r_rt_gloss" "${tmp:?}/probe.out")" = 3 ] ||
+			bad "the light's GPU probe did not trace a wall without detail under r_rt_gloss (TASK430)"
 		[ "$(grep -c '^rmb_light_probe: counts: ' "${tmp:?}/probe.out")" = 7 ] || bad "the light's GPU probe did not count the work that is left out (TASK435)"
 		# the render stage's cases ran, or the probe said why not: their mutants need them
 		# (and the gate's note starts "ran:" only where FIX379's 8 fallback cases were drawn)

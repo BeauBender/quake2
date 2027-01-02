@@ -140,7 +140,8 @@ each, and the share of the pixels that change by more than 8 levels of 255:
   it was.
 - **base1, a soldier on the corridor's floor.** The soldier is as he was; the
   floor is a little darker.
-- **base2, rock beside a metal wall.** The rock does not change: in a pair
+- **base2, rock beside a metal wall.** The rock does not change (with
+  `r_material 1`; without it, it does, see the last section): in a pair
   with the noise seeds fixed, of each second pixel of the rock's part of the
   picture none differs by more than 2 levels. The metal wall beside it does.
 - **base2, a room of rusty metal plates.** A little darker all over, since
@@ -220,3 +221,19 @@ is refused, and 200 ponds give the table's 128 places and no more.
   angle, are not made.
 - Nothing was measured for speed. A place that answers costs one short ray,
   up to four shadow rays and four rays of the room.
+
+## Measured again with the other tickets
+
+Made on the branch that holds all of these tickets, *Ray traced*. A step is the mean change of a picture to the next, in
+levels of 255. Where a run with the setting off was made twice, the two were the same to the byte.
+
+- **Found wrong and mended: with `r_rt_gloss 1` alone, rock changed.** With `r_material 0`, two views of rock in mine1
+  were darker by 15 % and 19 %, and one in base2 by about 17 %, another amount on each face, so a straight edge stood in
+  the rock where two faces meet. The gloss uses the kernel of the walls' detail also where no wall of the view has any,
+  and that kernel took the lightmap's own alpha for a packed tilt: the wall was lit as if it leaned. It is now told that
+  nothing was packed (`MTL_DETAIL_UNTOLD`, `mtl_detail_told`). `tests/metal/rmb_light_probe.m` traces a lit wall with
+  three alphas: 96 of its 256 stored values differed with the gloss on before, none do now.
+- **With `r_material 1`**, which all pairs above have, one view of mine1 does not change at all and 1 % of the other does;
+  in base2 18 % of the pixels differ by more than 2 levels, 17 at the most, in a view that is not of rock alone.
+- **demo1 and demo2 with MetalFX's denoiser** (640x360, each picture, `r_material 1`): from 0 to 1 the mean step goes from
+  8.989 to 8.813 and from 8.394 to 8.362. The sheen on the floor moves with the view, and nothing swims.

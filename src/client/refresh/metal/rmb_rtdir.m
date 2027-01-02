@@ -50,6 +50,7 @@
 #include "header/rm_rtao.h"
 #include "header/rm_rthit.h"   /* TASK442: rmb_rt_bind_hits */
 #include "header/rm_gloss.h"
+#include "common/mtl_detail_math.h"
 #include "header/rm_caustic.h"
 #include "header/rm_metalfx.h"   /* TASK450: rmb_fx_set_glass */
 #include "header/rmb_internal.h"
@@ -1417,7 +1418,7 @@ rmb_rtdir_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 			rmb_rt_bind_hits(ce, fno, 18, 19))
 		{
 			[ce setComputePipelineState:detail_pipe];
-			const float shine = rmb_gbuf_detail_packed() ? rmb_gbuf_detail_shine() : 0.0f;
+			const float shine = rmb_gbuf_detail_packed() ? rmb_gbuf_detail_shine() : MTL_DETAIL_UNTOLD;
 
 			[ce setTexture:albedo atIndex:8];
 			[ce setBytes:&shine length:sizeof(shine) atIndex:17];
