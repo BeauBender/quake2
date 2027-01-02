@@ -112,7 +112,8 @@ rm_detail_listed(const char *name, long size, unsigned long long sum)
 }
 
 int
-rm_detail_same(const char *name, const unsigned char *rgba, int w, int h, const unsigned char *texels, const unsigned *palette)
+rm_detail_same(const char *name, const unsigned char *rgba, int w, int h, const unsigned char *texels, long size,
+	const unsigned *palette)
 {
 	const int row = detail_row(name);
 	double apart = 0.0;
@@ -126,7 +127,7 @@ rm_detail_same(const char *name, const unsigned char *rgba, int w, int h, const 
 	tw = detail_textures[row].w;
 	th = detail_textures[row].h;
 
-	if ((w < tw) || (h < th))
+	if ((w < tw) || (h < th) || (size < (long)tw * th))
 	{
 		return 0;
 	}

@@ -110,11 +110,16 @@ RM_Detail_Its(const image_t *image, const unsigned *data, int width, int height)
 		return 0;
 	}
 
-	if ((len > 0) && rm_detail_listed(name, len, rm_md5_sum(RM_MD5_SUM, buf, len)))
+	if ((len > (int)sizeof(miptex_t)) && rm_detail_listed(name, len, rm_md5_sum(RM_MD5_SUM, buf, len)))
 	{
-		/* the very file of the game, so its header is right */
-		its = rm_detail_same(name, (const unsigned char *)data, width, height,
-				(const unsigned char *)buf + LittleLong((int)((const miptex_t *)buf)->offsets[0]), d_8to24table);
+		/* a file with the sum of the game's need not be the game's: where its texels are is checked as for any file (LoadWal) */
+		const int ofs = LittleLong((int)((const miptex_t *)buf)->offsets[0]);
+
+		if ((ofs > 0) && (ofs < len))
+		{
+			its = rm_detail_same(name, (const unsigned char *)data, width, height,
+					(const unsigned char *)buf + ofs, len - ofs, d_8to24table);
+		}
 	}
 
 	ri.FS_FreeFile(buf);

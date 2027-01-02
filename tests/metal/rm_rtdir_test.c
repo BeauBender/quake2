@@ -1216,6 +1216,8 @@ static const struct
 	{ 0, DETAIL_PACK0, "the tilt is not packed on its two axes" },
 	{ 0, DETAIL_PACK1, "the tilt is not packed on its two axes" },
 	{ 1, "t.gain = (world && mtl_detail_packed(code.y)) ? shine * mtl_detail_gain(t.polish, 1.0f) : 0.0f;", "a pixel without a tilt shines" },
+	{ 0, "rm_gb_rivets(q, dt, det, panel, at, fray, pixel, near);", "the rivets are not drawn" },
+	{ 0, "mtl_detail_rivet_head(rv, own, c.x, c.y, ", "the rivets' heads are not those that are tested" },
 	{ 0, "const float shines = mtl_detail_fade(texels * 0.6f), dull = mtl_detail_dull(shines);", "the shine does not fade" },
 	{ 0, ", apart) * shines;", "the shine does not fade" },
 	{ 0, DETAIL_PLAIN, "the traced shine does not fade" },

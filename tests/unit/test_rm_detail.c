@@ -79,7 +79,8 @@ TEST(rm_detail_tells_the_games_picture_from_a_mods)
 				}
 			}
 
-			T_EQ_INT(rm_detail_same(name, rgba, w, h, texels, palette), more < 5);
+			T_EQ_INT(rm_detail_same(name, rgba, w, h, texels, 64 * 128, palette), more < 5);
+			T_CHECK(!rm_detail_same(name, rgba, w, h, texels, 64 * 128 - 1, palette));   /* a .wal with a texel too few */
 		}
 	}
 
@@ -89,10 +90,10 @@ TEST(rm_detail_tells_the_games_picture_from_a_mods)
 		memcpy(&rgba[i * 4], &palette[texels[64 * 128 - 1 - i]], 4);
 	}
 
-	T_CHECK(!rm_detail_same(name, rgba, 64, 128, texels, palette));
-	T_CHECK(!rm_detail_same(name, rgba, 63, 128, texels, palette));
-	T_CHECK(!rm_detail_same(name, rgba, 64, 127, texels, palette));
-	T_CHECK(!rm_detail_same("textures/e1u1/metal2_2.wal", rgba, 64, 128, texels, palette));
+	T_CHECK(!rm_detail_same(name, rgba, 64, 128, texels, 64 * 128, palette));
+	T_CHECK(!rm_detail_same(name, rgba, 63, 128, texels, 64 * 128, palette));
+	T_CHECK(!rm_detail_same(name, rgba, 64, 127, texels, 64 * 128, palette));
+	T_CHECK(!rm_detail_same("textures/e1u1/metal2_2.wal", rgba, 64, 128, texels, 64 * 128, palette));
 }
 
 static void
