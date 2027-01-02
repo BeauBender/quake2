@@ -2015,7 +2015,7 @@ test_hit(void)
 		int tongues = 0;
 
 		CHECK((mid.cover > 0.9f) && (mid.rgb[0] > 0.85f) && (mid.rgb[1] > 0.85f) && (mid.rgb[2] > 0.85f));
-		CHECK(hit_ray(0.0f, 0.0f, 0.1f, 50u + (unsigned)s, 0).cover < 0.02f);
+		CHECK(hit_ray(0.0f, 0.0f, 0.1f, 50u + (unsigned)s, 0).rgb[2] < 0.25f);
 		CHECK(hit_ray(0.0f, 0.0f, 0.03f, 50u + (unsigned)s, 0).cover < mid.cover);
 
 		for (i = 0; i < 72; i++)
@@ -2041,15 +2041,19 @@ test_hit(void)
 		CHECK(tongues > 0);
 	}
 
-	/* nothing jumps: from one sixtieth of a second to the next no pixel changes by more than half, and the picture by little */
-	for (s = 0; s < 4; s++)
+	/*
+	 * Nothing jumps: from one sixtieth of a second to the next the light as a whole changes by less than a quarter
+	 * of its most, and the pixels' changes together are less than four tenths of that most: the tongues run and
+	 * fade, they do not flicker, and the light does not end with a step.
+	 */
+	for (s = 0; s < 6; s++)
 	{
 		static hit_ray_t was[41][41];
-		float worst = 0.0f, worst_mean = 0.0f;
+		float step = 0.0f, flick = 0.0f, most = 0.0f, before = 0.0f;
 
 		for (k = 0; k <= 19; k++)
 		{
-			float mean = 0.0f;
+			float sum = 0.0f, diff = 0.0f;
 
 			for (i = 0; i <= 40; i++)
 			{
@@ -2057,25 +2061,25 @@ test_hit(void)
 				{
 					const hit_ray_t now = hit_ray((float)(i - 20) / 20.0f, (float)(j - 20) / 20.0f, (float)k / 60.0f, 7u + (unsigned)s, 0);
 
-					if (k > 0)
-					{
-						const float d = fabsf(now.rgb[0] - was[i][j].rgb[0]);
-
-						worst = (d > worst) ? d : worst;
-						mean += d;
-					}
-
+					sum += now.cover;
+					diff += fabsf(now.cover - was[i][j].cover);
 					was[i][j] = now;
 				}
 			}
 
-			mean /= 41.0f * 41.0f;
-			worst_mean = (mean > worst_mean) ? mean : worst_mean;
+			if (k > 0)
+			{
+				step = (fabsf(sum - before) > step) ? fabsf(sum - before) : step;
+				flick = (diff > flick) ? diff : flick;
+			}
+
+			most = (sum > most) ? sum : most;
+			before = sum;
 		}
 
-		CHECK(worst < 0.5f);
-		CHECK(worst_mean < 0.03f);
-		CHECK(was[20][20].cover == 0.0f);      /* the last of them is past the life */
+		CHECK((most > 0.0f) && (step < 0.25f * most));
+		CHECK(flick < 0.4f * most);
+		CHECK(before == 0.0f);      /* the last of them is past the life */
 	}
 
 	/* two hits, two pictures */

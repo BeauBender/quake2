@@ -760,7 +760,7 @@ mtl_burst_span(float qa, float qb, float qc, float end)
 #define MTL_HIT_STEPS 12
 
 /* the light of a unit of full glow along a ray, before the sum is held under 1 (mtl_hit_cover) */
-#define MTL_HIT_GAIN 1.1f
+#define MTL_HIT_GAIN 2.2f
 
 /* what the light hides of the picture behind it, of what it covers; the rest of it is added, so a spark under it shows */
 #define MTL_HIT_HIDES 0.7f
@@ -789,13 +789,13 @@ mtl_hit_left(float age)
 	return (age >= 0.0f) ? t * t : 0.0f;
 }
 
-/* how far a tongue's head has run at an age, of its length: a quarter at once, all of it within 0.09 s */
+/* how far a tongue's head has run at an age, of its length: half at once, all of it within a tenth of a second, ever slower */
 static inline float
 mtl_hit_head(float age)
 {
-	const float t = 1.0f - mtl_clamp01(age / 0.09f);
+	const float t = 1.0f - mtl_clamp01(age / 0.1f);
 
-	return 0.25f + 0.75f * (1.0f - t * t);
+	return 0.5f + 0.5f * (1.0f - t * t);
 }
 
 /* how far its foot has left the middle, of its length: from 0.05 s on, so the tongue comes off the hit and is no ray */
@@ -814,6 +814,37 @@ mtl_hit_young(float age)
 	return t * t;
 }
 
+/*
+ * The tongues of a hit: the circle around it is cut into sectors, five to
+ * eight of them by the seed, turned by the seed. Each sector has one
+ * tongue, somewhere in it, of its own width and its own length, or none:
+ * one in four has none, the first always has one. So a hit has some
+ * tongues, at uneven distances, and is no star. At turn around the hit, 1
+ * once around: across is 1 on the tongue's middle line and 0 at its side
+ * and past it, len how far it reaches, of the room.
+ */
+typedef struct
+{
+	float across;
+	float len;
+} mtl_hit_tongue_t;
+
+static inline mtl_hit_tongue_t
+mtl_hit_tongue(float turn, unsigned int seed)
+{
+	const int n = 5 + (int)(seed % 4u);
+	const float at = turn + mtl_burst_hash(0, 0, 1, seed);
+	const float in = (at - MTL_FLOOR(at)) * (float)n;
+	const int i = (int)MTL_FLOOR(in) % n;
+	const float off = in - MTL_FLOOR(in) - (0.3f + 0.4f * mtl_burst_hash(i, 1, 1, seed));
+	mtl_hit_tongue_t t;
+
+	t.len = 0.35f + 0.65f * mtl_burst_hash(i, 3, 1, seed);
+	t.across = ((i == 0) || (mtl_burst_hash(i, 4, 1, seed) > 0.25f)) ?
+		mtl_clamp01(1.0f - ((off < 0.0f) ? -off : off) / (0.12f + 0.18f * mtl_burst_hash(i, 2, 1, seed))) : 0.0f;
+	return t;
+}
+
 typedef struct
 {
 	float glow;   /* how much light is there; 0: none */
@@ -828,8 +859,9 @@ mtl_hit_at(float x, float y, float z, float age, unsigned int seed)
 	const float h = (z < 0.0f) ? -z : z;
 	const float r = MTL_BURST_SQRT(x * x + y * y);
 	const float left = mtl_hit_left(age);
+	mtl_hit_tongue_t t;
 	mtl_hit_at_t o;
-	float turn, wide, len, head, foot, tongue, torn, rim, core, up;
+	float turn, head, foot, tongue, torn, rim, core, up;
 
 	o.glow = 0.0f;
 	o.heat = 0.0f;
@@ -843,16 +875,13 @@ mtl_hit_at(float x, float y, float z, float age, unsigned int seed)
 
 	/* the place around the middle; a tongue bends as it runs */
 	turn = ((r > 1.0e-5f) ? MTL_HIT_ATAN2(y, x) : 0.0f) * 0.15915494f + 0.5f +
-		0.07f * (mtl_burst_noise(r * 5.0f, 0.5f, 0.5f, seed + 5u) - 0.5f);
-
-	/* the directions that have a tongue, of uneven width and distance, and how far each reaches */
-	wide = 0.55f * mtl_hit_ring(turn, 5, seed) + 0.45f * mtl_hit_ring(turn, 11, seed + 1u);
-	len = 0.35f + 0.65f * mtl_hit_ring(turn, 7, seed + 2u);
-	head = len * mtl_hit_head(a);
-	foot = len * mtl_hit_foot(a);
+		0.05f * (mtl_burst_noise(r * 5.0f, 0.5f, 0.5f, seed + 5u) - 0.5f);
+	t = mtl_hit_tongue(turn, seed);
+	head = t.len * mtl_hit_head(a);
+	foot = t.len * mtl_hit_foot(a);
 
 	/* it narrows to its head, ends there without a line, and is torn along its run: spatter, no ray */
-	tongue = mtl_clamp01((wide - 0.42f - 0.22f * r / len) * 7.0f) * mtl_clamp01((head - r) / (0.3f * head)) *
+	tongue = mtl_clamp01((t.across - 0.55f * r / t.len) * 3.0f) * mtl_clamp01((head - r) / (0.3f * head)) *
 		mtl_clamp01((r - foot) * 10.0f + 1.0f);
 	torn = mtl_clamp01(1.9f * mtl_burst_noise(x * 7.0f + 3.0f, y * 7.0f + 8.0f, a * 5.0f, seed + 3u) - 0.3f);
 	tongue *= torn * up * MTL_BURST_EXP(-3.0f * h);
@@ -940,6 +969,12 @@ mtl_hit_span(float ox, float oy, float oz, float dx, float dy, float dz, float l
 	const float qa = dx * dx + dy * dy, qb = ox * dx + oy * dy, qc = ox * ox + oy * oy - 1.0f;
 	mtl_burst_span_t s = { 0.0f, 0.0f };
 	float t0 = 0.0f, t1 = end, a, b;
+
+	/* from under the room nothing of it is seen: the light lies on the side of the face that was hit */
+	if (!(oz >= low))
+	{
+		return s;
+	}
 
 	if (qa > 1.0e-12f)
 	{
