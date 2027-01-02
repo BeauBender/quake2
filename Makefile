@@ -957,6 +957,7 @@ REFMETAL_AIRS_ := \
 	src/client/refresh/metal/rm_rtdir_detail.air \
 	src/client/refresh/metal/rm_rtexp.air \
 	src/client/refresh/metal/rm_rtlive.air \
+	src/client/refresh/metal/rm_rtcaustic.air \
 	src/client/refresh/metal/rm_rtptemporal.air \
 	src/client/refresh/metal/rm_rtpdenoise.air \
 	src/client/refresh/metal/rm_rtmodel.air \
@@ -1286,6 +1287,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_rtsunscene.o \
 	src/client/refresh/metal/rm_rtdir.o \
 	src/client/refresh/metal/rm_rtdirscene.o \
+	src/client/refresh/metal/rm_caustic.o \
 	src/client/refresh/metal/rm_rtmodel.o \
 	src/client/refresh/metal/rm_rtmodelscene.o \
 	src/client/refresh/metal/rm_rtairscene.o \
@@ -1312,6 +1314,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rmb_rtao.o \
 	src/client/refresh/metal/rmb_rtsun.o \
 	src/client/refresh/metal/rmb_rtdir.o \
+	src/client/refresh/metal/rmb_rtcaustic.o \
 	src/client/refresh/metal/rmb_rtmodel.o \
 	src/client/refresh/metal/rmb_rtair.o \
 	src/client/refresh/metal/rmb_dust.o \
