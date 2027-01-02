@@ -1698,6 +1698,53 @@ TEST(rm_marks_dents_on_a_wall_with_detail_are_neither_black_nor_white)
 }
 
 /*
+ * TASK436 on TASK429's grates: a wall with detail can have holes. The gap between two slats, which the wall's picture
+ * paints nearly black, keeps its pixel under a dent, whose scraped metal would hang in the air there; the slat beside
+ * it takes the dent whole, and a place between the two takes its share (mtl_mark_solid).
+ */
+TEST(rm_marks_a_dent_on_a_wall_with_detail_leaves_a_hole_alone)
+{
+	const mtl_rgba_t plate = { 0.42f, 0.40f, 0.38f, 1.0f }, slat = { 0.30f, 0.26f, 0.22f, 1.0f };
+	const mtl_rgba_t gap = { 0.02f, 0.03f, 0.01f, 1.0f }, rim = { 0.07f, 0.06f, 0.05f, 1.0f };
+	const mtl_rgba_t walls[3] = { gap, rim, slat };
+	int i, k;
+
+	for (i = 0; i < 3; i++)
+	{
+		const float solid = mtl_mark_solid(walls[i].r, walls[i].g, walls[i].b);
+		/* scraped bare, and bent by the bowl: both in the gap are what the fault drew */
+		const mtl_rgba_t bare = mtl_mark_plated(walls[i], plate, MTL_MARK_GREY, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, MTL_MARK_BRUSH);
+		const mtl_rgba_t bent = mtl_mark_plated(walls[i], plate, MTL_MARK_GREY, 1.0f, 0.0f, 0.0f, 2.0f, 0.0f, MTL_MARK_BRUSH);
+		const mtl_rgba_t dents[2] = { bare, bent };
+
+		T_CHECK(solid == ((i == 0) ? 0.0f : ((i == 2) ? 1.0f : solid)) && ((i != 1) || ((solid > 0.1f) && (solid < 0.9f))));
+		T_CHECK(bare.r > walls[i].r);   /* the control: the dent's colour is another than the wall's */
+
+		for (k = 0; k < 2; k++)
+		{
+			const mtl_rgba_t c = mtl_mark_laid(walls[i], dents[k], 1.0f), half = mtl_mark_laid(walls[i], dents[k], 0.5f);
+			const mtl_rgba_t out = mtl_mark_laid(walls[i], dents[k], 0.0f);
+
+			T_CHECK(fabsf(c.r - (walls[i].r + (dents[k].r - walls[i].r) * solid)) < 1e-6f);
+			T_CHECK(fabsf(c.g - (walls[i].g + (dents[k].g - walls[i].g) * solid)) < 1e-6f);
+			T_CHECK(fabsf(c.b - (walls[i].b + (dents[k].b - walls[i].b) * solid)) < 1e-6f);
+			T_CHECK(fabsf(half.r - 0.5f * (walls[i].r + c.r)) < 1e-6f);
+			T_CHECK((out.r == walls[i].r) && (out.g == walls[i].g) && (out.b == walls[i].b) && (c.a == 1.0f));
+
+			if (i == 0)
+			{
+				T_CHECK((c.r == gap.r) && (c.g == gap.g) && (c.b == gap.b));   /* the gap, to the bit */
+			}
+
+			if (i == 2)
+			{
+				T_CHECK((c.r == dents[k].r) && (c.g == dents[k].g) && (c.b == dents[k].b));
+			}
+		}
+	}
+}
+
+/*
  * Ray traced lights such a wall by a tilt in two alphas, along two axes of the world. A dent writes its bowl's tilt
  * there: what the trace reads back is the wall's direction leaned by the bowl's slope, along the picture's axes as
  * rm_marks_emit gives them, on a wall, a floor and a slope, however the mark is turned.

@@ -488,6 +488,25 @@ mtl_mark_plated(mtl_rgba_t wall, mtl_rgba_t plate, float grey, float calm, float
 }
 
 /*
+ * The wall with detail under its dent d (mtl_mark_plated): inside is
+ * mtl_mark_inside. A hole of the wall's picture stays a hole there too
+ * (mtl_mark_solid), as under a dent on a plain wall: the gap between two
+ * slats of a grate (TASK429) has no plate that a bullet could scrape.
+ */
+static inline mtl_rgba_t
+mtl_mark_laid(mtl_rgba_t wall, mtl_rgba_t d, float inside)
+{
+	const float a = inside * mtl_mark_solid(wall.r, wall.g, wall.b);
+	mtl_rgba_t c;
+
+	c.r = wall.r + (d.r - wall.r) * a;
+	c.g = wall.g + (d.g - wall.g) * a;
+	c.b = wall.b + (d.b - wall.b) * a;
+	c.a = 1.0f;
+	return c;
+}
+
+/*
  * Ray traced keeps the tilt of such a wall's bumps and its polish in two
  * alphas, which the trace lights it by (mtl_detail_pack), along two axes of
  * the world (mtl_detail_axis). The bowl's own tilt along the first or the

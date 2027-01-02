@@ -229,9 +229,11 @@ rm_fragment_mark(rm_mark_varying in [[stage_in]],
 			const mtl_rgba_t d = mtl_mark_plated(w, m, traced ? tm * MTL_MARK_TRACED : tm, o.calm * in.dent, o.core, o.edge, bend, traced ? 0.0f : mtl_mark_glint(lit) * o.core * in.dent,
 					traced ? MTL_MARK_BRUSH_TRACED : MTL_MARK_BRUSH);
 
-			c.r = wall.r + (d.r - wall.r) * o.inside;
-			c.g = wall.g + (d.g - wall.g) * o.inside;
-			c.b = wall.b + (d.b - wall.b) * o.inside;
+			const mtl_rgba_t x = mtl_mark_laid(w, d, o.inside);   /* a grate's gap stays a gap */
+
+			c.r = x.r;
+			c.g = x.g;
+			c.b = x.b;
 		}
 		else
 		{
