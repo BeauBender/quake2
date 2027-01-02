@@ -54,6 +54,7 @@ rmb_frame_compute(unsigned long *frame)
 
 int rmb_frame_cut(void) { return 0; }
 void rmb_dust_fx_late(id<MTLTexture> frame, id<MTLTexture> depth, const float *rect, float jx, float jy) { (void)frame; (void)depth; (void)rect; (void)jx; (void)jy; }
+void rmb_burst_fx_late(id<MTLTexture> frame, id<MTLTexture> depth, const float *rect, float jx, float jy) { (void)frame; (void)depth; (void)rect; (void)jx; (void)jy; }
 
 void rmb_encode_abandon(void) {}
 void rmb_encode_release(void) {}

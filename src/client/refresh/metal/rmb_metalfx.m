@@ -52,6 +52,7 @@
 #include "header/rmb.h"
 #include "header/rm_metalfx.h"
 #include "header/rm_dust.h"
+#include "header/rm_burst.h"
 #include "header/rmb_internal.h"
 
 #if !__has_feature(objc_arc)
@@ -819,6 +820,8 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 			const float rect[4] = { (float)s->ox, (float)s->oy, (float)s->ow, (float)s->oh };
 
 			rmb_dust_fx_late(frame, depth, rect, fx_jx, fx_jy);
+			/* TASK457: and the fire, which it would have taken for the wall's light; over the dust, as in the view */
+			rmb_burst_fx_late(frame, depth, rect, fx_jx, fx_jy);
 		}
 	}
 
