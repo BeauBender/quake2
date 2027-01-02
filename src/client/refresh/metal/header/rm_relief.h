@@ -31,6 +31,11 @@ enum
 	RM_RELIEF_NONE,
 	RM_RELIEF_GGRAT4_2,
 	RM_RELIEF_GGRAT4_1,
+	RM_RELIEF_GRATE2_5,
+	RM_RELIEF_DIAMONDS,
+	RM_RELIEF_METAL2_2,
+	RM_RELIEF_LEAD1_2,
+	RM_RELIEF_METL5B_1,
 	RM_RELIEF_COUNT
 };
 
@@ -39,7 +44,8 @@ enum
 {
 	RM_RELIEF_FLAT,      /* a level place at height h: a hole or a plate */
 	RM_RELIEF_RIB,       /* a round bar along its longer side, h at its middle and low at its edges */
-	RM_RELIEF_SLAT       /* a slat that leans out: low at its upper edge, h at its lower one */
+	RM_RELIEF_SLAT,      /* a slat that leans out: low at its upper edge, h at its lower one */
+	RM_RELIEF_NET        /* grooves across the whole wall both ways aslant, x1 wide, dx apart along either side, through x0 and -y0 on the upper edge: plates on a point, each a little askew */
 };
 
 /*
@@ -67,28 +73,40 @@ typedef struct
 	float plate;     /* how much of a plate's own marks it takes: dents and scratches */
 	int whole;       /* it runs on without a seam: no panel is told from the next */
 	float rivet;     /* the size of its rivets, of a metal2_1's */
+	float painted;   /* how high the light places of its picture stand over its dark ones, in units: flakes and folds that no list of shapes has */
 } rm_relief_t;
 
 /* a row, NULL outside the table */
 const rm_relief_t *rm_relief(int row);
 
+/* what a wall is made from: its size in units, its picture's colour at a place in units, and its painted rivets, n pairs of x and y */
+typedef struct
+{
+	int w, h;
+	void (*color)(void *arg, float u, float v, float *rgb);
+	void *arg;
+	const float *rivets;
+	int nrivets;
+	float rivet;     /* their radius */
+} rm_relief_wall_t;
+
 /*
- * The heights of a wall of w x h units, MTL_DETAIL_DENSITY a unit, in units
- * over its face, which the caller frees; NULL without memory. The shapes are
- * the row's, with edges that noise has worn and each of a repeated one a
- * little out of its place.
+ * The heights of a wall, MTL_DETAIL_DENSITY a unit, in units over its face,
+ * which the caller frees; NULL without memory. The shapes are the row's, with
+ * edges that noise has worn and each of a repeated one a little out of its
+ * place, and with them what the picture's own light and dark says (painted).
  */
-float *rm_relief_heights(const rm_relief_t *r, int w, int h);
+float *rm_relief_heights(const rm_relief_t *r, const rm_relief_wall_t *wall);
 
 /*
  * The wall's colour without the light and dark that is painted on its
- * shapes: 2 texels a unit, RGB of an RGBA picture, from what color gives for
- * a place in units. A place on a shape has the colour of what is level round
- * it, and everything is made so much lighter that the wall with its shapes'
- * shade has, over some units, the light that the picture has. 0 without memory.
+ * shapes: 2 texels a unit, RGB of an RGBA picture. A place on a shape or a
+ * rivet has the colour of what is level round it, and the whole is made so
+ * much lighter or darker that the wall with its shapes' shade has, over some
+ * units, the light that the picture has, but hardly lighter than it was.
+ * 0 without memory.
  */
-int rm_relief_plain(const rm_relief_t *r, int w, int h, const float *heights,
-	void (*color)(void *arg, float u, float v, float *rgb), void *arg, unsigned char *plain);
+int rm_relief_plain(const rm_relief_t *r, const rm_relief_wall_t *wall, const float *heights, unsigned char *plain);
 
 /* the shape's two leans and its height into red, green and alpha of the picture shapes, which goes with plain */
 void rm_relief_shapes(const rm_relief_t *r, int w, int h, const float *heights, unsigned char *shapes);

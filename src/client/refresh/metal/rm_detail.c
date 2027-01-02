@@ -57,6 +57,12 @@ static const detail_at_t metal2_4_rivets[] = {
 	{ 59.3f, 90.7f }, { 59.3f, 101.5f },
 };
 
+/* the bolts of metal2_2 and of metl5b_1, 2.6 times as large (rm_relief.c) */
+static const detail_at_t bolts[] = {
+	{ 10.4f, 11.2f }, { 10.4f, 43.2f }, { 10.4f, 75.4f }, { 10.4f, 107.2f },
+	{ 118.6f, 12.4f }, { 118.6f, 44.4f }, { 118.6f, 76.6f }, { 117.4f, 107.6f },
+};
+
 #define RIVET 1.6f    /* a rivet's radius */
 
 /*
@@ -81,6 +87,15 @@ static const struct
 		metal2_1_rivets, sizeof(metal2_1_rivets) / sizeof(metal2_1_rivets[0]), 0, RM_RELIEF_NONE },
 	{ "e1u1/ggrat4_2", 21860, 0x76e2904ebdebc087ull, RM_DETAIL_RUST, 128, 128, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_GGRAT4_2 },
 	{ "e1u1/ggrat4_1", 21860, 0xcded16f1a405c39eull, RM_DETAIL_RUST, 128, 128, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_GGRAT4_1 },
+	{ "e1u1/metal3_5", 5540, 0xf15c8ff166689326ull, RM_DETAIL_RUST, 64, 64, { 32.0f, 32.0f }, NULL, 0, 0, RM_RELIEF_NONE },
+	{ "e1u1/grate2_5", 5540, 0x52f4e4657800f85cull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_GRATE2_5 },
+	{ "e1u1/floor3_1", 5540, 0xec124d518ab7a2deull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_DIAMONDS },
+	{ "e2u3/floor1_6", 5540, 0xc1286b0e0fe4f11aull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_DIAMONDS },
+	{ "e2u3/metal2_2", 21860, 0x99dccf88fdd08b34ull, RM_DETAIL_RUST, 128, 128, { 0.0f, 0.0f },
+		bolts, sizeof(bolts) / sizeof(bolts[0]), 1, RM_RELIEF_METAL2_2 },
+	{ "e2u3/lead1_2", 10980, 0x8d1180aad123a5b5ull, RM_DETAIL_RUST, 64, 128, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_LEAD1_2 },
+	{ "e2u3/metl5b_1", 21860, 0x23a652b2db5053adull, RM_DETAIL_RUST, 128, 128, { 0.0f, 0.0f },
+		bolts, sizeof(bolts) / sizeof(bolts[0]), 1, RM_RELIEF_METL5B_1 },
 	{ "e1u1/metal2_4", 10980, 0xa5ead682049598b5ull, RM_DETAIL_RUST, 64, 128, { 26.0f, 44.0f },
 		metal2_4_rivets, sizeof(metal2_4_rivets) / sizeof(metal2_4_rivets[0]), 1, RM_RELIEF_NONE },
 };
@@ -602,6 +617,7 @@ rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm_det
 	const int row = detail_row(name);
 	const rm_relief_t *relief = rm_relief((row < 0) ? RM_RELIEF_NONE : detail_textures[row].relief);   /* TASK429 */
 	detail_from_t from = { rgba, w, h, row };
+	rm_relief_wall_t wall = { 0, 0, detail_from, &from, NULL, 0, 0.0f };
 	double sum[2][3] = { { 0 } }, part[2] = { 0 };
 	float *field, *heights = NULL;
 	int x, y, i, k;
@@ -613,6 +629,11 @@ rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm_det
 		return 0;
 	}
 
+	wall.w = detail_textures[row].w;
+	wall.h = detail_textures[row].h;
+	wall.rivets = (const float *)detail_textures[row].rivets;
+	wall.nrivets = detail_textures[row].nrivets;
+	wall.rivet = relief ? RIVET * relief->rivet : RIVET;
 	out->pw = detail_textures[row].w * 2;
 	out->ph = detail_textures[row].h * 2;
 	out->sw = detail_textures[row].w * (int)MTL_DETAIL_DENSITY;
@@ -623,11 +644,11 @@ rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm_det
 
 	if (relief && out->plain)
 	{
-		heights = rm_relief_heights(relief, detail_textures[row].w, detail_textures[row].h);
+		heights = rm_relief_heights(relief, &wall);
 	}
 
 	if (!out->plain || !out->shapes || !field || (relief && (!heights ||
-		!rm_relief_plain(relief, detail_textures[row].w, detail_textures[row].h, heights, detail_from, &from, out->plain))))
+		!rm_relief_plain(relief, &wall, heights, out->plain))))
 	{
 		free(heights);
 		free(out->plain);

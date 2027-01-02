@@ -67,12 +67,43 @@ static const rm_relief_shape_t ggrat4_1[] = {
 	{ RM_RELIEF_RIB, 8.6f, 31.7f, 119.2f, 35.3f, 0.4f, -1.2f, 0.3f, 1, 13, 0.0f, 6.0f },
 };
 
+/* two sunk plates between two strips with a row of holes in each */
+static const rm_relief_shape_t grate2_5[] = {
+	{ RM_RELIEF_FLAT, 11.2f, -2.0f, 53.4f, 66.0f, -0.9f, 0.0f, 0.5f, 1, 1, 0.0f, 0.0f },       /* the plates */
+	{ RM_RELIEF_FLAT, 11.2f, -1.5f, 53.4f, -0.3f, -1.9f, 0.0f, 0.4f, 1, 2, 0.0f, 32.0f },      /* the gap over each */
+	{ RM_RELIEF_RIB, 11.2f, -0.2f, 53.4f, 1.5f, -0.3f, -0.9f, 0.3f, 1, 2, 0.0f, 32.0f },       /* and its upper edge, turned out */
+	{ RM_RELIEF_FLAT, -0.6f, -2.0f, 0.5f, 66.0f, -1.0f, 0.0f, 0.4f, 1, 1, 0.0f, 0.0f },        /* the seam to the next strip */
+	{ RM_RELIEF_RIB, 0.9f, -2.0f, 3.6f, 66.0f, 0.7f, 0.0f, 0.3f, 1, 1, 0.0f, 0.0f },
+	{ RM_RELIEF_RIB, 59.8f, -2.0f, 63.2f, 66.0f, 0.7f, 0.0f, 0.3f, 1, 1, 0.0f, 0.0f },
+	{ RM_RELIEF_RIB, 9.0f, -2.0f, 11.3f, 66.0f, 0.5f, 0.0f, 0.3f, 1, 1, 0.0f, 0.0f },
+	{ RM_RELIEF_RIB, 53.3f, -2.0f, 55.6f, 66.0f, 0.5f, 0.0f, 0.3f, 1, 1, 0.0f, 0.0f },
+	{ RM_RELIEF_FLAT, 5.9f, 1.8f, 8.2f, 4.2f, -4.0f, 0.0f, 0.35f, 1, 10, 0.0f, 6.45f },
+	{ RM_RELIEF_FLAT, 56.3f, 1.8f, 58.7f, 4.2f, -4.0f, 0.0f, 0.35f, 1, 10, 0.0f, 6.45f },
+};
+
+/* floor3_1 and floor1_6: plates on a point, with a groove between them */
+static const rm_relief_shape_t diamonds[] = {
+	{ RM_RELIEF_NET, 8.4f, 0.4f, 1.5f, 0.0f, -0.8f, 0.0f, 0.5f, 1, 1, 16.0f, 16.0f },
+};
+
+/* metal2_2 and metl5b_1: a large plate with eight bolts, which the table of rm_detail.c has */
+static const rm_relief_shape_t bolted[] = {
+	{ RM_RELIEF_FLAT, -0.6f, -2.0f, 0.5f, 130.0f, -1.2f, 0.0f, 0.5f, 1, 1, 0.0f, 0.0f },
+	{ RM_RELIEF_FLAT, -2.0f, -0.6f, 130.0f, 0.5f, -1.2f, 0.0f, 0.5f, 1, 1, 0.0f, 0.0f },
+};
+
 #define SHAPES(a) a, (int)(sizeof(a) / sizeof(a[0]))
 
 static const rm_relief_t reliefs[RM_RELIEF_COUNT] = {
-	{ NULL, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0, 0.0f },
-	{ SHAPES(ggrat4_2), 4.0f, 1.0f, 0.5f, 0.0f, 0, 1.0f },
-	{ SHAPES(ggrat4_1), 4.0f, 1.0f, 0.5f, 0.0f, 0, 1.0f },
+	/* shapes, deep, high, bend, plate, whole, rivet, painted */
+	{ NULL, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0, 0.0f, 0.0f },
+	{ SHAPES(ggrat4_2), 4.0f, 1.0f, 0.5f, 0.0f, 0, 1.0f, 0.0f },
+	{ SHAPES(ggrat4_1), 4.0f, 1.0f, 0.5f, 0.0f, 0, 1.0f, 0.0f },
+	{ SHAPES(grate2_5), 4.0f, 0.8f, 0.0f, 1.0f, 0, 1.0f, 0.0f },
+	{ SHAPES(diamonds), 1.0f, 0.4f, 0.0f, 0.0f, 1, 1.0f, 0.0f },
+	{ SHAPES(bolted), 1.5f, 0.8f, 0.0f, 1.0f, 0, 2.6f, 0.5f },
+	{ NULL, 0, 0.8f, 0.8f, 0.0f, 0.0f, 1, 1.0f, 0.5f },
+	{ SHAPES(bolted), 1.5f, 1.0f, 0.0f, 0.4f, 0, 2.6f, 0.9f },
 };
 
 const rm_relief_t *
@@ -138,6 +169,89 @@ relief_shape(const rm_relief_shape_t *s, float x, float y, float *in)
 	return s->h;
 }
 
+/* the net of grooves over the whole wall: both its sides are a whole number of dx long */
+static void
+relief_net(const rm_relief_shape_t *s, int w, int h, const float *warp, float *z)
+{
+	const int W = w * DENSITY, n = W * h * DENSITY, across = w / (int)s->dx, down = h / (int)s->dx;
+	int i;
+
+	for (i = 0; i < n; i++)
+	{
+		const float u = ((float)(i % W) + 0.5f) / MTL_DETAIL_DENSITY + warp[i * 2], v = ((float)(i / W) + 0.5f) / MTL_DETAIL_DENSITY + warp[i * 2 + 1];
+		const float a = (u + v - s->x0) / s->dx, b = (u - v - s->y0) / s->dx, fa = a - floorf(a), fb = b - floorf(b);
+		/* from the nearest groove's middle, across it */
+		const float from = ((fabsf(fa - 0.5f) > fabsf(fb - 0.5f)) ? 0.5f - fabsf(fa - 0.5f) : 0.5f - fabsf(fb - 0.5f)) * s->dx * 0.7071f;
+		const float in = 1.0f - mtl_detail_step(0.5f * (s->x1 - s->soft), 0.5f * (s->x1 + s->soft), from);
+		/* the plate between four of them, by its middle: the same one over the wall's edges */
+		const float ca = s->x0 + (floorf(a) + 0.5f) * s->dx, cb = s->y0 + (floorf(b) + 0.5f) * s->dx;
+		const float mu = 0.5f * (ca + cb), mv = 0.5f * (ca - cb);
+		const int ix = (int)floorf(2.0f * mu / s->dx + 0.25f), iy = (int)floorf(2.0f * mv / s->dx + 0.25f);
+		const unsigned own = mtl_detail_hash((unsigned)(((iy % (2 * down)) + 2 * down) % (2 * down) * 256 + ((ix % (2 * across)) + 2 * across) % (2 * across)) + 977u);
+		const float plate = 0.14f * (mtl_detail_rand(own, 0) - 0.5f) + 0.05f * (mtl_detail_rand(own, 1) - 0.5f) * (u - mu) +
+			0.05f * (mtl_detail_rand(own, 2) - 0.5f) * (v - mv);
+
+		z[i] += plate + in * (s->h - plate - z[i]);
+	}
+}
+
+/* a cubic B-spline of a picture that repeats: a smooth height from its few texels */
+static float
+relief_spline(const float *v, int w, int h, float x, float y)
+{
+	const int ix = (int)floorf(x), iy = (int)floorf(y);
+	float wx[4], wy[4], sum = 0.0f;
+	int i, k;
+
+	for (k = 0; k < 2; k++)
+	{
+		const float t = k ? y - (float)iy : x - (float)ix, s = 1.0f - t;
+		float *o = k ? wy : wx;
+
+		o[0] = s * s * s / 6.0f;
+		o[1] = (3.0f * t * t * t - 6.0f * t * t + 4.0f) / 6.0f;
+		o[2] = (3.0f * s * s * s - 6.0f * s * s + 4.0f) / 6.0f;
+		o[3] = t * t * t / 6.0f;
+	}
+
+	for (i = 0; i < 16; i++)
+	{
+		const int px = ((ix - 1 + (i & 3)) % w + w) % w, py = ((iy - 1 + (i >> 2)) % h + h) % h;
+
+		sum += wx[i & 3] * wy[i >> 2] * v[py * w + px];
+	}
+
+	return sum;
+}
+
+/* from a to the nearest repeat of b */
+static float
+relief_apart(float a, float b, float period)
+{
+	const float d = a - b;
+
+	return d - period * floorf(d / period + 0.5f);
+}
+
+/* how much of a place is a painted rivet or the shadow under one */
+static float
+relief_rivet(const rm_relief_wall_t *wall, float u, float v)
+{
+	float most = 0.0f;
+	int i;
+
+	for (i = 0; i < wall->nrivets; i++)
+	{
+		const float x = relief_apart(u, wall->rivets[i * 2], (float)wall->w) / wall->rivet;
+		const float y = relief_apart(v, wall->rivets[i * 2 + 1] + 0.25f * wall->rivet, (float)wall->h) / wall->rivet;
+		const float in = 1.0f - mtl_detail_step(1.35f, 1.7f, sqrtf(x * x + y * y));
+
+		most = (in > most) ? in : most;
+	}
+
+	return most;
+}
+
 /* one shape, one of its repeats at px, py, put over the heights z; warp: where each place of the wall is moved to */
 static void
 relief_put(const rm_relief_shape_t *s, int w, int h, float px, float py, float more, const float *warp, float *z)
@@ -164,58 +278,6 @@ relief_put(const rm_relief_shape_t *s, int w, int h, float px, float py, float m
 			}
 		}
 	}
-}
-
-float *
-rm_relief_heights(const rm_relief_t *r, int w, int h)
-{
-	const int W = w * DENSITY, n = W * h * DENSITY;
-	float *z = calloc((size_t)n, sizeof(*z)), *warp = malloc((size_t)n * 2 * sizeof(*warp));
-	int i, nx, ny;
-
-	if (!z || !warp)
-	{
-		free(z);
-		free(warp);
-		return NULL;
-	}
-
-	/* worn edges: each place is moved a little, by lumps of a unit and of four */
-	for (i = 0; i < n; i++)
-	{
-		const float u = ((float)(i % W) + 0.5f) / MTL_DETAIL_DENSITY, v = ((float)(i / W) + 0.5f) / MTL_DETAIL_DENSITY;
-
-		warp[i * 2] = 0.05f * relief_noise(u, v, w, h, 1, 3u) + 0.16f * relief_noise(u, v, w, h, 4, 5u);
-		warp[i * 2 + 1] = 0.05f * relief_noise(u, v, w, h, 1, 7u) + 0.16f * relief_noise(u, v, w, h, 4, 11u);
-	}
-
-	for (i = 0; i < r->nshapes; i++)
-	{
-		const rm_relief_shape_t *s = &r->shapes[i];
-		const int row = (s->nx > 1) || (s->ny > 1);
-
-		for (ny = 0; ny < s->ny; ny++)
-		{
-			for (nx = 0; nx < s->nx; nx++)
-			{
-				/* each of a row of them is a little out of its place, and not as far out as the next */
-				const unsigned own = mtl_detail_hash((unsigned)(i * 4096 + ny * 64 + nx));
-				const float dx = (s->nx > 1) ? 0.3f * (mtl_detail_rand(own, 0) - 0.5f) : 0.0f;
-				const float dy = (s->ny > 1) ? 0.3f * (mtl_detail_rand(own, 1) - 0.5f) : 0.0f;
-
-				relief_put(s, w, h, s->x0 + (float)nx * s->dx + dx, s->y0 + (float)ny * s->dy + dy,
-						row ? 0.3f * (mtl_detail_rand(own, 2) - 0.5f) : 0.0f, warp, z);
-			}
-		}
-	}
-
-	for (i = 0; i < n; i++)
-	{
-		z[i] = (z[i] < -r->deep) ? -r->deep : (z[i] > r->high) ? r->high : z[i];
-	}
-
-	free(warp);
-	return z;
 }
 
 /* n numbers a place of a picture that repeats, blurred over reach texels each way, in place; row is room for the longer side */
@@ -254,6 +316,111 @@ relief_blur(float *v, int n, int w, int h, int reach, float *row)
 	}
 }
 
+/*
+ * What the picture's own light and dark says of a wall's shape, added to the
+ * heights z: a light place stands out and a dark one lies back, each against
+ * the light some units round it. Not under a painted rivet.
+ */
+static int
+relief_painted(const rm_relief_t *r, const rm_relief_wall_t *wall, const float *warp, float *z)
+{
+	const int w = wall->w * 2, h = wall->h * 2, n = w * h, W = wall->w * DENSITY;
+	float *light = malloc(((size_t)n * 2 + (size_t)(w + h)) * sizeof(*light)), *round = light + n;
+	int i;
+
+	if (!light)
+	{
+		return 0;
+	}
+
+	for (i = 0; i < n; i++)
+	{
+		float c[3];
+
+		wall->color(wall->arg, ((float)(i % w) + 0.5f) * 0.5f, ((float)(i / w) + 0.5f) * 0.5f, c);
+		light[i] = round[i] = 0.3f * c[0] + 0.59f * c[1] + 0.11f * c[2];
+	}
+
+	relief_blur(round, 1, w, h, 9, light + n * 2);
+	relief_blur(light, 1, w, h, 1, light + n * 2);
+
+	for (i = 0; i < n; i++)
+	{
+		const float v = 2.2f * (light[i] / ((round[i] > 0.01f) ? round[i] : 0.01f) - 1.0f);
+
+		light[i] = r->painted * ((v < -1.0f) ? -1.0f : (v > 1.0f) ? 1.0f : v) *
+			(1.0f - relief_rivet(wall, ((float)(i % w) + 0.5f) * 0.5f, ((float)(i / w) + 0.5f) * 0.5f));
+	}
+
+	for (i = 0; i < W * wall->h * DENSITY; i++)
+	{
+		const float u = ((float)(i % W) + 0.5f) / MTL_DETAIL_DENSITY + 1.6f * warp[i * 2], v = ((float)(i / W) + 0.5f) / MTL_DETAIL_DENSITY + 1.6f * warp[i * 2 + 1];
+
+		z[i] += relief_spline(light, w, h, u * 2.0f - 0.5f, v * 2.0f - 0.5f);
+	}
+
+	free(light);
+	return 1;
+}
+
+float *
+rm_relief_heights(const rm_relief_t *r, const rm_relief_wall_t *wall)
+{
+	const int w = wall->w, h = wall->h, W = w * DENSITY, n = W * h * DENSITY;
+	float *z = calloc((size_t)n, sizeof(*z)), *warp = malloc((size_t)n * 2 * sizeof(*warp));
+	int i, nx, ny;
+
+	/* worn edges: each place is moved a little, by lumps of a unit and of four */
+	for (i = 0; warp && (i < n); i++)
+	{
+		const float u = ((float)(i % W) + 0.5f) / MTL_DETAIL_DENSITY, v = ((float)(i / W) + 0.5f) / MTL_DETAIL_DENSITY;
+
+		warp[i * 2] = 0.05f * relief_noise(u, v, w, h, 1, 3u) + 0.16f * relief_noise(u, v, w, h, 4, 5u);
+		warp[i * 2 + 1] = 0.05f * relief_noise(u, v, w, h, 1, 7u) + 0.16f * relief_noise(u, v, w, h, 4, 11u);
+	}
+
+	if (!z || !warp || ((r->painted > 0.0f) && !relief_painted(r, wall, warp, z)))
+	{
+		free(z);
+		free(warp);
+		return NULL;
+	}
+
+	for (i = 0; i < r->nshapes; i++)
+	{
+		const rm_relief_shape_t *s = &r->shapes[i];
+		const int row = (s->nx > 1) || (s->ny > 1);
+
+		if (s->kind == RM_RELIEF_NET)
+		{
+			relief_net(s, w, h, warp, z);
+			continue;
+		}
+
+		for (ny = 0; ny < s->ny; ny++)
+		{
+			for (nx = 0; nx < s->nx; nx++)
+			{
+				/* each of a row of them is a little out of its place, and not as far out as the next */
+				const unsigned own = mtl_detail_hash((unsigned)(i * 4096 + ny * 64 + nx));
+				const float dx = (s->nx > 1) ? 0.3f * (mtl_detail_rand(own, 0) - 0.5f) : 0.0f;
+				const float dy = (s->ny > 1) ? 0.3f * (mtl_detail_rand(own, 1) - 0.5f) : 0.0f;
+
+				relief_put(s, w, h, s->x0 + (float)nx * s->dx + dx, s->y0 + (float)ny * s->dy + dy,
+						row ? 0.3f * (mtl_detail_rand(own, 2) - 0.5f) : 0.0f, warp, z);
+			}
+		}
+	}
+
+	for (i = 0; i < n; i++)
+	{
+		z[i] = (z[i] < -r->deep) ? -r->deep : (z[i] > r->high) ? r->high : z[i];
+	}
+
+	free(warp);
+	return z;
+}
+
 /* the lean of the heights at a texel, to the right and down, in units a unit */
 static void
 relief_lean(const float *z, int W, int H, int x, int y, float *right, float *down)
@@ -263,15 +430,12 @@ relief_lean(const float *z, int W, int H, int x, int y, float *right, float *dow
 }
 
 int
-rm_relief_plain(const rm_relief_t *r, int w, int h, const float *heights,
-	void (*color)(void *arg, float u, float v, float *rgb), void *arg, unsigned char *plain)
+rm_relief_plain(const rm_relief_t *r, const rm_relief_wall_t *wall, const float *heights, unsigned char *plain)
 {
-	const int W = w * 2, H = h * 2, n = W * H, k = DENSITY / 2;
+	const int w = wall->w, h = wall->h, W = w * 2, H = h * 2, n = W * H, k = DENSITY / 2;
 	float *room = malloc(((size_t)n * 16 + (size_t)(W + H)) * sizeof(*room));
 	float *own = room, *far = room + n * 4, *round = room + n * 8, *shade = room + n * 9, *want = room + n * 10, *have = room + n * 13, *row = room + n * 16;
 	int i, x, y, c;
-
-	(void)r;
 
 	if (!room)
 	{
@@ -284,7 +448,7 @@ rm_relief_plain(const rm_relief_t *r, int w, int h, const float *heights,
 		const int x0 = (i % W) * k, y0 = (i / W) * k;
 		float level = 0.0f, mean = 0.0f;
 
-		color(arg, ((float)(i % W) + 0.5f) * 0.5f, ((float)(i / W) + 0.5f) * 0.5f, &own[i * 4]);
+		wall->color(wall->arg, ((float)(i % W) + 0.5f) * 0.5f, ((float)(i / W) + 0.5f) * 0.5f, &own[i * 4]);
 
 		for (y = 0; y < k; y++)
 		{
@@ -300,7 +464,9 @@ rm_relief_plain(const rm_relief_t *r, int w, int h, const float *heights,
 
 		round[i] = mean / (float)(k * k);
 		level *= 1.0f / (float)(k * k);
-		own[i * 4 + 3] = 0.02f + 0.98f * level * mtl_clamp01(1.5f + round[i]);   /* a hole's floor is not the wall's colour */
+		/* a hole's floor is not the wall's colour, and of a shape that the picture itself says all is */
+		level = (r->painted > 0.0f) ? 1.0f : level * mtl_clamp01(1.5f + round[i]);
+		own[i * 4 + 3] = 0.002f + 0.998f * level * (1.0f - relief_rivet(wall, ((float)(i % W) + 0.5f) * 0.5f, ((float)(i / W) + 0.5f) * 0.5f));
 
 		for (c = 0; c < 3; c++)
 		{
@@ -311,7 +477,7 @@ rm_relief_plain(const rm_relief_t *r, int w, int h, const float *heights,
 		far[i * 4 + 3] = own[i * 4 + 3];
 	}
 
-	relief_blur(far, 4, W, H, 7, row);
+	relief_blur(far, 4, W, H, (wall->nrivets > 0) ? 16 : 7, row);
 	relief_blur(round, 1, W, H, 3, row);
 
 	for (i = 0; i < n; i++)
@@ -329,6 +495,18 @@ rm_relief_plain(const rm_relief_t *r, int w, int h, const float *heights,
 
 				relief_lean(heights, w * DENSITY, h * DENSITY, x0 + x, y0 + y, &right, &down);
 				shade[i] += mtl_relief_shade(-z, z - round[i], 0.0f, down).light / (float)(k * k);
+			}
+		}
+
+		if (r->painted > 0.0f)
+		{
+			/* its painted light and dark is a shape now: half of it goes */
+			const float a = own[i * 4] + own[i * 4 + 1] + own[i * 4 + 2], b = (far[i * 4] + far[i * 4 + 1] + far[i * 4 + 2]) / far[i * 4 + 3];
+			const float f = sqrtf((b + 0.02f) / (a + 0.02f)), even = (f < 0.6f) ? 0.6f : (f > 1.6f) ? 1.6f : f;
+
+			for (c = 0; c < 3; c++)
+			{
+				own[i * 4 + c] *= even;
 			}
 		}
 

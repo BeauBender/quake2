@@ -491,9 +491,13 @@ rm_gb_seam(thread rm_gb_place &q, constant rm_detail &dt, float2 at, float near)
 static void
 rm_gb_rivets(thread rm_gb_place &q, constant rm_detail &dt, texture2d<float> det, uint panel, float2 at, float fray, float pixel, float near)
 {
+	const float big = (dt.on == MTL_RELIEF_ON) ? dt.worn_tint : 1.0f;   /* TASK429: how much larger than metal2_1's; all below is in units of its size */
+
+	pixel /= big;
+
 	for (int i = 0; i < dt.nrivets; i++)
 	{
-		const float2 place = at - float2(dt.rivets[i]);
+		const float2 place = (at - float2(dt.rivets[i])) / big;
 
 		/* none is further off its place than 0.3 */
 		if (abs(place.x) > 5.3f)
