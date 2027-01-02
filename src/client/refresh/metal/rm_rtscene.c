@@ -39,6 +39,7 @@
 #include "header/rm_rtsunscene.h"
 #include "header/rm_rtwaterscene.h"
 #include "header/rm_rtfx.h"
+#include "header/rm_rtdir.h"
 #include "header/rm_rtdirscene.h"
 #include "header/rm_rtmodel.h"
 #include "header/rm_rttemporal.h"
@@ -709,6 +710,7 @@ RM_RT_Frame(const refdef_t *fd)
 	double ta[RMB_FRAMES_IN_FLIGHT], ti[RMB_FRAMES_IN_FLIGHT];
 	int i, n, ne, nl = 0, k, gun, nlights = 0;
 	unsigned body;
+	const int fire = RM_RTDir_Live();   /* TASK453: a ball of fire is light and shades nothing */
 
 	rt_scene_ready = 0;
 	rt_carried = 0;
@@ -812,6 +814,11 @@ RM_RT_Frame(const refdef_t *fd)
 
 			inst[i].carry = rm_rts_carried(inst[i].xform, mins, maxs, lights, nlights);
 			rt_carried |= inst[i].carry;
+
+			if (fire && rm_rtdir_fire_model(fd->entities[inst[i].ent].flags))
+			{
+				inst[i].noao |= RM_RT_NOSHADE;
+			}
 		}
 	}
 

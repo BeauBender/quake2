@@ -74,7 +74,7 @@ _Static_assert(offsetof(rm_rtdir_view_t, inv) == 0, "rm_rtp_dirview's inv");
 _Static_assert(offsetof(rm_rtdir_view_t, vp) == 64, "rm_rtp_dirview's vp");
 _Static_assert(offsetof(rm_rtdir_view_t, eye) == 80, "rm_rtp_dirview's eye");
 _Static_assert(sizeof(rm_rtdir_light_t) == 48, "a light is rm_rtdir.metal's 48 bytes");
-_Static_assert(sizeof(rm_rtdir_dlight_t) == 32, "a dynamic light is rm_rtdir.metal's 32 bytes");
+_Static_assert(sizeof(rm_rtdir_dlight_t) == 48, "a dynamic light is rm_rtdir.metal's 48 bytes");
 /* the frame's dynamic lights go by setBytes, inside its 4 KB */
 _Static_assert(MTL_RTDIR_MAX_DLIGHTS * sizeof(rm_rtdir_dlight_t) <= 4096, "the dynamic lights fit in setBytes");
 

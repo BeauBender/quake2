@@ -157,6 +157,9 @@ typedef struct
 #define RM_RT_INST_INLINE 1
 #define RM_RT_INST_ALIAS 2
 
+/* rm_rt_inst_t.noao: water still shows the model */
+#define RM_RT_NOSHADE 2u
+
 /* the world and at most every entity */
 #define RM_RT_MAX_INSTANCES (1 + RM_MAX_ENTITIES)
 
@@ -168,7 +171,8 @@ typedef struct
 	/* RT3 (TASK55): the lights the instance carries (rm_rts_carried, bit i light i), set by RM_RT_Frame; 0 here */
 	unsigned carry;
 	/* RT5 (TASK57): 1 for the view weapon and the viewer's own model, which AO rays pass (mtl_rtao_inst_mask),
-	   and RT6's reflection rays too (mtl_rtw_inst_mask) */
+	   and RT6's reflection rays too (mtl_rtw_inst_mask); RM_RT_NOSHADE, set by RM_RT_Frame, for AO's and the
+	   Ray traced look's rays alone (TASK453) */
 	unsigned noao;
 	/* TASK448: the level (1, 2) at which the viewer's own body or its weapon is in the scene (rm_rt_instances_body),
 	   whose mask is mtl_rtbody_inst_mask's alone; 0 for every other instance */

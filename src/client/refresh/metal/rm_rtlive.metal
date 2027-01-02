@@ -41,6 +41,7 @@
 #define rm_fragment_rtdir_show rm_rtlive_unused_show
 #include "rm_rtdir.metal"
 #include "common/mtl_rtlive_math.h"
+#include "common/mtl_mood_math.h"
 
 /* a map triangle's unit normal, on the side that a ray of direction dir meets; 0 for a triangle outside the buffers */
 static float3
@@ -151,16 +152,15 @@ rm_rtlive_light(constant rm_rtdir_view &v, float3 p, float3 n, uint tri,
 	/* the moving lights: a rocket, an explosion, a muzzle flash */
 	for (uint i = 0u; mtl_rtdir_dlight_walk(i, v.ndlights); i++)
 	{
-		const float w = mtl_rtdir_dlight_add(mtl_rts_v3(p.x, p.y, p.z), mtl_rts_v3(n.x, n.y, n.z),
-				mtl_rts_v3(dl[i].pos.x, dl[i].pos.y, dl[i].pos.z), dl[i].pos.w);
+		const float w = rm_rtdir_move(dl[i], p, n);
 
 		s = mtl_rtlive_next(s);
 		moving = mtl_rtlive_offer(moving, i, w, mtl_rtlive_rand(s));
 	}
 
-	if ((moving.w > 0.0f) && rm_rtlive_reaches(o, dl[moving.i].pos.xyz, mtl_rtdir_dlight_bit(moving.i), ias, inst, tmat, ntris))
+	if ((moving.w > 0.0f) && rm_rtlive_reaches(o, rm_rtdir_move_at(dl[moving.i], p, n), mtl_rtdir_dlight_bit(moving.i), ias, inst, tmat, ntris))
 	{
-		traced += moving.w * mtl_rtlive_odds(moving) * dl[moving.i].color.rgb;
+		traced += moving.w * mtl_rtlive_odds(moving) * mtl_rtmove_return(dl[moving.i].color.w) * dl[moving.i].color.rgb;
 	}
 
 	/* the face's own glow */
@@ -312,6 +312,16 @@ rm_rtlive_trace(depth2d<float, access::read> depth [[texture(0)]],
 			}
 
 			sum *= k.scale / float(max(k.rays, 1u));
+
+			/* TASK446: with the mood, light that a wall gives back has lost warmth, and strength where it was strong */
+			if (k.cool > 0.0f)
+			{
+				const float back = mtl_mood_back(mtl_mood_luma(sum.r, sum.g, sum.b), k.share, k.knee);
+				const mtl_mood_rgb_t o = mtl_mood_light(sum.r * back, sum.g * back, sum.b * back, k.cool);
+
+				sum = float3(o.r, o.g, o.b);
+			}
+
 			c = float4(sum, 1.0f);
 		}
 	}

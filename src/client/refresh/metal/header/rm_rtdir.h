@@ -49,6 +49,7 @@
 #include "../common/mtl_shader_math.h"
 #include "../common/mtl_rts_math.h"
 #include "../common/mtl_rtdir_math.h"
+#include "../common/mtl_rtmove_math.h"
 #include "../common/mtl_rtsun_math.h"
 #include "../common/mtl_rtsky_math.h"
 #include "../common/mtl_rtexp_math.h"
@@ -89,11 +90,12 @@
 #define RM_RTDIR_SHOW_BOUNCE ((int)MTL_RTSKY_SHOW_BOUNCE)
 int rm_rtdir_show(float v);
 
-/* a dynamic light as the kernel reads it (rm_rtdir.metal's rm_rtdir_dlight, 32 bytes; TASK188 slice 3b) */
+/* a dynamic light as the kernel reads it (rm_rtdir.metal's rm_rtdir_dlight, 48 bytes; TASK188 slice 3b) */
 typedef struct
 {
 	float pos[4];       /* origin, intensity */
-	float color[4];     /* the refdef's rgb, 0 */
+	float color[4];     /* the refdef's rgb; the radius of a ball of fire (TASK453), a laser's glow below 0 (TASK454), 0 for any other light */
+	float end[4];       /* a laser's other end, 0; zero for any other light */
 } rm_rtdir_dlight_t;
 
 /*
@@ -418,6 +420,36 @@ int rm_rtdir_live(unsigned show, float bounce, float k, float scale, float light
  * a negative one, keeps its hue.
  */
 void rm_rtdir_live_dlight(rm_rtdir_dlight_t *d, float reach, float strength);
+
+/*
+ * TASK453: the same for an explosion's light, told by its strength and
+ * colour (mtl_rtfire_age): 1 with d made the ball of fire of its age at the
+ * view's time, and in lift the way from the explosion to the ball's middle,
+ * which the caller adds as far as there is room. 0, d and lift untouched,
+ * for any other light, which is rm_rtdir_live_dlight's.
+ */
+int rm_rtdir_live_fire(rm_rtdir_dlight_t *d, float reach, float strength, float time, float *lift);
+
+/*
+ * TASK454: a beam of the refdef from from to to, width units wide and of
+ * colour index (gl1 draws it with d_8to24table, pal here), as a moving
+ * light of r_rt_live. The client takes one of four colours for each
+ * picture, so the light has the mean of the four, with its strongest
+ * channel at strength. 0, out untouched, for a beam without a length (a
+ * welding spark) or with a place that is none.
+ */
+int rm_rtdir_live_beam(const float *from, const float *to, int width, const unsigned *pal, int index, float strength,
+		rm_rtdir_dlight_t *out);
+
+/*
+ * TASK454: of the n beams, those nearest to the eye put behind the k lights
+ * of d, up to max in all: no light gives its place to a beam. The lights
+ * in d now; the order of beams is not kept.
+ */
+int rm_rtdir_live_beams(rm_rtdir_dlight_t *d, int k, int max, rm_rtdir_dlight_t *beams, int n, const float *eye);
+
+/* TASK453: whether an entity of these flags is an explosion's model (cl_tempentities.c: fullbright and without a shadow) */
+int rm_rtdir_fire_model(int flags);
 
 /*
  * TASK433: the sun's colour (r_rt_sunscale's, sun[3]) as r_rt_live gives it

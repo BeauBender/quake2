@@ -86,6 +86,13 @@
 #     tests/metal/rm_rtexp_test.c, the brightness of the Ray traced look that
 #     follows the light in view and the choice of the live returned light's
 #     lights (common/mtl_rtexp_math.h, common/mtl_rtlive_math.h, TASK433),
+#     tests/metal/rm_rtmove_test.c, the moving lights of the live light
+#     (common/mtl_rtmove_math.h, TASK453, TASK454),
+#     tests/metal/rm_mood_test.c, the mood of the Ray traced look: what keeps
+#     its colour, the dark that is cold and still read, the light that loses
+#     warmth and not brightness, and the limits of the brightness with it
+#     (common/mtl_mood_math.h, TASK446; thirty-two mutants of the header must
+#     fail it),
 #     tests/metal/rm_rtptemporal_test.c, RT-primary's temporal accumulation
 #     (common/mtl_rtp_math.h, TASK190 slice 1), with five mutants of the
 #     header it must fail, the bit pattern that the guards read under Metal
@@ -1660,6 +1667,76 @@ s/return (d < 0) ? -px : px;/return px;/
 s/return mtl_rtlive_next(x + mtl_rtlive_next(y + mtl_rtlive_next(f)));/return mtl_rtlive_next(x + y + mtl_rtlive_next(f));/
 EOT
 seg 7.2 "; brightness and returned light ${math_said:-host test}, $math_mut mutants refused"
+# the moving lights of the live light: an explosion is a ball of fire (TASK453)
+math_plain rm_rtmove_test
+math_mutants rm_rtmove_test mtl_rtmove_math.h <<'EOT'
+s/const float whole = (float)(int)((left > 0.0f) ? ((left < 17.0f) ? left + 0.5f : 17.0f) : 0.0f);/const float whole = left;/
+s/return (float)MTL_RTFIRE_STEPS - whole + /return whole + /
+s/	if ((r != 1.0f) || (g != 0.5f)/	if ((r != 1.0f) || (g < 0.0f)/
+s/!(whole <= (float)MTL_RTFIRE_STEPS)/(whole < 0.0f)/
+s/!(off > -0.01f)/!(off > -0.9f)/
+s/while ((i < 5) /while ((i < 4) /
+s/if (!(age >= 0.0f) ||/if (/
+s/	f.g = v\[1\] \* v\[2\];/	f.g = v[2];/
+s/sum += ((w \& 1) ? -bow : bow)/sum += bow/
+s/const float x = t \* \(.*\) + seed \* .*;/const float x = t * \1 + 0.0f * seed;/
+s/if (!(h > 0.0f) ||/if (!(h > -99.0f) ||/
+s/ \* (1.0f - x) \* (1.0f - x);/;/
+s/ \/ (d2 + size \* size) / \/ (100.0f * MTL_RTS_SQRT(d2) + size * size) /
+s/((h + soft) \/ /((MTL_RTS_SQRT(d2) + soft) \/ /
+s/return (size > 0.0f) ? mtl_rtfire_add/return (size < 0.0f) ? mtl_rtfire_add/
+s/return (size > 0.0f) ? MTL_RTFIRE_RETURN : 1.0f;/return (size > 0.0f) ? MTL_RTFIRE_RETURN : MTL_RTFIRE_RETURN;/
+s/if (s.ok \&\& !(ha > 0.0f))/if (s.ok \&\& (ha < -1.0e9f))/
+s/else if (s.ok \&\& !(hb > 0.0f))/else if (s.ok \&\& (hb < -1.0e9f))/
+s/(to \/ rb - from \/ ra)/(to \/ rb + from \/ ra)/
+s/ + mtl_rts_dot(n, u) \* (1.0f \/ ra - 1.0f \/ rb);/;/
+s/h2 = mtl_rts_dot(q, q) + thick \* thick;/h2 = mtl_rts_dot(q, q) + 0.0f * thick;/
+s/MTL_RTBEAM_POWER \* sum \* (1.0f - x) \* (1.0f - x)/MTL_RTBEAM_POWER * sum/
+s/return mtl_rtbeam_add(p, n, o, e, reach, -size);/return mtl_rtbeam_add(p, n, o, e, reach, -2.0f * size);/
+s/(t < 1.0f - end) ? t : 1.0f - end) : end/(t < 1.0f) ? t : 1.0f) : 0.0f/
+s/end = (len > 2.0f \* MTL_RTBEAM_END) ? MTL_RTBEAM_END \/ len : 0.5f;/end = MTL_RTBEAM_END \/ len;/
+s/	s = mtl_rtbeam_before(p, n, o, e);/	s.a = mtl_rts_v3(o.x - p.x, o.y - p.y, o.z - p.z); s.b = mtl_rts_v3(e.x - p.x, e.y - p.y, e.z - p.z); s.ok = (int)(0.0f * n.x);/
+EOT
+seg 7.3 "; moving lights ${math_said:-host test}, $math_mut mutants refused"
+
+# the mood of the Ray traced look (TASK446): common/mtl_mood_math.h. What keeps its colour, the cold dark that
+# is still read, the light that loses warmth and not brightness, and the limits of the brightness with the mood.
+math_plain rm_mood_test
+math_mutants rm_mood_test mtl_mood_math.h <<'EOT'
+s/return 0.06f \* r + 0.58f \* g + 0.36f \* b;/return 0.2126f * r + 0.7152f * g + 0.0722f * b;/
+s/#define MTL_MOOD_LIFT 2.0f/#define MTL_MOOD_LIFT 0.0f/
+s/#define MTL_MOOD_COLD_R 0.72f/#define MTL_MOOD_COLD_R 1.2f/
+s/#define MTL_MOOD_BROWN_LO 0.55f/#define MTL_MOOD_BROWN_LO 0.12f/
+s/return mtl_mood_step(MTL_MOOD_SAT_LO, MTL_MOOD_SAT_HI, (mx - mn) \/ mx) \*/return/
+s/o.b = b + (y \* 1.17f - b) \* k;/o.b = b + (y * 0.5f - b) * k;/
+s/#define MTL_MOOD_ADAPT_MAX 1.6f/#define MTL_MOOD_ADAPT_MAX 4.0f/
+s/	if (!(v > lo))/	if (v < lo)/
+s/#define MTL_MOOD_FADE_DARK 0.6f/#define MTL_MOOD_FADE_DARK 0.0f/
+s/const float dark = 1.0f - mtl_mood_step(0.0f, MTL_MOOD_DARK_END, y);/const float dark = 1.0f;/
+s/return n + MTL_MOOD_LIFT \* n \* q \* q;/return n + 12.0f * MTL_MOOD_LIFT * n * q * q;/
+s/float q = 1.0f - ((n < 1.0f) ? n : 1.0f);/float q = 1.0f - n;/
+s/ \* (1.0f - mtl_mood_step(0.78f, 0.96f, t));/;/
+s/#define MTL_MOOD_LIVE 0.12f/#define MTL_MOOD_LIVE 1.0f/
+s/#define MTL_MOOD_FLASH 0.5f/#define MTL_MOOD_FLASH 1.0f/
+s/#define MTL_MOOD_FLASH_REACH 0.3f/#define MTL_MOOD_FLASH_REACH 1.0f/
+s/	o.g \*= gain;/	o.g *= 1.0f;/
+s/	if (!(y >= least))/	if (y < 0.0f)/
+s/		o.b += add \* 1.17f;/		o.b += add * 0.5f;/
+s/return mtl_mood_step(0.25f, 0.4f, t) \*/return mtl_mood_step(0.08f, 0.25f, t) */
+s/	if (!on || !(v > 0.0f))/	if (!on)/
+s/const float w = s \* (1.0f - mtl_mood_keep(r, g, b));/const float w = (0.5f + 0.5f * s) * (1.0f - mtl_mood_keep(r, g, b));/
+s/	if (!(up < 1.0f + MTL_MOOD_LIFT))/	if (up < 0.0f)/
+s/mtl_mood_light(r, g, b, mtl_mood_cool(MTL_MOOD_MODEL, s));/mtl_mood_light(r, g, b, MTL_MOOD_MODEL);/
+s/return (full > 0.0f) ? powf(full, s) : 0.0f;/return (full > 0.0f) ? powf(full, 0.5f + 0.5f * s) : 0.0f;/
+s/return without + (with - without) \* s;/return without + (with - without) * s * s;/
+s/return k \* s \* (2.0f - s);/return k * s;/
+s/return n + MTL_MOOD_LIFT \* n \* q \* q;/return n + MTL_MOOD_LIFT * n;/
+s/return share + (1.0f - share) \* knee \/ (p + knee);/return share + (1.0f - share) * knee \/ (p + 1.0f);/
+s/const float p = (y > 0.0f) ? y : 0.0f;/const float p = y;/
+s/return (g > 0.0f) ? (int)((float)i \* g + 0.5f) : 0;/return i;/
+s/const float gain = 1.0f + (MTL_MOOD_MODEL_DIM - 1.0f) \* s, /const float gain = 1.0f, /
+EOT
+seg 7.22 "; mood ${math_said:-host test}, $math_mut mutants refused"
 
 # the RT-primary presentation's direct light (TASK188, PM6): rm_rtdir.c and common/mtl_rtdir_math.h, with
 # rm_rtshadow.c for the view's inverse, rm_rtgate.c for the mode and its overlay (and the effect table's host
@@ -1695,13 +1772,15 @@ seg 7.5 "; direct light ${rtdir:-host test}"
 # Scratch mutants of rm_rtdir.c the test must fail (TASK188 slice 3c): the exposure fit's line test with a
 # leaf never solid, a split segment's first half sent down the wrong side, a point at 0 put behind, the
 # depth cap a level deeper, the visit cap gone; the fixtures sampled; the luxel's s without texturemins;
-# the sample stride rounded down; and five of TASK433's rules, named below
+# the sample stride rounded down; and five of TASK433's rules, three of TASK453's and five of TASK454's, named below
 rtdir_mutants=0
 if [ -n "$rtdir" ]; then
 	mkdir "${tmp:?}/dirm"
 	if [ "$mskip" != 1 ]; then
 	for dm in leaf-never-solid sides-swapped front-zero-behind depth-cap-off visits-uncapped fixtures-sampled \
-		luxel-s-unshifted every-floor head-not-told adapt-no-sky reach-for-all no-sun-lit live-every-view; do
+		luxel-s-unshifted every-floor head-not-told adapt-no-sky reach-for-all no-sun-lit live-every-view \
+		fire-by-steps fire-unmarked fire-shades \
+		beam-flickers beam-of-a-point beam-thin beams-over-lights beams-in-order; do
 		case $dm in
 			leaf-never-solid) sed 's/return !(nd.contents & RM_RTDIR_CONTENTS_SOLID);/return 1;/' ;;
 			sides-swapped) sed 's/rm_rtdir_clear_node(t, nd.child\[side\], a, mid, depth + 1)/rm_rtdir_clear_node(t, nd.child[!side], a, mid, depth + 1)/' ;;
@@ -1716,6 +1795,16 @@ if [ -n "$rtdir" ]; then
 			reach-for-all) sed 's/- 1.0f) \* size \* size;/- 1.0f) * ((size > 0.0f) ? 1.0f : 0.0f);/' ;;
 			no-sun-lit) sed 's/if (!(m > 0.0f) || !(strength > 0.0f))/if (m < 0.0f)/' ;;
 			live-every-view) sed 's/mtl_rtsky_bounces(show, scale)/mtl_rtsky_bounces(0u * show, scale)/' ;;
+			# TASK453: a ball of fire that jumps with the client's steps; one lit by gl1's rule; an explosion's model that shades
+			fire-by-steps) sed 's/d->color\[2\], steps - floorf(steps));/d->color[2], 0.0f * steps);/' ;;
+			fire-unmarked) sed 's/^\td->color\[3\] = f.size;//' ;;
+			fire-shades) sed 's/return (flags \& (RM_RF_FULLBRIGHT | RM_RF_NOSHADOW | RM_RF_WEAPONMODEL)) ==/return (flags \& RM_RF_WEAPONMODEL) ==/' ;;
+			# TASK454: a laser in the colour of this picture; a spark that lights; a fat one no stronger; one that takes a light's place; the first ones, not the nearest
+			beam-flickers) sed 's/const int at = .*;/const int at = (index \& 0xff) + 0 * i;/' ;;
+			beam-of-a-point) sed 's/!(len2 > 1.0f) ||/(len2 < 0.0f) ||/' ;;
+			beam-thin) sed 's/ \* sqrtf(thick \/ RM_RTDIR_BEAM_THIN)//' ;;
+			beams-over-lights) sed 's/^\t\td\[k++\] = beams\[at\];/\t\td[--max] = beams[at];/' ;;
+			beams-in-order) sed 's/if ((i == 0) || (far < best))/if ((i == 0) || (far < best - 1.0e12f))/' ;;
 			every-floor) sed 's|return 1 + (total - 1) / cap;|return total / cap;|' ;;
 		esac < "$rm_dir/rm_rtdir.c" > "${tmp:?}/dirm/rm_rtdir.c"
 		if cmp -s "$rm_dir/rm_rtdir.c" "${tmp:?}/dirm/rm_rtdir.c"; then

@@ -70,6 +70,7 @@ int RM_PresentationMode(void) { return mode; }
 float RM_Effect(const cvar_t *cv) { return cv->value; }
 int RM_RTDir_Active(void) { return 0; }
 int RM_RTDir_Lend(void) { return 1; }
+float R_MoodStrength(void) { return 0; }   /* TASK446: the mood is the Ray traced look's; this view is lent */
 int rmb_rtair_open(char *err, size_t n) { (void)err; (void)n; return 1; }
 void rmb_rtair_close(void) { }
 void rmb_rtair_set_view(const mtl_rta_view_t *v, const float *mvp, const float *vp, const float *eye) { (void)v; (void)mvp; (void)vp; (void)eye; }

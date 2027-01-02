@@ -61,6 +61,7 @@ using namespace metal::raytracing;
 #include "common/mtl_rtsun_math.h"
 #include "common/mtl_rtsky_math.h"
 #include "common/mtl_rtbody_math.h"   /* TASK448: the rays that meet the player's own body */
+#include "common/mtl_rtmove_math.h"
 
 /*
  * TASK432: rm_rtdir_detail.metal compiles this file once more, with the
@@ -137,10 +138,28 @@ static_assert(sizeof(rm_rtdir_light) == 48, "rm_rtdir_light_t's 48 bytes");
 struct rm_rtdir_dlight
 {
 	float4 pos;     /* origin, intensity */
-	float4 color;   /* rgb, 0 */
+	float4 color;   /* rgb; the radius of a ball of fire (TASK453), a laser's glow below 0 (TASK454), 0 for any other light */
+	float4 end;     /* a laser's other end */
 };
 
-static_assert(sizeof(rm_rtdir_dlight) == 32, "rm_rtdir_dlight_t's 32 bytes");
+static_assert(sizeof(rm_rtdir_dlight) == 48, "rm_rtdir_dlight_t's 48 bytes");
+
+/* what the moving light d gives the point p of unit normal n, per unit of its colour, and where its shadow ray goes */
+static float
+rm_rtdir_move(rm_rtdir_dlight d, float3 p, float3 n)
+{
+	return mtl_rtmove_add(mtl_rts_v3(p.x, p.y, p.z), mtl_rts_v3(n.x, n.y, n.z), mtl_rts_v3(d.pos.x, d.pos.y, d.pos.z),
+			mtl_rts_v3(d.end.x, d.end.y, d.end.z), d.pos.w, d.color.w);
+}
+
+static float3
+rm_rtdir_move_at(rm_rtdir_dlight d, float3 p, float3 n)
+{
+	const mtl_rts_v3_t q = mtl_rtmove_at(mtl_rts_v3(p.x, p.y, p.z), mtl_rts_v3(n.x, n.y, n.z),
+			mtl_rts_v3(d.pos.x, d.pos.y, d.pos.z), mtl_rts_v3(d.end.x, d.end.y, d.end.z), d.color.w);
+
+	return float3(q.x, q.y, q.z);
+}
 
 /* rm_gbuf.metal's rm_fs_varying (rm_vertex_fullscreen's output) */
 struct rm_fs_varying
@@ -349,8 +368,8 @@ rm_rtdir_dyn(constant rm_rtdir_view &v, float3 p, float3 n, float3 o, instance_a
 	for (uint i = 0; mtl_rtdir_dlight_walk(i, v.ndlights); i++)
 	{
 		const rm_rtdir_dlight d = dl[i];
-		const float a = mtl_rtdir_dlight_add(mtl_rts_v3(p.x, p.y, p.z), mtl_rts_v3(n.x, n.y, n.z),
-				mtl_rts_v3(d.pos.x, d.pos.y, d.pos.z), d.pos.w);
+		const float a = rm_rtdir_move(d, p, n);
+		const float3 at = rm_rtdir_move_at(d, p, n);
 
 		if (!(a > 0.0f))
 		{
@@ -361,7 +380,7 @@ rm_rtdir_dyn(constant rm_rtdir_view &v, float3 p, float3 n, float3 o, instance_a
 
 		if (v.show != 3u)
 		{
-			const float3 to = d.pos.xyz - o;
+			const float3 to = at - o;
 			const float len = length(to);
 
 			t.rays++;
@@ -376,8 +395,8 @@ rm_rtdir_dyn(constant rm_rtdir_view &v, float3 p, float3 n, float3 o, instance_a
 			t.lit++;
 		}
 
-		sum += a * d.color.rgb RM_RTDIR_BUMP(d.pos.xyz - p + n * 32.0f);
-		RM_RTDIR_SHINE(lamps, a * d.color.rgb, d.pos.xyz - p)
+		sum += a * d.color.rgb RM_RTDIR_BUMP(at - p + n * 32.0f);
+		RM_RTDIR_SHINE(lamps, a * d.color.rgb, at - p)
 	}
 
 	return sum;

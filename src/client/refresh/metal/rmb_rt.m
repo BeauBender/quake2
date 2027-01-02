@@ -1012,7 +1012,7 @@ rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nl
 				 * MTL_RTW_MASK_MAP, which alias models do not (TASK158).
 				 */
 				desc[j].mask = mtl_rtw_inst_mask_ws(mtl_rtao_inst_mask(mtl_rts_inst_mask(carry), inst[i].noao),
-					inst[i].noao, inst[i].kind == RM_RT_INST_ALIAS);
+					inst[i].noao & 1u, inst[i].kind == RM_RT_INST_ALIAS);
 			}
 
 			/* TASK448: the viewer's own body has its two bits and no other, so that no ray of before meets it */
