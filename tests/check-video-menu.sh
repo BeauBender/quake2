@@ -35,7 +35,10 @@
 # than docs/menus/STRUCTURE.md allows, every letter is inside the window, also
 # after an item was pressed that asks or warns first, and opening and closing a
 # page writes nothing. Only a page that shows the same letters twice is walked
-# once. tests/menu/menurows.h and menupads.h use the rows by key, gamepad,
+# once. It also measures what each page draws in the windows of a Mac, a TV, an iPad and an iPhone, folded and
+# open, at every "interface size": nothing lies over another thing or off the screen, and the title and the help
+# line keep their distance from the rows (FIX578). The quit picture and the credits are measured too, and a page
+# declared in menu.c or videomenu.c that the walk does not draw fails it. tests/menu/menurows.h and menupads.h use the rows by key, gamepad,
 # a pinch and a tap: those with a page behind them, and those of a gamepad, with
 # what it lacks greyed (IN_Devices, which tests/unit/test_menu_saved.c tests).
 #
@@ -169,6 +172,13 @@ awk '/^Key_(Event|MarkAllUp)\(/ { print type; on = 1 }
 	/^}/ { on = 0 }
 	{ type = $0 }' src/client/cl_keyboard.c > "${tmp:?}/menukey_event.inc"
 awk '/^static char \*gamepadbtns\[\] =/, /^};/' src/client/cl_keyboard.c > "${tmp:?}/menukey_names.inc"
+# FIX578: every page that the two files declare, so that the walk fails on one whose frames it did not draw
+pages() # <file>: the names of its pages, one to a line
+{
+	sed -n 's/^\(static \)\{0,1\}menuframework_s \([a-z_, ]*\);.*/\2/p' "$1" | tr -d ' ' | tr ',' '\n'
+}
+pages src/client/menu/menu.c | sed 's/.*/	{ \&&, "&" },/' > "${tmp:?}/menuwalk_pages.inc"
+printf '#define VIDEO_PAGES %d\n' "$(pages src/client/menu/videomenu.c | wc -l)" > "${tmp:?}/menuwalk_count.inc"
 # shellcheck disable=SC2086 # sflags, inc and defs are word lists
 if ! { $cc $sflags $inc $defs -I"${tmp:?}" -Wno-unused-parameter -Wno-sign-compare -DLAYOUTS="\"${layouts% }\"" -c \
 	-o "${tmp:?}/menukey_test.o" tests/menu/menukey_test.c &&

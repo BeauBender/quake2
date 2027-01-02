@@ -100,6 +100,8 @@ static model_t doors[2];
 static rm_view_t view;
 
 float R_BloomStrength(const refdef_t *fd) { (void)fd; return strength; }
+void RM_Detail_Lights(const entity_t *e) { (void)e; }   /* TASK432: a wall's detail, off here */
+void RM_Detail_Wall(const image_t *image) { (void)image; }
 void R_PolyBlend(void) { draws("blend", 0, ""); }
 void R_AliasPassMode(int mode) { alias_mode = mode; }
 

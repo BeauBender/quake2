@@ -310,7 +310,7 @@ readme()
 
 	W, A, S and D walk, the mouse looks around, its left button shoots, and Space
 	jumps. The game of 1997 walked with the arrow keys. To walk with them again,
-	choose "options" in the main menu, then "mouse speed...", "classic Quake II" and
+	choose "options" in the main menu, then "mouse and keys...", "classic Quake II" and
 	"apply". If your copy of the game brings other keys to walk with, those stay.
 
 	YOUR SETTINGS AND SAVED GAMES

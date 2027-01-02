@@ -52,6 +52,7 @@
 
 _Static_assert(sizeof(rm_gb_avx_t) == 32, "rm_gbuf.metal's rm_gb_avx, 32 bytes");
 _Static_assert(sizeof(rm_gb_uniforms_t) == 208, "rm_gbuf.metal's rm_uniforms_mv, 208 bytes");
+_Static_assert(sizeof(rm_detail_t) == 328, "rm_gbuf.metal's rm_detail, 328 bytes");
 _Static_assert(sizeof(rm_gb_resolve_t) == 16, "rm_uniforms_resolve's 16 bytes (rm_gbuf.metal, rm_rtshadow.metal)");
 
 /* rmb_device.m */
@@ -87,6 +88,12 @@ static float show_a, show_b;
 static int pipes_state;   /* 0 not made, 1 made, -1 failed */
 static id<MTLRenderPipelineState> gbs_pipes[RM_PIPE_3D_COUNT];  /* the raster's with the surface attachment (TASK131) */
 static int surf_pipes_state;   /* as pipes_state, made at the first view with the attachment */
+static id<MTLRenderPipelineState> gbd_pipes[2];  /* TASK432: the lightmapped walls' with r_detail, without and with that attachment */
+static int detail_pipes_state;   /* as pipes_state, made at the first view with r_detail */
+static int detail_tex, detail_plate, detail_pack, detail_shapes, detail_plain, detail_bound, view_detail;
+static rm_detail_t detail_wall;
+static float detail_shine;     /* TASK430: r_detail_shine, for the trace */
+static rm_plights_t detail_lights;
 
 /* the view */
 static int pass_kind, view_path, view_scaled, view_cleared;
@@ -273,15 +280,16 @@ rmb_gbuf_textures(int path, int w, int h, int scaled, int surf, int region)
 /* ---- the pipelines ----------------------------------------------------------------- */
 
 static id<MTLFunction>
-rmb_gbuf_fn(NSString *name, int kind, int normals, int atest, int surf, NSError **e)
+rmb_gbuf_fn(NSString *name, int kind, int normals, int atest, int surf, int detail, NSError **e)
 {
 	MTLFunctionConstantValues *fc = [MTLFunctionConstantValues new];
-	bool n = normals != 0, a = atest != 0, s = surf != 0;
+	bool n = normals != 0, a = atest != 0, s = surf != 0, dt = detail != 0;
 
 	[fc setConstantValue:&kind type:MTLDataTypeInt atIndex:2];
 	[fc setConstantValue:&n type:MTLDataTypeBool atIndex:3];
 	[fc setConstantValue:&a type:MTLDataTypeBool atIndex:4];
 	[fc setConstantValue:&s type:MTLDataTypeBool atIndex:5];
+	[fc setConstantValue:&dt type:MTLDataTypeBool atIndex:6];
 	return [rmb_library() newFunctionWithName:name constantValues:fc error:e];
 }
 
@@ -396,9 +404,9 @@ rmb_gbuf_raster_formats(MTLRenderPipelineDescriptor *d, int surf)
 	d.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
 }
 
-/* the G-buffer raster's variant of an opaque pipeline: the world's three, an alias model's; nil for the rest (surf: with the surface attachment) */
+/* the G-buffer raster's variant of an opaque pipeline: the world's three, an alias model's; nil for the rest (surf: with the surface attachment; detail: TASK432) */
 static id<MTLRenderPipelineState>
-rmb_gbuf_new_raster(int which, int surf, NSError **e)
+rmb_gbuf_new_raster(int which, int surf, int detail, NSError **e)
 {
 	MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
 	int kind, world = 1;
@@ -422,9 +430,9 @@ rmb_gbuf_new_raster(int which, int surf, NSError **e)
 			return nil;
 	}
 
-	d.vertexFunction = world ? rmb_gbuf_fn(@"rm_vertex_world_gb", kind, 1, 0, surf, e) :
-		rmb_gbuf_fn(@"rm_vertex_alias_gb", kind, 0, 0, surf, e);
-	d.fragmentFunction = rmb_gbuf_fn(@"rm_fragment_gbuf", kind, world, 0, surf, e);
+	d.vertexFunction = world ? rmb_gbuf_fn(@"rm_vertex_world_gb", kind, 1, 0, surf, detail, e) :
+		rmb_gbuf_fn(@"rm_vertex_alias_gb", kind, 0, 0, surf, 0, e);
+	d.fragmentFunction = rmb_gbuf_fn(@"rm_fragment_gbuf", kind, world, 0, surf, detail, e);
 
 	if (!d.vertexFunction || !d.fragmentFunction)
 	{
@@ -487,9 +495,9 @@ rmb_gbuf_new_motion(int which, NSError **e)
 				break;
 		}
 
-		d.vertexFunction = world ? rmb_gbuf_fn(@"rm_vertex_world_gb", kind, 0, 0, 0, e) :
-			rmb_gbuf_fn(@"rm_vertex_alias_gb", kind, 0, 0, 0, e);
-		d.fragmentFunction = rmb_gbuf_fn(@"rm_fragment_mv", kind, 0, atest, 0, e);
+		d.vertexFunction = world ? rmb_gbuf_fn(@"rm_vertex_world_gb", kind, 0, 0, 0, 0, e) :
+			rmb_gbuf_fn(@"rm_vertex_alias_gb", kind, 0, 0, 0, 0, e);
+		d.fragmentFunction = rmb_gbuf_fn(@"rm_fragment_mv", kind, 0, atest, 0, 0, e);
 	}
 
 	if (!d.vertexFunction || !d.fragmentFunction)
@@ -539,6 +547,9 @@ rmb_gbuf_free_pipes(void)
 	rmb_gbuf_state(&show_gb_pipe, nil);
 	rmb_gbuf_state(&show_rg_pipe, nil);
 	surf_pipes_state = 0;
+	rmb_gbuf_state(&gbd_pipes[0], nil);
+	rmb_gbuf_state(&gbd_pipes[1], nil);
+	detail_pipes_state = 0;
 
 	for (i = 0; i < RMB_DS_COUNT; i++)
 	{
@@ -646,7 +657,7 @@ rmb_gbuf_surf_pipes(void)
 
 		for (i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
 		{
-			rmb_gbuf_state(&gbs_pipes[kinds[i]], rmb_gbuf_new_raster(kinds[i], 1, &e));
+			rmb_gbuf_state(&gbs_pipes[kinds[i]], rmb_gbuf_new_raster(kinds[i], 1, 0, &e));
 
 			if (!gbs_pipes[kinds[i]])
 			{
@@ -666,6 +677,33 @@ rmb_gbuf_surf_pipes(void)
 	}
 
 	return 1;
+}
+
+/* TASK432: the lightmapped walls' pipelines with r_detail; failed once, never again in the session (the walls are then as without) */
+static int
+rmb_gbuf_detail_pipes(void)
+{
+	NSError *e = nil;
+
+	if (detail_pipes_state)
+	{
+		return detail_pipes_state > 0;
+	}
+
+	@autoreleasepool
+	{
+		rmb_gbuf_state(&gbd_pipes[0], rmb_gbuf_new_raster(RM_PIPE_WORLD_LM, 0, 1, &e));
+		rmb_gbuf_state(&gbd_pipes[1], rmb_gbuf_new_raster(RM_PIPE_WORLD_LM, 1, 1, &e));
+		detail_pipes_state = (gbd_pipes[0] && gbd_pipes[1]) ? 1 : -1;
+
+		if (detail_pipes_state < 0)
+		{
+			fprintf(stderr, "ref_metal: r_detail is off: its pipelines were not built: %s\n",
+					e ? e.localizedDescription.UTF8String : "a function is missing");
+		}
+	}
+
+	return detail_pipes_state > 0;
 }
 
 static int
@@ -690,7 +728,7 @@ rmb_gbuf_pipes(void)
 
 		for (i = 0; i < RM_PIPE_3D_COUNT; i++)
 		{
-			rmb_gbuf_state(&gb_pipes[i], rmb_gbuf_new_raster(i, 0, &e));
+			rmb_gbuf_state(&gb_pipes[i], rmb_gbuf_new_raster(i, 0, 0, &e));
 			rmb_gbuf_state(&mv_pipes[i], rmb_gbuf_new_motion(i, &e));
 
 			if (!mv_pipes[i] || (!gb_pipes[i] && ((i == RM_PIPE_WORLD_TEX) || (i == RM_PIPE_WORLD_LM) ||
@@ -891,6 +929,7 @@ rmb_gbuf_view_begin(int path, int rw, int rh, int stencil, const float *clear_rg
 	view_path = path;
 	/* TASK131: the surface attachment, on the GBUFFER path while the shadows trace */
 	view_surf = (path == RM_GB_PATH_GBUFFER) && surf_want && rmb_gbuf_surf_pipes();
+	view_detail = (path == RM_GB_PATH_GBUFFER) && detail_tex && rmb_texture_for_draw(detail_tex) && rmb_gbuf_detail_pipes();
 	/* TASK110 slice 3a: the region view, on the GBUFFER path, marks the forward pass's pixels in the stencil */
 	view_region = (path == RM_GB_PATH_GBUFFER) && (show_what == RM_GB_SHOW_REGION) && rmb_gbuf_region_made();
 	/* a MetalFX scaler (TASK111) reads the view from the render-size colour target, at any size */
@@ -1223,6 +1262,15 @@ rmb_gbuf_pipe3d(int pipe)
 {
 	id<MTLRenderPipelineState> p;
 
+	/* TASK432: a wall with detail; and where the tilt is packed every lightmapped wall, to say that it has none; not in the bloom's sources, which have one attachment */
+	detail_bound = view_detail && !glow_target && (pass_kind == RMB_GB_PASS_RASTER) && (pipe == RM_PIPE_WORLD_LM) &&
+		(detail_wall.on || detail_pack);
+
+	if (detail_bound)
+	{
+		return gbd_pipes[view_surf ? 1 : 0];
+	}
+
 	/*
 	 * the rule is rm_rtfx_pipe's (host-tested); an effect's forward pipeline comes back in fx_fwd. TASK425: none for the
 	 * bloom's sources, where water is a cover and the reflection on it is no light of its own
@@ -1327,6 +1375,44 @@ rmb_gbuf_set_surface(int on)
 }
 
 void
+rmb_gbuf_set_detail(int picture, int plate, int pack, float shine)
+{
+	detail_shine = shine;
+	detail_tex = picture;
+	detail_plate = plate;
+	detail_pack = pack;
+	memset(&detail_wall, 0, sizeof(detail_wall));
+	detail_wall.pack = pack;
+	detail_shapes = detail_plain = 0;
+}
+
+void
+rmb_gbuf_set_detail_lights(const rm_plights_t *l)
+{
+	detail_lights = *l;
+}
+
+void
+rmb_gbuf_set_detail_wall(const rm_detail_t *d, int shapes, int plain)
+{
+	detail_wall = *d;
+	detail_shapes = shapes;
+	detail_plain = plain;
+}
+
+float
+rmb_gbuf_detail_shine(void)
+{
+	return detail_shine;
+}
+
+int
+rmb_gbuf_detail_packed(void)
+{
+	return view_detail && detail_pack;
+}
+
+void
 rmb_gbuf_set_flatlight(float level)
 {
 	flat_level = level;
@@ -1398,6 +1484,28 @@ rmb_gbuf_bind_world(id<MTLRenderCommandEncoder> enc, int dynamic, unsigned nv)
 	if (pass_kind != RMB_GB_PASS_RASTER)
 	{
 		return 1;
+	}
+
+	/* TASK432: what the detail's pipeline reads, when rmb_gbuf_pipe3d gave this draw that one */
+	if (detail_bound)
+	{
+		id<MTLTexture> dt = rmb_texture_for_draw(detail_tex);
+		id<MTLTexture> pt = rmb_texture_for_draw(detail_plate);
+		id<MTLTexture> st = detail_shapes ? rmb_texture_for_draw(detail_shapes) : dt;
+		id<MTLTexture> wt = detail_plain ? rmb_texture_for_draw(detail_plain) : dt;
+
+		if (!dt || !st || !pt || !wt)
+		{
+			return 0;
+		}
+
+		[enc setVertexBytes:&detail_lights length:sizeof(detail_lights) atIndex:5];
+		[enc setFragmentBytes:&detail_lights length:sizeof(detail_lights) atIndex:5];
+		[enc setFragmentBytes:&detail_wall length:sizeof(detail_wall) atIndex:6];
+		[enc setFragmentTexture:dt atIndex:2];
+		[enc setFragmentTexture:st atIndex:3];
+		[enc setFragmentTexture:pt atIndex:4];
+		[enc setFragmentTexture:wt atIndex:5];
 	}
 
 	/*
