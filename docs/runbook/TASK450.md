@@ -76,8 +76,11 @@ large map of `base2`, with the glass at `0` and at `1`. With the menu's first
 denoiser (`r_rt_denoiser 1`) the lamps and the walls in the glass keep their
 edges in every frame of both.
 
-With the MetalFX denoiser (`r_rt_denoiser 2`) the glass mirrors nothing, and
-its frames with `0` and `1` are the same picture. Its scaler takes a pixel's
+With the MetalFX denoiser (`r_rt_denoiser 2`) the glass mirrors nothing. A
+still pair with `0` and `1` before the terminal differs in 347,271 of 921,600
+pixels and two frames with `0` in 343,618, which is the scaler's own change
+from frame to frame; the glass's mean colour is 48.3 29.6 21.6 in both, where
+the first denoiser goes from 49.5 30.3 22.1 to 54.5 32.7 23.0. Its scaler takes a pixel's
 colour apart by the albedo it is told, which for the glass is the display's
 own colour, and what the mirror added came back as a violet tint on the
 display's small orange signs. Telling the scaler the glass's whole colour for
