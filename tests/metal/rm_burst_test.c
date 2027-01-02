@@ -979,7 +979,10 @@ test_burst(void)
 		CHECK(mtl_burst_depth(100.0f, pa, pb) < mtl_burst_depth(200.0f, pa, pb));
 		CHECK(fabsf(mtl_burst_solid(0.5f, 0.3f, 1.4f) - (MTL_BURST_EDGE - MTL_BURST_SOLID)) < 1e-6f);
 		CHECK(mtl_burst_solid(1.0f, 0.3f, 1.4f) > mtl_burst_solid(0.5f, 0.3f, 1.4f));
-		CHECK(mtl_burst_solid(0.0f, 0.3f, 1.4f) == 0.0f);                /* a lobe that ends near the middle has none */
+		CHECK(mtl_burst_solid(0.0f, 0.3f, 1.4f) < 0.05f);                /* a lobe that ends near the middle has next to none */
+		CHECK(mtl_burst_front(2.0f, 3.0f) == 2.0f);                      /* the depth stands where the ray enters the burst */
+		CHECK(mtl_burst_front(-1.0f, 3.0f) == 3.0f);                     /* and from inside it at the opaque part's near side */
+		CHECK(mtl_burst_front(0.0f, 3.0f) == 3.0f);
 		CHECK(mtl_burst_solid(1.0f, 0.9f, 1.4f) == 0.0f);                /* none once the burst is no longer whole */
 		CHECK(mtl_burst_solid(1.0f, -0.1f, 1.4f) == 0.0f);
 		CHECK(mtl_burst_solid(0.5f, 0.8f, 1.0f) < mtl_burst_solid(0.5f, 0.8f, 1.4f));  /* less of it where it is eaten away */

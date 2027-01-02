@@ -189,8 +189,8 @@ struct rm_burst_depth_out
 /*
  * The burst's depth for what is drawn after it, its sparks first: where a
  * ray meets the part of the burst that is as good as opaque
- * (mtl_burst_solid), the depth of that part's near side; nowhere else, and
- * no colour. The depth test against what is there keeps the level, a
+ * (mtl_burst_solid), the depth of the place where the ray enters the
+ * burst (mtl_burst_front); nowhere else, and no colour. The depth test against what is there keeps the level, a
  * monster and the view weapon in front of it as they are.
  */
 fragment rm_burst_depth_out
@@ -235,6 +235,8 @@ rm_fragment_burst_depth(rm_burst_varying in [[stage_in]],
 		discard_fragment();
 	}
 
-	out.depth = clamp(mtl_burst_depth(t * along, u.a, u.b), 0.0f, 1.0f);
+	/* never nearer than the box itself is drawn, which is where the view weapon's range ends */
+	t = mtl_burst_front((-qb - sqrt(qb * qb - qa * (dot(o, o) - 1.0f))) / qa, t);
+	out.depth = clamp(mtl_burst_depth(t * along, u.a, u.b), in.position.z, 1.0f);
 	return out;
 }

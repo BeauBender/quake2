@@ -53,7 +53,7 @@
 #define MTL_BURST_SKIN 0.1f
 
 /* how far inside its own end the burst is as good as opaque, in radii: there it has a depth for what is drawn after it (mtl_burst_solid) */
-#define MTL_BURST_SOLID 0.22f
+#define MTL_BURST_SOLID 0.14f
 
 /* the game's burst is opaque for its first ten frames of 0.1 s, then alpha (16 - frame) / 16 (CL_AddExplosions, ex_poly) */
 #define MTL_BURST_OPAQUE 1.0f
@@ -347,6 +347,18 @@ mtl_burst_depth(float dist, float a, float b)
 }
 
 /*
+ * Where along its ray the burst's depth stands: where the ray enters the
+ * ellipsoid, so a spark inside the burst and in front of its opaque part
+ * is hidden as the model hid it; for an eye inside the ellipsoid (enter
+ * is not positive) at the near side of the opaque part itself.
+ */
+static inline float
+mtl_burst_front(float enter, float solid)
+{
+	return (enter > 0.0f) ? enter : solid;
+}
+
+/*
  * The radius, in the ellipsoid's, inside which a burst whose lobes are
  * lobe is as good as opaque at an age of a life, 0 for none: while all of
  * it is left and before it is eaten away. A spark behind that is hidden,
@@ -362,11 +374,11 @@ mtl_burst_solid(float lobe, float age, float life)
 	return ((age >= 0.0f) && (age < 0.87f) && (rho > 0.0f)) ? rho : 0.0f;
 }
 
-/* how far from the middle the burst still burns at an age, in the ellipsoid's radius: well past its rim for the first 0.6 s, at its rim where the game's model stops being opaque, a small core at the end */
+/* how far from the middle the burst still burns at an age, in the ellipsoid's radius: well past its rim for the first 0.7 s, still past it where the game's model stops being opaque, a small core at the end */
 static inline float
 mtl_burst_core(float age)
 {
-	return 1.45f - 1.0f * mtl_burst_ease(mtl_clamp01((age - 0.6f) / 0.9f));
+	return 1.45f - 1.0f * mtl_burst_ease(mtl_clamp01((age - 0.7f) / 0.8f));
 }
 
 /* how hot what burns still is at an age, 0..1: all of it for 0.7 s, 0.87 at 0.9 s, 0.75 at 1 s, where the game's model stops being opaque, and little after */
@@ -397,7 +409,7 @@ mtl_burst_heat(float r, float n, float inside, float age)
 {
 	const float a = (age > 0.0f) ? age : 0.0f;
 	const float young = mtl_clamp01(1.0f - a / 0.3f);
-	const float at = mtl_clamp01((mtl_burst_core(a) - r) * 0.8f - 0.9f * (n - 0.5f) + 0.3f * young);
+	const float at = mtl_clamp01((mtl_burst_core(a) - r) * 0.9f - 0.9f * (n - 0.5f) + 0.3f * young);
 	const float face = 0.5f + 0.5f * mtl_clamp01(inside / mtl_burst_skin(a));
 	const float skin = face + (1.0f - face) * mtl_clamp01((a - 0.15f) / 0.3f);
 	const float cap = 1.0f - 0.2f * mtl_clamp01((a - 0.1f) / 0.25f);

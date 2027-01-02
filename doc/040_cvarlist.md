@@ -1390,13 +1390,14 @@ every other line of the console is.
 * **r_burst**: `0` (the default) is the picture as it was: the explosion
   of a rocket, a grenade or a barrel is the game's own model, a ball of
   264 faces with a painted skin. `1` draws fire and smoke in its place
-  in the Metal renderer: a white flash, then a torn ball of fire with a
-  hot core, then dark smoke with fire in its clefts that thins and is
-  gone, with no edge of a polygon and no two alike. It stands where the
-  game's model stands, is as large and lasts as long, frame for frame,
-  and at no moment covers more of what is behind it than the model does.
-  The light an explosion throws, its sparks and its sound are the same
-  either way. Only in the looks *Ray traced* (`r_presentation 3`) and
+  in the Metal renderer: a flash that is white in its middle, then a
+  torn ball of fire with a hot core that burns for about 0.9 seconds,
+  then dark smoke with fire in its clefts that thins and is gone, with
+  no edge of a polygon and no two alike; a grenade's rises as a column
+  with a cap. It stands where the game's model stands, is as large and
+  lasts as long, frame for frame, and at no moment covers more of what
+  is behind it than the model does. The light an explosion throws, its
+  sparks and its sound are the same either way. Only in the looks *Ray traced* (`r_presentation 3`) and
   *Enhanced*: that is `r_presentation 1`, and also `0` with one or more
   of `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` on, which is
   how the menu and the presets write it. `0` with none of them, *Stock*,
