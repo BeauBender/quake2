@@ -2,7 +2,7 @@
 
 [TASK437](TASK437.md) gave the railgun in the hand its detail up close. This page is the other ten weapons: which
 pictures they are drawn from, what the railgun's rule gets wrong on them, the rule that replaces it, and what was
-looked at. One picture of the twenty was left out: the rocket launcher's skin of 1997 (below).
+looked at. Two pictures were left out: the rocket launcher's skin of 1997 and the shotgun's glow picture (below).
 
 ## The pictures
 
@@ -78,13 +78,16 @@ have the numbers 1, 0, 1, 1 and no box: its picture is computed as before.
 
 ## Which pictures have it, and which have none
 
-With the detail: the ten skins of the re-release, their seven glow pictures, and nine skins of 1997 (26 rows beside
-the railgun's three).
+With the detail: the ten skins of the re-release, six of their seven glow pictures, and nine skins of 1997 (25 rows
+beside the railgun's three).
 
 None, and why:
 
 - **The rocket launcher's skin of 1997** (252x194). Its top face has so few texels that the rust's dots, a texel
   each, ran into blots and the grain read as ripples: worse than drawn as it is. Left out; the re-release's has it.
+- **The shotgun's glow picture.** Its display is stripes of one texel; read smoothed they lost a quarter of their
+  light (the brightest tenth of the display 172 of 255 as it is, 130 with a row, 168 without). Left out: the
+  shotgun's lit parts are drawn as they are, on a skin that has the detail.
 - **Glow pictures of the super shotgun, the machinegun and the chaingun**: the re-release has none for them.
 - **Every other picture under these names**: a mod's repaint, a copy that `upscale_textures` made (seen in the runs:
   `v_shotg2/skin.pcx` at 1184x776, "not the size of the game's picture: drawn as it is"), the picture under another
@@ -119,7 +122,7 @@ in the light place. From game data, so none is in the repository.
 | Weapon | With the re-release's model: what differs | What still looks wrong |
 |---|---|---|
 | Blaster | plates and slots crisp, a fine grain on the yellow body, the lit window as bright with its stripes | nothing seen |
-| Shotgun | zigzag, ovals and pump crisp | the thin stripes of its display a little softer |
+| Shotgun | zigzag, ovals and pump crisp; its lit parts as off (its glow picture has no row) | nothing seen |
 | Super shotgun | lines crisp, a weak grain on the barrels | a faint dotted line along a barrel |
 | Machinegun | bevels crisp and lit | nothing seen |
 | Chaingun | nearly as off, a little crisper | little gained |
@@ -140,6 +143,11 @@ look draws smaller and scales), the detail shows as crisper borders and hardly a
 
 **Hands.** In every pair the hand or arm has no grain that shows, no highlight and no hard border.
 
+**Lit parts.** In the dark place, the lit pixels of a weapon that change at all (160 of 255 and more with the detail
+off) are as bright with it to within a hundredth on the blaster, the rocket launcher, the HyperBlaster, the BFG10K
+(also while it fires) and the hand grenade. The grenade launcher's small lamp is rounder and 4.5 % dimmer (197 to
+188).
+
 **In motion.** The glow ticket's recording (`mine2`: the BFG10K, the railgun and the HyperBlaster in the hand, turns
 and shots, 506 frames, the same motion in every run) was played in Enhanced at 1280x720 with every frame kept, and
 the part of the picture that holds the weapon (480x270) compared from each frame to the next: the mean change of
@@ -157,11 +165,11 @@ twice, and its numbers said nothing either way.
 ## Cost
 
 - Memory, as for the railgun: two RGBA pictures with mipmaps for a picture with a row. With the re-release's models
-  and `r_md5_glow`, when every one of the ten is loaded: 17 pictures, 2 x 1,310,720 texels x 4 x 4/3 = 13,981,013
+  and `r_md5_glow`, when every one of the ten is loaded: 16 pictures, 2 x 1,245,184 texels x 4 x 4/3 = 13,281,963
   bytes. With the models of 1997: nine pictures, 2 x 462,700 x 4 x 4/3 = 4,935,467 bytes. The map of what is skin
   is in an alpha that was there.
 - At level load, for a picture under a listed name: its sum, then the railgun's steps for each texel and, in a row
-  with boxes, a test of each texel against a handful of boxes. 1,310,720 texels for the re-release's seventeen,
+  with boxes, a test of each texel against a handful of boxes. 1,245,184 texels for the re-release's sixteen,
   462,700 for the nine of 1997. The time was not measured in this work, which took no timing. Nothing when
   `r_skin_detail` is 0 or the name has no row.
 - A frame: the same reads as the railgun's. Not measured (TASK431).
@@ -170,8 +178,8 @@ twice, and its numbers said nothing either way.
 
 - `tests/metal/rm_skin_test.c` (in `tests/check-ref-metal.sh`): the boxes (a hand with its hole and the ground
   beside it is skin, steel and wood inside its box are not), the shared arithmetic (`mtl_skin_soft`, `_bare`,
-  `_even`, `_facing`), and the table: every box inside its picture, no box on a glow picture, 29 rows, the
-  railgun's numbers, a skin of 1997 without slopes and highlight, no row for the rocket launcher's of 1997. Eleven
+  `_even`, `_facing`), and the table: every box inside its picture, no box on a glow picture, 28 rows, the
+  railgun's numbers, a skin of 1997 without slopes and highlight, no row for the rocket launcher's of 1997 nor for the shotgun's glow picture. Eleven
   mutants of its own.
 - Every 30th frame of `demo1` as bytes, 1280x720, in the four looks: the commit this started from against
   `r_skin_detail 0` (23 frames, none differs, in each look), and `0` against `1` (none differs in Stock and Retro;
@@ -186,6 +194,7 @@ twice, and its numbers said nothing either way.
 - **A monster's row** is a row like these: boxes for its skin and cloth, `RM_SKIN_DULL` for leather, `even` at 1, a
   small share of the grain, and no slopes while its model is one of 1997. What is drawn is today the weapon in the
   hand alone.
-- The rocket launcher's skin of 1997, and the lit parts painted into a skin.
+- The rocket launcher's skin of 1997, the lit parts painted into a skin, and the shotgun's glow picture: lit
+  features of one texel need a reading that keeps them.
 - The hand grenade's sleeve of cloth is in the hand's box, which counts only skin's colours: where its olive is not
   one of them it is treated as paint. It was not judged on its own.

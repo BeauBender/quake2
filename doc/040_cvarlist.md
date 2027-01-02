@@ -1705,7 +1705,8 @@ again on its way to the screen, and the line does not say so.
   hand and arm that hold it are only read smoothed, with no highlight.
   With the models of 1997 the weapon gets the smooth reading, the steeper
   borders and a weak grain, and the rocket launcher nothing. With
-  `r_md5_glow` the lit parts are read the same way, with gentler borders. It is made on this machine, from the player's own picture
+  `r_md5_glow` the lit parts are read the same way, with gentler borders
+  (the shotgun's display, thin stripes, is drawn as it is). It is made on this machine, from the player's own picture
   and the program's own noise. The value is the strength: `1` is the
   trial's look, `2` the most. Only the game's own pictures get it, that of
   1997 and the re-release's, known by every texel: a mod's repaint, a copy
