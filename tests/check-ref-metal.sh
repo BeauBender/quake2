@@ -79,6 +79,9 @@
 #     (rm_rtdir.c and common/mtl_rtdir_math.h, TASK188; eight scratch mutants
 #     of the exposure fit in rm_rtdir.c must fail it; TASK189's sky light and
 #     sun, common/mtl_rtsky_math.h, and the kernel's mutants of them),
+#     tests/metal/rm_rtexp_test.c, the brightness of the Ray traced look that
+#     follows the light in view and the choice of the live returned light's
+#     lights (common/mtl_rtexp_math.h, common/mtl_rtlive_math.h, TASK433),
 #     tests/metal/rm_rtptemporal_test.c, RT-primary's temporal accumulation
 #     (common/mtl_rtp_math.h, TASK190 slice 1), with five mutants of the
 #     header it must fail, the bit pattern that the guards read under Metal
@@ -1212,6 +1215,37 @@ EOF
 	fi
 fi
 seg 7.1 "; the sun's map ${sunsc:-host test}, $sunsc_mut mutants refused"
+# the brightness that follows the light in view, and the live returned light's choice of a light (TASK433)
+math_plain rm_rtexp_test
+math_mutants rm_rtexp_test mtl_rtexp_math.h <<'EOT'
+s/return ((v >= lo) && (v <= hi)) ? 1 : 0;/return ((v < lo) || (v > hi)) ? 0 : 1;/
+s/0.0722f \* b) \/ k + /0.0722f * b) + /
+s/ + MTL_RTEXP_AIR \* air) : 0.0f;/ + 0.0f * air) : 0.0f;/
+s/return mtl_rtexp_in(k, MTL_RTEXP_MIN, 1.0f) ? k : 1.0f;/return mtl_rtexp_in(k, MTL_RTEXP_MIN, MTL_RTEXP_MAX) ? k : 1.0f;/
+s/return mtl_rtexp_in(k, MTL_RTEXP_MIN, 1.0f) ? k : 1.0f;/return (k > 0.0f) ? 1.0f : 1.0f;/
+s/if (!(l > 0.0f))/if (l < 0.0f)/
+s/return n ? MTL_RTEXP_EXP2/return (n + 1u) ? MTL_RTEXP_EXP2/
+s/MTL_RTEXP_EXP2(amount \* MTL_RTEXP_LOG2(want \/ mean))/MTL_RTEXP_EXP2(MTL_RTEXP_LOG2(want \/ mean))/
+s/return (g < lo) ? lo : (g > hi) ? hi : g;/return (g < lo) ? lo : g;/
+s/		dt -= fast;//
+s/	a \*= MTL_RTEXP_EXP2(-1.442695f \* dt \/ MTL_RTEXP_TAU);/	a *= 0.9f;/
+s/	if (a > knee)/	if (a < 0.0f)/
+s/(over < dt) ? over : dt);/(over < dt) ? dt : dt);/
+s/^		s.wait = 0.0f;//
+s/float l = m \* MTL_RTEXP_HEAD;/float l = m;/
+s/	if (l > MTL_RTEXP_KNEE)/	if (l > 99.0f)/
+s/MTL_RTEXP_EXP2(contrast \* /MTL_RTEXP_EXP2(1.0f * contrast * 0.0f + /
+EOT
+math_mutants rm_rtexp_test mtl_rtlive_math.h <<'EOT'
+s/	if (!(w > 0.0f))/	if (w < 0.0f)/
+s/if (u \* p.sum < w)/if (u < 0.5f)/
+s/return (p.w > 0.0f) ? p.sum \/ p.w : 0.0f;/return (p.w > 0.0f) ? 1.0f : 0.0f;/
+s/if (!(facing > 0.9f) || !(off < room))/if (!(facing > 0.9f))/
+s/if (!(facing > 0.9f) ||/if (!(facing > -9.0f) ||/
+s/ \/ (1.0f + 0.15f \* (float)(dx \* dx + dy \* dy));/ + 0.0f * (float)(dx + dy);/
+s/return mtl_rtlive_next(x + mtl_rtlive_next(y + mtl_rtlive_next(f)));/return mtl_rtlive_next(x + y + mtl_rtlive_next(f));/
+EOT
+seg 7.2 "; brightness and returned light ${math_said:-host test}, $math_mut mutants refused"
 
 # the RT-primary presentation's direct light (TASK188, PM6): rm_rtdir.c and common/mtl_rtdir_math.h, with
 # rm_rtshadow.c for the view's inverse, rm_rtgate.c for the mode and its overlay (and the effect table's host
@@ -1243,13 +1277,13 @@ seg 7.5 "; direct light ${rtdir:-host test}"
 # Scratch mutants of rm_rtdir.c the test must fail (TASK188 slice 3c): the exposure fit's line test with a
 # leaf never solid, a split segment's first half sent down the wrong side, a point at 0 put behind, the
 # depth cap a level deeper, the visit cap gone; the fixtures sampled; the luxel's s without texturemins;
-# the sample stride rounded down
+# the sample stride rounded down; and five of TASK433's rules, named below
 rtdir_mutants=0
 if [ -n "$rtdir" ]; then
 	mkdir "${tmp:?}/dirm"
 	if [ "$mskip" != 1 ]; then
 	for dm in leaf-never-solid sides-swapped front-zero-behind depth-cap-off visits-uncapped fixtures-sampled \
-		luxel-s-unshifted every-floor; do
+		luxel-s-unshifted every-floor head-not-told adapt-no-sky reach-for-all no-sun-lit live-every-view; do
 		case $dm in
 			leaf-never-solid) sed 's/return !(nd.contents & RM_RTDIR_CONTENTS_SOLID);/return 1;/' ;;
 			sides-swapped) sed 's/rm_rtdir_clear_node(t, nd.child\[side\], a, mid, depth + 1)/rm_rtdir_clear_node(t, nd.child[!side], a, mid, depth + 1)/' ;;
@@ -1258,6 +1292,12 @@ if [ -n "$rtdir" ]; then
 			visits-uncapped) sed 's/if (t->visits >= t->cap)/if (0)/' ;;
 			fixtures-sampled) sed 's/(RM_RTDIR_SURF_LIGHT | RM_RTDIR_SURF_TRANS33/(RM_RTDIR_SURF_TRANS33/' ;;
 			luxel-s-unshifted) sed 's/vecs\[a\]\[3\] - texturemins\[a\]/vecs[a][3] - (a ? texturemins[a] : 0)/' ;;
+			# TASK433: the exposure the light is shown at; a term left out; a rocket's reach an explosion's; a map without a sun; a debug view
+			head-not-told) sed 's/v->bounce\[1\] = v->exposure \* MTL_RTEXP_HEAD;/v->bounce[1] = v->exposure;/' ;;
+			adapt-no-sky) sed 's/^\t\tv->sky\[i\] \*= k;//' ;;
+			reach-for-all) sed 's/- 1.0f) \* size \* size;/- 1.0f) * ((size > 0.0f) ? 1.0f : 0.0f);/' ;;
+			no-sun-lit) sed 's/if (!(m > 0.0f) || !(strength > 0.0f))/if (m < 0.0f)/' ;;
+			live-every-view) sed 's/mtl_rtsky_bounces(show, scale)/mtl_rtsky_bounces(0u * show, scale)/' ;;
 			every-floor) sed 's|return 1 + (total - 1) / cap;|return total / cap;|' ;;
 		esac < "$rm_dir/rm_rtdir.c" > "${tmp:?}/dirm/rm_rtdir.c"
 		if cmp -s "$rm_dir/rm_rtdir.c" "${tmp:?}/dirm/rm_rtdir.c"; then
@@ -6407,12 +6447,17 @@ common/mtl_gbuf_math.h~mtl_gb_resolve~env, scale, lim)~env, scale, lim / lim)
 common/mtl_rtsun_math.h~mtl_rtsun_light~(base.r + sr * k, lim)~(base.r + sr * k, 1.0f)
 common/mtl_rtsun_math.h~mtl_rtsun_light~(base.g + sg * k, lim)~(base.g + sg * k, 1.0f)
 common/mtl_rtsun_math.h~mtl_rtsun_light~(base.b + sb * k, lim)~(base.b + sb * k, 1.0f)
-common/mtl_rtdir_math.h~mtl_rtdir_light~(r * exposure, lim)~(r * exposure, 1.0f)
-common/mtl_rtdir_math.h~mtl_rtdir_light~(g * exposure, lim)~(g * exposure, 1.0f)
-common/mtl_rtdir_math.h~mtl_rtdir_light~(b * exposure, lim)~(b * exposure, lim + 1.0f)
-common/mtl_rtsky_math.h~mtl_rtsky_light~+ r, lim)~+ r, 1.0f)
-common/mtl_rtsky_math.h~mtl_rtsky_light~+ g, lim)~+ g, 1.0f)
-common/mtl_rtsky_math.h~mtl_rtsky_light~+ b, lim)~+ b, lim + 1.0f)
+common/mtl_shader_math.h~mtl_light_hold~(c.r < m) ? c.r * k : lim~lim
+common/mtl_shader_math.h~mtl_light_hold~(c.g < m) ? c.g * k : lim~(c.g < lim) ? c.g : lim
+common/mtl_shader_math.h~mtl_light_hold~(c.b < m) ? c.b * k : lim~c.b
+common/mtl_gbuf_math.h~mtl_gb_held~material == MTL_GB_MAT_WORLD~material != MTL_GB_MAT_NONE
+common/mtl_gbuf_math.h~mtl_gb_held~ && (lim > top)~ || (lim > top)
+common/mtl_gbuf_math.h~mtl_gb_held~(lim > top)~(lim > 9.0f * top)
+common/mtl_rtdir_math.h~mtl_rtdir_self_pack~if ((m > MTL_RTDIR_SELF_MAX)~if ((m > 1.0e29f)
+common/mtl_rtdir_math.h~mtl_rtdir_light~mtl_light_hold(c, lim)~mtl_light_hold(c, lim / lim)
+common/mtl_rtdir_math.h~mtl_rtdir_light~mtl_light_hold(c, lim)~mtl_light_hold(c, lim + 1.0f)
+common/mtl_rtsky_math.h~mtl_rtsky_light~mtl_light_hold(c, lim)~mtl_light_hold(c, lim / lim)
+common/mtl_rtsky_math.h~mtl_rtsky_light~mtl_light_hold(c, lim)~mtl_light_hold(c, lim + 1.0f)
 common/mtl_rtp_math.h~mtl_rtp_light_ok~(v, lim)~(v, lim / lim)
 common/mtl_rtp_math.h~mtl_rtp_clamp~MTL_RTT_BITS(lim)~MTL_RTT_BITS_1
 common/mtl_rtp_math.h~mtl_rtp_clamp~? lim : v~? 1.0f : v
@@ -6470,6 +6515,7 @@ rm_rtsun.metal~rm_rtsun_px_light~c = mtl_rtsun_light(c, s.m, s.cls, s.vis, s.nl,
 rm_rtsun.metal~rm_rtsun_temporal~v.sun.z, v.sun.w);~v.sun.w~1.0f
 rm_rtsun.metal~rm_rtsun_up~c = mtl_rtsun_light(c, m, cls, vis, nl, v.sun.x, v.sun.y, v.sun.z, v.sun.w);~v.sun.w~1.0f
 rm_rtdenoise.metal~rm_rtsun_denoise~dv.sun[2], dv.sun[3]);~dv.sun[3]~1.0f
+rm_gbuf.metal~rm_fragment_resolve~return rm_gb_f4(mtl_gb_held(mtl_gb_resolve(rm_gb_rgba(albedo.read(px)), rm_gb_rgba(light.read(px)), m, r.env, r.scale, r.lim), m, r.lim, r.top));~m, r.lim, r.top~m, r.top, r.top
 rm_rtdir.metal~rm_rtdir_out~const mtl_rgba_t c = mtl_rtdir_light(raw.r, raw.g, raw.b, exposure, lim);~exposure, lim~exposure, 1.0f
 rm_rtdir.metal~rm_rtdir_out_open~l = mtl_rtsky_light(l, open.r, open.g, open.b, mtl_rtsky_alone(show), lim);~(show), lim~(show), 1.0f
 rm_rtdir.metal~rm_rtdir_trace~light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w), px);~v.exposure, v.sun.w~v.exposure, 1.0f
@@ -6482,7 +6528,7 @@ rm_rtptemporal.metal~rm_rtp_temporal~rej = mtl_rtp_reject(t.reset, r.ok, dist, h
 rm_rtptemporal.metal~rm_rtp_temporal~const mtl_rtp_px_t p = mtl_rtp_pixel(world, rej, cur, hv, t.alpha, lim);~t.alpha, lim~t.alpha, 1.0f
 rm_rtpdenoise.metal~rm_rtp_denoise~constant float &lim [[buffer(4)]],~buffer(4)~buffer(5)
 rm_rtpdenoise.metal~rm_rtp_denoise~const mtl_rtp_rgba_t r = mtl_rtpd_result(acc, mtl_rtpd_rgba(hc), light_in.read(px).a, lim);~.a, lim~.a, 1.0f
-rm_gbuf.metal~rm_fragment_resolve~return rm_gb_f4(mtl_gb_resolve(rm_gb_rgba(albedo.read(px)), rm_gb_rgba(light.read(px)), m, r.env, r.scale, r.lim));~r.lim~1.0f
+rm_gbuf.metal~rm_fragment_resolve~return rm_gb_f4(mtl_gb_held(mtl_gb_resolve(rm_gb_rgba(albedo.read(px)), rm_gb_rgba(light.read(px)), m, r.env, r.scale, r.lim), m, r.lim, r.top));~r.scale, r.lim~r.scale, 1.0f
 rm_rtshadow.metal~rm_fragment_resolve_rts~const mtl_rgba_t c = mtl_rts_resolve(rm_rts_rgba(albedo.read(px)), rm_rts_rgba(light.read(px)), t.r, t.g, t.b,~mtl_rts_resolve~mtl_rts_resolve2
 rm_rtshadow.metal~rm_fragment_resolve_rts~m, r.env, r.scale, r.lim, r.top);~r.lim~r.top
 rm_rtshadow_rs.metal~rm_fragment_resolve_rts_rs~const mtl_rgba_t c = mtl_rts_resolve(rm_rts_rgba(albedo.read(px)), rm_rts_rgba(light.read(px)), t.r, t.g, t.b,~mtl_rts_resolve~mtl_rts_resolve2
@@ -6498,6 +6544,9 @@ rm_rtao_rs.metal~rm_fragment_resolve_rts_ao_rs~const mtl_rgba_t c = mtl_rts_reso
 rm_rtao_rs.metal~rm_fragment_resolve_rts_ao_rs~r.top);~r.top~r.lim
 rm_rtwater.metal~rm_rtw_shade_face~lr = mtl_rts_light(rm_rtw_rgba(l), t.r, t.g, t.b);~mtl_rts_light(rm_rtw_rgba(l), t.r, t.g, t.b)~mtl_rts_resolve(rm_rtw_rgba(float4(1)), rm_rtw_rgba(l), t.r, t.g, t.b, 1u, 0, 1.0f, 16.0f, 16.0f)
 rmb_rtao.m~rmb_rtao_prepare~rm_rtt_hist_reset(&thist);~rm_rtt_hist_reset(&thist);~(void)0;
+rmb_gbuf.m~rmb_gbuf_resolve~rv.lim = (rv.lim < io.light_max) ? io.light_max : rv.lim; /* TASK433 */~? io.light_max : rv.lim~? rv.lim : rv.lim
+rm_rtdirscene.c~RM_RTDir_View~const int live = !dir_lent && RM_Effect(r_rt_live);~!dir_lent && ~
+rm_rtdirscene.c~RM_RTDir_View~adapt = dir_lent ? 0 : RM_RTDir_Adapt();~dir_lent ? 0 : ~
 rmb_rtsun.m~rmb_rtsun_set_view~view.sun[3] = rm_hdr_light_max(rmb_hdr_on()); /* HD6: the light's limit, t_light's format's */~rm_hdr_light_max(rmb_hdr_on())~1.0f
 rmb_rtdir.m~rmb_rtdir_set_view~view.sun[3] = rm_hdr_light_max(rmb_hdr_on()); /* HD6: the light's limit, t_light's format's */~rm_hdr_light_max(rmb_hdr_on())~1.0f
 rmb_gbuf.m~rmb_gbuf_resolve~rv.top = rm_hdr_light_max(rmb_hdr_on());~rm_hdr_light_max(rmb_hdr_on())~1.0f
@@ -6618,13 +6667,23 @@ rmb_rtsun.m~rmb_rtsun_trace~offset:ts.was * tiles_n~offset:((ts.was + 1) % MTL_R
 rmb_rtsun.m~rmb_rtsun_trace~[ce setBytes:&ts.ok~[ce setBytes:&(uint32_t){ 1 }
 rmb_rtsun.m~rmb_rtsun_encode_lo~tiles_c = 0;~
 rmb_rtdir.m~rmb_rtdir_frame~!(lent || (traced && t_vis))~!(traced && t_vis)
+rmb_rtdir.m~rmb_rtdir_frame~rm_rtdir_view_adapt(&f->view, MTL_RTEXP_HEAD);~;
+rmb_rtdir.m~rmb_rtdir_frame~f->view.bounce[0] = live_bounce;~;
+rmb_rtdir.m~rmb_rtdir_meter~meter_k = k;~meter_k = 1.0f;
+rmb_rtdir.m~rmb_rtdir_fx_trace~io->light_max = toned ? MTL_RTEXP_WHITE : 0.0f;~io->light_max = 0.0f;
 rmb_rtair.m~rmb_rtair_fx_trace~< 128.0f~< 1.0e9f
 rmb_rtair.m~rmb_rtair_fx_trace~? RMB_RTA_KEEP : 0.0f~? 0.0f : 0.0f
 rmb_rtair.m~rmb_rtair_fx_post~!did || dview.show~!did
+rmb_rtair.m~rmb_rtair_fx_trace~dview = f.plain;~dview = f.view;
+rmb_rtair.m~rmb_rtair_fx_trace~*= mtl_rtexp_air(f.bright)~*= 1.0f
+rmb_rtair.m~rmb_rtair_fx_trace~rmb_rtdir_set_air(t_kept[kept], view.strength);~;
 EOF
 # TASK420: the kernels' part of the tiles: a sample's history left and the others not, the words read upside down,
 # the denoiser asking the pixel's own tile alone or three of the four, a lane's bits alone in a tile's word, and the
-# ray cast where none can meet the sky and nowhere else; and the air's light and sun through a roof (TASK426)
+# ray cast where none can meet the sky and nowhere else; the air's light and sun through a roof (TASK426); and the Ray
+# traced look's brightness and returned light (TASK433): what cannot show judged by the traced exposure, the head room
+# left in, the pixels counted twice, and the returned light without the lamp, the lamp's style, the lightmap's share or
+# the smoothing's sum
 cat > "${tmp:?}/hl/sites-tiles" <<'EOF'
 rm_rtsun~rm_rtsun_temporal~left = mtl_rtd_tile_leave(~left = !mtl_rtd_tile_leave(
 rm_rtsun~rm_rtsun_temporal~tiles_was[mtl_rtd_tile_at(px.x, px.y, w)]~tiles_was[mtl_rtd_tile_at(px.x, px.y, w)] ^ 3u
@@ -6632,9 +6691,31 @@ rm_rtdenoise~rm_rtsun_denoise~tiles[a.t[0]] | tiles[a.t[1]] | tiles[a.t[2]] | ti
 rm_rtdenoise~rm_rtsun_denoise~ | tiles[a.t[3]]~
 rm_rtsun~rm_rtsun_tile_or~simd_or(bits)~bits
 rm_rtsun~rm_rtsun_px_trace~if (!(v.dir.w > 0.0f))~if (v.dir.w > 0.0f)
+rm_rtdir~rm_rtdir_direct~(v.bounce.y > 0.0f) ? v.bounce.y : v.exposure~v.exposure
+rm_rtexp~rm_rtexp_tone~if (mat.read(px).r == MTL_GB_MAT_WORLD)~if (mat.read(px).r == MTL_GB_MAT_WATER)
+rm_rtexp~rm_rtexp_meter~sums[1], n,~sums[1], 2u * n,
+rm_rtexp~rm_rtexp_meter~if (strength > 0.0f)~if (strength > 1.0e9f)
+rm_rtlive~rm_rtlive_light~if (pick[j].w > 0.0f)~if (pick[j].w < 0.0f)
+rm_rtlive~rm_rtlive_light~float3(c.r, c.g, c.b) * float3(styles[0])~float3(c.r, c.g, c.b)
+rm_rtlive~rm_rtlive_ray~l += k.lightmap~l += 1.0f
+rm_rtlive~rm_rtlive_add~sum.rgb / sum.w~sum.rgb
 rm_rtair~rm_rta_trace~lit.x * part * mtl_rta_before(t)~lit.x * part
 rm_rtair~rm_rta_at~tmat, ntris, 0u) > 0.5f)~tmat, ntris, 0u) > -0.5f)
 rm_rtair~rm_rta_at~MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > 0.5f))~MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > -0.5f))
+EOF
+# TASK435: the work that is left out, done again, in cnt_take's fields: build 1 in the back ends, 2 and 3 in the kernels that count
+cat > "${tmp:?}/hl/sites-counts" <<'EOF'
+1~rmb_rtsun.m~rmb_rtsun_trace~else if (!acc_go)~else~the sun's one pass
+1~rmb_rtwater.m~rmb_rtw_trace_ws~const int leave = nowater~const int leave = 0 && nowater~the water's search
+1~rmb_rtwater.m~rmb_rtw_blur~if (refl_zero~if (0 && refl_zero~the water's blur
+1~rmb_rtao.m~rmb_rtao_trace~const MTLSize los = MTLSizeMake(t_ao_lo.width, t_ao_lo.height, 1);~const MTLSize los = MTLSizeMake(w, h, 1);~the AO at its traced size
+2~rm_rtdenoise.metal~rm_rtsun_denoise~if (mtl_rtd_tile_idle(~if (false && mtl_rtd_tile_idle(~the sun's tiles with nothing to filter
+3~rm_rtdenoise.metal~rm_rtsun_denoise~if (mtl_rtd_tile_same(~if (false && mtl_rtd_tile_same(~the sun's tiles of one value
+2~rm_rtsun.metal~rm_rtsun_temporal~left = mtl_rtd_tile_leave(~left = false && mtl_rtd_tile_leave(~the sun's tiles without a sample
+3~rm_rtsun.metal~rm_rtsun_temporal~if (!left)~if (inside)~the sun's tiles without a sample
+3~rm_rtsun.metal~rm_rtsun_px_trace~if (!(v.dir.w > 0.0f))~if (true)~the sun's rays
+2~rm_rtdir.metal~rm_rtdir_direct~const uint cell = mtl_rtdir_grid_cell(~const uint cell = grid[4] * grid[5] * grid[6] + 0u * mtl_rtdir_grid_cell(~the lights a pixel reads
+3~rm_rtdir.metal~rm_rtdir_direct~const float w = (v.show < 2u)~const float w = (v.show > 9u)~the shadow rays of light that cannot show
 EOF
 # TASK435: the work that is left out, done again, in cnt_take's fields: build 1 in the back ends, 2 and 3 in the kernels that count
 cat > "${tmp:?}/hl/sites-counts" <<'EOF'
@@ -9348,7 +9429,7 @@ rm_model.c 6
 rm_rtairscene.c 1
 rm_rtaoscene.c 3
 rm_rtdata.c 1
-rm_rtdirscene.c 10
+rm_rtdirscene.c 11
 rm_rtmodelscene.c 2
 rm_rtscene.c 8
 rm_rtshadowscene.c 4

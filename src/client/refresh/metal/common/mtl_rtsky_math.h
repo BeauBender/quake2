@@ -272,17 +272,17 @@ mtl_rtsky_term(float c, float k)
  * c (mtl_rtdir_light's, the direct light times the exposure) plus (r, g,
  * b), the sky term plus the sun term, in the light attachment's units as
  * RT2 adds its sun (not scaled by the exposure, which is fitted to the
- * map's point lights against its lightmap); each channel at most lim
- * (HD6: 1, the 16-bit store's, on the stock path) and 0 for a value that is not a number. With alone
+ * map's point lights against its lightmap); the strongest channel at most
+ * lim (mtl_light_hold; HD6: 1, the 16-bit store's, on the stock path) and 0 for a value that is not a number. With alone
  * (views 5 and 6) the terms by themselves, c's light left out. Alpha c's.
  */
 static inline mtl_rgba_t
 mtl_rtsky_light(mtl_rgba_t c, float r, float g, float b, int alone, float lim)
 {
-	c.r = mtl_light_clamp((alone ? 0.0f : c.r) + r, lim);
-	c.g = mtl_light_clamp((alone ? 0.0f : c.g) + g, lim);
-	c.b = mtl_light_clamp((alone ? 0.0f : c.b) + b, lim);
-	return c;
+	c.r = (alone ? 0.0f : c.r) + r;
+	c.g = (alone ? 0.0f : c.g) + g;
+	c.b = (alone ? 0.0f : c.b) + b;
+	return mtl_light_hold(c, lim);
 }
 
 #endif
