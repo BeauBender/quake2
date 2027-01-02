@@ -1428,7 +1428,11 @@ every other line of the console is.
   of `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` on, which is
   how the menu and the presets write it. `0` with none of them, *Stock*,
   and *Retro* never have it, whatever is set. The blaster's small burst
-  and the BFG's keep their own pictures. No preset turns it on and no
+  and the BFG's keep their own pictures, and so does a mod's own model
+  under the game's name: the fire takes the game's own file alone. Two
+  explosions in view are drawn from the farther to the nearer, and one
+  before water or glass is drawn over it. While the fire stands in for
+  the model, no mirror shows the explosion. No preset turns it on and no
   menu has it. Saved with the configuration; applies from the next
   frame.
 

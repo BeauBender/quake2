@@ -49,7 +49,10 @@ traced* only, by the bloom's rule (`R_BloomLook`): `r_presentation 1` and `3`, a
 layers on, which is how the menu and the presets write *Enhanced*. *Stock* with no such layer and *Retro* never have it
 (`rm_burst_on`).
 
-An entity is a burst when its model is one of the two `r_explode` models by name, it is at full brightness, and it is
+An entity is a burst when its model is one of the two `r_explode` models by name and the file is the game's own (its
+size and the 64-bit FNV-1a sum of its bytes are in `rm_burst_files`, asked once when the model is read: `R_BurstFile`; a
+mod's model under that name keeps its picture, as the screens of TASK449 leave a mod's file alone), it is at full
+brightness, and it is
 not the view weapon, a shell, a beam or a model with a skin of its own (`rm_burst_takes`). For it:
 
 - **Place, size, time.** The frame's box in the model file, mixed with the old frame's by the client's `backlerp`, around
@@ -97,14 +100,36 @@ shader and the host test share.
   that look away from the eye (`rm_burst_box`; all six from inside, so standing in a burst is drawn too) through
   `rmb_draw_alias` with its own pipeline (`rmb_burst.m`), blended, at the depth where the view weapon's range ends: the
   weapon hides it, and the level hides it by the depth the fragment function reads.
+- **Their turn.** The bursts of a view are not drawn at their places in the list of entities. `R_BurstDraw` keeps them
+  (64 at the most; one more is drawn at its place, as before), and `R_BurstFlush` draws them in two turns around the
+  view's see-through faces, water and glass, which are drawn after every model and after the particles and write no
+  depth. A burst whose middle stands behind such a face, seen from the eye, is drawn before those faces, after the other
+  entities: the face is painted over it as over everything behind it. Every other burst is drawn after them, so that a
+  face behind it is not painted over its thin rim; before this the water and the glass took the fire outside its opaque
+  core, with a hard line round the core. The rule is on the processor, one test for a burst and a face: whether the
+  straight way from the eye to the burst's middle goes through the face's flat polygon (`rm_burst_crossed`, over the
+  faces `R_DrawAlphaSurfaces` draws next: `R_BurstCrossed`, `R_AlphaSurfaceAfter`; `rm_burst_side`). It is the same for water and glass,
+  from above the water and from under it. The fire still stops softly at the level's own depth in either turn.
+- **Half in the water.** The rule goes by the middle. A burst whose middle is on the eye's side of the face is drawn
+  whole after it: the part of it that is under the water is not tinted and not bent by the water. One whose middle is
+  behind the face is drawn whole before it: the water is painted over all of it but its opaque core, also over the
+  part that stands out of the water, so there the old fault stays, a film over the rim. A burst that sinks through the
+  face changes from the one to the other between two frames.
+- **From far to near.** Each turn draws its bursts from the farthest to the nearest by the distance of their middles
+  from the eye (`rm_burst_order`), the opaque and the fading ones in one order, so a nearer burst is painted over a
+  farther one; before this the order was the client's list. Two at one distance keep the list's order.
+- **The sparks.** The particles are drawn before the see-through faces, so before every burst that is not behind one:
+  the fire is painted over the game's sparks as far as it covers them. A spark inside the burst's outline is seen
+  through its thin parts only, whether it is before the burst or behind it; one outside the outline shows. Before this
+  a spark before the burst showed on it.
 - That depth is TASK428's copy (`rmb_gbuf_set_soft`, asked for by `R_BurstView` in a view that holds a burst). Nothing
   of it is copied a second time.
 - After the fire a second draw of the same faces writes no colour and gives the burst's opaque part a depth
   (`rm_fragment_burst_depth`, `mtl_burst_solid`: inside the burst's end by 0.14 of the radius, while all of it is
   left). The depth is that of the place where the ray enters the ellipsoid (`mtl_burst_front`), never nearer than the
-  box is drawn: the game's sparks, which are drawn after the fire, are hidden behind that part and inside the burst in
-  front of it, as the model hid them, and those that have left the burst towards the eye show. The depth test keeps the
-  level, a monster and the view weapon in front as they are.
+  box is drawn: for a burst behind a see-through face, whose sparks are drawn after it, they are hidden behind that
+  part and inside the burst in front of it, as the model hid them, and those that have left the burst towards the eye
+  show. The depth test keeps the level, a monster and the view weapon in front as they are.
 - The bloom's source pass draws the entity again, so with `r_bloom 1` the fire glows as the model did.
 - Where the fire cannot be drawn, the model is, never nothing: no G-buffer view, no copy of the depth, a pipeline that
   was refused (one line says so, `ref_metal: r_burst is off: its pipeline was not built`, which the pin harness knows
@@ -118,7 +143,7 @@ shader and the host test share.
 
 ## What holds it
 
-- `tests/metal/rm_burst_test.c`, run by `tests/check-ref-metal.sh` with 44 mutants of `rm_burstpure.c` and
+- `tests/metal/rm_burst_test.c`, run by `tests/check-ref-metal.sh` with 52 mutants of `rm_burstpure.c` and
   `common/mtl_burst_math.h`: the setting by look; which entity is a burst; the runs of the model's frame names; the
   box, what is refused; each pixel of the box covered once, from five places; never more cover than the game's rule,
   written again in the test from `CL_AddExplosions`, at every hundredth of a second; nothing at the rim; an outline
@@ -127,22 +152,63 @@ shader and the host test share.
   room once the burst is cold; two seeds, two pictures; a flash that is white in its middle and has little blue at its
   edge; fire at 0.8 s and dark smoke at 1.2 s; the samples by size; the thinning before the level; what is a column,
   its stem and its cap; the depth as `mtl_soft_dist` the other way round; and that a ray through the part that has a
-  depth covers 85 of 100 and more of what is behind it.
+  depth covers 85 of 100 and more of what is behind it; the game's own file of
+  each model by size and sum, and a mod's file of that name left alone; the order of 2 to 64 bursts from far to near,
+  two at one distance in the list's order; the way from the eye to a burst through a pool's face and a pane, from
+  either side, beside the face, with an end in its plane, and a burst that sinks through the face and changes its turn
+  once.
+- `tests/check-ref-metal.sh` reads two things in the source, since no host test draws: `rm_rtscene.c` leaves a model
+  that the fire stands in for out of the traced scene, and `rm_main.c` calls `R_BurstFlush` before the see-through
+  faces of a G-buffer view and after them.
 - Frames: with `r_burst 0` every frame of the rocket's and the grenade's run is the base commit's to the byte in
   *Stock*, *Enhanced*, *Retro* and *Ray traced* (65 frames each, eight runs); with `r_burst 1` *Stock* and *Retro* are
   too, and *Enhanced* and *Ray traced* differ from the burst's first frame on.
 - The draws are not under a test: that the model is drawn where the fire's pipeline cannot be bound, and the depth's
   draw, are read in `rm_burst.c` and seen in frames only.
+- The repairs after the first review, on frames of recorded explosions, each demo drawn once by the commit before
+  them and once with them: with `r_burst 0` no frame differs in *Stock*, *Enhanced* as the menu writes it, *Retro* and
+  *Ray traced*, and with `r_burst 1` none in *Stock* and *Retro* (a rocket's and a grenade's run, 65 frames each; a
+  burst before a pool and two bursts, 50 each; a burst before a pane and one behind it, 49). The last frame of the
+  pool's and the two bursts' runs is left out of the count: it differs from run to run with one and the same build,
+  also with the one before the repairs (seven rounds of the pool's run in *Retro*). With `r_burst 1`, in *Enhanced*
+  and *Ray traced*, with `r_refract` 0 and 1: the fire before the pool and before the pane is whole where the water and
+  the glass cut it; of two bursts the nearer is over the farther; with `r_rt_mirror_models 1` the water shows no ball
+  under the fire.
 
 ## Left
 
 - In *Enhanced* the frames after a burst differ a little from the old ones for about two seconds: the old ball was in
   the G-buffer and left a darker stain in the ray-traced shadows' memory; the fire is not in it and leaves none.
-- The sparks that have left the burst towards the eye show on it, as they showed on the model, and those before its
-  thin edge do too. The depth of that part is
-  written into the view's depth, as the model's was; what is drawn later in the forward pass behind it (glass, water)
-  is hidden there, where the fire covers it anyway.
-- A mirror of water and the ray-traced scene never held the ball and do not hold the fire.
+- The sparks inside a burst's outline are under the fire now, also those that have left it towards the eye, which
+  showed on the model and on the fire before ("Where it is drawn"). The depth of the opaque part is written into the
+  view's depth, as the model's was; for a burst behind water or glass, what is drawn later behind it is hidden there,
+  where the fire covers it anyway.
+- **No mirror shows the fire, and the ball is gone from them.** In *Enhanced* the water's mirror showed the ball: the
+  model was in the G-buffer picture that the water reads, and the fire is the forward pass's, drawn after it. With
+  `r_burst 1` an explosion over water has no image in it: a loss against `r_burst 0`. In *Ray traced* with
+  `r_rt_mirror_models 1` ([TASK442](TASK442.md)) the mirrors of water and of polished metal showed the ball under
+  the new fire; a model the fire stands in for is now in no ray's scene (`RM_RT_Frame` asks `R_BurstTakes`), so they
+  show neither ball nor fire, and no black shape, and the ball throws no traced shadow either. Where the fire cannot
+  be drawn and the model is drawn in its place, the mirrors still leave it out.
+- A mirrored fire was not built. What it would take: the view's bursts (each `rm_burst_u_t`, a few at the most) handed
+  to the two passes that walk a mirrored ray (`rm_rtdir_mirror_walk` for metal, the water's path in `rm_rtwater.metal`);
+  there the ray's stretch inside each ellipsoid, and the same function of the noise along it
+  (`common/mtl_burst_math.h`, which those shaders can include as `rm_burst.metal` does) with some eight samples, laid
+  over what the ray meets behind it. The arithmetic is there; the work is the plumbing of the bursts into two compute
+  passes and a host test that holds the mirrored walk to the view's. *Enhanced*'s water, which reads the picture
+  before the forward pass, would need the fire in that picture: another way, not this one.
+- **A burst in the water's face** is whole on one side of it ("Half in the water").
+- **A pane that is a model of its own.** The rule reads the level's see-through faces and those of the inline models
+  as the world's buffers hold them, where `R_DrawAlphaSurfaces` draws them; a pane that has moved from there is judged
+  where it was built.
+- **A model drawn forward before a burst** (one at full brightness; every monster while the goggles are on) is not in
+  the depth the fire reads, so a burst behind it is painted over it (the first review's N1). The order does not mend
+  it: such a model is sometimes before the burst and sometimes behind it. The depth would: the fire's fragment giving
+  the depth of the place where its ray enters the ellipsoid, as `rm_fragment_burst_depth` does for the core, so that
+  the pass's own depth test holds the fire behind what the forward pass drew nearer. Not built: no scene of it was
+  drawn here.
+- **The game's files.** The list holds the original game's `r_explode` (37464 bytes) and Ground Zero's `r_explode2`
+  (37464 bytes). The re-release's files were not read; if they differ, its explosions keep the model.
 - The smoke's lit side is by its distance from the middle and by its height; no lump throws a shadow on another.
 - From arm's length the fire is soft: the noise has four sizes and none finer.
 - The flash's first tenth of a second is over before a frame of 0.1 s shows it: a capture that draws one picture

@@ -769,6 +769,12 @@ RM_RT_Frame(const refdef_t *fd)
 			{
 				r->model = RM_RT_AliasModel(m);
 			}
+
+			/* r_burst: a model the fire stands in for is not drawn, so no ray meets it: no mirror shows it (TASK457) */
+			if (R_BurstTakes(e))
+			{
+				r->model = 0;
+			}
 		}
 		else if (m->type == mod_brush)
 		{

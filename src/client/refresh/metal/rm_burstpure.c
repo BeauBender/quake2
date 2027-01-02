@@ -41,8 +41,41 @@ rm_burst_model(const char *name)
 		!strcmp(name, "models/objects/r_explode2/tris.md2"));
 }
 
+/*
+ * The game's own files of the two models, by size and rm_md5_sum of their
+ * bytes (64-bit FNV-1a): the original game's, which its patch and its
+ * packs do not replace, and Ground Zero's larger one. Names, sizes and
+ * sums; nothing of the files themselves.
+ */
+const rm_burst_file_t rm_burst_files[] = {
+	{ "models/objects/r_explode/tris.md2", 37464, 0xa9076fa45c13b442ull },
+	{ "models/objects/r_explode2/tris.md2", 37464, 0x7ea400a281a8e056ull },
+	{ NULL, 0, 0 }
+};
+
 int
-rm_burst_takes(int flags, int has_skin, const char *name)
+rm_burst_file(const char *name, long size, unsigned long long sum)
+{
+	const rm_burst_file_t *f;
+
+	if (!name || (size <= 0))
+	{
+		return 0;
+	}
+
+	for (f = rm_burst_files; f->name; f++)
+	{
+		if ((f->size == size) && (f->sum == sum) && !strcmp(f->name, name))
+		{
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
+int
+rm_burst_takes(int flags, int has_skin, const char *name, int own)
 {
 	if (!(flags & RM_RF_FULLBRIGHT) || has_skin ||
 		(flags & (RM_RF_WEAPONMODEL | RM_RF_DEPTHHACK | RM_RF_BEAM | RM_RF_SHELLS)))
@@ -50,7 +83,133 @@ rm_burst_takes(int flags, int has_skin, const char *name)
 		return 0;
 	}
 
-	return rm_burst_model(name);
+	return own && rm_burst_model(name);
+}
+
+int
+rm_burst_order(const float *dist, int n, int *order)
+{
+	int i, k;
+
+	if (!dist || !order || (n <= 0) || (n > RM_BURST_MAX))
+	{
+		return 0;
+	}
+
+	/* by insertion, which keeps two of one distance in the list's order; the list is short */
+	for (i = 0; i < n; i++)
+	{
+		const float d = isfinite(dist[i]) ? dist[i] : INFINITY;
+
+		for (k = i; k > 0; k--)
+		{
+			const float before = isfinite(dist[order[k - 1]]) ? dist[order[k - 1]] : INFINITY;
+
+			if (before >= d)
+			{
+				break;
+			}
+
+			order[k] = order[k - 1];
+		}
+
+		order[k] = i;
+	}
+
+	return n;
+}
+
+int
+rm_burst_crossed(const float *from, const float *to, const void *verts, long stride, int n)
+{
+	const unsigned char *at = (const unsigned char *)verts;
+	double nrm[3] = { 0.0, 0.0, 0.0 }, p[3], d0 = 0.0, d1 = 0.0, t;
+	float a[3], b[3];
+	int i, k;
+
+	if (!from || !to || !verts || (n < 3) || (stride < (long)sizeof(a)))
+	{
+		return 0;
+	}
+
+	for (k = 0; k < 3; k++)
+	{
+		if (!isfinite(from[k]) || !isfinite(to[k]))
+		{
+			return 0;
+		}
+	}
+
+	/* the face's normal by its area along each axis (Newell), which no order of the corners and no corner in a line upsets */
+	for (i = 0; i < n; i++)
+	{
+		memcpy(a, at + (size_t)i * (size_t)stride, sizeof(a));
+		memcpy(b, at + (size_t)((i + 1) % n) * (size_t)stride, sizeof(b));
+
+		if (!isfinite(a[0]) || !isfinite(a[1]) || !isfinite(a[2]))
+		{
+			return 0;
+		}
+
+		nrm[0] += ((double)a[1] - (double)b[1]) * ((double)a[2] + (double)b[2]);
+		nrm[1] += ((double)a[2] - (double)b[2]) * ((double)a[0] + (double)b[0]);
+		nrm[2] += ((double)a[0] - (double)b[0]) * ((double)a[1] + (double)b[1]);
+	}
+
+	if (!(nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2] > 1.0e-12))
+	{
+		return 0;
+	}
+
+	/* the two ends on different sides of the face's plane: an end in the plane is not through it */
+	memcpy(a, at, sizeof(a));
+
+	for (k = 0; k < 3; k++)
+	{
+		d0 += nrm[k] * ((double)from[k] - (double)a[k]);
+		d1 += nrm[k] * ((double)to[k] - (double)a[k]);
+	}
+
+	if (!(((d0 > 0.0) && (d1 < 0.0)) || ((d0 < 0.0) && (d1 > 0.0))))
+	{
+		return 0;
+	}
+
+	t = d0 / (d0 - d1);
+
+	for (k = 0; k < 3; k++)
+	{
+		p[k] = (double)from[k] + ((double)to[k] - (double)from[k]) * t;
+	}
+
+	/* where the way meets the plane is on the inner side of every edge */
+	for (i = 0; i < n; i++)
+	{
+		double e[3], w[3];
+
+		memcpy(a, at + (size_t)i * (size_t)stride, sizeof(a));
+		memcpy(b, at + (size_t)((i + 1) % n) * (size_t)stride, sizeof(b));
+
+		for (k = 0; k < 3; k++)
+		{
+			e[k] = (double)b[k] - (double)a[k];
+			w[k] = p[k] - (double)a[k];
+		}
+
+		if ((e[1] * w[2] - e[2] * w[1]) * nrm[0] + (e[2] * w[0] - e[0] * w[2]) * nrm[1] +
+			(e[0] * w[1] - e[1] * w[0]) * nrm[2] < 0.0)
+		{
+			return 0;
+		}
+	}
+
+	return 1;
+}
+
+int
+rm_burst_side(int crossed)
+{
+	return (crossed > 0) ? RM_BURST_BEHIND : RM_BURST_BEFORE;
 }
 
 /* the length of a frame's name without its trailing digits, at most 16 */

@@ -169,6 +169,7 @@ typedef struct model_s
 	image_t *skins[MAX_MD2SKINS];
 	rm_md2_info_t md2;  /* an alias model's counts, from rm_md2_check before the loader ran (N7) */
 	struct rm_md5_s *md5;   /* its MD5 under r_md5 1 (rm_md5.c, TASK270), or NULL: the MD2 is drawn */
+	int burst_own;      /* r_burst: 1 for the game's own file of an explosion's model, by its size and its sum (R_BurstFile, TASK457) */
 
 	int extradatasize;
 	void *extradata;

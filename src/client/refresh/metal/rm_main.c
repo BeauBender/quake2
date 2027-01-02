@@ -1661,12 +1661,14 @@ R_RenderViewGB(refdef_t *fd, int stencil)
 	if (!rm_rtfx_show_only())
 	{
 		R_DrawEntitiesSplit(0);
+		R_BurstFlush(&r_view, 0);   /* r_burst: the bursts behind a see-through face, from far to near (TASK457) */
 		/* TASK110 slice 3a: the region view's marks; the translucent surfaces set theirs, the screen blend none */
 		rmb_gbuf_set_forward(MTL_IQ_FWD_OTHER);
 		R_RenderDlights(&r_view);
 		R_DrawParticles(&r_view);
 		R_RefractView(&r_view);   /* TASK439 */
 		R_DrawAlphaSurfaces(&r_view);
+		R_BurstFlush(&r_view, 1);   /* r_burst: and those on the eye's side of them */
 		rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);
 		R_PolyBlend();
 		R_DrawGlow(&r_view);
