@@ -53,6 +53,7 @@
 #include "header/rm_caustic.h"
 #include "header/rm_metalfx.h"   /* TASK450: rmb_fx_set_glass */
 #include "header/rmb_internal.h"
+#include "header/rm_burst.h"     /* TASK459: rm_burst_list_t */
 
 #if !__has_feature(objc_arc)
 #error "rmb_rtdir.m is written for ARC: compile it with -fobjc-arc"
@@ -755,6 +756,20 @@ rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *st)
 	view_set = 1;
 }
 
+/* TASK459: what the detail unit's mirrors are told besides the table of the models (R_BurstMirror); zeroes: nothing */
+static rm_burst_list_t mirror_u;
+
+void
+rmb_rtdir_mirror(const rm_burst_list_t *l)
+{
+	memset(&mirror_u, 0, sizeof(mirror_u));
+
+	if (l)
+	{
+		mirror_u = *l;
+	}
+}
+
 /* TASK430: floors and metal that answer the lamps (r_rt_gloss), for the detail unit's kernel; a strength of 0: none */
 static rm_gloss_t gloss_view;
 
@@ -1321,6 +1336,7 @@ rmb_rtdir_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 			[ce setBytes:&shine length:sizeof(shine) atIndex:17];
 			[ce setBytes:&gloss_view length:sizeof(gloss_view) atIndex:20];   /* TASK430 */
 			[ce setBuffer:(gloss_map ? gloss_map : counts) offset:0 atIndex:21];
+			[ce setBytes:&mirror_u length:sizeof(mirror_u) atIndex:23];   /* TASK459; 22 is the glass's */
 		}
 		else
 		{

@@ -851,4 +851,30 @@ mtl_rtdir_glass_relit(float stock, float traced, float room)
 	return want / ((stock > 1.0f / 256.0f) ? stock : (1.0f / 256.0f));
 }
 
+/*
+ * TASK459: a model in metal, in a polished or wet floor (r_rt_mirror_models)
+ * stands in the light that a model's pixel has in the room (rm_rtm_trace):
+ * the traced light of its place, all of it, and gl1's floor for a model
+ * under it (mtl_rtm_shade: a tenth in each channel where none is above a
+ * tenth), with no least light of the mirror's own, which is the glass's
+ * rule alone. stock is one channel of the light in the model's row, traced
+ * the same channel of the traced light and top the largest of its three,
+ * both as a stored light counts (1 is full). The factor for the model's
+ * colour, and 1 where nothing can be said.
+ */
+#define MTL_RTDIR_MIRROR_FLOOR 0.1f
+
+static inline float
+mtl_rtdir_mirror_relit(float stock, float traced, float top)
+{
+	const float want = (top > MTL_RTDIR_MIRROR_FLOOR) ? traced : MTL_RTDIR_MIRROR_FLOOR;
+
+	if (!(stock > 0.0f) || !(want >= 0.0f))
+	{
+		return 1.0f;
+	}
+
+	return want / ((stock > 1.0f / 256.0f) ? stock : (1.0f / 256.0f));
+}
+
 #endif

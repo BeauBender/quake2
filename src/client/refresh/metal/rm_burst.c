@@ -119,6 +119,21 @@ R_BurstView(const rm_view_t *view)
 	}
 }
 
+/*
+ * TASK459: what the passes that walk a mirrored ray are told of the view fd before they run (RM_RT_Hits): whether
+ * r_rt_mirror_models is on (models).
+ */
+void
+R_BurstMirror(const refdef_t *fd, int models)
+{
+	rm_burst_list_t l;
+
+	(void)fd;
+	memset(&l, 0, sizeof(l));
+	l.models = models ? 1u : 0u;
+	rmb_rtdir_mirror(&l);
+}
+
 /* the fire and the depth of its opaque part for b, which stands in for e; 0 where the fire cannot be drawn */
 static int
 R_BurstPaint(const rm_burst_t *b, const entity_t *from, const rm_view_t *view)

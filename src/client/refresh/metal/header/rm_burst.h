@@ -174,6 +174,27 @@ int rmb_burst_ready(void);
 /* the values of the burst's draws that come next (rmb_draw_alias with burst set) */
 void rmb_burst_set(const rm_burst_u_t *u);
 
+/*
+ * TASK459: what the passes that walk a mirrored ray are handed besides the frame's table of its models (rm_mirror_u
+ * in rm_rtmirror.h): whether r_rt_mirror_models is on, so that a mirrored model stands in the room's light.
+ */
+#define RM_BURST_MIRRORED 4
+
+typedef struct
+{
+	unsigned n;                  /* how many of u are bursts of the view */
+	unsigned models;             /* 1: r_rt_mirror_models is on */
+	unsigned pad[2];
+	rm_burst_u_t u[RM_BURST_MIRRORED];
+} rm_burst_list_t;
+
+_Static_assert(sizeof(rm_burst_list_t) == 464, "rm_mirror_u's 464 bytes in rm_rtmirror.h");
+
+/* ---- rmb_rtdir.m ---- */
+
+/* the list for the trace of the view that comes next (metal and floors) */
+void rmb_rtdir_mirror(const rm_burst_list_t *l);
+
 /* what rmb_alias_draw_t's burst says: the fire and the smoke, or the depth of the burst's opaque part for what is drawn after it */
 #define RM_BURST_DRAW_FIRE 1
 #define RM_BURST_DRAW_DEPTH 2

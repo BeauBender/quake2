@@ -611,6 +611,8 @@ RM_RT_Hits(const refdef_t *fd, const rm_rt_inst_t *inst, int n, const rmb_rt_ler
 		own |= (inst[i].body != 0);
 	}
 
+	R_BurstMirror(fd, all);   /* TASK459 */
+
 	if ((!all && !own) || (!RM_RTW_Wanted() && !RM_RTDir_Wanted()))
 	{
 		rmb_rt_hits(NULL, 0);
