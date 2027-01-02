@@ -92,7 +92,7 @@ the larger picture, so it is the same light with the setting on.
   picture of one row of `rm_screens.c`'s table from the texels of its `.wal`
   and the palette: the box round the glass's rectangles, 16 pixels for each
   texel, or 8 for a picture with a side over 64 texels (the map of the
-  installation, 128 by 128). Its colours are the glass's: what
+  installation, 256 by 128). Its colours are the glass's: what
   `mtl_gb_screen` makes of a colour of the palette after the upload's
   intensity and gamma, which the caller gives as a table of 256 bytes.
 - **Where text is** is a second table there, written by hand from the

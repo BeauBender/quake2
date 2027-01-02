@@ -2527,8 +2527,8 @@ is.
   counts as `0`. What answers is decided by a wall's class, which is
   taken from its texture's name as `r_material` takes it, and it needs
   neither `r_material` nor `r_detail`: bare metal, pipes, grates, worn
-  floors and painted metal. Rock, concrete, wood, flesh and a wall of no
-  class send no ray. A stain or rust in the texture makes a place answer
+  floors and painted metal. Rock, wood, flesh and a wall of no class
+  send no ray, and concrete sends one only from a damp floor. A stain or rust in the texture makes a place answer
   a little less, and a wall answers about half as much as a floor. Near
   water, under pipes and under gratings a floor may have damp patches, a
   few metres wide with soft edges, darker and a clearer mirror; lava has

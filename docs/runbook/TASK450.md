@@ -211,7 +211,7 @@ from the kernel of before.
   follows it and 1 when not, and nothing in a view that is lent; three
   mutants of the scene's line.
 - `tests/metal/rm_rtdir_test.c` counts the reads of the wall detail's unit,
-  the glass's three among them.
+  the glass's four among them.
 
 ## Left as it is
 
