@@ -166,8 +166,10 @@ awk '/^IN_(MenuPointer|GamepadConfirm_Changed)\(/ { print type; on = 1 }
 awk '/^\t\t\tcase SDL_EVENT_QUIT :/ { on = 1; next }
 	on && /^\t\t}/ { exit }
 	on { print }' src/client/input/sdl3.c > "${tmp:?}/menukey_quit.inc"
-# FIX513: and what becomes of a button before a menu gets it, where the alternate set of a controller's buttons is selected
-awk '/^Key_(Event|MarkAllUp)\(/ { print type; on = 1 }
+# FIX513: and what becomes of a button before a menu gets it, where the alternate set of a controller's buttons is selected;
+# FIX580: with what Key_Event keeps of a press that was the answer to a menu
+awk '/^static [a-z]+ key_(answered|last)[[;]/ { print }
+	/^Key_(IsTheAnswer|MenuAnswers|Menu|Event|MarkAllUp)\(/ { print type; on = 1 }
 	on { print }
 	/^}/ { on = 0 }
 	{ type = $0 }' src/client/cl_keyboard.c > "${tmp:?}/menukey_event.inc"
