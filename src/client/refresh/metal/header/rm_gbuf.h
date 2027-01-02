@@ -392,6 +392,16 @@ void rmb_gbuf_set_surface(int on);
  * encoded, 0 in any other pass, so no forward or motion draw changes.
  */
 void rmb_gbuf_set_flatlight(float level);
+
+/*
+ * r_particle_soft (TASK428): before the resolve of a GBUFFER view, whether
+ * its forward pass has draws that fade where they meet the level (want),
+ * with the projection's depth row (a = m[10], b = m[14]). With want the resolve copies the
+ * raster's depth (one Depth32Float texture of the view's size, made at
+ * the first view that wants it) and rmb_draw_alias takes a draw's soft.
+ * It holds for that one view: the next one asks again.
+ */
+void rmb_gbuf_set_soft(int want, float a, float b);
 float rmb_gbuf_flatlight(void);
 
 /*

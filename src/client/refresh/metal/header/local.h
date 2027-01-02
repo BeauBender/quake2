@@ -136,6 +136,7 @@ extern cvar_t *metal_particle_cap;
 extern cvar_t *gl1_particle_square;
 extern cvar_t *gl1_pointparameters;
 extern cvar_t *r_particle_fade;  /* a soft edge, as the OpenGL 3.2 renderer had (TASK382) */
+extern cvar_t *r_particle_soft;  /* TASK428, 0 by default: sprites fade at the level, smoke and blood take its light, in Enhanced and Ray traced */
 
 /* from gl1's header/local.h, without the GL fields; a scrap image has no texture of its own (texnum RM_TEXNUM_SCRAP) */
 #define MAX_GLTEXTURES 1024
@@ -258,7 +259,7 @@ void R_GlowKeep(void);
 void R_DrawGlow(const rm_view_t *view);
 /* rm_main.c's, for them */
 float R_BloomStrength(const refdef_t *fd);
-/* whether the look is one that has the bloom and the models' glow (mtl_bloom_look) */
+/* whether the look is one that has the bloom, the models' glow and the light of smoke and blood (mtl_bloom_look) */
 int R_BloomLook(void);
 void R_DrawEntity(const entity_t *currententity, int *depth_write);
 void R_PolyBlend(void);
@@ -336,6 +337,7 @@ void RM_Detail_Free(image_t *image);
 /* gl1's lightspot: where the last R_LightPoint met a node (the alias shadows) */
 const float *R_LightSpot(void);
 void R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color);
+void R_LightPointAt(const vec3_t p, vec3_t color);   /* TASK428: a particle's, the shadows' light point kept */
 void R_SetLightLevel(void);
 const byte *R_Minlight(void);
 
@@ -385,6 +387,8 @@ void R_ParticleSquare(void);
 int R_DrawParticles(const rm_view_t *view);
 int R_GlowParticles(const rm_view_t *view);   /* TASK425: drawn again, those that give no light black */
 int R_GlowParticlesAny(void);
+/* TASK428: before the resolve of a GBUFFER view, tells the back end whether the forward pass has draws that fade at the level */
+void R_SoftView(const rm_view_t *view);
 void RM_ParticleSkips(rmb_stats_t *s);
 
 /* rm_misc.c */

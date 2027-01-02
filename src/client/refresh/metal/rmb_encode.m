@@ -2655,6 +2655,12 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 			[frame_enc setStencilReferenceValue:RM_SHADOW_STENCIL_REF];   /* glStencilFunc(GL_EQUAL, 1, 2) */
 		}
 
+		/* TASK428: a blended draw that fades where it meets the level, where the view has its depth; else the stock pipeline stays */
+		if (d->soft > 0.0f)
+		{
+			(void)rmb_gbuf_soft_bind(frame_enc, pipe, d->soft);
+		}
+
 		if (!rm_alias_region(&ring, (long)nv, (long)ni, &r))
 		{
 			rmb_counts.draw_skips++;
