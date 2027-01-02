@@ -268,9 +268,10 @@ Left out of `ref_metal`, each a gl1 feature no pin scenario exercises:
 the classic two-pass lightmap path (`gl1_multitexture 0`; the shim measured
 it within rounding of the multitexture path), lightmap copies for tile
 renderers (`gl1_tilerendering`), stereo (`gl1_stereo` and its
-`gl1_stereo_*` cvars), paletted textures, MSAA (refused, as the shim does:
-`r_msaa_samples` reads 0), and the debug lines of `gl_showtris` and
-`gl_showbbox`. Any of them is a parked card if wanted.
+`gl1_stereo_*` cvars), paletted textures, MSAA (`r_msaa_samples` was not
+read; TASK360 added it for the look *Stock*, see its
+[runbook](../runbook/TASK360.md)), and the debug lines of `gl_showtris` and
+`gl_showbbox`. Any of the others is a parked card if wanted.
 
 The other gl1 cvars that change a pixel but that no scenario sets, checked
 against gl1's source:
@@ -543,7 +544,7 @@ intersection performance (RT9, RT10) only.
    upload path (with `gl1_picmip` and `gl1_round_down`) and the internal
    format cvars `gl1_texturealphamode`/`gl1_texturesolidmode` are left
    out of `ref_metal` (section 7): no pin scenario exercises them. Each is
-   a possible later card.
+   a possible later card; MSAA came with TASK360.
 9. **Thresholds.** The tight thresholds of section 11 (0.005 / 0.001 on
    deterministic scenarios against `gl1-metal`) stand; a card that cannot
    meet one reports the measurement rather than loosening it.

@@ -729,6 +729,10 @@ r_rt_stage|the compute dispatch runs
 r_hdr|r_hdr is off
 r_hdr|hdr: off: Retro
 r_marks|so none is drawn
+r_msaa_samples|r_msaa_samples is off for this view
+r_msaa_samples|the GPU lacks that count
+r_msaa_samples|the GPU has no such count
+r_msaa_samples|samples was not built
 r_md5|no room in the frame ring: drawn from its MD2'
 # said_fallback <log> <text>: the first row of fallback_lines whose text <log>
 # holds, outside <text>, the lines the scenario or the caller names (empty for
@@ -3364,6 +3368,10 @@ fallback_said='3 ref_metal: the MetalFX temporal scaler from 320x240 to 640x480 
 2 ref_metal: hdr: the rm_fragment_tone pipeline was not built; r_hdr is off
 1 ref_metal: hdr: off: Retro is a 16-bit SDR look
 1 ref_metal: cannot build the shot marks'"'"' pipelines, so none is drawn: a function is missing
+1 ref_metal: r_msaa_samples is off for this view: r_hdr is on
+1 ref_metal: r_msaa_samples 8: the GPU lacks that count, the 3D view has 4
+1 ref_metal: r_msaa_samples 4: the GPU has no such count, the 3D view has 0
+1 ref_metal: a pipeline of 4 samples was not built: a function is missing
 1 r_md5: models/a/tris.md2: no room in the frame ring: drawn from its MD2, as every model without room on this map'
 fallback_free='ref_metal: MetalFX supportsDevice: spatial yes, temporal no, temporal denoised no, frame interpolator no (r_metalfx_modes 3)
 ref_metal: ray tracing: none (apple5: no supportsRaytracing); the ray-tracing effects read 0

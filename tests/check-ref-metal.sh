@@ -125,7 +125,9 @@
 #     rm_rtgate.c, TASK61 and TASK25; forty-five scratch mutants it must fail), and tests/metal/rm_retro_tex_test.c, Retro's texture upload and 480-line
 #     view (common/mtl_retro_tex.h, TASK185). tests/metal/rm_bloom_test.c holds the bloom's arithmetic
 #     (common/mtl_bloom_math.h, TASK425), tests/metal/rm_glow_test.c what the scene draws for it, and
-#     tests/metal/rmb_look_probe.m draws its pass on the GPU. The gate's
+#     tests/metal/rmb_look_probe.m draws its pass on the GPU.
+#     tests/metal/rm_msaa_test.c holds which view has how many samples (rm_msaa.c, TASK360), and
+#     tests/metal/rmb_msaa_probe.m draws with them on the GPU. The gate's
 #     table of the r_rt_* cvars is then held to the sources: every
 #     Cvar_Get("r_rt_ name of src/client/refresh/metal's .c and .m files
 #     (a call over several lines included) must have a row, every row
@@ -7278,6 +7280,136 @@ else
 fi
 seg 21.6 "; look probe $look, $look_mut mutants refused"
 
+# multisampling (r_msaa_samples, TASK360): tests/metal/rm_msaa_test.c, the whole rule and the renderer's rm_msaa.c on the
+# host; where rm_main.c asks it; and tests/metal/rmb_msaa_probe.m, the real back ends on the GPU under Metal's
+# validation, with no window. Each mutant of a line is refused by the test that is for it
+msaa="" msaa_mut=0 msaa_rows=0 msaa_gpu="GPU probe skipped"
+msaa_host() { # <rm_msaa.c> <program>: builds and runs the host test; 99 when it does not compile
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags -Wno-sign-compare '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -o "$2" tests/metal/rm_msaa_test.c "$1" \
+		src/common/shared/shared.c -lm > "${tmp:?}/out" 2>&1 || return 99
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "$2" > "${tmp:?}/out" 2>&1
+}
+msaa_probe() { # <dir of mutated back ends, or nothing> <program>: builds and runs the probe; 99 when it does not compile
+	msaa_src=""
+	for f in "$rm_dir"/rmb_*.m; do
+		[ -z "$1" ] || [ ! -f "$1/${f##*/}" ] || f=$1/${f##*/}
+		msaa_src="$msaa_src $f"
+	done
+	# shellcheck disable=SC2086 # psan and msaa_src are word lists
+	cco -fobjc-arc -std=gnu11 -Wall -Wextra -Werror -g -O1 -fno-strict-aliasing -fwrapv ${psan:-} -I"$rm_dir" -I"$rm_dir/header" -I. \
+		'-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "$2" tests/metal/rmb_msaa_probe.m "${tmp:?}/look_rtfx.o" $msaa_src \
+		"$rm_dir/rm_pure.c" "$rm_dir/rm_gbuf.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_rtao.c" "$rm_dir/rm_rtdir.c" \
+		"$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rttemporal.c" "$rm_dir/rm_rtwater.c" "$rm_dir/rm_rtgate.c" "$rm_dir/rm_metalfx.c" \
+		"$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtmodel.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c \
+		-framework Foundation -framework Metal -framework QuartzCore -framework CoreGraphics -weak_framework MetalFX -lm > "${tmp:?}/probe.out" 2>&1 || return 99
+	MTL_DEBUG_LAYER=1 ASAN_OPTIONS=symbolize=0:abort_on_error=0 "$2" "${tmp:?}/tree/release" > "${tmp:?}/probe.out" 2>&1
+}
+msaa_mutants() { # <the function that builds and runs>: rows of <file>~<function>~<from>~<to> on the standard input
+	while IFS='~' read -r m_f m_fn m_from m_to; do
+		msaa_rows=$((msaa_rows + 1)) rc=0
+		rm -rf "${tmp:?}/msaam"
+		mkdir "${tmp:?}/msaam"
+		if [ "$(fn_sub "$rm_dir/$m_f" "$m_fn" "$m_from" "$m_to" "${tmp:?}/msaam/$m_f")" != 1 ]; then
+			bad "the multisampling mutant of $m_fn: its target is not there once: $m_from"
+			continue
+		fi
+		if [ "$1" = msaa_host ]; then
+			msaa_host "${tmp:?}/msaam/$m_f" "${tmp:?}/msaam/t" || rc=$?
+		else
+			msaa_probe "${tmp:?}/msaam" "${tmp:?}/msaam/t" || rc=$?
+		fi
+		case $rc in
+			0) bad "the multisampling tests pass the mutant of $m_fn ($m_from -> $m_to)" ;;
+			99) cat "${tmp:?}/out" "${tmp:?}/probe.out"; bad "the multisampling mutant of $m_fn ($m_from -> $m_to) does not compile" ;;
+			*) msaa_mut=$((msaa_mut + 1)) ;;
+		esac
+	done
+}
+msaa_wired() { # <rm_main.c>: the count is read with the window there, and each view's is set before its pass opens
+	awk '/^RI_Init\(void\)/ { f = 1 } /^RI_RenderFrame\(/ { f = 2 } /^}/ { f = 0 }
+		f == 1 && /R_SetMode\(\)\)/ { w = 1 }
+		f == 1 && /^\tRM_MSAA_Init\(\);/ { n += w }
+		f == 2 && /^\tpath = RM_GB_Choose\(fd\);/ { p = 1 }
+		f == 2 && /^\trmb_msaa_next\(RM_MSAA_View\(fd, path\)\);/ { n += p && !o }
+		f == 2 && /R_RenderViewGB\(|rmb_pass_3d\(/ { o = 1 }
+		END { exit n != 2 }' "$1"
+}
+if ! msaa_host "$rm_dir/rm_msaa.c" "${tmp:?}/rm_msaa_test"; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_msaa_test.c failed or does not compile"
+else
+	msaa=$(sed -n 's/^rm_msaa_test: //p' "${tmp:?}/out" | tail -n 1)
+	case $msaa in *", 0 failed") ;; *) bad "tests/metal/rm_msaa_test.c printed no result line"; msaa="";; esac
+	[ "$mskip" = 1 ] || msaa_mutants msaa_host <<'EOT'
+rm_msaa.c~rm_msaa_samples~if (!(asked >= 2.0f))~if (asked < 2.0f)
+rm_msaa.c~rm_msaa_samples~(asked < 31.0f) ? (int)asked : 31~(asked < 1e6f) ? (int)asked : 2
+rm_msaa.c~rm_msaa_samples~? 0 : RM_MSAA_LOWER;~? 0 : 0;
+rm_msaa.c~rm_msaa_samples~*why = RM_MSAA_ABSENT;~;
+rm_msaa.c~rm_msaa_samples~view &= RM_MSAA_VIEW;~view \&= ~RM_MSAA_RT;
+rm_msaa.c~RM_MSAA_Init~msaa_told = 0;~;
+rm_msaa.c~RM_MSAA_Init~if (msaa_samples)~if (1)
+rm_msaa.c~RM_MSAA_View~(fd->rdflags & RDF_NOWORLDMODEL) ?~0 ?
+rm_msaa.c~RM_MSAA_View~rmb_msaa_failed() ?~0 ?
+rm_msaa.c~RM_MSAA_View~(RM_PresentationMode() == RM_PRES_RTPRIMARY) ?~0 ?
+rm_msaa.c~RM_MSAA_View~(RM_PresentationMode() == RM_PRES_RETRO) ?~0 ?
+rm_msaa.c~RM_MSAA_View~rm_rtfx_wanted() ?~0 ?
+rm_msaa.c~RM_MSAA_View~(path == RM_GB_PATH_GBUFFER) ?~0 ?
+rm_msaa.c~RM_MSAA_View~(path == RM_GB_PATH_MOTION) ?~0 ?
+rm_msaa.c~RM_MSAA_View~(R_BloomStrength(fd) > 0.0f) ?~0 ?
+rm_msaa.c~RM_MSAA_View~rmb_hdr_on() ?~0 ?
+rm_msaa.c~RM_MSAA_View~&& !(msaa_told & why)~
+rm_msaa.c~RM_MSAA_View~rmb_msaa_drop();~;
+rm_msaa.c~RM_MSAA_View~&& !(view & RM_MSAA_MENU)~
+EOT
+fi
+msaa_wired "$rm_dir/rm_main.c" || bad "rm_main.c: RI_Init calls RM_MSAA_Init after R_SetMode, and RI_RenderFrame rmb_msaa_next(RM_MSAA_View(fd, path)) between RM_GB_Choose and the view's pass"
+for m_to in '/^	RM_MSAA_Init();/d' '/^	rmb_msaa_next(/d'; do
+	sed "$m_to" "$rm_dir/rm_main.c" > "${tmp:?}/msaa_main.c"
+	! msaa_wired "${tmp:?}/msaa_main.c" || bad "rm_main.c without its call ($m_to) is not refused"
+done
+if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ] || [ ! -s "${tmp:?}/look_rtfx.o" ]; then
+	# where the build is required this fails, as the look probe above does, whose file of rm_rtfx.c this one links too
+	[ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the multisampling probe cannot run: no ref_metal.metallib (${skip:-the build failed})"
+	echo "check-ref-metal: the multisampling probe skipped: no ref_metal.metallib (${skip:-the build failed})"
+else
+	rc=0
+	msaa_probe "" "${tmp:?}/rmb_msaa_probe" || rc=$?
+	if [ "$rc" != 0 ]; then
+		cat "${tmp:?}/probe.out"
+		bad "tests/metal/rmb_msaa_probe.m failed or does not compile"
+	elif grep -q '^rmb_msaa_probe: skipped: ' "${tmp:?}/probe.out"; then
+		[ "${CHECK_REF_METAL_DEVICE_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_DEVICE_REQUIRE=1 and the multisampling probe found no Metal device"
+		echo "check-ref-metal: the multisampling probe skipped: no Metal device"
+	else
+		msaa_gpu=$(sed -n 's/^rmb_msaa_probe: \([0-9]* checks\)/\1/p' "${tmp:?}/probe.out" | tail -n 1)
+		case $msaa_gpu in *", 0 failed") ;; *) bad "tests/metal/rmb_msaa_probe.m printed no result line";; esac
+		grep -q '^rmb_msaa_probe: 4 samples drawn$' "${tmp:?}/probe.out" || bad "the multisampling probe drew nothing with 4 samples, which every GPU has"
+		grep -q 'Metal API Validation Enabled' "${tmp:?}/probe.out" || bad "the multisampling probe ran without Metal's validation"
+		[ "$mskip" = 1 ] || msaa_mutants msaa_probe <<'EOT'
+rmb_msaa.m~rmb_msaa_open~ok && (i < RM_PIPE_3D_COUNT)~ok && (i < RM_PIPE_ALIAS_GLOW)
+rmb_msaa.m~rmb_msaa_attach~ms_next = 0;~;
+rmb_msaa.m~rmb_msaa_attach~: *cleared;~: MTLClearColorMake(0, 0, 0, 1);
+rmb_msaa.m~rmb_msaa_attach~ms_failed = 1;~;
+rmb_msaa.m~rmb_msaa_attach~(samples != ms_count) ||~
+rmb_msaa.m~rmb_msaa_begun~if (ms_samples && ms_bring)~if (0)
+rmb_msaa.m~rmb_msaa_target~((*slot).width == frame.width) &&~
+rmb_msaa.m~rmb_msaa_target~((*slot).height == frame.height) &&~1 &&
+rmb_msaa.m~rmb_msaa_target~(rmb_msaa_refuse != RMB_MSAA_REFUSE_ALL)~1
+rmb_msaa.m~rmb_msaa_drop~rmb_msaa_texture(&ms_under, nil);~;
+rmb_resource.m~rmb_texture_upload~if (rmb_msaa_pass())~if (0)
+rmb_resource.m~rmb_texture_region~if (!rmb_msaa_pass())~if (1)
+rmb_resource.m~rmb_texture_again~[blit copyFromTexture:old toTexture:t];~;
+rmb_resource.m~rmb_resources_close~rmb_msaa_close();~;
+rmb_encode.m~rmb_pass~(clear_draws == rmb_counts.draws)~1
+rmb_encode.m~rmb_end_encoder_keep~rmb_msaa_ended();~;
+rmb_encode.m~rmb_draw_alias~setDepthBias:RMB_GLOW_DEPTH_BIAS~setDepthBias:-RMB_GLOW_DEPTH_BIAS
+EOT
+	fi
+fi
+[ "$msaa_mut" = "$msaa_rows" ] || bad "the multisampling tests refused $msaa_mut of their $msaa_rows mutants"
+seg 21.65 "; multisampling ${msaa:-host test}, $msaa_gpu, $msaa_mut mutants refused"
+
 # metal_rate_start is read once, in RI_Init (TASK161): the cvar's value is used nowhere else in
 # rm_main.c, so a per-frame read, which a mid-run set would move, cannot come back. Scratch mutants:
 # a read in RI_EndFrame, and one at close.
@@ -9674,6 +9806,7 @@ rm_marksscene.c 1
 rm_md5.c 2
 rm_misc.c 4
 rm_model.c 6
+rm_msaa.c 2
 rm_rtairscene.c 1
 rm_rtaoscene.c 3
 rm_rtdata.c 1

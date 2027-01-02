@@ -93,6 +93,29 @@ id<MTLCommandBuffer> rmb_frame_cmd(void);
 /* __strong is part of the type: a caller's "__strong id<MTLBuffer> buf" passes &buf as is */
 void *rmb_frame_ring_take(size_t n, __strong id<MTLBuffer> *buf, size_t *ofs);
 
+/* ---- rmb_msaa.m (TASK360): the 3D pass of a multisampled view ---- */
+
+/*
+ * For rmb_pass: rp, the view's pass over the frame's targets, over the
+ * multisampled ones, resolved into the frame's colour; cmd has no encoder
+ * open. cleared: the frame holds this colour alone; NULL: something was drawn
+ * into it. 1 when it is so, until rmb_msaa_ended; 0, rp as it was, for a pass
+ * without samples. rmb_msaa_begun: the encoder of such a pass is open.
+ */
+int rmb_msaa_attach(MTLRenderPassDescriptor *rp, id<MTLCommandBuffer> cmd, const MTLClearColor *cleared);
+void rmb_msaa_begun(id<MTLRenderCommandEncoder> enc);
+void rmb_msaa_ended(void);
+/* the samples of the open pass, 0 for every other one */
+int rmb_msaa_pass(void);
+/* the 3D pipeline i for it */
+id<MTLRenderPipelineState> rmb_msaa_pipe(int i);
+/* rmb_resource.m: the pipeline ps, made by rmb_new_render_pipe, again for a pass of so many samples; nil with *e */
+id<MTLRenderPipelineState> rmb_pipe_samples(id<MTLRenderPipelineState> ps, int samples, NSError **e);
+/* a test seam (tests/metal/rmb_msaa_probe.m): no target in the tiles alone, or none at all */
+#define RMB_MSAA_REFUSE_TILES 1
+#define RMB_MSAA_REFUSE_ALL   2
+extern int rmb_msaa_refuse;
+
 /* ---- rmb_gbuf.m (TASK54, TASK162): the passes of a MOTION or GBUFFER view, their draws' pipelines and bindings ---- */
 
 void rmb_gbuf_raster_formats(MTLRenderPipelineDescriptor *d, int surf);

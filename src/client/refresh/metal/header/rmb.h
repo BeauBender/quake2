@@ -1905,6 +1905,22 @@ void rmb_2d_bright_set(float scale);
  */
 int rmb_pass_3d(int stencil);
 
+/*
+ * Multisampling (rmb_msaa.m, TASK360). rmb_msaa_counts: the sample counts of
+ * the GPU, bit n for n. rmb_msaa_open, as the renderer starts: the 3D pass's
+ * pipelines for so many samples; 0 when one was not built, said on stderr.
+ * rmb_msaa_next: the 3D pass opened next has so many samples (0: none), and is
+ * resolved into the frame when it ends. Its targets are made there and kept
+ * until rmb_msaa_drop; one that cannot be made leaves the pass as without
+ * samples. rmb_msaa_failed: 1 after either of the two failed.
+ */
+unsigned rmb_msaa_counts(void);
+int rmb_msaa_open(int samples);
+void rmb_msaa_close(void);
+void rmb_msaa_next(int samples);
+void rmb_msaa_drop(void);
+int rmb_msaa_failed(void);
+
 /* Ends the 3D pass and opens the 2D pass: colour loaded, no depth. */
 int rmb_pass_2d(void);
 
@@ -2379,7 +2395,8 @@ int rmb_texture_array(int slices);
  * slice slice of the array texture id, through the staging ring and the
  * upload command buffer, so the next draw reads them; a frame command
  * buffer that already drew with id is split first, its pass reopened (a
- * 3D pass with its depth and stencil kept). 0 when the region is not
+ * 3D pass with its depth and stencil kept), or in a multisampled pass the
+ * texture is made anew, under the same id. 0 when the region is not
  * inside the texture (rm_region_ok), stride is below w * 4 or the ring
  * has no room: counted as an upload skip, nothing written, the texture
  * and its id kept (the region holds what it held).

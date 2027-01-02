@@ -1267,6 +1267,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_mesh.o \
 	src/client/refresh/metal/rm_misc.o \
 	src/client/refresh/metal/rm_model.o \
+	src/client/refresh/metal/rm_msaa.o \
 	src/client/refresh/metal/rm_pure.o \
 	src/client/refresh/metal/rm_rt.o \
 	src/client/refresh/metal/rm_rtdata.o \
@@ -1299,6 +1300,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rmb_gbuf.o \
 	src/client/refresh/metal/rmb_marks.o \
 	src/client/refresh/metal/rmb_metalfx.o \
+	src/client/refresh/metal/rmb_msaa.o \
 	src/client/refresh/metal/rmb_resource.o \
 	src/client/refresh/metal/rmb_rt.o \
 	src/client/refresh/metal/rmb_rtshadow.o \
