@@ -18,8 +18,9 @@
  * =======================================================================
  *
  * The safe rectangle of an SDL window, read in one place (FIX421) by the
- * three that must agree on it: ref_metal (rm_sdl.c), the touch controls
- * (input/sdl3.c) and the record of the screen (vid/glimp_sdl3.c). It is SDL's
+ * four that must agree on it: ref_metal (rm_sdl.c), the touch controls
+ * (input/sdl3.c), the record of the screen (vid/glimp_sdl3.c) and, on a Mac,
+ * the menus, which begin below its camera (GLimp_TopInset there, FIX578). It is SDL's
  * rectangle, and on iPhone and iPad, from iOS 26, that rectangle moved in
  * to UIKit's corner-aware insets, so the 2D layer is clear of the rounded
  * corners. Before iOS 26, and on tvOS, visionOS and macOS, it is SDL's.
@@ -27,7 +28,8 @@
  * turn or a fold could leave old. A frame makes up to five calls: the record
  * of the screen, the renderer's size and its layer at the start of the frame,
  * and, while the touch controls are attached, they and a menu that is open. An
- * event of a touch or of the screen makes one more.
+ * event of a touch or of the screen makes one more. On a Mac an open menu makes
+ * several a frame, which read the insets that SDL keeps.
  * Header-only: no module links the other.
  *
  * =======================================================================
