@@ -3899,12 +3899,13 @@ test_sun_width(void)
 
 	/*
 	 * a pixel's rays lie apart: whatever its two numbers, the light at the edge itself is one to three of the four, and
-	 * over the numbers it comes out at half; a quarter of the way in it is never dark
+	 * over the numbers it comes out at half; a quarter of the way in it is never dark; and each ray keeps to its own ring
+	 * of the disc, all rings of one area
 	 */
 	{
 		const mtl_rtao_v3_t l = mtl_rtao_v3(suns[4][0], suns[4][1], suns[4][2]);
 		const mtl_rtao_v3_t across = mtl_rtao_v3(suns[4][3], suns[4][4], suns[4][5]);
-		int least = 9, most = 0, in = 9, sum = 0;
+		int least = 9, most = 0, in = 9, sum = 0, off = 0;
 
 		for (i = 0; i < 64 * 64; i++)
 		{
@@ -3914,9 +3915,12 @@ test_sun_width(void)
 			{
 				const mtl_rtao_v3_t d = mtl_rtdir_sun_ray(l, spread, j, ((float)(i % 64) + 0.5f) / 64, ((float)(i / 64) + 0.5f) / 64);
 				const float side = (d.x * across.x + d.y * across.y + d.z * across.z) / spread;
+				const double c = (double)d.x * l.x + (double)d.y * l.y + (double)d.z * l.z;
+				const double ring = (1.0 / (c * c) - 1.0) / ((double)spread * spread) * MTL_RTDIR_SUN_RAYS;
 
 				n += (side > 0) ? 1 : 0;
 				n2 += (side > -0.5f) ? 1 : 0;
+				off += (ring < j - 0.05 || ring > j + 1.05) ? 1 : 0;
 			}
 
 			least = (n < least) ? n : least;
@@ -3926,6 +3930,7 @@ test_sun_width(void)
 		}
 
 		CHECK(least >= 1 && most <= 3 && in >= 2);
+		CHECK(off == 0);
 		CHECK(near(sum / (4096.0 * MTL_RTDIR_SUN_RAYS), 0.5, 0.01));
 	}
 
