@@ -42,3 +42,4 @@ numbers rm_rtdir_geom | uint nverts; uint ntris; uint stride4; uint world | rmb_
 numbers rm_rtw_geom | uint nverts; uint ntris; uint stride4; uint world | rmb_rt.m, rmb_rt_geometry: g[4]
 numbers rm_rts_mapn | uint ntris; uint nsurf; uint nverts; uint pad | rmb_rtshadow.m: m_n[4]
 numbers rm_rtw_texs | - | an argument buffer of textures: Metal's encoder, made from the shader's own function, writes it
+numbers rm_rthit_skins | - | rmb_rt.m, rmb_rt_hit_frame: an array of textures, for each the eight bytes of its id (MTLResourceID)

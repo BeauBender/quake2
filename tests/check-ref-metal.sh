@@ -7718,6 +7718,77 @@ else
 fi
 seg 21.55 "; door ${door:-host test}, $door_mut mutants refused"
 
+# what a ray finds at a model (TASK442): the table's reader (common/mtl_rthit_math.h) and its writer (header/rm_rthit.h) on the
+# host, with the lines of rm_rtdir.metal and rm_rtwater.metal that ask it; each scratch mutant of one of the four files must
+# fail it, a shader's with the line that names what it broke
+mir="" mir_mut=0
+mirror_test() { # <tree>: builds it against the tree's two headers, runs it on the tree's two shaders; 99 when it does not compile
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags -I"$1" -o "${tmp:?}/rm_mirror_test" tests/metal/rm_mirror_test.c -lm > "${tmp:?}/out" 2>&1 || return 99
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rm_mirror_test" "$1" > "${tmp:?}/out" 2>&1
+}
+mirror_tree() { # a fresh scratch copy of the four files, laid out as the renderer's directory
+	rm -rf "${tmp:?}/mir"
+	mkdir -p "${tmp:?}/mir/common" "${tmp:?}/mir/header" &&
+		cp "$rm_dir/common/mtl_rthit_math.h" "${tmp:?}/mir/common/mtl_rthit_math.h" &&
+		cp "$rm_dir/header/rm_rthit.h" "${tmp:?}/mir/header/rm_rthit.h" &&
+		cp "$rm_dir/rm_rtdir.metal" "$rm_dir/rm_rtwater.metal" "${tmp:?}/mir/"
+}
+if ! mirror_test "$rm_dir"; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_mirror_test.c failed or does not compile"
+else
+	mir=$(sed -n 's/^rm_mirror_test: //p' "${tmp:?}/out" | tail -n 1)
+	case $mir in *", 0 failed") ;; *) bad "tests/metal/rm_mirror_test.c printed no result line"; mir="";; esac
+	if [ "$mskip" != 1 ]; then
+	# file@sed script@the line a shader's mutant must print (empty: any red case)
+	while IFS='@' read -r mir_f mir_m mir_w; do
+		[ -n "$mir_f" ] || continue
+		if ! mirror_tree; then
+			bad "the mirror's scratch tree could not be made"
+			break
+		fi
+		sed "$mir_m" "$rm_dir/$mir_f" > "${tmp:?}/mir/$mir_f"
+		rc=0
+		mirror_test "${tmp:?}/mir" || rc=$?
+		if cmp -s "$rm_dir/$mir_f" "${tmp:?}/mir/$mir_f" || [ "$rc" = 99 ]; then
+			bad "the mirror's mutant of $mir_f ($mir_m) changes nothing or does not compile"
+		elif [ "$rc" = 0 ]; then
+			bad "tests/metal/rm_mirror_test.c passes a mutant of $mir_f ($mir_m)"
+		elif [ -n "$mir_w" ] && ! grep -qxF "mirror: $mir_w" "${tmp:?}/out"; then
+			bad "the mirror's mutant of $mir_f ($mir_m) is red without the line 'mirror: $mir_w'"
+		else
+			mir_mut=$((mir_mut + 1))
+		fi
+	done <<'MIRROR_MUTANTS'
+common/mtl_rthit_math.h@s/(inst >= rows))/(inst > rows))/@
+common/mtl_rthit_math.h@s/(prim >= ntris) || //@
+common/mtl_rthit_math.h@s/ || (skin >= MTL_RTHIT_SKINS))/)/@
+common/mtl_rthit_math.h@s/(st > words) || //@
+common/mtl_rthit_math.h@s/bu = mtl_rthit_01(u);/bu = mtl_rthit_01(u * 0.5f);/@
+common/mtl_rthit_math.h@s/bv = mtl_rthit_01(v);/bv = v;/@
+common/mtl_rthit_math.h@s/at.a = (float)(ba >> 16) \/ 65535.0f;/at.a = 1.0f;/@
+common/mtl_rthit_math.h@s/at.g = (float)(rg >> 16) \/ MTL_RTHIT_LIGHT_ONE;/at.g = at.r;/@
+header/rm_rthit.h@s/if ((i < 0) || (i >= num_st))/if (i < 0)/@
+header/rm_rthit.h@s/(count <= (len - ofs) \/ size)/(count <= len - ofs + size)/@
+header/rm_rthit.h@s/if (\*n >= (int)MTL_RTHIT_SKINS)/if (*n > (int)MTL_RTHIT_SKINS)/@
+header/rm_rthit.h@s/if (idx\[i\] >= nverts)/if (idx[i] > nverts)/@
+rm_rtdir.metal@s/const uint mask = (hits\[0\] != 0u) ? MTL_RTW_MASK : MTL_RTAO_MASK;/const uint mask = MTL_RTW_MASK;/@the mirror's ray does not meet what the water's meets
+rm_rtdir.metal@s/if (rm_rthit_over(hits, skins, hit.instance_id, hit.primitive_id, /if (rm_rthit_over(hits, skins, hit.instance_id, 0u, /@the mirror on metal does not ask the table at a model
+rm_rtdir.metal@s/return acc.rgb;/continue;/@the mirror goes on behind a solid model
+rm_rtdir.metal@s/return (acc.a < 1.0f) ? acc.rgb + acc.a \* c : c;/return c;/@the mirror drops the wall behind a see-through model
+rm_rtwater.metal@s/if ((from == MTL_RTW_MISS) \&\& (kind == 2) \&\& /if ((kind == 2) \&\& /@the water asks the table for a model the picture shows
+rm_rtwater.metal@s/rm_rthit_over(hits, skins, hit.instance_id, hit.primitive_id, /rm_rthit_over(hits, skins, 0u, hit.primitive_id, /@the water does not ask the table at a model
+rm_rtwater.metal@s/if (rm_rthit_done(acc))/if (false)/@the water goes on behind a solid model
+rm_rtwater.metal@s/rc = acc.rgb + acc.a \* rc;/rc = acc.rgb;/@the water drops what is behind a see-through model
+MIRROR_MUTANTS
+	fi
+fi
+# the setting is off until the looks are switched on together, and is not saved: a configuration of an older build has none
+grep -qF 'r_rt_mirror_models = ri.Cvar_Get("r_rt_mirror_models", "0", 0);' "$rm_dir/rm_rtscene.c" ||
+	bad "rm_rtscene.c: r_rt_mirror_models is not 0 by default and unsaved"
+seg 21.56 "; mirror ${mir:-host test}, $mir_mut mutants refused"
+
 # what the scene gives the bloom (TASK425): rm_effects.c, rm_surf.c and rm_warp.c whole, and a back end that writes down
 # the sources and the covers in their order; and r_particle_soft's particles and sprites (TASK428), with rm_light.c and the
 # rules of rm_pure.c and common/mtl_shader_math.h; scratch mutants of the six must fail it

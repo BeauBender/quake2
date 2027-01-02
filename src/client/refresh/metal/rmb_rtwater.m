@@ -53,6 +53,7 @@
 #include "header/rm_rtgate.h"       /* TASK25: RM_RTG_STAGE_* */
 #include "header/rm_rtwater.h"
 #include "header/rm_rttemporal.h"   /* TASK110 slice 3a: rmb_rtt_denoise_on */
+#include "header/rm_rthit.h"        /* TASK442: rmb_rt_bind_hits */
 #include "header/rmb_internal.h"
 #include "common/mtl_rtw_math.h"
 #include "common/mtl_rtd_math.h"
@@ -1235,6 +1236,14 @@ rmb_rtw_trace_ws(id<MTLCommandBuffer> cmd, unsigned long fno, int slot, int time
 	[ce setBuffer:(shade ? shade : counts) offset:0 atIndex:14];
 	[ce setBytes:&ns length:sizeof(ns) atIndex:15];
 	[ce setBuffer:list offset:0 atIndex:16];
+
+	/* TASK442: the frame's table of its models and their skins, for a model the picture does not show */
+	if (!rmb_rt_bind_hits(ce, fno, 18, 19))
+	{
+		[ce endEncoding];
+		return 0;
+	}
+
 	[ce dispatchThreadgroupsWithIndirectBuffer:counts
 			indirectBufferOffset:((NSUInteger)slot * RMB_RTW_SLOT + RMB_RTW_C_ARGS) * sizeof(uint32_t)
 			threadsPerThreadgroup:MTLSizeMake(MTL_RTW_LIST_GROUP, 1, 1)];

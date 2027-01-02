@@ -67,6 +67,20 @@ using namespace metal::raytracing;
 #include "common/mtl_rts_math.h"
 #include "common/mtl_rtw_math.h"
 #include "common/mtl_refract_math.h"   /* TASK439: rm_fragment_rtw_trans_refract */
+#include "common/mtl_rthit_math.h"   /* TASK442: rm_rthit_over, the colour where a ray meets a model */
+
+/*
+ * TASK442: the frame's table of its models and their skins, for the two
+ * kernels of r_rt_water_hits 1. The render stage's pass
+ * (rm_rtwater_rs.metal) has neither and passes a hidden model over.
+ */
+#ifdef RM_RTW_RS_TU
+#define RM_RTW_HITS_P
+#define RM_RTW_HITS_A
+#else
+#define RM_RTW_HITS_P , device const uint *hits, constant rm_rthit_skins &skins
+#define RM_RTW_HITS_A , hits, skins
+#endif
 
 /* rm_rtwater.h's rm_rtw_view_t */
 struct rm_rtw_view
@@ -1001,7 +1015,8 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 		texture2d<float, access::read> lit, texture2d_array<float> lm, constant rm_rtw_view &v, constant float *turb,
 		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, constant uint &ntris,
 		device const float4 *verts, device const uint *idx, constant rm_rtw_geom &g,
-		constant rm_rtw_texs &texs, constant rm_rtw_light *lights, device const uint *shade, constant uint &nshade)
+		constant rm_rtw_texs &texs, constant rm_rtw_light *lights, device const uint *shade, constant uint &nshade
+		RM_RTW_HITS_P)
 {
 	const float2 pc = float2(RM_RTW_AT(px)) + 0.5f;
 	const bool in_view = inside && (pc.x >= v.vp.x) && (pc.x < v.vp.x + v.vp.z) && (pc.y >= v.vp.y) &&
@@ -1145,6 +1160,7 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 			 */
 			uint qmask = MTL_RTW_MASK;
 			int map = 0;
+			float4 acc = float4(0.0f, 0.0f, 0.0f, 1.0f);   /* TASK442: the models on the way, and what still gets through */
 
 			for (int layer = 0; ; layer++)
 			{
@@ -1206,6 +1222,24 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 
 				/* the picture where it shows the hit (cheaper and exact), else world space */
 				from = mtl_rtw_choose_ws(kind, on, qm, off, hd, face_ok, v.sky != 0);
+
+#ifndef RM_RTW_RS_TU
+				/*
+				 * TASK442: a model the picture does not show is what the frame's table says of it, where it
+				 * stands; the ray ends at a solid one and goes on behind a see-through one, as below. One the
+				 * table knows nothing of (r_rt_mirror_models 0: no rows) is passed over as ever.
+				 */
+				if ((from == MTL_RTW_MISS) && (kind == 2) && (b == 0xffffffffu) &&
+					rm_rthit_over(hits, skins, hit.instance_id, hit.primitive_id, hit.triangle_barycentric_coord,
+						(dist + hit.distance) * v.lod_k, acc))
+				{
+					if (rm_rthit_done(acc))
+					{
+						break;
+					}
+				}
+#endif
+
 				step = mtl_rtw_ws_next(kind, b == 0xffffffffu, from, layer, map);
 
 				if (step == MTL_RTW_NEXT_STOP)
@@ -1244,6 +1278,13 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 			{
 				rc = rm_rtw_shade_sky(v, texs, r3);
 			}
+
+			/* TASK442: the models the ray met, over what it found behind them */
+			if (acc.a < 1.0f)
+			{
+				rc = acc.rgb + acc.a * rc;
+				from = (from == MTL_RTW_MISS) ? (MTL_RTW_LIT | MTL_RTW_WS) : from;
+			}
 		}
 	}
 
@@ -1280,6 +1321,8 @@ rm_rtw_trace_ws_lo(constant rm_rtw_lo &lo [[buffer(17)]],
 		device const uint *shade [[buffer(14)]],
 		constant uint &nshade [[buffer(15)]],
 		device const uint *list [[buffer(16)]],
+		device const uint *hits [[buffer(18)]],           /* TASK442: the frame's table of its models (rmb_rt_bind_hits) */
+		constant rm_rthit_skins &skins [[buffer(19)]],    /* and their skins */
 		uint tid [[thread_position_in_grid]])
 {
 	const uint w = RM_RTW_PIC(refl, depth).get_width(), h = RM_RTW_PIC(refl, depth).get_height();
@@ -1287,7 +1330,7 @@ rm_rtw_trace_ws_lo(constant rm_rtw_lo &lo [[buffer(17)]],
 	const uint2 px = live ? uint2(list[tid] & 0xffffu, list[tid] >> 16) : uint2(0xffffu);
 	const bool inside = live && (px.x < RM_RTW_OUT(w, refl.get_width())) && (px.y < RM_RTW_OUT(h, refl.get_height()));
 	const rm_rtw_px s = rm_rtw_ws_px(RM_RTW_LO_A px, inside, w, h, depth, normal, mat, lit, lm, v, turb, ias, inst,
-			tmat, ntris, verts, idx, g, texs, lights, shade, nshade);
+			tmat, ntris, verts, idx, g, texs, lights, shade, nshade RM_RTW_HITS_A);
 
 	if (inside)
 	{

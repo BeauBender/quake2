@@ -902,6 +902,13 @@ RM_MD5_Triangles(const struct rm_md5_s *md5, long *nverts, long *ntris)
 	return md5->idx;
 }
 
+/* TASK442: each vertex's place in the skin, for the nverts vertices of RM_MD5_Triangles */
+const float
+(*RM_MD5_UVs(const struct rm_md5_s *md5))[2]
+{
+	return md5->uv;
+}
+
 void
 RM_MD5_Factors(int flags, int frame, int oldframe, const float *origin, const float *oldorigin, const float *angles,
 		float backlerp, int num_frames, rm_md5_factors_t *l)
