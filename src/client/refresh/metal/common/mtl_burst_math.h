@@ -251,11 +251,17 @@ mtl_burst_density(float r, float n, float lobe, float age, float life)
 	return body * holes * mtl_clamp01((1.0f - r) * 6.0f);
 }
 
-/* the skin's depth at an age, in radii: two and a half times MTL_BURST_SKIN at first, while the burst is small, and that from 0.2 s on */
+/*
+ * The skin's depth at an age, in radii: two and a half times MTL_BURST_SKIN
+ * at first, while the burst is small, and that from 0.2 s on. Written as a
+ * sum of two products of constants: as MTL_BURST_SKIN * (1 + 1.5 * x) the
+ * shader compiler multiplies it out itself and marks the product "fast",
+ * which check-ref-metal refuses in the built library.
+ */
 static inline float
 mtl_burst_skin(float age)
 {
-	return MTL_BURST_SKIN * (1.0f + 1.5f * mtl_clamp01(1.0f - ((age > 0.0f) ? age : 0.0f) / 0.2f));
+	return MTL_BURST_SKIN + (1.5f * MTL_BURST_SKIN) * mtl_clamp01(1.0f - ((age > 0.0f) ? age : 0.0f) / 0.2f);
 }
 
 /*
