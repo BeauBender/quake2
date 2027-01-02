@@ -281,7 +281,5 @@ rm_burst_uniform(const rm_burst_t *b, const float *eye, const float *fwd, const 
 	u->eye[3] = b->age;
 	u->fwd[3] = b->life;
 	u->light[3] = ((strength > 0.0f) && (strength < 16.0f)) ? strength : 1.0f;
-	/* the lumps rise 1.2 of their size a second, faster while the burst is young */
-	u->rise = 1.2f * b->age + 0.5f * (1.0f - MTL_BURST_EXP(-4.0f * b->age));
 	u->seed = b->seed;
 }

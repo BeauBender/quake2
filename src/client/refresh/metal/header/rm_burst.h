@@ -53,7 +53,7 @@ typedef struct
 	float fwd[4];                /* the view's direction; [3]: the life in seconds */
 	float light[4];              /* the light of the room at the burst; [3]: how strong the fire's light is */
 	float a, b;                  /* the projection's depth row */
-	float rise;                  /* how far the noise has drifted down */
+	float pad;
 	unsigned seed;
 } rm_burst_u_t;
 

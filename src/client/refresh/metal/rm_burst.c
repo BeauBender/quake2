@@ -27,6 +27,7 @@
  */
 
 #include "header/local.h"
+#include "header/rm_gbuf.h"
 #include "header/rm_burst.h"
 
 static rm_avert_t b_verts[RM_BURST_VERTS];

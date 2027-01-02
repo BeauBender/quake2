@@ -61,7 +61,7 @@ struct rm_burst_u
 	float4 fwd;          /* the view's direction; w: the life in seconds */
 	float4 light;        /* the light of the room at the burst; w: how strong the fire's light is */
 	float a, b;          /* the projection's depth row (mtl_soft_dist) */
-	float rise;          /* how far the noise has drifted down, so that the lumps rise */
+	float pad;
 	uint seed;
 };
 
@@ -107,9 +107,14 @@ rm_fragment_burst(rm_burst_varying in [[stage_in]],
 	const float disc = qb * qb - qa * qc;
 	const float age = u.eye.w, life = u.fwd.w;
 	const float left = mtl_burst_left(age, life);
+	mtl_burst_rgb_t room;
 	float t0, t1, dt, t, trans = 1.0f, level, along;
 	float3 sum = float3(0.0f);
 	int i;
+
+	room.r = u.light.x;
+	room.g = u.light.y;
+	room.b = u.light.z;
 
 	if (!(disc > 0.0f) || !(qa > 0.0f) || !(left > 0.0f))
 	{
@@ -141,35 +146,27 @@ rm_fragment_burst(rm_burst_varying in [[stage_in]],
 		const float3 p = ro + rd * t;                 /* from the middle, in units */
 		const float3 e = o + d * t;                   /* in the ellipsoid */
 		const float r = length(e);
-		float3 q = p * (1.0f / MTL_BURST_LUMP);
-		float w, n, dens, heat, fire, cover;
-		mtl_burst_rgb_t c;
-		float3 smoke;
+		mtl_burst_at_t at;
+		mtl_burst_rgb_t c, s;
+		float fire, cover;
 
 		if (r >= 1.0f)
 		{
 			continue;
 		}
 
-		/* the lumps rise and are turned a little by a slower noise, so they roll and do not slide */
-		q.z -= u.rise;
-		w = mtl_burst_noise(q.x * 0.6f + 11.0f, q.y * 0.6f + 3.0f, q.z * 0.6f + u.rise * 0.5f, u.seed + 7u) - 0.5f;
-		q += float3(1.3f, -1.1f, 0.9f) * w;
-		n = mtl_burst_fbm(q.x, q.y, q.z, u.seed);
-		dens = mtl_burst_density(r, n, age, life);
+		at = mtl_burst_at(p.x, p.y, p.z, e.x, e.y, e.z, age, life, u.seed);
 
-		if (!(dens > 0.0f))
+		if (!(at.dens > 0.0f))
 		{
 			continue;
 		}
 
-		heat = mtl_burst_heat(r, n, age);
-		fire = mtl_burst_fire(heat);
-		c = mtl_burst_emit(heat);
-		cover = mtl_burst_cover(dens, dt, left);
-		/* soot: dark, a little cold, lighter in its thin parts, lit by its room and from inside by what still burns */
-		smoke = float3(0.20f, 0.205f, 0.215f) * (0.55f + 0.9f * n) * (u.light.xyz + 0.5f * float3(c.r, c.g, c.b));
-		sum += trans * cover * mix(smoke, float3(c.r, c.g, c.b) * u.light.w, fire);
+		fire = mtl_burst_fire(at.heat);
+		c = mtl_burst_emit(at.heat);
+		s = mtl_burst_smoke(at.n, r, e.z, room, c);
+		cover = mtl_burst_cover(at.dens, fire, dt, left);
+		sum += trans * cover * mix(float3(s.r, s.g, s.b), float3(c.r, c.g, c.b) * u.light.w, fire);
 		trans *= 1.0f - cover;
 	}
 
