@@ -1801,10 +1801,10 @@ s/return side < -MTL_RFR_EDGE;/return side < MTL_RFR_EDGE;/
 s/return side < -MTL_RFR_EDGE;/return !(side >= -MTL_RFR_EDGE);/
 s/if (!mtl_rtt_finite(d) || !mtl_rtt_finite(at))/if (!mtl_rtt_finite(at))/
 s/d = (d > most) ? most : ((d < -most) ? -most : d);/d = (d > most) ? d : ((d < -most) ? d : d);/
-s/return at + d \* mtl_rfr_border(at, lo, hi, MTL_RFR_BORDER \* most);/return at + d;/
+s/return at + d \* mtl_rfr_border(at, lo, hi, MTL_RFR_BORDER \* most);/return at + d * ((hi < lo) ? 0.0f : 1.0f);/
 s/return at + d \* mtl_rfr_border(at, lo, hi, MTL_RFR_BORDER \* most);/return (at + d < lo) ? lo : ((at + d > hi) ? hi : at + d);/
-s/mtl_rfr_01(((at - lo < hi - at) ? at - lo : hi - at) \/ width);/mtl_rfr_01((at - lo) \/ width);/
-s/mtl_rfr_01(((at - lo < hi - at) ? at - lo : hi - at) \/ width);/mtl_rfr_01((hi - at) \/ width);/
+s/mtl_rfr_01(((at - lo < hi - at) ? at - lo : hi - at) \/ width);/mtl_rfr_01(((hi < lo) ? hi : at - lo) \/ width);/
+s/mtl_rfr_01(((at - lo < hi - at) ? at - lo : hi - at) \/ width);/mtl_rfr_01(((hi < lo) ? lo : hi - at) \/ width);/
 s/^#define MTL_RFR_BORDER 6.0f/#define MTL_RFR_BORDER 2.0f/
 s/MTL_RFR_SIN(across \* 0.125f + time) +/MTL_RFR_SIN(across * 0.125f) +/
 s/if (!(amp > 0.0f) || !mtl_rtt_finite(ps) || !mtl_rtt_finite(pt))/if (!(amp > 0.0f))/
@@ -8543,8 +8543,8 @@ rm_burstpure@s/return look && (value != 0.0f) && (value == value);/return look \
 rm_burstpure@s/if (!(flags & RM_RF_FULLBRIGHT) || has_skin ||/if (has_skin ||/
 rm_burstpure@s/(flags & (RM_RF_WEAPONMODEL | RM_RF_DEPTHHACK/(flags \& (RM_RF_DEPTHHACK/
 rm_burstpure@s/return own && rm_burst_model(name);/return own \&\& (name != NULL);/
-rm_burstpure@s/return own && rm_burst_model(name);/return rm_burst_model(name);/
-rm_burstpure@s/if ((f->size == size) && (f->sum == sum) && !strcmp(f->name, name))/if ((f->size == size) \&\& !strcmp(f->name, name))/
+rm_burstpure@s/return own && rm_burst_model(name);/return (own >= 0) \&\& rm_burst_model(name);/
+rm_burstpure@s/if ((f->size == size) && (f->sum == sum) && !strcmp(f->name, name))/if ((f->size == size) \&\& (sum || f->sum) \&\& !strcmp(f->name, name))/
 rm_burstpure@s/if ((f->size == size) && (f->sum == sum) && !strcmp(f->name, name))/if ((f->sum == sum) \&\& !strcmp(f->name, name))/
 rm_burstpure@s/if (before >= d)/if (before <= d)/
 rm_burstpure@s/if (before >= d)/if (before > d)/
