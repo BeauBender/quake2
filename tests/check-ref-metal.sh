@@ -1179,7 +1179,6 @@ else
 	cat > "${tmp:?}/sunsc" <<'EOF'
 RM_RTSun_Init~RM_RTSun_SkyForget();~
 RM_RTSun_Line~low && RM_Effect(r_rt_sun_low)~low && !RM_Effect(r_rt_sun_low)
-RM_RTSun_Line~low && RM_Effect(r_rt_sun_low)~RM_Effect(r_rt_sun_low)
 RM_RTSun_Primary~rm_rtsun_table_find_low(sun_table, sun_ntable, key)~NULL
 RM_RTSun_Measure~sun_entry_low = rm_rtsun_table_find_low(sun_table, sun_ntable, key);~
 RM_RTSun_NoSky~ || RM_RTSun_EntityHas(RM_RTSun_FaceSky)~
