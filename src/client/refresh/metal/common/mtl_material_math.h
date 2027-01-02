@@ -72,7 +72,7 @@ mtl_material_unpack(float a)
  * are; 0 as its surroundings. A picture that is black there has no worn
  * place, and what is no number counts as dirt.
  */
-#define MTL_MATERIAL_CONTRAST 2.5f   /* a texel 40 % lighter than its surroundings is worn through */
+#define MTL_MATERIAL_CONTRAST 1.8f   /* a texel 56 % lighter than its surroundings is worn through */
 
 static inline float
 mtl_material_wear(float lum, float level)
@@ -119,8 +119,8 @@ mtl_material_polish(float mid, float spread, float dulls, float wear, float stai
  * stock picture. A highlight that never faded would make every far wall
  * lighter (TASK432's lesson).
  */
-#define MTL_MATERIAL_NEAR 700.0f
-#define MTL_MATERIAL_FAR 1500.0f
+#define MTL_MATERIAL_NEAR 600.0f
+#define MTL_MATERIAL_FAR 1200.0f
 
 static inline float
 mtl_material_far(float dist)
@@ -135,7 +135,7 @@ mtl_material_far(float dist)
  * light of the same lamp: none at 0, so that dirt beside a worn edge is
  * dull.
  */
-#define MTL_MATERIAL_GAIN 6.5f
+#define MTL_MATERIAL_GAIN 6.0f
 
 static inline float
 mtl_material_gain(float polish)
@@ -151,7 +151,7 @@ mtl_material_gain(float polish)
  * and the way to the eye. 1 straight on, 1 + MTL_MATERIAL_SLANT along it,
  * and 1 for what is no number.
  */
-#define MTL_MATERIAL_SLANT 1.5f
+#define MTL_MATERIAL_SLANT 1.0f
 
 static inline float
 mtl_material_slant(float nv)
@@ -185,7 +185,7 @@ mtl_material_as_polish(int width, float polish)
  * A worn edge keeps as much as the plate round it, from
  * MTL_MATERIAL_DARKEST on: it was painted light, and stays so.
  */
-#define MTL_MATERIAL_DARKER 0.55f
+#define MTL_MATERIAL_DARKER 0.35f
 #define MTL_MATERIAL_DARKEST 0.5f
 
 static inline float
@@ -198,10 +198,11 @@ mtl_material_keep(float polish)
 
 /*
  * The most light that a highlight of a class brings a place to, in the
- * light attachment's units: what the picture shows without HDR, with it
- * too. The look was judged there, and old steel has no spark.
+ * light attachment's units: below what the picture shows without HDR (1),
+ * and with HDR no more. Old steel has no spark, and a worn place that
+ * went to white looked like chalk.
  */
-#define MTL_MATERIAL_TOP 1.0f
+#define MTL_MATERIAL_TOP 0.85f
 
 static inline float
 mtl_material_top(int classed, float lim)

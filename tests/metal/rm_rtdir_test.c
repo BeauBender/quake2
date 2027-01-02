@@ -983,7 +983,7 @@ test_material(void)
 
 	/* the wear: 0 as the surroundings, more the lighter, within -1 and 1, and never what is no number */
 	wear_good = wear_good && (mtl_material_wear(0.3f, 0.3f) == 0.0f) && (mtl_material_wear(0.0f, 0.0f) == 0.0f);
-	wear_good = wear_good && (mtl_material_wear(0.45f, 0.3f) == 1.0f) && (mtl_material_wear(1.0f, 0.001f) == 1.0f);
+	wear_good = wear_good && (mtl_material_wear(0.5f, 0.3f) == 1.0f) && (mtl_material_wear(1.0f, 0.001f) == 1.0f);
 	wear_good = wear_good && (mtl_material_wear(0.0f, 0.3f) == -1.0f) && (mtl_material_wear(nan_f, 0.3f) == -1.0f) && (mtl_material_wear(0.3f, nan_f) == -1.0f);
 
 	for (i = 0, was = -2.0f; i <= 100; i++)
@@ -1084,7 +1084,8 @@ test_material(void)
 	slant_good = slant_good && (mtl_material_slant(0.5f) > 1.0f) && (mtl_material_slant(0.5f) < mtl_material_slant(0.2f));
 
 	/* a highlight of a class ends at what the picture shows without HDR; another wall's at the store's limit */
-	top_good = top_good && (mtl_material_top(1, 1.0f) == 1.0f) && (mtl_material_top(1, 8.0f) == MTL_MATERIAL_TOP) && (mtl_material_top(1, 0.5f) == 0.5f);
+	top_good = top_good && (mtl_material_top(1, 1.0f) == MTL_MATERIAL_TOP) && (mtl_material_top(1, 8.0f) == MTL_MATERIAL_TOP) && (mtl_material_top(1, 0.5f) == 0.5f) &&
+		(MTL_MATERIAL_TOP <= 1.0f);
 	top_good = top_good && (mtl_material_top(0, 8.0f) == 8.0f) && (mtl_material_top(0, 1.0f) == 1.0f);
 
 	/* the mirror ray: a wall by its class sends none whatever its polish; one with detail of its own from the first step above none */

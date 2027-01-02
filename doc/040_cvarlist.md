@@ -1364,6 +1364,23 @@ every other line of the console is.
   default) has 8 of its texels for each of the wall's, `2` has 16. Above
   `4` it is `4`; `0` turns the detail off.
 
+* **r_material**: A trial: in the *Ray traced* look of the Metal renderer
+  each wall takes the lamps' light by what it is made of. Bare metal,
+  painted metal, pipes, grates and worn floors get highlights that move
+  with the view, wide on a rough surface and narrow on a smooth one; the
+  worn, lighter places of a wall shine more than its rust, its moss and
+  its dirt, and what shines is a little darker beside its highlight.
+  Concrete hardly shines; rock, flesh, wood and a texture whose name is in
+  no family stay as they are. `0` (the default) is off, `1` is on, and a
+  value up to `2` makes it stronger. The class comes from the texture's
+  name, by a table of name families in `rm_material.c`; with
+  `developer 1` the log has a line `r_material: <texture>: <class>` for
+  each wall texture of a level, at the first view with the setting on. The
+  wall that `r_detail` gives detail of its own keeps that. `r_detail_shine`
+  scales the highlights. The shine fades between 600 and 1200 units from
+  the eye, and it sends no ray. The other looks read the setting as `0`.
+  It applies from the next frame and is not saved.
+
 The `r_metalfx*` cvars choose the MetalFX upscaler of the Metal
 renderer's 3D view (decision 0011), a development option for comparing
 the scalers. The 3D view is drawn at a smaller size and MetalFX scales it

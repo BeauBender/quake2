@@ -34,6 +34,11 @@ TEST(rm_material_knows_a_wall_by_its_name)
 	T_EQ_INT(rm_material_class("textures/e1u2/grate1_4.wal"), RM_MATERIAL_GRATE);
 	T_EQ_INT(rm_material_class("textures/e1u1/floor3_1.wal"), RM_MATERIAL_FLOOR);
 	T_EQ_INT(rm_material_class("textures/e1u1/c_met8_2.wal"), RM_MATERIAL_CONCRETE);
+	T_EQ_INT(rm_material_class("textures/e1u1/flat1_1.wal"), RM_MATERIAL_CONCRETE);
+	T_EQ_INT(rm_material_class("textures/e1u1/grey_p1_3.wal"), RM_MATERIAL_BARE);
+	T_EQ_INT(rm_material_class("textures/e1u2/mvr1_2.wal"), RM_MATERIAL_PAINT);
+	T_EQ_INT(rm_material_class("textures/e1u1/doorbot.wal"), RM_MATERIAL_BARE);
+	T_EQ_INT(rm_material_class("textures/e1u2/keydran1_1.wal"), RM_MATERIAL_PAINT);
 	T_EQ_INT(rm_material_class("textures/e1u1/rocks19_1.wal"), RM_MATERIAL_ROCK);
 	T_EQ_INT(rm_material_class("textures/e2u2/flesh1_1.wal"), RM_MATERIAL_FLESH);
 	T_EQ_INT(rm_material_class("textures/e1u1/crate1_1.wal"), RM_MATERIAL_WOOD);
