@@ -727,7 +727,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 		light.a = 0.0f;   /* no tilt: the trace's light as ever */
 	}
 
-	const bool relief = dt.on == MTL_RELIEF_ON;   /* TASK429 */
+	const bool relief = dt.on == MTL_RELIEF_ON, later = relief || (dt.worn_spread > 0.0f);   /* TASK429 */
 
 	if (((dt.on != 1) && !relief) || !(abs(area) > 0.0f))   /* 1 a wall with detail; MTL_GB_SCREEN a screen, rm_gb_screen_px */
 	{
@@ -802,7 +802,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	q.dull = 0.0f;
 
 	/* TASK429: moss is no rust: it keeps its own colour and is dull all over */
-	const float moss = (relief || (dt.worn_mid > 0.0f)) ? mtl_relief_moss(stock.r, stock.g, stock.b) : 0.0f;
+	const float moss = later ? mtl_relief_moss(stock.r, stock.g, stock.b) : 0.0f;
 
 	/* it grows in tufts, greener and darker than the dirt between them */
 	q.color = mix(q.color, stock.rgb * mix(float3(0.84f, 0.85f, 0.78f), float3(0.62f, 0.84f, 0.44f), mtl_clamp01(0.3f + 0.9f * fray + 0.8f * slow)), moss);
@@ -855,8 +855,13 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	 * dull shine, and that fades to none: bright metal beside dark rust would
 	 * be a pattern of spots.
 	 */
-	const float shines = mtl_detail_fade(texels * 0.6f), dull = mtl_detail_dull(shines);
-	const float polish = mix(0.4f, mtl_clamp01((1.0f - q.rust) * (1.0f - q.dull) * (0.9f + mtl_detail_signed(d.r) + 0.3f * q.worn)), apart) * shines;
+	/*
+	 * TASK429: of the later walls the polish goes place by place instead, each
+	 * to the next lower step, and no step is scattered over the pixels but the
+	 * last and faintest: on dark red walls the scatter was a pattern of dots.
+	 */
+	const float shines = mtl_detail_fade(texels * 0.6f), dull = later ? mtl_clamp01(8.0f * shines) : mtl_detail_dull(shines);
+	const float polish = mix(later ? 0.0f : 0.4f, mtl_clamp01((1.0f - q.rust) * (1.0f - q.dull) * (0.9f + mtl_detail_signed(d.r) + 0.3f * q.worn)), apart) * shines;
 
 	t.rgb = q.color * mtl_detail_color(d.r, dt.color * fade);
 
@@ -866,7 +871,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 
 		/* four steps; where it fades, scattered over the pixels, so that no step shows as a line */
 		const float scatter = fract(52.9829189f * fract(dot(floor(in.position.xy), float2(0.06711056f, 0.00583715f))));
-		const int level = int(polish * 3.0f + mix(scatter, 0.5f, apart));
+		const int level = int(polish * 3.0f + mix(scatter, 0.5f, later ? 1.0f : apart));
 
 		/* far away no tilt and no shine: the light's alpha stays 0 */
 		if (mtl_detail_plain(level, dull, scatter))

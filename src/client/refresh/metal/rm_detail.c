@@ -557,13 +557,14 @@ detail_plain(const unsigned char *rgba, int w, int h, int row, float u, float v,
 
 /* TASK429: what the draw of a wall with a worked shape is told of it, in the fields that a wall of its class alone uses else */
 static void
-detail_told(int row, int keeps, rm_detail_t *d)
+detail_told(int row, int keeps, int later, rm_detail_t *d)
 {
 	const rm_relief_t *r = rm_relief(row);
 
 	if (!r)
 	{
 		d->worn[0] = keeps ? 1.0f : 0.0f;
+		d->worn[1] = later ? 1.0f : 0.0f;
 		return;
 	}
 
@@ -594,7 +595,7 @@ rm_detail_plate(const char *name, rm_detail_t *d)
 			memcpy(d->rivets, detail_textures[row].rivets, (size_t)d->nrivets * sizeof(d->rivets[0]));
 		}
 
-		detail_told(detail_textures[row].relief, detail_textures[row].keeps, d);   /* TASK429 */
+		detail_told(detail_textures[row].relief, detail_textures[row].keeps, row > 0, d);   /* TASK429 */
 	}
 }
 
