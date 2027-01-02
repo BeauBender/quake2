@@ -171,7 +171,9 @@ water that moves (`rm_rtw_fire`, the rules in `common/mtl_rtw_math.h`):
   mirror of `r_refract` has it. The still pool has this too, by its flat
   face. Before that the fire's colour is brought to at most 1 by one number
   for its three, so it keeps its hue and is no whiter than the fire is in the
-  picture.
+  picture. Since [TASK461](TASK461.md) the image then gives up nine tenths of
+  its least number at its own brightness (`mtl_rtw_fire_rich`): it was a pale
+  gold under an orange flame.
 - **The samples.** Each direction marches a burst with 5 samples: 20 for a
   pixel and a burst that meet, where the first round took 10. A direction
   that misses a burst costs the test of its stretch alone. No ray is traced
@@ -344,7 +346,9 @@ frame with a burst.
   by that pixel.
 - The fire's dashes in moving water stand a little like the rungs of a ladder:
   three waves are few. Its streak is narrower than the fire, and in the first
-  pictures of an explosion paler than the fire.
+  pictures of an explosion paler than the fire. [TASK461](TASK461.md) brings
+  its hue to about ten degrees of the flame's and less; it is still far less
+  saturated, since the water's own face shows under it.
 - The fire in moving water does not ripple with the room's picture around it:
   it has the finer ripple and the room has not.
 - The fire's directions take the length of the room's ray for their own, so a

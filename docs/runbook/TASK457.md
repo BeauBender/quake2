@@ -64,7 +64,8 @@ not the view weapon, a shell, a beam or a model with a skin of its own (`rm_burs
 - **Never denser than the model, but wider.** What is left of the burst (`mtl_burst_left`) is all of it for 0.87 s, then
   less, and at no age more than the model's own alpha; what a pixel hides of the picture behind it is held to that
   (`mtl_burst_keep`). So at no place is the burst denser than the ball was at that age, and the smoke after the first
-  second is thin: the model's alpha is 6/16 there and falls. The density falls to nothing at the outline. But the
+  second is thin: the model's alpha is 6/16 there and falls. Since [TASK461](TASK461.md)
+  that smoke has a share of its own, above the model's alpha at that age ("The end of a burst is smoke" there). The density falls to nothing at the outline. But the
   outline is not the ball's ("How wide it is"): beside the ball the fire hides something that the ball left free, and a
   monster that stands there is seen later than with `r_burst 0`.
 - **The picture.** Each pixel of the box walks through the ellipsoid (`rm_fragment_burst`), to the level's depth and
@@ -81,7 +82,8 @@ not the view weapon, a shell, a beam or a model with a skin of its own (`rm_burs
 - **The fire.** It burns to the end of the game's opaque second: nothing is eaten away before six tenths of the life
   (`mtl_burst_eaten`), the core reaches past the rim for 0.7 s and shrinks after (`mtl_burst_core`), and what burns
   keeps its heat for 0.7 s (`mtl_burst_cool`). The lumps that stand out go to smoke first and the clefts glow until
-  about 0.9 s; after a second it is smoke with a dull core.
+  about 0.9 s; after a second it is smoke with a dull core. Since [TASK461](TASK461.md) the fire is out by 1.2 s
+  (`mtl_burst_out`).
 - **The smoke.** The side that faces the burst's middle has the light of what still burns there, warm and weak, and
   none once that is cold; the lower side is darker than the top (`mtl_burst_smoke`). In a dark room it is dark.
 - **A column.** A burst whose box is taller than wide (`mtl_burst_column`: from 1.05 times as tall as wide, in full
@@ -307,7 +309,7 @@ start it is the other way round: in the first sixtieths of a second it is smalle
   In that bright core, without a scaler, a fine pattern of dots can be seen at the picture's own size: the grain of
   the rays' start.
 - **The end.** On a film of 30 pictures a second the dark smoke after the fire is hardly seen: an orange haze thins and
-  is gone, while the game's model still stands there as a pale disc.
+  is gone, while the game's model still stands there as a pale disc. Since [TASK461](TASK461.md) the end is dark smoke.
 - No speed was measured. The cost is 16 to 40 noise samples for each pixel of the burst's box, fewer where it is
   opaque early; a burst that fills the screen is the worst case.
 - **The scalers.** A barrel's explosion was drawn with each (`r_metalfx` at half size). With 1 and 2 it is whole, only
@@ -341,8 +343,8 @@ start it is the other way round: in the first sixtieths of a second it is smalle
     0.03) and by 0.27 with `r_hdr 1` (0.42, 0.33, 0.05). The box round the fire, with the wall and the smoke, differs
     by 1.0 and by 0.1. Against a view without a scaler that box is lighter by 2.3 and, with `r_hdr 1`, by 5.8, with
     the denoiser and without it: that is the half-size view under a scaler, not the late fire.
-- `TE_EXPLOSION1_BIG`'s model is not in the base game's data and was not seen; the blaster's small burst and the BFG's
-  sprite keep their pictures.
+- `TE_EXPLOSION1_BIG`'s model is not in the base game's data and was not seen; the BFG's sprite keeps its picture;
+  the blaster's small burst is hot light on the face it hit since [TASK461](TASK461.md).
 
 Since [TASK459](TASK459.md) the water mirrors the fire: a still pool as a clean picture, moving water as streaks.
 
@@ -355,6 +357,7 @@ levels of 255. Where a run with the setting off was made twice, the two were the
   picture: the fire gets a darker orange and thins without a jump, and ends as a faint orange haze. Against the same place
   without a burst no pixel is darker by more than 9 levels. By reading: the burst may never be denser than the ball is at
   that age (`mtl_burst_keep`), and the ball is see-through by then. The largest step is smaller than the ball's: 17.1
-  against 34.8 for the rocket, 22.2 against 26.1 for the barrel.
+  against 34.8 for the rocket, 22.2 against 26.1 for the barrel. [TASK461](TASK461.md) gives the smoke a share of its own:
+  the fire goes out and dark smoke is left, to the model's end.
 - **From 300 and 750 units** the outline is torn in every picture, with no straight edge.
 - **Behind a soldier, a barrel and the weapon** the fire is hidden along the same outline as the ball.

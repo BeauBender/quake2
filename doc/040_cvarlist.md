@@ -1433,7 +1433,11 @@ every other line of the console is.
   then dark smoke with fire in its clefts that thins and is gone, with
   no edge of a polygon and no two alike; a grenade's rises as a column
   with a cap. It stands where the game's model stands and lasts as long,
-  frame for frame. At no moment is it denser than the model, and it
+  frame for frame. While it burns it is at no moment denser than the
+  model; the dark smoke that is left from about a second on hides more
+  than the model does at that age (at most 0.73 of what is behind it at
+  1.2 seconds, where the model hides a quarter), never more than the
+  model in its first, opaque second, and it is gone when the model is. It
   thins to nothing at its outline, but the outline is its own and mostly
   wider than the ball: it hides a little more at the sides. The light an
   explosion throws, its sparks and its sound are the same either way,
@@ -1447,9 +1451,18 @@ every other line of the console is.
   *Enhanced*: that is `r_presentation 1`, and also `0` with one or more
   of `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` on, which is
   how the menu and the presets write it. `0` with none of them, *Stock*,
-  and *Retro* never have it, whatever is set. The blaster's small burst
-  and the BFG's keep their own pictures, and so does a mod's own model
-  under the game's name: the fire takes the game's own file alone. Two
+  and *Retro* never have it, whatever is set. The hit of a blaster's or
+  a hyperblaster's bolt, and of the addons' green and blue bolts, is hot
+  light on the face it hit in place of the game's small ball: a middle
+  that is white for a moment and uneven tongues along the face, in the
+  bolt's colour, for the game's three tenths of a second; where the game
+  names no face, or the face is glass or water, a small light that faces
+  the eye. The game's flash where a bullet hits and at a monster's
+  muzzle is such a light too, for its tenth of a second; the puff of
+  smoke beside it stays the game's model. A hit's light is in no
+  mirror. The BFG's burst keeps its own picture, and so does a mod's own
+  model under the game's name: the fire and the light take the game's
+  own files alone. Two
   explosions in view are drawn from the farther to the nearer, and one
   before water or glass is drawn over it. While the fire stands in for
   the model, no mirror shows the explosion. No preset turns it on and no
