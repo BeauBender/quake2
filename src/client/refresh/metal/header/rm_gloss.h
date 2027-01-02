@@ -36,7 +36,7 @@
 typedef struct
 {
 	float strength;   /* r_rt_gloss as it is used; 0: off */
-	float classes;    /* r_material's strength, 0 while it is off */
+	float alone;      /* above 0 while r_material is off and the mirror on: the polish is packed for the mirror alone */
 	float head;       /* what the view's light is traced at (TASK433), 1 without head room */
 	float packed;     /* the strength the walls packed their polish with */
 } rm_gloss_t;

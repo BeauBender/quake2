@@ -72,8 +72,8 @@ mtl_gloss_polish(float worn, float packed)
  * moss) takes most of a plate's; paint is at 0.32 and reaches the step
  * only where it is worn. So these send none or next to none.
  */
-#define MTL_GLOSS_STEP 0.3f
-#define MTL_GLOSS_FULL 0.8f
+#define MTL_GLOSS_STEP 0.25f
+#define MTL_GLOSS_FULL 0.6f
 
 /* whether a place sends one: a wall by its class (width 0 and up, mtl_material_width), the setting on, its polish past the step */
 static inline int
@@ -105,21 +105,76 @@ mtl_gloss_slant(float nv)
 {
 	const float s = 1.0f - mtl_clamp01(nv);
 
-	return (s > 0.0f) ? MTL_GLOSS_FRONT + (1.0f - MTL_GLOSS_FRONT) * (s * s * s) : MTL_GLOSS_FRONT;
+	return (s > 0.0f) ? MTL_GLOSS_FRONT + (1.0f - MTL_GLOSS_FRONT) * (s * s) : MTL_GLOSS_FRONT;
 }
 
 /*
- * The share of what the ray sees that a place adds to its light: the
- * setting, the polish and the slant, times MTL_GLOSS_GAIN. The light is
- * multiplied by the wall's own picture afterwards, as all its light is, so
- * dirt, paint and rust in the picture darken the mirror too.
+ * The share of what stands in its mirror direction that a place shows: the
+ * setting, the polish and the slant, and MTL_GLOSS_SHARE_MOST at most. It
+ * loses as much of its dull light (mtl_gloss_keep), so that a room whose
+ * walls are all as light as each other is no lighter for its mirrors.
  */
-#define MTL_GLOSS_GAIN 1.6f
+#define MTL_GLOSS_SHARE_MOST 0.85f
 
 static inline float
 mtl_gloss_share(float strength, float polish, float nv)
 {
-	return MTL_GLOSS_GAIN * mtl_gloss_strength(strength) * mtl_gloss_smooth(polish) * mtl_gloss_slant(nv);
+	const float f = mtl_gloss_strength(strength) * mtl_gloss_smooth(polish) * mtl_gloss_slant(nv);
+
+	return (f < MTL_GLOSS_SHARE_MOST) ? f : MTL_GLOSS_SHARE_MOST;
+}
+
+/*
+ * A place's light is multiplied by its own picture afterwards, as all its
+ * light is, and the mirror's light would be as dark as a dark plate: a
+ * lamp in black steel, next to nothing. So it is divided by how light the
+ * place's picture is (own, 0 to 1) before: the mirror is as bright as what
+ * it shows, in the plate's hue. A black texel takes MTL_GLOSS_DARK, and
+ * what is no number too.
+ */
+#define MTL_GLOSS_DARK 0.06f
+
+static inline float
+mtl_gloss_lift(float own)
+{
+	return 1.0f / ((own > MTL_GLOSS_DARK) ? own : MTL_GLOSS_DARK);
+}
+
+/*
+ * A lamp is too small and too bright for one ray a pixel: the ray would
+ * find it once in many frames, a spark. So each light that reaches a place
+ * has its highlight there, with the shadow ray that it has anyway: at a
+ * slant a long soft smear. Its strength over the lamp's dull light:
+ * MTL_GLOSS_LAMP times the share, lifted like the mirror (own as in
+ * mtl_gloss_lift).
+ */
+#define MTL_GLOSS_LAMP 2.5f
+
+static inline float
+mtl_gloss_lamp(float share, float own)
+{
+	return (share > 0.0f) ? MTL_GLOSS_LAMP * share * mtl_gloss_lift(own) : 0.0f;
+}
+
+/*
+ * And its shape: 1 where the face's direction is half-way between the
+ * light and the eye (nh 1), falling with the roughness as a rough mirror's
+ * does, and stronger as the light and the eye are low over the face (nl
+ * and nv, the cosines of the face's direction with the ways to them): the
+ * lamp's dull light has the light's slant in it, and what a mirror returns
+ * has not. MTL_GLOSS_LOW at most, and 0 for what is no number.
+ */
+#define MTL_GLOSS_LOW 6.0f
+
+static inline float
+mtl_gloss_smear(float nh, float nl, float nv, float rough)
+{
+	const float a = rough * rough, a2 = a * a, c = mtl_clamp01(nh);
+	const float g = a2 / (c * c * (a2 - 1.0f) + 1.0f);
+	const float low = 4.0f * mtl_clamp01(nl) * mtl_clamp01(nv);
+	const float k = (low * MTL_GLOSS_LOW > 1.0f) ? 1.0f / low : MTL_GLOSS_LOW;
+
+	return ((g > 0.0f) && (nl > 0.0f)) ? g * g * k : 0.0f;
 }
 
 /*
@@ -161,7 +216,7 @@ mtl_gloss_lean(float rough, float w)
  * keeps its colour. The factor for all three channels; 1 for what is
  * below, and for what is no number 0.
  */
-#define MTL_GLOSS_TOP 1.25f
+#define MTL_GLOSS_TOP 1.0f
 
 static inline float
 mtl_gloss_hold(float most, float head)
@@ -172,19 +227,15 @@ mtl_gloss_hold(float most, float head)
 }
 
 /*
- * What a place keeps of its dull light for what it mirrors: the room is
- * no lighter for the mirror, which adds light where a lamp stands in it
- * and takes some where none does. share is mtl_gloss_share's.
+ * What a place keeps of its dull light: what it mirrors, it does not
+ * scatter. share is mtl_gloss_share's.
  */
-#define MTL_GLOSS_TAKES 0.3f
-#define MTL_GLOSS_TAKES_MOST 0.45f
+#define MTL_GLOSS_TAKES 0.7f
 
 static inline float
 mtl_gloss_keep(float share)
 {
-	const float t = MTL_GLOSS_TAKES * ((share > 0.0f) ? share : 0.0f);
-
-	return 1.0f - ((t < MTL_GLOSS_TAKES_MOST) ? t : MTL_GLOSS_TAKES_MOST);
+	return 1.0f - MTL_GLOSS_TAKES * ((share > 0.0f) ? ((share < MTL_GLOSS_SHARE_MOST) ? share : MTL_GLOSS_SHARE_MOST) : 0.0f);
 }
 
 #endif

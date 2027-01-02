@@ -23,18 +23,50 @@
  * =======================================================================
  */
 
-#include "common/mtl_gloss_math.h"
-
 /* rm_gloss_t (header/rm_gloss.h), 16 bytes */
 struct rm_rtgloss_u
 {
 	float strength;   /* r_rt_gloss as it is used; 0: off, and the kernel is what it was */
-	float classes;    /* r_material's strength; 0 while it is off: the polish is packed for the mirror alone, and no class has a highlight */
+	float alone;      /* above 0 while r_material is off: the polish is packed for the mirror alone, and no class has a highlight of TASK451's */
 	float head;       /* what the view's light is traced at: TASK433's head room, 1 without it */
 	float packed;     /* the strength the walls packed their polish with (mtl_gloss_packs) */
 };
 
 static_assert(sizeof(rm_rtgloss_u) == 16, "rm_gloss_t's 16 bytes");
+
+/*
+ * A place's polish for the mirror: its own and four places' about it, a
+ * few pixels away, of those that are walls by their class. A worn floor's
+ * texels are polished and dull by turns, and a mirror in every second one
+ * is specks and no picture of the room.
+ */
+static float
+rm_rtgloss_polish(texture2d<float, access::read> albedo, texture2d<float, access::read> lm, uint2 px, float packed)
+{
+	const int2 tap[5] = { int2(0, 0), int2(-3, -1), int2(1, -3), int2(3, 1), int2(-1, 3) };
+	const int2 size = int2(int(albedo.get_width()), int(albedo.get_height()));
+	float sum = 0.0f, n = 0.0f;
+
+	for (int i = 0; i < 5; i++)
+	{
+		const uint2 at = uint2(clamp(int2(px) + tap[i], int2(0), size - 1));
+
+		if (mtl_material_width(lm.read(at).a) >= 0)
+		{
+			sum += mtl_gloss_polish(mtl_material_unpack(albedo.read(at).a), packed);
+			n += 1.0f;
+		}
+	}
+
+	return (n > 0.0f) ? sum / n : 0.0f;
+}
+
+/* how light a place's own picture is */
+static float
+rm_rtgloss_lum(float3 own)
+{
+	return dot(own, float3(0.2126f, 0.7152f, 0.0722f));
+}
 
 /*
  * What a place sees in its mirror, in the light attachment's units as the
@@ -122,12 +154,13 @@ rm_rtgloss_ray(constant rm_rtdir_view &v, constant rm_rtgloss_u &gl, uint2 px, f
  * What the mirror adds to a place's light: the ray's light times the
  * place's share, and no more than brings the place to the top of a wall by
  * its class, as a whole, so that it keeps its colour. dull is the place's
- * light without it, share mtl_gloss_share's, lim the light's limit.
+ * light without it, share mtl_gloss_share's, own the place's picture (the
+ * albedo, mtl_gloss_lift), lim the light's limit.
  */
 static float3
-rm_rtgloss_add(constant rm_rtgloss_u &gl, float3 seen, float share, float3 dull, float lim)
+rm_rtgloss_add(constant rm_rtgloss_u &gl, float3 seen, float share, float3 own, float3 dull, float lim)
 {
-	const float3 add = seen * share;
+	const float3 add = seen * (share * mtl_gloss_lift(rm_rtgloss_lum(own)));
 	const float3 room = max(float3(mtl_material_top(1, lim) * gl.head) - dull, 0.0f) / max(add, 0.0001f);
 
 	return add * min(1.0f, min(room.r, min(room.g, room.b)));

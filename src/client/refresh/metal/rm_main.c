@@ -47,6 +47,7 @@
 #include "header/rm_rtmodelscene.h"
 #include "header/rm_md5draw.h"
 #include "header/rm_skin.h"
+#include "header/rm_gloss.h"
 #include "common/mtl_matrix.h"
 #include "common/mtl_iq_math.h"   /* TASK110 slice 3a: the region view's forward codes */
 #include "common/mtl_rate.h"

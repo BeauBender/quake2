@@ -49,7 +49,7 @@ RM_Gloss_View(float head)
 	rm_gloss_t g;
 
 	g.strength = r_rt_gloss ? mtl_gloss_strength(r_rt_gloss->value) : 0.0f;
-	g.classes = gloss_material;
+	g.alone = ((g.strength > 0.0f) && !(gloss_material > 0.0f)) ? 1.0f : 0.0f;
 	g.head = (head > 0.0f) ? head : 1.0f;
 	g.packed = mtl_gloss_packs(gloss_material, g.strength);
 	rmb_rtdir_set_gloss(&g);

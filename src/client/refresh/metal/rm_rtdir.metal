@@ -71,6 +71,7 @@ using namespace metal::raytracing;
 #ifdef RM_RTDIR_DETAIL_TU
 #include "common/mtl_detail_math.h"
 #include "common/mtl_material_math.h"
+#include "common/mtl_gloss_math.h"   /* TASK430 (r_rt_gloss) */
 #define RM_RTDIR_BUMP(dir) * mtl_detail_ratio(dot(n, normalize(dir)), dot(t.bent, normalize(dir)))
 /*
  * TASK430: one light's highlight, added to the tally's sum (t.lamps or
@@ -82,7 +83,9 @@ using namespace metal::raytracing;
  * its strength.
  */
 #define RM_RTDIR_SHINE(sum, e, dir) \
-	t.sum += (e) * (t.gain * mtl_detail_gloss(dot(t.bent, normalize(normalize(dir) + normalize(v.eye.xyz - p))), t.polish));
+	t.sum += (e) * (t.gain * mtl_detail_gloss(dot(t.bent, normalize(normalize(dir) + normalize(v.eye.xyz - p))), t.polish) + \
+			t.glint * mtl_gloss_smear(dot(t.bent, normalize(normalize(dir) + normalize(v.eye.xyz - p))), dot(t.bent, normalize(dir)), \
+				dot(t.bent, normalize(v.eye.xyz - p)), t.rough));
 #else
 #define RM_RTDIR_BUMP(dir)
 #define RM_RTDIR_SHINE(sum, e, dir)
@@ -256,6 +259,7 @@ struct rm_rtdir_tally
 	float3 bent;    /* the bump's direction, the face's without one */
 	float polish, gain;    /* TASK430: how it shines (mtl_detail_rough, mtl_detail_gain times r_detail_shine) */
 	float3 lamps, sun;     /* the highlights: of the lights, before the exposure, and of the sun, after it */
+	float glint, rough;    /* TASK430 (r_rt_gloss): a lamp's smear in a place that mirrors (mtl_gloss_lamp, mtl_gloss_rough); 0: none */
 #endif
 };
 
@@ -963,14 +967,21 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 		t.bent = normalize(nn.xyz * 2.0f - 1.0f);
 		t.polish = mtl_material_as_polish(width, worn);
 		t.gain = shine * mtl_material_gain(worn) * mtl_material_slant(dot(t.bent, normalize(v.eye.xyz - rm_rtdir_position(v, px, d))));
-		/* TASK430: packed for the mirror alone (r_material 0), a class has no highlight */
-		t.gain = (gl.classes > 0.0f) ? t.gain : 0.0f;
+		/* TASK430: packed for the mirror alone (r_material 0), a class has no highlight of TASK451's */
+		t.gain = (gl.alone > 0.0f) ? 0.0f : t.gain;
 	}
 
-	/* TASK430: the share of its mirror's light that a smooth place of a wall by its class takes (r_rt_gloss); 0: no ray */
-	const float smooth = classed ? mtl_gloss_polish(worn, gl.packed) : 0.0f;
+	/*
+	 * TASK430: the share of what stands in its mirror that a smooth place of a wall by its class shows (r_rt_gloss); 0: no
+	 * ray. Its lamps are too small and too bright for one ray: each has its highlight, as TASK451's have theirs.
+	 */
+	const float smooth = (classed && (gl.strength > 0.0f)) ? rm_rtgloss_polish(albedo, lm, px, gl.packed) : 0.0f;
 	const float mirrors = (mtl_gloss_sends(width, smooth, gl.strength) && (v.show == 0u)) ? mtl_gloss_share(gl.strength, smooth,
 			dot(t.bent, normalize(v.eye.xyz - rm_rtdir_position(v, px, d)))) : 0.0f;
+	const float3 own = (mirrors > 0.0f) ? albedo.read(px).rgb : float3(0.0f);
+
+	t.glint = mtl_gloss_lamp(mirrors, rm_rtgloss_lum(own));
+	t.rough = mtl_gloss_rough(width, smooth);
 #endif
 
 	/* the traced light, from the lights alone (no texture reaches rm_rtdir_direct) */
@@ -1001,7 +1012,7 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 			 * under the limit: taken off before, a light that is cut there had changed its colour and lost nothing.
 			 */
 			const float4 lamps = rm_rtdir_out(raw, v.exposure, v.sun.w);
-			const float4 flat = rm_rtdir_out_open(classed ? float4(lamps.rgb * mtl_material_keep((gl.classes > 0.0f) ? worn : 0.0f), lamps.a) : lamps,
+			const float4 flat = rm_rtdir_out_open(classed ? float4(lamps.rgb * mtl_material_keep((gl.alone > 0.0f) ? 0.0f : worn), lamps.a) : lamps,
 					open + bounce, v.show, v.sun.w);
 			/* TASK430: and a place that mirrors keeps less of all its dull light (1 without a mirror) */
 			const float4 dull = float4(flat.rgb * mtl_gloss_keep(mirrors), flat.a);
@@ -1024,8 +1035,8 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 			{
 				const float3 p = rm_rtdir_position(v, px, d);
 
-				gloss += rm_rtgloss_add(gl, rm_rtgloss_ray(v, gl, px, p, t.bent, mtl_gloss_rough(width, smooth), styles, ias, inst, tmat, ntris,
-						self, tile, atlas, verts, idx, g, brec), mirrors, dull.rgb, v.sun.w);
+				gloss += rm_rtgloss_add(gl, rm_rtgloss_ray(v, gl, px, p, t.bent, t.rough, styles, ias, inst, tmat, ntris,
+						self, tile, atlas, verts, idx, g, brec), mirrors, own, dull.rgb, v.sun.w);
 			}
 
 			/* made to fit as a whole: cut channel by channel, a bright red in it turned yellow, and green on blue-grey steel */
