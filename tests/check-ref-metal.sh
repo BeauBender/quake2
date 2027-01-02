@@ -985,12 +985,16 @@ fi
 # the faintest see-through draw passes unseen; each is refused by test_blended
 gb_mut=0
 if [ "$mskip" != 1 ]; then
-	mkdir -p "${tmp:?}/gbm/common"
+	# the test names its headers by their way from its own place, so it is built from a copy of both
+	gb_root=${tmp:?}/gbm
+	mkdir -p "$gb_root/tests/metal" "$gb_root/src/client/refresh/metal" "$gb_root/src/common"
+	{ cp tests/metal/rm_gbuf_test.c "$gb_root/tests/metal/" && cp -R "$rm_dir/common" "$rm_dir/header" "$gb_root/src/client/refresh/metal/" &&
+		cp -R src/common/header "$gb_root/src/common/"; } || bad "the G-buffer's test and its headers could not be copied"
 	while read -r gb_m; do
-		sed "$gb_m" "$rm_dir/common/mtl_gbuf_math.h" > "${tmp:?}/gbm/common/mtl_gbuf_math.h"
+		sed "$gb_m" "$rm_dir/common/mtl_gbuf_math.h" > "$gb_root/src/client/refresh/metal/common/mtl_gbuf_math.h"
 		# shellcheck disable=SC2086 # flags is a word list
-		if cmp -s "$rm_dir/common/mtl_gbuf_math.h" "${tmp:?}/gbm/common/mtl_gbuf_math.h" ||
-			! cco -I"${tmp:?}/gbm" -I"$rm_dir/common" $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_gbuf_mutant" tests/metal/rm_gbuf_test.c \
+		if cmp -s "$rm_dir/common/mtl_gbuf_math.h" "$gb_root/src/client/refresh/metal/common/mtl_gbuf_math.h" ||
+			! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_gbuf_mutant" "$gb_root/tests/metal/rm_gbuf_test.c" \
 			"$rm_dir/rm_gbuf.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/out" 2>&1; then
 			bad "the G-buffer's mutant ($gb_m) changes nothing or does not compile"
 		elif "${tmp:?}/rm_gbuf_mutant" > "${tmp:?}/out" 2>&1 || ! grep -q 'missed == 0' "${tmp:?}/out"; then
@@ -8866,7 +8870,7 @@ rmb_metalfx.m~late~late_over(was, flash)~/^		rmb_fx_blend_draw(frame, rect);   /
 rmb_metalfx.m~late~late_view(RM_FX_TEMPORAL, 0, flash~s/if (!fx_ready || (fx_mode != RM_FX_DENOISED) || /if (!fx_ready || /
 rmb_metalfx.m~late~differ(was) == 0~/fx_blend_waits = 0;   /d
 rmb_metalfx.m~late~differ(was) == 0~/^	fx_blend_waits = 0;$/d
-rmb_metalfx.m~late~late_over(was, flash)~/^		\[enc setViewport:(MTLViewport){ rect\[0\], rect\[1\], rect\[2\], rect\[3\], 0.0, 1.0 }\];$/d
+rmb_metalfx.m~late~late_over(was, flash)~s/setViewport:(MTLViewport){ rect\[0\], rect\[1\], rect\[2\], rect\[3\], 0.0, 1.0 }/setViewport:(MTLViewport){ 0.0 * rect[0], 0.0, frame.width, frame.height, 0.0, 1.0 }/
 rmb_metalfx.m~late~most < 100~s/setTexture:color atIndex:7/setTexture:fx_gb_albedo atIndex:7/
 EOF
 	[ "$look_mut" -ge 5 ] && [ "$look_mut" = "$look_want" ] || bad "the look probe refused $look_mut of its $look_want mutants"

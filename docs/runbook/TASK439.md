@@ -176,8 +176,8 @@ traced looks differ a little from run to run, so a count of differing pixels say
   and 624 in one pair), and they have 83 % of the strength.
 - `mtl_rfr_foam` keeps texels as light as 0.5 from above. The water of the three maps looked at is darker, so no
   picture shows that rule at work; the host test holds its numbers.
-- With `r_metalfx 3` the water of `base1` has blue specks, with the setting off as with it on. It is not of this
-  change.
+- With `r_metalfx 3` and `r_rt_denoiser 2` the water of `base1` had blue specks, with the setting off as with it on. The
+  scaler was told the colour of the pool's floor for the water's. Mended in [FIX584](FIX584.md).
 - Not looked at: `r_hdr 1`, a see-through face of a moving door or lift, and a pane in front of water.
   A MetalFX scale below 1 is in the flicker numbers only (`r_metalfx 2` at half
   size); no picture of it was looked at.
