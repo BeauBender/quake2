@@ -1590,23 +1590,21 @@ again on its way to the screen, and the line does not say so.
 * **r_md5_round**: A trial, off by default. At `1` or more the Metal
   renderer gives the infantry soldier's MD5 model (`r_md5 1`) a round head
   and round forearms of flesh: their triangles are cut into smaller ones,
-  most into sixteen, and
-  laid on a curved surface, frame by frame; the painted picture stays
-  where it was. A part is found by the names
-  of the model's joints (a joint with `head` in its name, and one with
-  `lowerarm` or `forearm` that carries a hand), so the arm that is a gun
-  stays. An edge whose faces meet at more than 60 degrees stays where it
-  is, and so does everything that is not of a round part; where a round
-  part ends it meets what it met. Only the picture changes, in every look:
-  the ray-traced effects see the same shape, and where a shot hits is the
+  most into sixteen, and laid on a curved surface, frame by frame; the
+  painted picture stays where it was. A part is found by the names of the
+  model's joints (a joint with `head` in its name, and one with `lowerarm`
+  or `forearm` that carries a hand), so the arm that is a gun stays. An
+  edge whose faces meet at more than 60 degrees stays where it is, and so
+  does everything that is not of a round part; where a round part ends it
+  meets what it met. Only the picture changes, in every look: the
+  ray-traced effects see the same shape, and where a shot hits is the
   server's matter as before. Every other model, a mod's infantry and the
-  game's with a skin of somebody's own, under a name of the MD2's skins
-  or of the MD5's, are drawn as before, and so is a
-  model that would pass one alias draw with its round parts. A value
-  below `1`, or one that is no number, is off. Read when a model loads, as
-  `r_md5` is: a change shows after `vid_restart` (or on the next map
-  when the infantry was not loaded yet). A
-  server can set it. Defaults to `0`. Saved with the configuration.
+  game's with a skin of somebody's own, under a name of the MD2's skins or
+  of the MD5's, are drawn as before, and so is a model that would pass one
+  alias draw with its round parts. A value below `1`, or one that is no
+  number, is off. Read when a model loads, as `r_md5` is: a change shows
+  after `vid_restart` (or on the next map when the infantry was not loaded
+  yet). A server can set it. Defaults to `0`. Saved with the configuration.
 
 * **r_skin_detail**: Off (`0`) by default; no look, preset or menu item
   sets it. A trial on one weapon, the railgun in the hand, whose skin has

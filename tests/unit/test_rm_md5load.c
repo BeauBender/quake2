@@ -1167,6 +1167,7 @@ TEST(rm_md5load_round_is_the_games_infantry_when_on)
 		{ "infinity", "inf", infantry, 0, 0, 0, 1 },
 		{ "on, another monster", "1", soldier, 0, 0, 0, 0 },
 		{ "on, the game's MD2 with a mod's shape", "1", infantry, 0, 1, 0, 0 },
+		{ "on, a changed MD2 alone", "1", infantry, 1, 0, 0, -1 },
 		{ "on, a mod's MD2 with a mod's shape", "1", infantry, 1, 1, 0, 0 },
 		{ "on, somebody's own image in the MD5's directory", "1", infantry, 0, 0, 1, 0 },
 		{ "on, somebody's own skin of the MD2", "1", infantry, 0, 0, 2, -1 },

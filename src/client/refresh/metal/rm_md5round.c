@@ -13,7 +13,6 @@
  * See the GNU General Public License for more details.
  *
  * =======================================================================
- * =======================================================================
  *
  * Round heads and forearms for an MD5 model (TASK438, r_md5_round;
  * docs/runbook/TASK438.md). The C library and files/md5.h alone, so the

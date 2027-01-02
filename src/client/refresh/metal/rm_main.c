@@ -17,7 +17,8 @@
  * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA
  * 02111-1307, USA.
  *
- * ================================================================ *
+ * =======================================================================
+ *
  * ref_metal: GetRefAPI, the cvars, Init and Shutdown, and the frame
  * (docs/plans/ref-metal-native.md). The frame is cleared and presented
  * and the 3D and 2D passes are opened (N1); the view is set up and the
@@ -28,7 +29,8 @@
  * valid no-ops that count their calls. R_SetMode and SetMode_impl are
  * from gl1_main.c, without the MSAA retry (ref_metal has no MSAA).
  *
- * ================================================================ */
+ * =======================================================================
+ */
 
 #include <TargetConditionals.h>
 
