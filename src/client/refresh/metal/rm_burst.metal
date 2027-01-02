@@ -218,24 +218,11 @@ rm_fragment_burst(rm_burst_varying in [[stage_in]],
 		depth2d<float> scene [[texture(8)]])
 {
 	/* the level's distance along the view's direction, so along this ray */
-	const float level = mtl_soft_dist(scene.read(uint2(in.position.xy)), u.a, u.b);
 	const float along = dot(normalize(in.from - u.eye.xyz), u.fwd.xyz);
-	const float wall = ((level > 0.0f) && (along > 1.0e-4f)) ? level / along : 1.0e30f;
+	const float wall = mtl_burst_level(scene.read(uint2(in.position.xy)), u.a, u.b, along);
 
 	return rm_burst_walk(in.from, in.position.xy, u, float4(wall), float4(1.0f, 0.0f, 0.0f, 0.0f), 1);
 }
-
-/* rm_burst_late_t (header/rm_burst.h) */
-struct rm_burst_late
-{
-	float2 from;         /* where the first corner of the picture's rectangle is in the small view's depth */
-	float2 at;           /* that corner in the picture */
-	float4 blend;        /* the screen's blend that the view under the fire has already; w 0 for none */
-	float deep;          /* the depth's pixels to one of the picture's */
-	float pad0, pad1, pad2;
-};
-
-static_assert(sizeof(rm_burst_late) == 48, "rm_burst_late_t's 48 bytes");
 
 /*
  * The fire after a scaler, over the picture at its own size (TASK457,
@@ -249,12 +236,12 @@ static_assert(sizeof(rm_burst_late) == 48, "rm_burst_late_t's 48 bytes");
 fragment float4
 rm_fragment_burst_late(rm_burst_varying in [[stage_in]],
 		constant rm_burst_u &u [[buffer(8)]],
-		constant rm_burst_late &l [[buffer(9)]],
+		constant mtl_burst_late_t &l [[buffer(9)]],
 		depth2d<float> scene [[texture(8)]])
 {
 	const float along = dot(normalize(in.from - u.eye.xyz), u.fwd.xyz);
-	const float2 s = float2(mtl_burst_late_at(in.position.x, l.at.x, l.from.x, l.deep),
-			mtl_burst_late_at(in.position.y, l.at.y, l.from.y, l.deep));
+	const float2 s = float2(mtl_burst_late_at(in.position.x, l.at[0], l.from[0], l.deep),
+			mtl_burst_late_at(in.position.y, l.at[1], l.from[1], l.deep));
 	const float2 first = floor(s);
 	const float2 part = s - first;
 	const int2 last = int2(int(scene.get_width()) - 1, int(scene.get_height()) - 1);
@@ -270,8 +257,8 @@ rm_fragment_burst_late(rm_burst_varying in [[stage_in]],
 	}
 
 	out = rm_burst_walk(in.from, in.position.xy, u, walls, shares, 4);
-	return float4(mtl_burst_under(out.r, out.a, l.blend.r, l.blend.a), mtl_burst_under(out.g, out.a, l.blend.g, l.blend.a),
-			mtl_burst_under(out.b, out.a, l.blend.b, l.blend.a), out.a);
+	return float4(mtl_burst_under(out.r, out.a, l.blend[0], l.blend[3]), mtl_burst_under(out.g, out.a, l.blend[1], l.blend[3]),
+			mtl_burst_under(out.b, out.a, l.blend[2], l.blend[3]), out.a);
 }
 
 struct rm_burst_depth_out

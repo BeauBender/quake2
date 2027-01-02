@@ -358,24 +358,30 @@ mtl_burst_touch(float gap)
 #define MTL_BURST_NEAR 0.3f
 
 /*
- * How far along a pixel's ray the burst is seen, by the depth d at one of
- * those places: nowhere (0) where d is nearer than the box is drawn, which
- * is where the pass's depth test hid it behind the view weapon; else to
- * the level, mtl_soft_dist's distance along the view's direction over
- * along, the ray's share of that direction, as rm_fragment_burst has it;
- * without an end (1.0e30) where that distance or along is not positive.
+ * How far along a pixel's ray the level lets the burst be seen, by the
+ * depth d there: mtl_soft_dist's distance along the view's direction over
+ * along, the ray's share of that direction; without an end (1.0e30) where
+ * that distance or along is not positive. The fire in its view and the
+ * fire after a scaler both ask here.
+ */
+static inline float
+mtl_burst_level(float d, float a, float b, float along)
+{
+	const float level = mtl_soft_dist(d, a, b);
+
+	return ((level > 0.0f) && (along > 1.0e-4f)) ? level / along : 1.0e30f;
+}
+
+/*
+ * The same for the fire after a scaler, by the depth d at one of the four
+ * places: nowhere (0) where d is nearer than the box is drawn, which is
+ * where the pass's depth test hid it behind the view weapon; else to the
+ * level.
  */
 static inline float
 mtl_burst_wall(float d, float a, float b, float along)
 {
-	const float level = mtl_soft_dist(d, a, b);
-
-	if (d < MTL_BURST_NEAR)
-	{
-		return 0.0f;
-	}
-
-	return ((level > 0.0f) && (along > 1.0e-4f)) ? level / along : 1.0e30f;
+	return (d < MTL_BURST_NEAR) ? 0.0f : mtl_burst_level(d, a, b, along);
 }
 
 /*
@@ -415,6 +421,64 @@ mtl_burst_under(float c, float a, float tint, float b)
 {
 	return (1.0f - b) * c + a * b * tint;
 }
+
+/* what the fire after a scaler reads beside the burst's own values (rm_fragment_burst_late, rmb_burst_fx_late) */
+typedef struct
+{
+	float from[2];   /* where the first corner of the picture's rectangle is in the small view's depth: the view's own corner and its jitter */
+	float at[2];     /* that corner in the picture */
+	float blend[4];  /* the screen's blend, which the view under the fire has already (R_PolyBlend); [3] is 0 for none */
+	float deep;      /* the depth's pixels to one of the picture's */
+	float pad[3];
+} mtl_burst_late_t;
+
+#ifdef __METAL_VERSION__
+static_assert(sizeof(mtl_burst_late_t) == 48, "mtl_burst_late_t's 48 bytes");
+#else
+_Static_assert(sizeof(mtl_burst_late_t) == 48, "mtl_burst_late_t's 48 bytes");
+
+/*
+ * A burst that waited, made ready for the picture: vp the rectangle of
+ * the small view it was kept in (x, y, width, height), rect the
+ * picture's, which the scaler has written, (jx, jy) the jitter the view
+ * was drawn with, in its pixels, +x right and +y down, mvp the view's
+ * matrix, which holds that jitter. out's from, at and deep are set (its
+ * blend is the caller's) and mvp_out is the matrix without the jitter,
+ * for a viewport that is rect. 0, and nothing written, for a rectangle
+ * without an area.
+ */
+static inline int
+mtl_burst_late(const float *vp, const float *rect, float jx, float jy, const float *mvp, mtl_burst_late_t *out, float *mvp_out)
+{
+	float ox, oy;
+	int c;
+
+	if (!(vp[2] > 0.0f) || !(vp[3] > 0.0f) || !(rect[2] > 0.0f) || !(rect[3] > 0.0f))
+	{
+		return 0;
+	}
+
+	out->deep = vp[3] / rect[3];
+	out->from[0] = vp[0] + jx;
+	out->from[1] = vp[1] + jy;
+	out->at[0] = rect[0];
+	out->at[1] = rect[1];
+
+	/* the view's jitter the other way round (rm_gbuf.c): clip x and y give back the w row's times the offset */
+	ox = -2.0f * jx / vp[2];
+	oy = 2.0f * jy / vp[3];
+
+	for (c = 0; c < 4; c++)
+	{
+		mvp_out[c * 4 + 0] = mvp[c * 4 + 0] + ox * mvp[c * 4 + 3];
+		mvp_out[c * 4 + 1] = mvp[c * 4 + 1] + oy * mvp[c * 4 + 3];
+		mvp_out[c * 4 + 2] = mvp[c * 4 + 2];
+		mvp_out[c * 4 + 3] = mvp[c * 4 + 3];
+	}
+
+	return 1;
+}
+#endif
 
 /* the depth buffer's value, 0 near to 1 far, of a place dist units along the view's direction: mtl_soft_dist the other way round */
 static inline float

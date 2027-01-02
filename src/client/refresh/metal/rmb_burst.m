@@ -30,6 +30,7 @@
 
 #include "header/rmb.h"
 #include "header/rm_burst.h"
+#include "common/mtl_burst_math.h"
 #include "header/rmb_internal.h"
 
 #if !__has_feature(objc_arc)
@@ -59,7 +60,6 @@ typedef struct
 static rmb_burst_late_t burst_late[RM_BURST_MAX];
 static int burst_late_n;
 
-_Static_assert(sizeof(rm_burst_late_t) == 48, "rm_burst.metal's rm_burst_late is 48 bytes");
 _Static_assert(sizeof(burst_late[0].v) <= 4096, "a burst's corners go to the draw as bytes");
 
 _Static_assert(sizeof(rm_burst_u_t) == 112, "rm_burst.metal's rm_burst_u is 112 bytes");
@@ -320,13 +320,13 @@ rmb_burst_fx_late(id<MTLTexture> frame, id<MTLTexture> depth, const float *rect,
 		for (i = 0; i < n; i++)
 		{
 			const rmb_burst_late_t *l = &burst_late[i];
-			rm_burst_late_t lu;
+			mtl_burst_late_t lu;
 			float mvp[16];
 
 			memset(&lu, 0, sizeof(lu));
 			memcpy(lu.blend, l->blend, sizeof(lu.blend));
 
-			if (!rm_burst_late(l->vp, rect, jx, jy, l->mvp, &lu, mvp))
+			if (!mtl_burst_late(l->vp, rect, jx, jy, l->mvp, &lu, mvp))
 			{
 				continue;
 			}

@@ -178,29 +178,6 @@ int rm_burst_side(int crossed);
 #define RM_BURST_LATE 2
 int rm_burst_when(int side, int denoised);
 
-/* what the late fragment function reads beside rm_burst_u_t (rm_burst.metal's rm_burst_late) */
-typedef struct
-{
-	float from[2];   /* where the first corner of the picture's rectangle is in the small view's depth: the view's own corner and its jitter */
-	float at[2];     /* that corner in the picture */
-	float blend[4];  /* the screen's blend, which the view under the fire has already (R_PolyBlend); [3] is 0 for none */
-	float deep;      /* the depth's pixels to one of the picture's */
-	float pad[3];
-} rm_burst_late_t;
-
-/*
- * A burst that waited, made ready for the picture: vp the rectangle of
- * the small view it was kept in (x, y, width, height), rect the
- * picture's, which the scaler has written, (jx, jy) the jitter the view
- * was drawn with, in its pixels, +x right and +y down (rm_gb_jitter), mvp
- * the view's matrix, which holds that jitter. out's from, at and deep
- * are set (its blend is the caller's) and mvp_out is the matrix without
- * the jitter, for a viewport that is rect. 0, and nothing written, for a
- * rectangle without an area.
- */
-int rm_burst_late(const float *vp, const float *rect, float jx, float jy, const float *mvp, rm_burst_late_t *out,
-		float *mvp_out);
-
 /* what the fragment function reads for b seen from eye along fwd, in a room of this light, the fire's light strength times */
 void rm_burst_uniform(const rm_burst_t *b, const float *eye, const float *fwd, const float *light, float strength,
 		rm_burst_u_t *u);

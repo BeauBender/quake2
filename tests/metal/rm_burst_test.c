@@ -1447,7 +1447,7 @@ late_pixel(const float *m, const float *p, const float *vp, float *px)
 
 /* the share of a pixel of the picture, x pixels from the rectangle's corner, that a small view's row of depths lets through: open[i] 1 or 0 */
 static float
-late_open(const rm_burst_late_t *l, float x, const int *open, int n)
+late_open(const mtl_burst_late_t *l, float x, const int *open, int n)
 {
 	const float s = mtl_burst_late_at(l->at[0] + x + 0.5f, l->at[0], l->from[0], l->deep);
 	const float first = floorf(s);
@@ -1480,7 +1480,7 @@ test_late(void)
 	static const float place[3][3] = { { 0.5f, -0.25f, -3.0f }, { -2.0f, 1.0f, -6.0f }, { 0.0f, 0.0f, -1.5f } };
 	static const float jit[5][2] = { { 0.0f, 0.0f }, { 0.25f, -0.375f }, { -0.5f, 0.5f }, { 0.4375f, 0.0625f }, { -0.3f, -0.2f } };
 	const float a = -1.002f, b = -8.008f;   /* a projection's depth row, near 4 and far 4096 */
-	rm_burst_late_t l;
+	mtl_burst_late_t l;
 	float jm[16], um[16], keep[16];
 	int i, j, k;
 
@@ -1491,14 +1491,14 @@ test_late(void)
 	CHECK(rm_burst_when(RM_BURST_BEHIND, 0) == RM_BURST_BEHIND);
 	CHECK((RM_BURST_LATE != RM_BURST_BEFORE) && (RM_BURST_LATE != RM_BURST_BEHIND));
 	CHECK(MTL_BURST_NEAR == (float)RM_BURST_DEPTH);
-	CHECK(sizeof(rm_burst_late_t) == 48);
+	CHECK(sizeof(mtl_burst_late_t) == 48);
 
 	/* no rectangle, no draw, and nothing written */
 	memset(&l, 0, sizeof(l));
 	memset(um, 0, sizeof(um));
-	CHECK(!rm_burst_late(vp, none, 0.25f, 0.25f, mvp, &l, um));
-	CHECK(!rm_burst_late(vp, flat, 0.25f, 0.25f, mvp, &l, um));
-	CHECK(!rm_burst_late(none, rect, 0.25f, 0.25f, mvp, &l, um));
+	CHECK(!mtl_burst_late(vp, none, 0.25f, 0.25f, mvp, &l, um));
+	CHECK(!mtl_burst_late(vp, flat, 0.25f, 0.25f, mvp, &l, um));
+	CHECK(!mtl_burst_late(none, rect, 0.25f, 0.25f, mvp, &l, um));
 	CHECK((l.deep == 0.0f) && (um[0] == 0.0f));
 
 	for (j = 0; j < 5; j++)
@@ -1511,7 +1511,7 @@ test_late(void)
 		memset(&l, 0, sizeof(l));
 		l.blend[0] = 0.5f;
 		l.blend[3] = 0.25f;
-		CHECK(rm_burst_late(vp, rect, jx, jy, jm, &l, um));
+		CHECK(mtl_burst_late(vp, rect, jx, jy, jm, &l, um));
 		CHECK(!memcmp(keep, jm, sizeof(keep)));
 		CHECK((l.blend[0] == 0.5f) && (l.blend[3] == 0.25f));      /* the caller's */
 		CHECK(l.deep == 0.5f);
@@ -1571,11 +1571,15 @@ test_late(void)
 
 		CHECK(level > 0.0f);
 		CHECK(mtl_burst_wall(d[i], a, b, 0.8f) == level / 0.8f);
+		CHECK(mtl_burst_level(d[i], a, b, 0.8f) == level / 0.8f);   /* the fire in its view: the same level */
 		CHECK(mtl_burst_wall(d[i], a, b, 1.0f) == level);
 		CHECK(mtl_burst_wall(d[i], a, b, 1.0e-5f) == 1.0e30f);   /* a ray across the view's direction: no end */
 		CHECK(mtl_burst_wall(d[i], a, b, -0.5f) == 1.0e30f);
 	}
 
+	CHECK(mtl_burst_level(0.29f, a, b, 0.8f) == mtl_soft_dist(0.29f, a, b) / 0.8f);   /* which its pass's depth test hides, not this */
+	CHECK(mtl_burst_level(0.5f, a, b, 1.0e-5f) == 1.0e30f);
+	CHECK(mtl_burst_level(0.5f, a, -b, 0.8f) == 1.0e30f);
 	CHECK(mtl_burst_wall(0.29f, a, b, 0.8f) == 0.0f);
 	CHECK(mtl_burst_wall(0.0f, a, b, 0.8f) == 0.0f);
 	CHECK(mtl_burst_wall(0.1f, a, b, -0.5f) == 0.0f);
@@ -1601,7 +1605,7 @@ test_late(void)
 			{
 				static const float v40[4] = { 0.0f, 0.0f, 40.0f, 180.0f }, r80[4] = { 0.0f, 0.0f, 80.0f, 360.0f };
 
-				CHECK(rm_burst_late(v40, r80, jx, 0.0f, jm, &l, um));
+				CHECK(mtl_burst_late(v40, r80, jx, 0.0f, jm, &l, um));
 			}
 
 			/* a pixel of the jittered view shows the wall when its middle, less the jitter, is left of the edge */

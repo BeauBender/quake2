@@ -8342,14 +8342,14 @@ mtl_burst_math@s/const float rho = mtl_burst_end(lobe, age) - MTL_BURST_SOLID - 
 rm_burstpure@s/u->col = mtl_burst_column((b->half\[0\] > b->half\[1\]) ? b->half\[0\] : b->half\[1\], b->half\[2\]);/u->col = mtl_burst_column(b->half[0], b->half[2]);/
 rm_burstpure@s/return (denoised && (side == RM_BURST_BEFORE)) ? RM_BURST_LATE : side;/return denoised ? RM_BURST_LATE : side;/
 rm_burstpure@s/return (denoised && (side == RM_BURST_BEFORE)) ? RM_BURST_LATE : side;/return ((denoised || 1) \&\& (side == RM_BURST_BEFORE)) ? RM_BURST_LATE : side;/
-rm_burstpure@s/if (!(vp\[2\] > 0.0f) || !(vp\[3\] > 0.0f) || !(rect\[2\] > 0.0f) || !(rect\[3\] > 0.0f))/if (!(rect[2] > 0.0f))/
-rm_burstpure@s/out->deep = vp\[3\] \/ rect\[3\];/out->deep = rect[3] \/ vp[3];/
-rm_burstpure@s/out->from\[0\] = vp\[0\] + jx;/out->from[0] = vp[0];/
-rm_burstpure@s/out->from\[1\] = vp\[1\] + jy;/out->from[1] = vp[1] - jy;/
-rm_burstpure@s/out->at\[1\] = rect\[1\];/out->at[1] = rect[0];/
-rm_burstpure@s/ox = -2.0f \* jx \/ vp\[2\];/ox = 2.0f * jx \/ vp[2];/
-rm_burstpure@s/oy = 2.0f \* jy \/ vp\[3\];/oy = 2.0f * jy \/ vp[2];/
-mtl_burst_math@s/if (d < MTL_BURST_NEAR)/if (d < 0.0f)/
+mtl_burst_math@s/if (!(vp\[2\] > 0.0f) || !(vp\[3\] > 0.0f) || !(rect\[2\] > 0.0f) || !(rect\[3\] > 0.0f))/if (!(rect[2] > 0.0f))/
+mtl_burst_math@s/out->deep = vp\[3\] \/ rect\[3\];/out->deep = rect[3] \/ vp[3];/
+mtl_burst_math@s/out->from\[0\] = vp\[0\] + jx;/out->from[0] = vp[0];/
+mtl_burst_math@s/out->from\[1\] = vp\[1\] + jy;/out->from[1] = vp[1] - jy;/
+mtl_burst_math@s/out->at\[1\] = rect\[1\];/out->at[1] = rect[0];/
+mtl_burst_math@s/ox = -2.0f \* jx \/ vp\[2\];/ox = 2.0f * jx \/ vp[2];/
+mtl_burst_math@s/oy = 2.0f \* jy \/ vp\[3\];/oy = 2.0f * jy \/ vp[2];/
+mtl_burst_math@s/return (d < MTL_BURST_NEAR) ? 0.0f : mtl_burst_level(d, a, b, along);/return (d < 0.0f) ? 0.0f : mtl_burst_level(d, a, b, along);/
 mtl_burst_math@s/return ((level > 0.0f) && (along > 1.0e-4f)) ? level \/ along : 1.0e30f;/return (level > 0.0f) ? level \/ along : 1.0e30f;/
 mtl_burst_math@s/return from + (f - at) \* deep - 0.5f;/return from + (f - at) * deep;/
 mtl_burst_math@s/const float x = ((k == 1) || (k == 3)) ? px : 1.0f - px;/const float x = (k == 1) ? px : 1.0f - px;/
