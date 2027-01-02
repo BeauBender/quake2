@@ -398,7 +398,7 @@ static void
 rmb_fx_blend_draw(id<MTLTexture> frame, const float *rect)
 {
 	static const float corner[4][4] = { { -1, -1, 0, 1 }, { 1, -1, 0, 1 }, { -1, 1, 0, 1 }, { 1, 1, 0, 1 } };
-	struct { float mvp[16], color[4]; } u;   /* rm_shaders.metal's rm_uniforms3d */
+	rmb_uniforms3d_t u;
 	MTLRenderPassDescriptor *rp;
 	id<MTLRenderCommandEncoder> enc;
 	int i;

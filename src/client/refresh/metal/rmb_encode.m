@@ -2223,13 +2223,6 @@ rmb_draw_2d_quads(int pipe, int tex, int smp, int sharp, const rmb_vert2d_t *v, 
 
 /* ---- the 3D pass (N4) ----------------------------------------------------------- */
 
-/* rm_shaders.metal's rm_uniforms3d: mvp and the colour */
-typedef struct
-{
-	float mvp[16];
-	float color[4];
-} rmb_uniforms3d_t;
-
 _Static_assert(sizeof(rmb_uniforms3d_t) == 80, "rm_uniforms3d's 80 bytes (rm_shaders.metal, rm_gbuf.metal)");
 
 /* TASK110 slice 3a: set while a marked draw's non-zero stencil reference is the encoder's */

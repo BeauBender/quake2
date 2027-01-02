@@ -224,4 +224,11 @@ unsigned long rmb_rt_bind_water_raster(id<MTLRenderCommandEncoder> enc, int list
 
 #endif /* __OBJC__ */
 
+/* rm_shaders.metal's rm_uniforms3d: mvp and the colour */
+typedef struct
+{
+	float mvp[16];
+	float color[4];
+} rmb_uniforms3d_t;
+
 #endif /* RMB_INTERNAL_H */
