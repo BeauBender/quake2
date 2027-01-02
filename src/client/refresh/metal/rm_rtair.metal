@@ -43,6 +43,7 @@
 #define rm_fragment_rtdir_show rm_rta_unused_show
 #include "rm_rtdir.metal"
 #include "common/mtl_rtair_math.h"
+#include "common/mtl_dust_math.h"
 
 /* the distance from the eye to what pixel px shows, at most reach (the sky: reach), and the way there */
 static float
@@ -162,7 +163,9 @@ rm_rta_trace(depth2d<float, access::read> depth [[texture(0)]],
 	for (uint i = 0u; i < MTL_RTA_STEPS; i++)
 	{
 		const float t = mtl_rta_at(i, u, len);
-		const float part = mtl_rta_share(i, u, len) * exp(-a.sigma * t);
+		/* TASK443: the air is thicker here and thinner there (r_rt_dust); without it the even air, to the bit */
+		const float3 here = v.eye.xyz + dir * t;
+		const float part = mtl_rta_share(i, u, len) * exp(-a.sigma * t) * ((a.haze > 0.0f) ? mtl_dust_haze(here.x, here.y, here.z, a.time, a.haze) : 1.0f);
 		float2 lit = float2(0.0f);
 		const float3 c = part * rm_rta_at(v, v.eye.xyz + dir * t, dir, fract(w + float(i) * 0.6180340f),
 				fract(float2(u, w) + float(i) * float2(0.7548777f, 0.5698403f)), lit, styles, ias, inst, tmat, ntris, lights, grid);

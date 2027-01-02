@@ -90,6 +90,16 @@
 #define MTL_DUST_WISP 61.0f
 #define MTL_DUST_FLOW 9.0f
 
+/* a speck this near before a wall is drawn by half, and not at all in it */
+#define MTL_DUST_SOFT 6.0f
+
+/* how often a speck asks the air's light at its place, each time one light by its weight and the sun */
+#define MTL_DUST_ASKS 4u
+
+/* what a speck shows of the air's light at its place, and of the sun's in a shaft */
+#define MTL_DUST_GAIN 1.0f
+#define MTL_DUST_SUN 0.05f
+
 /* r_rt_dust_strength's end */
 #define MTL_DUST_STRENGTH_MAX 8.0f
 
