@@ -31,7 +31,7 @@
 #include "header/rm_relief.h"
 
 /* the wall is made no lighter than this for what its shapes take: a grate with real gaps is a darker wall, and no paler one */
-#define RM_RELIEF_MORE 1.12f
+#define RM_RELIEF_MORE 1.0f
 
 #define DENSITY ((int)MTL_DETAIL_DENSITY)
 
@@ -88,22 +88,22 @@ static const rm_relief_shape_t diamonds[] = {
 
 /* metal2_2 and metl5b_1: a large plate with eight bolts, which the table of rm_detail.c has */
 static const rm_relief_shape_t bolted[] = {
-	{ RM_RELIEF_FLAT, -0.6f, -2.0f, 0.5f, 130.0f, -1.2f, 0.0f, 0.5f, 1, 1, 0.0f, 0.0f },
-	{ RM_RELIEF_FLAT, -2.0f, -0.6f, 130.0f, 0.5f, -1.2f, 0.0f, 0.5f, 1, 1, 0.0f, 0.0f },
+	{ RM_RELIEF_FLAT, -0.6f, -2.0f, 0.5f, 130.0f, -0.7f, 0.0f, 0.7f, 1, 1, 0.0f, 0.0f },
+	{ RM_RELIEF_FLAT, -2.0f, -0.6f, 130.0f, 0.5f, -0.7f, 0.0f, 0.7f, 1, 1, 0.0f, 0.0f },
 };
 
 #define SHAPES(a) a, (int)(sizeof(a) / sizeof(a[0]))
 
 static const rm_relief_t reliefs[RM_RELIEF_COUNT] = {
-	/* shapes, deep, high, bend, plate, whole, rivet, painted */
-	{ NULL, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0, 0.0f, 0.0f },
-	{ SHAPES(ggrat4_2), 4.0f, 1.0f, 0.5f, 0.0f, 0, 1.0f, 0.0f },
-	{ SHAPES(ggrat4_1), 4.0f, 1.0f, 0.5f, 0.0f, 0, 1.0f, 0.0f },
-	{ SHAPES(grate2_5), 4.0f, 0.8f, 0.0f, 1.0f, 0, 1.0f, 0.0f },
-	{ SHAPES(diamonds), 1.0f, 0.4f, 0.0f, 0.0f, 1, 1.0f, 0.0f },
-	{ SHAPES(bolted), 1.5f, 0.8f, 0.0f, 1.0f, 0, 2.6f, 0.5f },
-	{ NULL, 0, 0.8f, 0.8f, 0.0f, 0.0f, 1, 1.0f, 0.5f },
-	{ SHAPES(bolted), 1.5f, 1.0f, 0.0f, 0.4f, 0, 2.6f, 0.9f },
+	/* shapes, deep, high, bend, plate, whole, rivet, collar, painted */
+	{ NULL, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0, 0.0f, 0.0f, 0.0f },
+	{ SHAPES(ggrat4_2), 4.0f, 1.0f, 0.5f, 0.0f, 0, 1.0f, 0.0f, 0.0f },
+	{ SHAPES(ggrat4_1), 4.0f, 1.0f, 0.5f, 0.0f, 0, 1.0f, 0.0f, 0.0f },
+	{ SHAPES(grate2_5), 4.0f, 0.8f, 0.0f, 1.0f, 0, 1.0f, 0.0f, 0.0f },
+	{ SHAPES(diamonds), 1.0f, 0.4f, 0.0f, 0.0f, 1, 1.0f, 0.0f, 0.0f },
+	{ SHAPES(bolted), 1.5f, 0.8f, 0.0f, 1.0f, 0, 1.7f, 4.1f, 0.6f },
+	{ NULL, 0, 0.8f, 0.8f, 0.0f, 0.0f, 1, 1.0f, 0.0f, 0.5f },
+	{ SHAPES(bolted), 1.5f, 1.0f, 0.0f, 0.4f, 0, 1.7f, 4.1f, 0.9f },
 };
 
 const rm_relief_t *
@@ -246,7 +246,7 @@ relief_rivet(const rm_relief_wall_t *wall, float u, float v)
 	{
 		const float x = relief_apart(u, wall->rivets[i * 2], (float)wall->w) / wall->rivet;
 		const float y = relief_apart(v, wall->rivets[i * 2 + 1] + 0.25f * wall->rivet, (float)wall->h) / wall->rivet;
-		const float in = 1.0f - mtl_detail_step(1.35f, 1.7f, sqrtf(x * x + y * y));
+		const float in = 1.0f - mtl_detail_step(1.5f, 1.8f, sqrtf(x * x + y * y));
 
 		most = (in > most) ? in : most;
 	}
@@ -365,6 +365,35 @@ relief_painted(const rm_relief_t *r, const rm_relief_wall_t *wall, const float *
 	return 1;
 }
 
+/* the ring under each large bolt: a plate of its own, with a worn edge, which a bolt that is gone leaves behind */
+static void
+relief_collars(const rm_relief_t *r, const rm_relief_wall_t *wall, const float *warp, float *z)
+{
+	const int W = wall->w * DENSITY, n = W * wall->h * DENSITY;
+	int i, k;
+
+	for (i = 0; (r->collar > 0.0f) && (i < n); i++)
+	{
+		const float u = ((float)(i % W) + 0.5f) / MTL_DETAIL_DENSITY + warp[i * 2], v = ((float)(i / W) + 0.5f) / MTL_DETAIL_DENSITY + warp[i * 2 + 1];
+
+		for (k = 0; k < wall->nrivets; k++)
+		{
+			const float x = relief_apart(u, wall->rivets[k * 2], (float)wall->w), y = relief_apart(v, wall->rivets[k * 2 + 1], (float)wall->h);
+			const float far = sqrtf(x * x + y * y);
+
+			if (far < r->collar + 0.7f)
+			{
+				/* a gap pressed into the plate round it, and the ring, higher on one side: it was never straight */
+				const float in = 1.0f - mtl_detail_step(r->collar - 0.45f, r->collar + 0.05f, far);
+				const float gap = (1.0f - in) * (1.0f - mtl_detail_step(r->collar, r->collar + 0.7f, far));
+				const float turn = (float)k * 2.4f, tip = 0.07f * (x * cosf(turn) + y * sinf(turn)) / r->collar;
+
+				z[i] += in * (0.42f + 2.0f * tip - 0.6f * z[i]) - 0.25f * gap;
+			}
+		}
+	}
+}
+
 float *
 rm_relief_heights(const rm_relief_t *r, const rm_relief_wall_t *wall)
 {
@@ -413,6 +442,8 @@ rm_relief_heights(const rm_relief_t *r, const rm_relief_wall_t *wall)
 			}
 		}
 	}
+
+	relief_collars(r, wall, warp, z);
 
 	for (i = 0; i < n; i++)
 	{
@@ -502,9 +533,9 @@ rm_relief_plain(const rm_relief_t *r, const rm_relief_wall_t *wall, const float 
 
 		if (r->painted > 0.0f)
 		{
-			/* its painted light and dark is a shape now: half of it goes */
+			/* its painted light and dark is a shape now: a part of it goes */
 			const float a = own[i * 4] + own[i * 4 + 1] + own[i * 4 + 2], b = (far[i * 4] + far[i * 4 + 1] + far[i * 4 + 2]) / far[i * 4 + 3];
-			const float f = sqrtf((b + 0.02f) / (a + 0.02f)), even = (f < 0.6f) ? 0.6f : (f > 1.6f) ? 1.6f : f;
+			const float f = sqrtf(sqrtf((b + 0.02f) / (a + 0.02f))), even = (f < 0.75f) ? 0.75f : (f > 1.35f) ? 1.35f : f;
 
 			for (c = 0; c < 3; c++)
 			{

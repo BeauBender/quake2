@@ -73,6 +73,7 @@ typedef struct
 	float plate;     /* how much of a plate's own marks it takes: dents and scratches */
 	int whole;       /* it runs on without a seam: no panel is told from the next */
 	float rivet;     /* the size of its rivets, of a metal2_1's */
+	float collar;    /* how wide the ring is that a large bolt sits on, from its middle, in units; 0 none */
 	float painted;   /* how high the light places of its picture stand over its dark ones, in units: flakes and folds that no list of shapes has */
 } rm_relief_t;
 

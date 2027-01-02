@@ -558,8 +558,8 @@ rm_gb_rivets(thread rm_gb_place &q, constant rm_detail &dt, texture2d<float> det
 		/* 1 below it, -1 above; and how far it stands out, 1 for the highest */
 		const float low = c.y / max(r, 0.01f), tall = mtl_clamp01(rv.high * (1.45f - 1.1f * rv.crown));
 		/* its own grit: a piece of the rust's picture, sharp up close, which the dirt round it has too; level where it is not read */
-		const float4 grit = (h.way < 1.6f) ? det.sample(rm_gb_dsmp, c * 0.15f + float2(mtl_detail_rand(own, 35), mtl_detail_rand(own, 36)),
-				level(log2(max(pixel / rv.size * (0.15f * float(MTL_DETAIL_SIZE)), 1.0f)))) : float4(128.0f / 255.0f);
+		const float4 grit = (h.way < 1.6f) ? det.sample(rm_gb_dsmp, c * (0.15f * big) + float2(mtl_detail_rand(own, 35), mtl_detail_rand(own, 36)),
+				level(log2(max(pixel / rv.size * (0.15f * big * float(MTL_DETAIL_SIZE)), 1.0f)))) : float4(128.0f / 255.0f);
 		/* its colour's change, half of mtl_detail_signed, and its height: written out, as the note of mtl_detail_math.h says */
 		const float shade = grit.r * (127.5f / 127.0f) - 64.0f / 127.0f, pit = mtl_detail_signed(grit.a);
 		/* on the plate: its shadow, a little below it, and dirt in the gap round it, more of it below, ragged and uneven */
@@ -777,7 +777,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	const float2 dx2 = dfdx(uv), dy2 = dfdy(uv), fine = uv * flip + move.yx * 7.0f + (relief ? (own - in.uv) * float2(dt.tile_s, dt.tile_t) : float2(0.0f));
 	const float pixel = max(length(dfdx(in.uv * size)), length(dfdy(in.uv * size)));
 	/* from nearly clean to heavily rusted */
-	const float share = (relief ? 0.17f : 0.3f) - (relief ? 0.45f : 0.55f) * mtl_detail_rand(panel, 3);
+	const float share = (!relief ? 0.3f : (dt.worn_stain > 0.0f) ? 0.17f : 0.04f) - (!relief ? 0.55f : (dt.worn_stain > 0.0f) ? 0.45f : 0.3f) * mtl_detail_rand(panel, 3);
 
 	const float4 shape = shapes.sample(rm_gb_dsmp, own, gradient2d(uvx, uvy));
 	const float4 stock = plain.sample(rm_gb_dsmp, own, gradient2d(uvx, uvy));
@@ -805,7 +805,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	const float moss = (relief || (dt.worn_mid > 0.0f)) ? mtl_relief_moss(stock.r, stock.g, stock.b) : 0.0f;
 
 	/* it grows in tufts, greener and darker than the dirt between them */
-	q.color = mix(q.color, stock.rgb * mix(float3(0.95f, 0.92f, 0.95f), float3(0.66f, 0.92f, 0.42f), mtl_clamp01(0.5f + 1.4f * fray + 0.8f * slow)), moss);
+	q.color = mix(q.color, stock.rgb * mix(float3(0.84f, 0.85f, 0.78f), float3(0.62f, 0.84f, 0.44f), mtl_clamp01(0.3f + 0.9f * fray + 0.8f * slow)), moss);
 	q.rust = mix(q.rust, 1.0f, moss);
 	q.slope *= 1.0f - moss;
 

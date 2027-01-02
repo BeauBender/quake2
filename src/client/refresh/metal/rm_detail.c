@@ -57,7 +57,7 @@ static const detail_at_t metal2_4_rivets[] = {
 	{ 59.3f, 90.7f }, { 59.3f, 101.5f },
 };
 
-/* the bolts of metal2_2 and of metl5b_1, 2.6 times as large (rm_relief.c) */
+/* the bolts of metal2_2 and of metl5b_1, 1.7 times as large, each on a ring (rm_relief.c) */
 static const detail_at_t bolts[] = {
 	{ 10.4f, 11.2f }, { 10.4f, 43.2f }, { 10.4f, 75.4f }, { 10.4f, 107.2f },
 	{ 118.6f, 12.4f }, { 118.6f, 44.4f }, { 118.6f, 76.6f }, { 117.4f, 107.6f },
@@ -92,6 +92,8 @@ static const struct
 	{ "e1u1/floor3_1", 5540, 0xec124d518ab7a2deull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_DIAMONDS },
 	{ "e2u3/floor1_6", 5540, 0xc1286b0e0fe4f11aull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_DIAMONDS },
 	{ "e2u3/metal2_2", 21860, 0x99dccf88fdd08b34ull, RM_DETAIL_RUST, 128, 128, { 0.0f, 0.0f },
+		bolts, sizeof(bolts) / sizeof(bolts[0]), 1, RM_RELIEF_METAL2_2 },
+	{ "e2u3/metl10_2", 21860, 0x08609be39baca8a2ull, RM_DETAIL_RUST, 128, 128, { 0.0f, 0.0f },
 		bolts, sizeof(bolts) / sizeof(bolts[0]), 1, RM_RELIEF_METAL2_2 },
 	{ "e2u3/lead1_2", 10980, 0x8d1180aad123a5b5ull, RM_DETAIL_RUST, 64, 128, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_LEAD1_2 },
 	{ "e2u3/metl5b_1", 21860, 0x23a652b2db5053adull, RM_DETAIL_RUST, 128, 128, { 0.0f, 0.0f },
