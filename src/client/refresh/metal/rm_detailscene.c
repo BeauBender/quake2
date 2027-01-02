@@ -275,3 +275,17 @@ RM_Detail_Wall(const image_t *image)
 
 	rmb_gbuf_set_detail_wall(&d, image ? image->detail : 0, image ? image->detail_plain : 0);
 }
+
+/* TASK436: the marks' question (rm_marksscene.c), asked after RM_Detail_Begin: RM_Detail_Wall's condition for d.on */
+int
+RM_Detail_Metal(const image_t *image, float *rgb)
+{
+	if (!on || !image || (image->detail <= 0) || (image->detail_plain <= 0) ||
+		!(rm_detail_strength(r_detail_scale->value, 4.0f) > 0.0f))
+	{
+		return 0;
+	}
+
+	memcpy(rgb, image->detail_tone, 3 * sizeof(float));
+	return 1;
+}
