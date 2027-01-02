@@ -67,6 +67,12 @@ ctc_face(const model_t *wm, const msurface_t *fa, mnode_t *head, float *z)
 		return MTL_CTC_NONE;
 	}
 
+	/* mud is water to the game, which a player swims in, and no light goes through it */
+	if (fa->texinfo->image && strstr(fa->texinfo->image->name, "mud"))
+	{
+		return MTL_CTC_NONE;
+	}
+
 	v = &wm->world->verts[fa->first_vertex];
 
 	for (i = 0; i < fa->num_vertices; i++)

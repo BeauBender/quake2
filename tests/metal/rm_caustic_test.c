@@ -298,6 +298,7 @@ the_room_for_the_lines(void)
 	CHECK(near(mtl_ctc_room(1.0f, 1.0f, 1.0f), 1.0f - MTL_CTC_GIVE, 0.0001f));
 	CHECK(mtl_ctc_room(9.0f, 1.0f, 9.0f) == mtl_ctc_room(1.0f, 1.0f, 1.0f));
 	CHECK(mtl_ctc_room(1.6f, 1.6f, 1.0f) == mtl_ctc_room(1.0f, 1.0f, 1.0f));
+	CHECK(mtl_ctc_room(0.8f, 1.6f, 1.0f) == mtl_ctc_room(0.5f, 1.0f, 1.0f));
 	CHECK(mtl_ctc_room(0.2f, 1.0f, 1.0f) > 0.97f);
 	CHECK(mtl_ctc_room(NAN, 1.0f, 1.0f) == 1.0f);
 	CHECK(mtl_ctc_room(1.0f, NAN, 1.0f) == 1.0f);

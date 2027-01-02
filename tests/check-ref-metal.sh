@@ -1511,6 +1511,111 @@ s/out\[j \* 4 + i\] = (float)a\[i\]\[j + 4\];/out[i * 4 + j] = (float)a[i][j + 4
 EOT
 seg 7.055 "; refraction ${math_said:-host test}, $math_mut mutants refused"
 
+# the ripples of light under water (TASK440): the pattern, its clock, what the depth, a pixel and a bright floor do to it, which faces make it
+math_plain rm_caustic_test
+math_mutants rm_caustic_test mtl_caustic_math.h <<'EOT'
+s/#define MTL_CTC_MEAN 0.030f/#define MTL_CTC_MEAN 0.080f/
+s/#define MTL_CTC_MEAN 0.030f/#define MTL_CTC_MEAN 0.0f/
+s/#define MTL_CTC_CAP 6.0f/#define MTL_CTC_CAP 60.0f/
+s/#define MTL_CTC_CAP 6.0f/#define MTL_CTC_CAP 1.5f/
+s/#define MTL_CTC_FOCUS 0.78f/#define MTL_CTC_FOCUS 1.6f/
+s/#define MTL_CTC_FOCUS 0.78f/#define MTL_CTC_FOCUS 0.2f/
+s/#define MTL_CTC_STEPS 4/#define MTL_CTC_STEPS 0/
+s/{ 40.0f, 10.0f, 163.0f,/{ 40.5f, 10.0f, 163.0f,/
+s/{ 40.0f, 10.0f, 163.0f,/{ 40.0f, 10.0f, 163.5f,/
+s/{ 9.0f, 40.0f, 167.0f,/{ 9.0f, 40.0f, 1670.0f,/
+s/#define MTL_CTC_FLOW 32.0f/#define MTL_CTC_FLOW 32.5f/
+s/ + t \* w.mt \/ MTL_CTC_LOOP + w.turn;/ + w.turn;/
+s/? t - MTL_CTC_LOOP \* MTL_CTC_FLOOR(t \/ MTL_CTC_LOOP) : 0.0f;/? t : 0.0f;/
+s/return mtl_rtt_finite(t) ? t - /return (t == t || t != t) ? t - /
+s/return (!mtl_rtt_finite(v) || !(v > 0.0f)) ? 0.0f : ((v < MTL_CTC_MOST) ? v : MTL_CTC_MOST);/return !(v > 0.0f) ? 0.0f : ((v < MTL_CTC_MOST) ? v : MTL_CTC_MOST);/
+s/return (!mtl_rtt_finite(v) || !(v > 0.0f)) ? 0.0f : ((v < MTL_CTC_MOST) ? v : MTL_CTC_MOST);/return (!mtl_rtt_finite(v) || !(v > 0.0f)) ? 0.0f : v;/
+s/return (depth > 0.0f) ? MTL_CTC_FOCUS \* depth \/ (depth + MTL_CTC_NEAR) : 0.0f;/return (depth > 0.0f) ? MTL_CTC_FOCUS : 0.0f;/
+s/return (depth > 0.0f) ? MTL_CTC_FOCUS \* depth \/ (depth + MTL_CTC_NEAR) : 0.0f;/return MTL_CTC_FOCUS * depth \/ (depth + MTL_CTC_NEAR);/
+s/MTL_CTC_EXP(-depth \/ MTL_CTC_DEEP) \* mtl_ctc_01(/mtl_ctc_01(/
+s/ \* mtl_ctc_01(2.0f - 2.0f \* depth \/ MTL_CTC_END) : 0.0f;/ : 0.0f;/
+s/const float k = (size >= 0.0f) ? mtl_ctc_01(/const float k = (size >= 0.0f || 1) ? mtl_ctc_01(/
+s/return k \* k \* (3.0f - 2.0f \* k);/return 1.0f + 0.0f * k;/
+s/const float w = mtl_ctc_01(s) \/ MTL_CTC_INDEX;/const float w = mtl_ctc_01(s) * 0.999f;/
+s/return w \/ MTL_SQRT(1.0f - w \* w);/return w;/
+s/if (!mtl_rtt_finite(x) || /if (/
+s/ || !mtl_rtt_finite(y) || / || /
+s/ || !mtl_rtt_finite(t) || / || /
+s/ || !(focus > 0.0f))/)/
+s/return !mtl_rtt_finite(f) ? 1.0f : ((f > 0.0f) ? f : 0.0f);/return (f > 0.0f) ? f : 0.0f;/
+s/return !mtl_rtt_finite(f) ? 1.0f : ((f > 0.0f) ? f : 0.0f);/return !mtl_rtt_finite(f) ? 1.0f : f;/
+s/return strength \* rest \* mtl_ctc_fade(depth) \* mtl_ctc_far(size);/return strength * mtl_ctc_fade(depth) * mtl_ctc_far(size) + 0.0f * rest;/
+s/return strength \* rest \* mtl_ctc_fade(depth) \* mtl_ctc_far(size);/return strength * rest * mtl_ctc_far(size) + 0.0f * depth;/
+s/return strength \* rest \* mtl_ctc_fade(depth) \* mtl_ctc_far(size);/return strength * rest * mtl_ctc_fade(depth) + 0.0f * size;/
+s/return 1.0f - MTL_CTC_GIVE \* r \* r \* mtl_ctc_01(contrast);/return 1.0f - MTL_CTC_GIVE * mtl_ctc_01(contrast) + 0.0f * r;/
+s/return 1.0f - MTL_CTC_GIVE \* r \* r \* mtl_ctc_01(contrast);/return 1.0f - MTL_CTC_GIVE * r * r + 0.0f * contrast;/
+s/mtl_ctc_01(lit \/ top)/mtl_ctc_01(lit)/
+s/if (!(z > 0.7f) || !below || above)/if (!below || above)/
+s/if (!(z > 0.7f) || !below || above)/if (!(z > 0.7f) || above)/
+s/if (!(z > 0.7f) || !below || above)/if (!(z > 0.7f) || !below)/
+s/const float z = (nz < 0.0f) ? -nz : nz;/const float z = nz;/
+s/return MTL_CTC_STILL;/return MTL_CTC_NONE;/
+s/((unsigned)((fy \/ l + 1.0f)/((unsigned)((fx \/ l + 1.0f)/
+s/return ((word \& 15u) != MTL_CTC_FLOWS) ? 0.0f : /return /
+EOT
+seg 7.057 "; ripples ${math_said:-host test}, $math_mut mutants refused"
+
+# the ripples' scene side (TASK440): tests/metal/rm_causticscene_test.c over rm_caustic.c, the map and the back end stubbed.
+# The mutants: the switch not asked, each thing that leaves a face out not looked at, a file's numbers not checked, the
+# highest water wrong, the table made in every view or kept while off
+ctcsc="" ctcsc_mut=0
+ctcsc_test() { # <rm_caustic.c>: builds and runs it; 99 when it does not compile
+	# shellcheck disable=SC2086 # flags and san are word lists
+	cco $flags $san '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -o "${tmp:?}/rm_causticscene_test" tests/metal/rm_causticscene_test.c "$1" src/common/shared/shared.c -lm > "${tmp:?}/out" 2>&1 || return 99
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rm_causticscene_test" > "${tmp:?}/out" 2>&1
+}
+if ! ctcsc_test "$rm_dir/rm_caustic.c"; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_causticscene_test.c failed or does not compile"
+else
+	ctcsc=$(sed -n 's/^rm_causticscene_test: //p' "${tmp:?}/out" | tail -n 1)
+	case $ctcsc in *", 0 failed") ;; *) bad "tests/metal/rm_causticscene_test.c printed no result line"; ctcsc="";; esac
+	if [ -n "$ctcsc" ] && [ "$mskip" != 1 ]; then
+	mkdir "${tmp:?}/ctcsc"
+	while IFS= read -r ctcsc_m; do
+		sed "$ctcsc_m" "$rm_dir/rm_caustic.c" > "${tmp:?}/ctcsc/rm_caustic.c"
+		rc=0
+		ctcsc_test "${tmp:?}/ctcsc/rm_caustic.c" || rc=$?
+		if cmp -s "$rm_dir/rm_caustic.c" "${tmp:?}/ctcsc/rm_caustic.c" || [ "$rc" = 99 ]; then
+			bad "the mutant of the ripples' scene ($ctcsc_m) changes nothing or does not compile"
+		elif [ "$rc" = 0 ]; then
+			bad "tests/metal/rm_causticscene_test.c passes a mutant ($ctcsc_m)"
+		else
+			ctcsc_mut=$((ctcsc_mut + 1))
+		fi
+	done <<'EOT'
+s/ri.Cvar_Get("r_rt_caustics", "0", CVAR_ARCHIVE)/ri.Cvar_Get("r_rt_caustics", "1", CVAR_ARCHIVE)/
+s/ || !(fa->texinfo->flags & SURF_WARP)//
+s/strstr(fa->texinfo->image->name, "mud")/strstr(fa->texinfo->image->name, "slush")/
+s/(fa->num_vertices > (unsigned long)wm->world->size.verts - fa->first_vertex)/(fa->num_vertices > 1000000)/
+s/(under & MASK_WATER) == CONTENTS_WATER/(under \& CONTENTS_WATER)/
+s/(over & (MASK_WATER | CONTENTS_SOLID)) != 0/(over \& MASK_WATER) != 0/
+s/(over & (MASK_WATER | CONTENTS_SOLID)) != 0/(over \& CONTENTS_SOLID) != 0/
+s/at\[2\] = mid\[2\] - 2;/at[2] = mid[2] + 2;/
+s/if (fa->texinfo->flags & SURF_FLOWING)/if (0)/
+s/fy = fa->texinfo->vecs\[0\]\[1\];/fy = fa->texinfo->vecs[0][0];/
+s/(f >= wm->numsurfaces) || (f >= (long)w->size.surfs) ||/(f >= 1000000) ||/
+s/words\[first + k\] = word;/words[first] = word;/
+s/z = m ? MTL_CTC_ANYWHERE : z;/z = z + 0.0f;/
+s/(!ctc_faces || (z > ctc_top)) ? z : ctc_top;/z;/
+s/(s < sub->nummodelsurfaces) && (head >= 0)/(s < sub->nummodelsurfaces) \&\& (head >= -1)/
+s/v.time = mtl_ctc_time(r_newrefdef.time);/v.time = r_newrefdef.time;/
+s/mtl_ctc_strength(RM_Effect(r_rt_caustics))/RM_Effect(r_rt_caustics)/
+s/if (!ctc_faces || RM_RTSun_ViewNoWater())/if (!ctc_faces)/
+s/if (!ctc_faces || RM_RTSun_ViewNoWater())/if (RM_RTSun_ViewNoWater())/
+s/^	if (!ctc_made)$/	if (1)/
+s/^		rmb_caustic_close();$/		;/
+EOT
+	rm -rf "${tmp:?}/ctcsc"
+	fi
+fi
+seg 7.058 "; ripples' scene ${ctcsc:-host test}, $ctcsc_mut mutants refused"
+
 # the dust in the air (TASK443): where the specks are, how wide and how bright one is drawn, how uneven the haze is
 math_plain rm_dust_test
 math_mutants rm_dust_test mtl_dust_math.h <<'EOT'
@@ -7387,7 +7492,7 @@ grep -vF "$hl_told" "$rm_dir/rm_rtwaterscene.c" > "${tmp:?}/hl/untold.c"
 
 hl_probe() { # <a directory searched first, or empty> <exe>: the probe built and run, its output in $tmp/probe.out; 99 when it does not build
 	hl_src=""
-	for hl_f in rmb_rt.m rmb_rtsun.m rmb_rtao.m rmb_rtdir.m rmb_rtshadow.m rmb_rtwater.m rmb_rtair.m rmb_dust.m; do
+	for hl_f in rmb_rt.m rmb_rtsun.m rmb_rtao.m rmb_rtdir.m rmb_rtshadow.m rmb_rtwater.m rmb_rtair.m rmb_dust.m rmb_rtcaustic.m; do
 		if [ -n "$1" ] && [ -f "$1/$hl_f" ]; then hl_src="$hl_src $1/$hl_f"; else hl_src="$hl_src $rm_dir/$hl_f"; fi
 	done
 	# shellcheck disable=SC2086 # flags is a word list

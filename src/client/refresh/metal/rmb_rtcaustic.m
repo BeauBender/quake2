@@ -169,7 +169,8 @@ rmb_caustic_light(rmb_rtfx_io_t *io, id<MTLTexture> was, id<MTLTexture> light, i
 
 	view_set = 0;
 
-	if (!asked || !water || !light || !was || (was.width != light.width) || (was.height != light.height) || !io->depth || !io->normal || !io->material || !rmb_rtdir_frame(&f) || f.view.show)
+	if (!asked || !water || !light || !was || (was.width != light.width) || (was.height != light.height) ||
+		!io->depth || !io->normal || !io->material || !rmb_rtdir_frame(&f) || f.view.show)
 	{
 		return light;
 	}

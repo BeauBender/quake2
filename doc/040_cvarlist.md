@@ -2106,6 +2106,18 @@ is.
   renderer nothing sets it: it keeps its last value, and the menu ignores
   it because the renderer is checked first. Not saved with the configuration.
 
+* **r_rt_caustics**: `0` (the default) is the picture as it was. With `1`,
+  in the look *Ray traced*, the light of the sun and of the map's lamps
+  is gathered by the waves of the water that it goes through: thin bright
+  lines move over the floor and the walls of a pool, at the pace of the
+  water, and the stone between them is a little darker. They fade with
+  the depth. What no water covers, what is in shadow, and what lies in
+  slime, lava or mud has none. Another number is their strength, `0.5`
+  for half of it, `2` at most. Light that moves (a shot, an explosion, a
+  laser) and a monster or a player under water have no lines. The other
+  looks read it as `0`. No preset turns it on and no menu has it. Saved
+  with the configuration; applies from the next frame.
+
 * **r_rt_denoiser**: The denoiser of the Metal renderer's ray-traced
   effects (TASK113), saved with the configuration, `1` by default. Read
   as `off` below `1`, `bilateral` from `1` and `MetalFX` from `2`; a
