@@ -227,3 +227,14 @@ from the kernel of before.
 - A figure's part behind a lit sign is hidden, the player's head at the
   terminal of `base2` among them.
 - The glass is flat: no unevenness was added.
+
+## Measured again with the other tickets
+
+Made on the branch that holds all of these tickets, *Ray traced*. A step is the mean change of a picture to the next, in
+levels of 255. Where a run with the setting off was made twice, the two were the same to the byte.
+
+- **A walk past the glass** (base2, 1280x720, 1/60 s a picture, 409 pictures), `r_rt_glass` from 0 to 1: with MetalFX's
+  temporal scaler the mean step goes from 2.696 to 2.628 and with its denoiser from 2.680 to 2.600. No single step grows
+  by more than 0.03. Figures, lamps and edges stay sharp; nothing smears.
+- **At a slant** of 52 and 62 degrees before the large map a soldier stands grey behind the red lines, and the corridor's
+  lamps are seen. The room itself is faint, in a lit and in a dark place.
