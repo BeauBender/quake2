@@ -170,7 +170,7 @@ static float plain_exposure, plain_sun[3], plain_bright;
 static id<MTLTexture> air_light;
 static float air_strength;
 static int toned;                       /* this view's light is in t_tone */
-static __unsafe_unretained id<MTLTexture> shown;   /* TASK440: the light the resolve reads, with the ripples under water where it has some */
+static id<MTLTexture> shown;           /* TASK440: the light the resolve reads, with the ripples under water where it has some: one of the textures above or rmb_rtcaustic.m's, held so that a new size cannot free it under rmb_rtdir_frame */
 
 /*
  * TASK433: the mean log light of the view (rmb_rtdir_meter), made at the
@@ -1503,6 +1503,8 @@ void
 rmb_rtdir_fx_trace(rmb_rtfx_io_t *io)
 {
 	id<MTLTexture> dl = rmb_rtdir_trace(io->depth, io->normal, io->material, io->lightmap, io->light, io->albedo);
+
+	shown = nil;
 
 	if (dl)
 	{
