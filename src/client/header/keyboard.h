@@ -288,6 +288,7 @@ extern int		chat_cursorpos;
 extern qboolean	chat_team;
 
 qboolean IN_NumpadIsOn();
+qboolean IN_TextInputOn(void);	/* the character that a key types comes behind the key */
 void Char_Event(int key);
 void Key_Event(int key, qboolean down, qboolean special);
 

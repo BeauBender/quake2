@@ -56,11 +56,13 @@ int history_line = 0;
 int key_waiting;
 /* keybindings[] and who wrote each binding are in keybind.c (FIX156) */
 qboolean consolekeys[K_LAST]; /* if true, can't be rebound while in console */
-qboolean menubound[K_LAST]; /* if true, can't be rebound while in menu */
+qboolean menubound[K_LAST]; /* if true, runs its binding while in menu, but where a page waits for a key */
 int key_repeats[K_LAST]; /* if > 1, it is autorepeating */
 qboolean keydown[K_LAST];
 static qboolean key_answered[K_LAST];	/* of the keyboard: down, and a menu took the press (FIX580) */
 static int key_last;	/* the key that went down last, or repeats */
+static int key_answer_time = -1;	/* when it did, where a menu took it: cls.realtime */
+static qboolean key_released[K_LAST];	/* since Key_Menu gave its press to a menu */
 
 qboolean Cmd_IsComplete(const char *cmd);
 
@@ -1236,20 +1238,36 @@ Key_IsTheAnswer(int dest, qboolean field)
 	return dest == key_menu && !field;
 }
 
+/* A text field takes no character while a message lies over it, and Esc leaves it. */
 static qboolean
-Key_MenuAnswers(void)
+Key_MenuAnswers(int key)
 {
-	return Key_IsTheAnswer(cls.key_dest, cls.key_dest == key_menu && M_TextFieldActive());
+	return Key_IsTheAnswer(cls.key_dest, cls.key_dest == key_menu && M_TextFieldActive() &&
+			!M_BoxOpen() && key != K_ESCAPE);
 }
 
-/* The menu may close with the key, which marks all keys up (M_ForceMenuOff): this one is still down. */
+/* The menu may close with the key, which marks all keys up (M_ForceMenuOff): this one is still down, but where the menu
+   read the events (a line that it ran starts a level, say) and the release was one. */
 static void
 Key_Menu(int key)
 {
 	const qboolean answered = key_answered[key];
 
+	key_released[key] = false;
 	M_Keydown(key);
-	key_answered[key] = answered;
+
+	if (!key_released[key])
+	{
+		key_answered[key] = answered;
+	}
+}
+
+/* A key of the number pad that types, in a text field that gets what it types: 4 moves no cursor then. */
+static qboolean
+Key_PadTypes(int key)
+{
+	return key >= K_KP_HOME && key <= K_KP_EQUALS && key != K_KP_ENTER && key != K_KP_NUMLOCK &&
+		cls.key_dest == key_menu && !key_answered[key] && IN_TextInputOn();
 }
 
 /*
@@ -1263,8 +1281,9 @@ Char_Event(int key)
 {
 	cls.input_time = cls.realtime;
 
-	/* the press was the answer, and may have closed the page or opened another */
-	if (key_answered[key_last] || Key_MenuAnswers())
+	/* the press was the answer, and may have closed the page or opened another. The on-screen keyboard of iOS lets
+	   the key go before it sends the character, all in one turn. */
+	if (key_answered[key_last] || key_answer_time == cls.realtime || Key_MenuAnswers(key))
 	{
 		return;
 	}
@@ -1309,6 +1328,7 @@ Key_Event(int key, qboolean down, qboolean special)
 	char cmd[1024];
 	char *kb;
 	cvar_t *fullscreen;
+	qboolean wanted;	/* a page waits for a key to bind */
 	unsigned int time = Sys_Milliseconds();
 
 	/* every table below is indexed by key */
@@ -1318,6 +1338,7 @@ Key_Event(int key, qboolean down, qboolean special)
 	}
 
 	cls.input_time = cls.realtime;
+	wanted = M_KeyWanted();
 
 	// evil hack for the joystick key altselector, which turns K_BTN_x into K_BTN_x_ALT
 	// but not in a menu for the touch pad, whose buttons are drawn as what they do there, nor
@@ -1347,18 +1368,22 @@ Key_Event(int key, qboolean down, qboolean special)
 	/* Ignore most autorepeats */
 	if (down)
 	{
-		key_repeats[key]++;
-		key_last = key;
+		const qboolean answered = key_answered[key];
 
-		/* one press is one answer, also when the menu is gone */
-		if (key_answered[key])
+		key_repeats[key]++;
+
+		if (key_repeats[key] == 1 && !answered)
 		{
-			return;
+			key_answered[key] = key < K_JOY_FIRST_BTN && Key_MenuAnswers(key);
 		}
 
-		if (key_repeats[key] == 1)
+		key_last = key;
+		key_answer_time = key_answered[key] ? cls.realtime : -1;
+
+		/* one press is one answer, also when the menu is gone */
+		if (answered)
 		{
-			key_answered[key] = key < K_JOY_FIRST_BTN && Key_MenuAnswers();
+			return;
 		}
 
 		if ((key != K_BACKSPACE) &&
@@ -1376,6 +1401,7 @@ Key_Event(int key, qboolean down, qboolean special)
 	{
 		key_repeats[key] = 0;
 		key_answered[key] = false;
+		key_released[key] = true;
 	}
 
 	/* Fullscreen switch through Alt + Return */
@@ -1400,9 +1426,15 @@ Key_Event(int key, qboolean down, qboolean special)
 	/* Toogle console through Shift + Escape or special K_CONSOLE key */
 	if (key == K_CONSOLE || (keydown[K_SHIFT] && key == K_ESCAPE))
 	{
-		if (down)
+		if (down && key == K_CONSOLE && wanted)
 		{
+			Key_Menu(key);	/* which says that it cannot be bound */
+		}
+		else if (down)
+		{
+			/* it marks all keys up, and this one is held */
 			Con_ToggleConsole_f();
+			key_repeats[key] = 1;
 		}
 		return;
 	}
@@ -1521,7 +1553,7 @@ Key_Event(int key, qboolean down, qboolean special)
 
 		return;
 	}
-	else if (((cls.key_dest == key_menu) && menubound[key]) ||
+	else if (((cls.key_dest == key_menu) && menubound[key] && !wanted) ||
 			((cls.key_dest == key_console) && !consolekeys[key]) ||
 			((cls.key_dest == key_game) && ((cls.state == ca_active) ||
 			  !consolekeys[key])))
@@ -1560,7 +1592,7 @@ Key_Event(int key, qboolean down, qboolean special)
 
 	/* Everything that's not a special char is processed
 	   by Char_Event(), but for the answer to a menu. */
-	if (!special && !key_answered[key])
+	if ((!special && !key_answered[key]) || Key_PadTypes(key))
 	{
 		return;
 	}

@@ -1029,10 +1029,16 @@ mp_over_field_child(void *arg)
 	T_CHECK(M_TextFieldActive());
 	T_EQ_STR(mp_field(), "");
 
-	/* the next key is typed, in that order too */
+	/* the next key is typed, in that order too, and so is what comes later with no key, as a dictated word */
 	mp_press('m', 0);
 	kbd_Char_Event('m');
 	T_EQ_STR(mp_field(), "m");
+	mp_line("menu_quit\n");
+	mp_press('n', 'n');
+	T_EQ_STR(mp_field(), "m");
+	cls.realtime += 16;
+	kbd_Char_Event('d');
+	T_EQ_STR(mp_field(), "md");
 	exit(7);
 }
 

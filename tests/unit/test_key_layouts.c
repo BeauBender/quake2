@@ -289,7 +289,21 @@ kl_console_child(void *arg)
 		T_REQUIRE(M_GetActiveMenu() == page);
 		T_CHECK(strstr(page->statusbar, "cannot be bound") != NULL);
 
+		/* with Caps Lock on too, and so for a key that the game does not know */
+		for (int n = 0; n < 2; n++)
+		{
+			kl_press(SDL_SCANCODE_RETURN, SDLK_RETURN, "", SDL_KMOD_NONE);
+			T_CHECK(strstr(page->statusbar, "cannot be bound") == NULL);
+			kl_press(n ? SDL_SCANCODE_F19 : SDL_SCANCODE_GRAVE, n ? SDLK_F19 : keys[i].keycode, n ? "" : "~", SDL_KMOD_CAPS);
+			T_REQUIRE(M_GetActiveMenu() == page);
+			T_CHECK(strstr(page->statusbar, "cannot be bound") != NULL);
+		}
+
 		M_ForceMenuOff();
+
+		/* with a modifier it opens nothing */
+		kl_press(SDL_SCANCODE_GRAVE, keys[i].keycode, "~", SDL_KMOD_LSHIFT);
+		T_EQ_INT(cls.key_dest, key_game);
 		kl_key(SDL_SCANCODE_GRAVE, keys[i].keycode, keys[i].text, SDL_KMOD_NONE, true);
 		T_EQ_INT(cls.key_dest, key_console);
 		kl_key(SDL_SCANCODE_GRAVE, keys[i].keycode, keys[i].text, SDL_KMOD_LSHIFT, false);
@@ -303,4 +317,24 @@ kl_console_child(void *arg)
 TEST(layouts_the_key_under_esc)
 {
 	kl_both(kl_console_child);
+}
+
+/* a word that comes at once, as iOS completes one, is typed whole, but for what is not ASCII */
+static void
+kl_word_child(void *arg)
+{
+	SDL_Event event = {0};
+
+	kl_begin();
+	kl_open("menu_addressbook\n");
+	event.type = SDL_EVENT_TEXT_INPUT;
+	event.text.text = "caf\xc3\xa9.example";
+	kl_event(event);
+	T_EQ_STR(((const menufield_s *)M_GetActiveMenu()->items[0])->buffer, "caf.example");
+	exit(7);
+}
+
+TEST(layouts_a_word_is_typed_whole)
+{
+	kl_both(kl_word_child);
 }
