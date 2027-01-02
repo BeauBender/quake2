@@ -124,10 +124,27 @@ Given are the mean difference to what is behind, in steps of 255, and the same a
 The monster was seen at a glance in each of the pictures. By the numbers it stands out less with the air on: in
 *Enhanced* the difference falls by 6 to 11 %, and the share falls in all six.
 
+## Turning views, over demo1 and demo2
+
+Every frame of both demos in a window of 640x360, drawn with the effect and without it. How much a frame blinks is how
+much it differs from both of its neighbours beyond what those two differ from each other: a light that comes or goes
+for good counts as nothing, one that is there for a single frame counts in full. In steps of 255, over the whole
+picture; the largest single values are gun flashes and fast turns, which blink without the effect too.
+
+| Path, with `r_rt_air` off and on | demo1, mean | its 99th percentile | demo2, mean | its 99th percentile |
+|---|---|---|---|---|
+| *Enhanced*, no MetalFX | 3.46, 3.51 | 11.8, 11.2 | 2.81, 2.96 | 16.2, 16.1 |
+| *Enhanced*, MetalFX from half size | 3.08, 3.14 | 11.4, 10.8 | 2.55, 2.70 | 16.1, 16.0 |
+| *Ray traced*, no MetalFX | 3.50, 3.51 | 12.0, 10.8 | 2.76, 2.88 | 15.6, 15.6 |
+
+So the air adds about 0.15 of a step to the mean at most. The four frames that it changes the most in each run were looked
+at with the frames beside them: no flicker, no bands and no trails from the air. A fine grid near lamps with
+MetalFX's denoiser was not the air's: it was there with `r_rt_air 0` too, and came from `r_rt_live` (TASK433).
+
 ## Not looked at, and open
 
 - That a monster is seen "as well as before" does not hold by the share above. The
   strength is the owner's to name.
-- Turning views over demo1 and demo2, for flicker, bands and trails, with and without MetalFX: not looked at.
+- Turning views were looked at in a small window only, see above.
 - The cost at 5120x2880 in demo1 and demo2 and the frame rate it leaves are not
   measured here; that is #1805.

@@ -1379,6 +1379,8 @@ s/return (p.w > 0.0f) ? p.sum \/ p.w : 0.0f;/return (p.w > 0.0f) ? 1.0f : 0.0f;/
 s/if (!(facing > 0.9f) || !(off < room))/if (!(facing > 0.9f))/
 s/if (!(facing > 0.9f) ||/if (!(facing > -9.0f) ||/
 s/ \/ (1.0f + 0.15f \* (float)(dx \* dx + dy \* dy));/ + 0.0f * (float)(dx + dy);/
+s/const int px = (a < 2) ? a : a + 3;/const int px = 2 * a;/
+s/return (d < 0) ? -px : px;/return px;/
 s/return mtl_rtlive_next(x + mtl_rtlive_next(y + mtl_rtlive_next(f)));/return mtl_rtlive_next(x + y + mtl_rtlive_next(f));/
 EOT
 seg 7.2 "; brightness and returned light ${math_said:-host test}, $math_mut mutants refused"
@@ -6966,7 +6968,7 @@ EOF
 # ray cast where none can meet the sky and nowhere else; the air's light and sun through a roof (TASK426); and the Ray
 # traced look's brightness and returned light (TASK433): what cannot show judged by the traced exposure, the head room
 # left in, the pixels counted twice, and the returned light without the lamp, the lamp's style, the lightmap's share or
-# the smoothing's sum
+# the smoothing's sum, or smoothed over every second pixel
 cat > "${tmp:?}/hl/sites-tiles" <<'EOF'
 rm_rtsun~rm_rtsun_temporal~left = mtl_rtd_tile_leave(~left = !mtl_rtd_tile_leave(
 rm_rtsun~rm_rtsun_temporal~tiles_was[mtl_rtd_tile_at(px.x, px.y, w)]~tiles_was[mtl_rtd_tile_at(px.x, px.y, w)] ^ 3u
@@ -6982,6 +6984,7 @@ rm_rtlive~rm_rtlive_light~if (pick[j].w > 0.0f)~if (pick[j].w < 0.0f)
 rm_rtlive~rm_rtlive_light~float3(c.r, c.g, c.b) * float3(styles[0])~float3(c.r, c.g, c.b)
 rm_rtlive~rm_rtlive_ray~l += k.lightmap~l += 1.0f
 rm_rtlive~rm_rtlive_add~sum.rgb / sum.w~sum.rgb
+rm_rtlive~rm_rtlive_add~int2(mtl_rtlive_tap(dx), mtl_rtlive_tap(dy))~int2(dx, dy) * 2
 rm_rtair~rm_rta_trace~lit.x * part * mtl_rta_before(t)~lit.x * part
 rm_rtair~rm_rta_at~tmat, ntris, 0u) > 0.5f)~tmat, ntris, 0u) > -0.5f)
 rm_rtair~rm_rta_at~MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > 0.5f))~MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > -0.5f))
