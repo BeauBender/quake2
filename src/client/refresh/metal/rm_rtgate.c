@@ -512,6 +512,9 @@ static const char *const rtg_cvars[] = {
 	"r_rt_live_sun",
 	/* TASK442: the models in the mirror on metal and in the water: read only while one of the two runs */
 	"r_rt_mirror_models",
+	/* TASK446: the mood of the Ray traced look, a pass over the finished view and colder light: it traces nothing */
+	"r_rt_mood",
+	"r_rt_mood_strength",
 	/* RT2's depth and motion on the raster path (an upscaler's input), on any Metal GPU */
 	"r_rt_motion",
 	/* a check of the motion images, the raster path's */

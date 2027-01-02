@@ -264,6 +264,9 @@ void R_DrawGlow(const rm_view_t *view);
 float R_BloomStrength(const refdef_t *fd);
 /* whether the look is one that has the bloom, the models' glow and the light of smoke and blood (mtl_bloom_look) */
 int R_BloomLook(void);
+
+/* TASK446: how much of its mood the Ray traced look has (r_rt_mood, r_rt_mood_strength), 0 to 1, for the light that is colder with it */
+float R_MoodStrength(void);
 void R_DrawEntity(const entity_t *currententity, int *depth_write);
 void R_PolyBlend(void);
 /* the surfaces of the last view R_DrawWorld skipped, by class, into s (metal_stats) */
