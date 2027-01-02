@@ -199,10 +199,12 @@ void rm_screen_light(int row, const unsigned char *rgba, int w, int h, unsigned 
  *   frames of a chain have the same letter wherever both have one.
  *   What else is in a strip stays dark.
  * - Everything else under the glass is the game's picture enlarged. What is
- *   lit (rm_display_lit: the same byte, RM_DISPLAY_LIT or more, which is
- *   just over the glare that is painted into a tube) keeps a hard outline, in which the steps of a slope are one line and a corner
- *   is cut (rm_display_edges), and inside it the colours of its texels; the
- *   dark of the glass round it stays as soft as the game draws it.
+ *   lit keeps a hard outline, in which the steps of a slope are one line
+ *   and a corner is cut (rm_display_edges), and inside it the colours of its
+ *   texels. Lit is a texel as bright as ink, and a dimmer one beside such a
+ *   texel down to RM_DISPLAY_LIT, which is just over the glare that is
+ *   painted into a tube (rm_display_lit). All else, the dark of the glass
+ *   and a faint line by itself, stays as soft as the game draws it.
  * - One spot for every RM_DISPLAY_DEAD texels of glass is dead: a cell of
  *   the raster (RM_DISPLAY_LINES of them a texel, each way), some of them
  *   four.
@@ -235,7 +237,7 @@ int rm_display_strips(int row, const rm_display_strip_t **strips);
 int rm_display_box(int row, int *x0, int *y0, int *x1, int *y1);
 int rm_display_size(int row, int *w, int *h);
 
-/* a texel whose largest byte in the palette is m is lit */
+/* a texel whose largest byte in the palette is m: 2 bright, lit by itself; 1 dim, lit beside a bright one; 0 dark */
 int rm_display_lit(int m);
 
 /*

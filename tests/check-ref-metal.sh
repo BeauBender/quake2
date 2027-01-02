@@ -26,6 +26,7 @@
 #     positions, or both the MD2), with eight text pins of their callers,
 #     tests/metal/rm_gbuf_test.c, the pure part of the G-buffer
 #     tests/unit/test_rm_screens.c, the rule of a screen's glass (TASK449), built alone with a small runner
+#     tests/unit/test_rm_displays.c, the larger picture of a screen's display (TASK452), built alone the same way
 #     (rm_gbuf.c and common/mtl_gbuf_math.h, RT2, TASK54),
 #     tests/metal/rm_rtshadow_test.c, the pure part of the dynamic-light
 #     shadows (rm_rtshadow.c and common/mtl_rts_math.h, RT3, TASK55),
@@ -811,6 +812,88 @@ if [ -n "$scr" ] && [ "$mskip" != 1 ]; then
 	done
 fi
 seg 3.1 "; screens ${scr:-host test}, $scr_mutants mutants refused"
+
+# TASK452: the display of a screen, sharp: rm_displays.c, which makes the larger picture, and the rule that
+# rm_gbuf.metal shares (common/mtl_display_math.h). tests/unit/test_rm_displays.c, which `make test` runs with the
+# suite, is built alone as the screens' test above, in the same copy, and each mutant must fail it by its own check.
+dsp=""
+dsp_mutants=0
+if ! { cp tests/unit/test_rm_displays.c "$scr_root/tests/unit/" && cp "$rm_dir/rm_displays.c" "$scr_root/src/client/refresh/metal/" &&
+	sed 's/rm_screens: %d tests/rm_displays: %d tests/' "$scr_root/run.c" > "$scr_root/run452.c"; }; then
+	bad "the displays' test and what it reads could not be copied"
+fi
+dsp_build() { # the copy's test, built: 0 when it compiled; its messages in cc.out
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$scr_root" -o "$scr_root/t452" "$scr_root/run452.c" \
+		"$scr_root/tests/unit/test_rm_displays.c" "$scr_root/src/client/refresh/metal/rm_displays.c" \
+		"$scr_root/src/client/refresh/metal/rm_screens.c" -lm > "${tmp:?}/cc.out" 2>&1
+}
+if ! dsp_build; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/unit/test_rm_displays.c does not compile alone"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "$scr_root/t452" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/unit/test_rm_displays.c failed"
+else
+	dsp=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_displays: //')
+	case $dsp in [1-9]*" tests, 0 failed") ;; *) bad "tests/unit/test_rm_displays.c printed no result line"; dsp="";; esac
+fi
+if [ -n "$dsp" ] && [ "$mskip" != 1 ]; then
+	for dm in far-still-sharp raster-beats letter-by-content word-is-a-bar stairs-stay edge-moves glare-is-lit \
+		faint-line-hard dim-edge-soft dead-by-frame no-dead-spot letters-touch told-the-wrong-place frame-bleeds \
+		brighter-than-the-game; do
+		# the file, and the check that refuses it
+		case $dm in
+			far-still-sharp) df=common/mtl_display_math.h dline='check failed: mtl_display_sharp(4.0f) == 0.0f' ;;
+			raster-beats) df=common/mtl_display_math.h dline='required: mtl_display_raster(v, 1.0f / (MTL_DISPLAY_LINES * 2.0f)) == 1.0f' ;;
+			letter-by-content) df=rm_displays.c dline='check failed: t_word(&p, 5, 8, 6, 1, 1, T_INK) == 0' ;;
+			word-is-a-bar) df=rm_displays.c dline='check failed: t_ink_share(&p, 5, 8, 6, 1) < 0.6f' ;;
+			stairs-stay) df=rm_displays.c dline='check failed: stair <= K / 4' ;;
+			edge-moves) df=rm_displays.c dline='required: in == (x < 3 * K)' ;;
+			glare-is-lit) df=header/rm_detail.h dline='check failed: t_is(t_px(&p, 29, 16, 15, 8), T_BAR)' ;;
+			faint-line-hard) df=rm_displays.c dline='check failed: soft >= 3' ;;
+			dim-edge-soft) df=rm_displays.c dline='check failed: t_is(t_px(&p, 30, 22, 15, 8), T_DIM)' ;;
+			dead-by-frame) df=rm_displays.c dline='a.rgba and b.rgba differ in the first' ;;
+			no-dead-spot) df=rm_displays.c dline='check failed: dead >= 2 * 16' ;;
+			letters-touch) df=rm_displays.c dline='check failed: edge == 0' ;;
+			told-the-wrong-place) df=rm_displays.c dline='check failed: (d.size[0] == (float)x0) && (d.size[1] == (float)y0)' ;;
+			frame-bleeds) df=rm_displays.c dline='check failed: t_is(t_px(&p, 30, 8, 8, 0), T_BLACK)' ;;
+			brighter-than-the-game) df=rm_displays.c dline='required: p.rgba[i * 4 + c] <= t_colors[T_INK][c] || p.rgba[i * 4 + c] <= t_colors[T_BAR][c]' ;;
+		esac
+		case $dm in
+			far-still-sharp) sed 's/^#define MTL_DISPLAY_FAR 0\.5f$/#define MTL_DISPLAY_FAR 50.0f/' ;;
+			raster-beats) sed 's/^#define MTL_DISPLAY_RASTER_NONE 3\.0f$/#define MTL_DISPLAY_RASTER_NONE 0.5f/' ;;
+			letter-by-content) sed 's/const int glyph = rm_display_glyph(cx, ly, wide < st->cw);/const int glyph = rm_display_glyph(cx + p->texels[ly * p->s->w + cx], ly, wide < st->cw);/' ;;
+			word-is-a-bar) sed 's/^	nstrips = rm_display_strips(row, &strips);$/	nstrips = 0 * rm_display_strips(row, \&strips);/' ;;
+			stairs-stay) sed 's/const int rule = t < times - RM_DISPLAY_TOOTH;/const int rule = 0;/' ;;
+			edge-moves) sed 's/out\[0\] = (rule && (c == a) && (c != d) && (a != b)) ? a : p;/out[0] = (rule \&\& (c != d)) ? c : p;/' ;;
+			glare-is-lit) sed 's/^#define RM_DISPLAY_LIT 36$/#define RM_DISPLAY_LIT 8/' ;;
+			faint-line-hard) sed 's/^			if (lit == 1)$/			if (lit == 3)/' ;;
+			dim-edge-soft) sed 's/^						lit = 1;$/						lit = 0;/' ;;
+			dead-by-frame) sed 's/display_hash(n, (unsigned)(w \* 31 + h));/display_hash(n + (unsigned)row, (unsigned)(w * 31 + h));/' ;;
+			no-dead-spot) sed 's|^	spots = (unsigned)((x1 - x0) \* (y1 - y0)) / RM_DISPLAY_DEAD;$|	spots = 0;|' ;;
+			letters-touch) sed 's/const float bx = half + 0\.5f + 0\.07f \* w, by = half + 0\.5f + 0\.04f \* h;/const float bx = 0.0f * w, by = half + 0.5f + 0.04f * h;/' ;;
+			told-the-wrong-place) sed 's/^	d->size\[0\] = (float)x0;$/	d->size[0] = 0.0f;/' ;;
+			frame-bleeds) sed 's/ && (p\.kind\[at\] & KIND_GLASS) && !(p\.kind\[at\] & KIND_TEXT))$/ \&\& !(p.kind[at] \& KIND_TEXT))/' ;;
+			brighter-than-the-game) sed 's/(unsigned char)((float)ink\[c\] \* cover + 0\.5f);/(unsigned char)((float)ink[c] * cover * 1.25f + 0.5f);/' ;;
+		esac < "$rm_dir/$df" > "$scr_root/src/client/refresh/metal/$df"
+		if cmp -s "$rm_dir/$df" "$scr_root/src/client/refresh/metal/$df"; then
+			bad "the displays' mutant ($dm) changed nothing"
+		elif ! dsp_build; then
+			cat "${tmp:?}/cc.out"
+			bad "the displays' mutant ($dm) does not compile"
+		elif "$scr_root/t452" > "${tmp:?}/out" 2>&1; then
+			bad "tests/unit/test_rm_displays.c passes the displays' mutant ($dm)"
+		elif ! grep -qF -- "$dline" "${tmp:?}/out"; then
+			cat "${tmp:?}/out"
+			bad "tests/unit/test_rm_displays.c refuses the displays' mutant ($dm) for another reason"
+		else
+			dsp_mutants=$((dsp_mutants + 1))
+		fi
+		cp "$rm_dir/$df" "$scr_root/src/client/refresh/metal/$df"
+	done
+fi
+seg 3.2 "; displays ${dsp:-host test}, $dsp_mutants mutants refused"
 
 # the pure part of the dynamic-light shadows (RT3, TASK55): rm_rtshadow.c and common/mtl_rts_math.h,
 # held to gl1's falloff and lightmap store (rm_pure.c), with rm_rt.c for the material ids

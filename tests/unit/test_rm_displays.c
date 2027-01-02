@@ -32,14 +32,16 @@
 #include "../../src/client/refresh/metal/common/mtl_display_math.h"
 #include "../../src/client/refresh/metal/header/rm_detail.h"
 
-/* the palette of the pictures here: black, an ink, a bar's colour, a glare under what is lit, a second ink */
+/* the palette of the pictures here: black, an ink, a bar's colour, a glare under what is lit, a second ink, a dim edge */
 #define T_BLACK 0
 #define T_INK 1
 #define T_BAR 2
 #define T_GLARE 3
 #define T_INK2 4
+#define T_DIM 5
+#define T_COLORS 6
 
-static const unsigned char t_colors[5][3] = { { 0, 0, 0 }, { 200, 40, 10 }, { 180, 120, 30 }, { 30, 20, 10 }, { 120, 24, 8 } };
+static const unsigned char t_colors[T_COLORS][3] = { { 0, 0, 0 }, { 200, 40, 10 }, { 180, 120, 30 }, { 30, 20, 10 }, { 120, 24, 8 }, { 40, 30, 12 } };
 
 typedef struct
 {
@@ -60,7 +62,7 @@ t_begin(t_pic_t *p, const char *name)
 	T_REQUIRE(p->row >= 0);
 	T_REQUIRE((size_t)rm_screen(p->row)->w * (size_t)rm_screen(p->row)->h <= sizeof(p->texels));
 
-	for (i = 0; i < 5; i++)
+	for (i = 0; i < T_COLORS; i++)
 	{
 		unsigned char *c = (unsigned char *)&p->palette[i];
 
@@ -446,13 +448,14 @@ TEST(rm_displays_edges_keep_a_line_and_slope_a_stair)
 /*
  * A plan with a caption: the caption's lit texels are letters in their own
  * colour and nothing else, as long as the run of texels; the bar beside it is
- * the same bar with a hard edge where it was, and a cut corner; the glare
- * stays soft; no colour is brighter than the game's.
+ * the same bar with a hard edge where it was, and a cut corner; a dim texel
+ * beside it is its edge, the glare beside it is not, and a glare or a dim
+ * line by itself stays soft; no colour is brighter than the game's.
  */
 TEST(rm_displays_picture_has_letters_for_text_and_edges_for_the_rest)
 {
 	t_pic_t p;
-	int x, y, i, c, steps;
+	int x, y, i, c, steps, soft;
 
 	t_begin(&p, "textures/e1u1/comp3_4.wal");   /* glass (2, 8) to (62, 31); a caption's strip from (4, 8) to (18, 9) */
 	T_EQ_INT(p.k, 16);
@@ -460,6 +463,10 @@ TEST(rm_displays_picture_has_letters_for_text_and_edges_for_the_rest)
 	t_fill(&p, 13, 8, 14, 9, T_INK2);           /* and one of one, dimmer */
 	t_fill(&p, 20, 15, 30, 18, T_BAR);          /* a bar, in no strip */
 	t_fill(&p, 40, 12, 46, 18, T_GLARE);        /* the glare that is painted into the tube */
+	t_fill(&p, 30, 15, 32, 18, T_GLARE);        /* and some of it right beside the bar */
+	t_fill(&p, 20, 21, 30, 24, T_BAR);          /* a second bar */
+	t_fill(&p, 30, 21, 31, 24, T_DIM);          /* with a dim edge, as an artist smooths one */
+	t_fill(&p, 36, 20, 46, 21, T_DIM);          /* and a dim line by itself */
 	t_fill(&p, 0, 0, 64, 8, T_BAR);             /* the frame over the glass is bright */
 	t_make(&p);
 
@@ -505,6 +512,23 @@ TEST(rm_displays_picture_has_letters_for_text_and_edges_for_the_rest)
 
 	T_CHECK(steps >= 3);
 	T_CHECK(t_px(&p, 43, 15, 8, 8)[0] == t_colors[T_GLARE][0]);
+
+	/* the glare beside the bar is no part of it: the bar is its own colour up to its last pixel, and the glare no brighter for it */
+	T_CHECK(t_is(t_px(&p, 29, 16, 15, 8), T_BAR));
+	T_CHECK(t_px(&p, 30, 16, 0, 8)[0] <= t_colors[T_GLARE][0]);
+	T_CHECK(t_is(t_px(&p, 30, 16, 8, 8), T_GLARE));
+
+	/* the dim texel beside the second bar is its edge: inside the outline in its own colour, and black right outside */
+	T_CHECK(t_is(t_px(&p, 30, 22, 15, 8), T_DIM));
+	T_CHECK(t_is(t_px(&p, 31, 22, 0, 8), T_BLACK));
+
+	/* the dim line by itself is no shape: down from its middle the pixels go out in steps */
+	for (y = 0, soft = 0; y < p.k; y++)
+	{
+		soft += t_px(&p, 40, 20, 8, 8 + y)[0] != t_px(&p, 40, 20, 8, 9 + y)[0];
+	}
+
+	T_CHECK(soft >= 3);
 
 	/* the bright frame is no part of the display: the glass is dark right under it */
 	T_CHECK(t_is(t_px(&p, 30, 8, 8, 0), T_BLACK));
@@ -612,7 +636,11 @@ TEST(rm_displays_picture_refuses_what_is_no_screen)
 	T_EQ_INT(rm_display_picture(p.row, p.texels, NULL, out), 0);
 	T_EQ_INT(rm_display_picture(p.row, p.texels, p.palette, NULL), 0);
 	T_CHECK((out[0] == 0x5a) && (out[15] == 0x5a));
-	T_CHECK(rm_display_lit(RM_DISPLAY_LIT) && !rm_display_lit(RM_DISPLAY_LIT - 1));
+	T_EQ_INT(rm_display_lit(RM_DISPLAY_LIT - 1), 0);
+	T_EQ_INT(rm_display_lit(RM_DISPLAY_LIT), 1);
+	T_EQ_INT(rm_display_lit(RM_DISPLAY_INK - 1), 1);
+	T_EQ_INT(rm_display_lit(RM_DISPLAY_INK), 2);
+	T_EQ_INT(rm_display_lit(255), 2);
 	T_CHECK(RM_DISPLAY_LIT > 33);   /* the glare of a tube is up to the byte 33 of the palette (TASK449) */
 	T_CHECK(RM_DISPLAY_INK >= RM_DISPLAY_LIT);
 }

@@ -324,7 +324,7 @@ display_max(const unsigned char *c)
 int
 rm_display_lit(int m)
 {
-	return m >= RM_DISPLAY_LIT;
+	return (m >= RM_DISPLAY_INK) ? 2 : (m >= RM_DISPLAY_LIT) ? 1 : 0;
 }
 
 /* the brightest texel of a line's rows at x, when that is ink and under the glass; else NULL */
@@ -560,10 +560,36 @@ rm_display_picture(int row, const unsigned char *texels, const unsigned *palette
 		}
 	}
 
-	/* what is lit and in no strip of text: its outline, with the steps of a slope made one line */
-	for (i = 0; i < p.s->w * p.s->h; i++)
+	/*
+	 * What is lit and in no strip of text: its outline, with the steps of a
+	 * slope made one line. A dim texel is part of it only beside a bright
+	 * one, where the artist smoothed an edge with it; alone it is a faint
+	 * line or a glow, and stays soft.
+	 */
+	for (y = 0; y < p.s->h; y++)
 	{
-		mask[i] = (p.kind[i] == KIND_GLASS) && rm_display_lit(display_max((const unsigned char *)&palette[texels[i]]));
+		for (x = 0; x < p.s->w; x++)
+		{
+			const int at = y * p.s->w + x;
+			int lit = (p.kind[at] == KIND_GLASS) ? rm_display_lit(display_max(display_color(&p, x, y))) : 0;
+
+			if (lit == 1)
+			{
+				static const int beside[4][2] = { { 0, -1 }, { 1, 0 }, { -1, 0 }, { 0, 1 } };
+
+				for (i = 0, lit = 0; i < 4; i++)
+				{
+					const int bx = display_wrap(x + beside[i][0], p.s->w), by = display_wrap(y + beside[i][1], p.s->h);
+
+					if ((p.kind[by * p.s->w + bx] == KIND_GLASS) && (rm_display_lit(display_max(display_color(&p, bx, by))) == 2))
+					{
+						lit = 1;
+					}
+				}
+			}
+
+			mask[at] = lit != 0;
+		}
 	}
 
 	edges = rm_display_edges(mask, p.s->w, p.s->h, times);
