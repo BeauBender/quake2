@@ -1343,10 +1343,10 @@ if [ -n "$rtdir" ]; then
 			fire-shades) sed 's/return (flags \& (RM_RF_FULLBRIGHT | RM_RF_NOSHADOW | RM_RF_WEAPONMODEL)) ==/return (flags \& RM_RF_WEAPONMODEL) ==/' ;;
 			# TASK454: a laser in the colour of this picture; a spark that lights; a fat one no stronger; one that takes a light's place; the first ones, not the nearest
 			beam-flickers) sed 's/const int at = .*;/const int at = (index \& 0xff) + 0 * i;/' ;;
-			beam-of-a-point) sed 's/!(len2 > 1.0f) || //' ;;
+			beam-of-a-point) sed 's/!(len2 > 1.0f) ||/(len2 < 0.0f) ||/' ;;
 			beam-thin) sed 's/ \* sqrtf(thick \/ RM_RTDIR_BEAM_THIN)//' ;;
 			beams-over-lights) sed 's/^\t\td\[k++\] = beams\[at\];/\t\td[--max] = beams[at];/' ;;
-			beams-in-order) sed 's/if ((i == 0) || (far < best))/if (i == 0)/' ;;
+			beams-in-order) sed 's/if ((i == 0) || (far < best))/if ((i == 0) || (far < best - 1.0e12f))/' ;;
 			every-floor) sed 's|return 1 + (total - 1) / cap;|return total / cap;|' ;;
 		esac < "$rm_dir/rm_rtdir.c" > "${tmp:?}/dirm/rm_rtdir.c"
 		if cmp -s "$rm_dir/rm_rtdir.c" "${tmp:?}/dirm/rm_rtdir.c"; then
