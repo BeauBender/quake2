@@ -2456,28 +2456,31 @@ is.
   warm things. What gives light or warns keeps its colour (a lamp's
   face, lava, a red warning lamp, blood, a display, the sky). Walls,
   floors, monsters, items and the weapon lose a part of theirs, more in
-  the dark, where they are tinted cold as by a cold light and lifted a
+  the dark, where they are tinted cold and the darkest is lifted a
   little, so that a shape in the dark is still seen; rust stays rust and
   skin stays skin. The light of the sky, the sun and the sun in the air
-  (`r_rt_air`) loses most of its warmth, and so does the light a model
-  takes from its room. With `r_rt_live`, the light that walls give back
-  is weaker and cooler, a traced model takes as little of it, and a
-  moving light is weaker and reaches less far; with `r_rt_adapt`, a dark
-  room is lifted less, toward a darker mean. How much of all this there
-  is, is `r_rt_mood_strength`; the other numbers are constants. The
-  status bar, the menus and the console are not changed, and the other
-  three looks are not either. `0` (the default) is the picture without
-  it. In no preset. Saved with the configuration. Applies at once.
+  (`r_rt_air`) loses most of its warmth. Monsters, items and the weapon
+  are dimmer, so that a monster before a lit wall stays the darker
+  shape. With `r_rt_live`, the light that walls give back is cooler, and
+  weaker where it was strong, and a moving light is weaker and reaches
+  less far; with `r_rt_adapt`, a dark room is lifted less, toward a
+  darker mean. How much of all this there is, is `r_rt_mood_strength`;
+  the other numbers are constants. The status bar, the menus and the
+  console are not changed, and the other three looks are not either. `0`
+  (the default) is the picture without it. In no preset. Saved with the
+  configuration. Applies at once.
 
 * **r_rt_mood_strength**: How much of `r_rt_mood` there is, `0` to `1`,
-  default `0.75`. At `0` the picture is the one without the mood; at
-  `1` the returned light of `r_rt_live` has an eighth of its strength, a
-  moving light half, and `r_rt_adapt` follows the mood's own numbers
-  (a mean of 0.32, limits 0.8 and 1.6); between them the colour, the
-  cold and `r_rt_adapt`'s numbers go in a straight line and the
-  strengths of the lights by stops. A value outside `0` to `1` is held
-  to it. Does nothing while `r_rt_mood` is `0` or in another look. Saved
-  with the configuration. Applies at once.
+  default `0.75`. At `0` the picture is the one without the mood. At `1`
+  a wall loses three tenths of its colour in the light and six tenths in
+  the dark, a model has 0.45 of its brightness, strong returned light of
+  `r_rt_live` has about an eighth of its strength, a moving light half,
+  and `r_rt_adapt` follows the mood's own numbers (a mean of 0.32,
+  limits 0.8 and 1.6). Between them the colour, the cold, a model's
+  brightness and `r_rt_adapt`'s numbers go in a straight line, and the
+  strengths of the returned and the moving light by stops. A value
+  outside `0` to `1` is held to it. Does nothing while `r_rt_mood` is
+  `0` or in another look. Saved with the configuration. Applies at once.
 
 * **r_rt_motion**: A development switch of the Metal renderer. When set
   to anything but `0` (and `r_rt_gbuffer` is `0`), a view with the world
