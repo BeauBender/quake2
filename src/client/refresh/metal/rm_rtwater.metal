@@ -1741,7 +1741,7 @@ rm_fragment_rtw_trans_glass(rm_varying3d in [[stage_in]],
 
 				c = mtl_rtw_carry(m.r, m.g, m.b, m.a);
 			}
-			else if (cls & MTL_RTW_CLASS_FIRE)   /* water, as rm_fragment_rtw_trans has it */
+			else if ((cls & MTL_RTW_CLASS_FIRE) != 0u)   /* water, as rm_fragment_rtw_trans has it */
 			{
 				const mtl_rgba_t m = mtl_rtw_blend(c, lit.r, lit.g, lit.b, v.reflect, cls & MTL_RTW_CLASS_FROM);
 

@@ -724,6 +724,7 @@ r_rt_mood|r_rt_mood is off
 r_rt_caustics|r_rt_caustics is off
 r_rt_glass|r_rt_glass is off
 r_rt_glass|has no kernel for the glass
+r_rt_windows|r_rt_windows is off
 r_rt_air|; no light in the air
 r_rt_dust|; no dust in the air
 r_skin_detail|r_skin_detail is off: its pipelines were not built
@@ -3372,6 +3373,7 @@ fallback_said='3 ref_metal: the MetalFX temporal scaler from 320x240 to 640x480 
 2 ref_metal: r_rt_caustics is off: the function is missing
 1 ref_metal: r_rt_glass is off: the function is missing
 1 ref_metal: r_rt_glass: the denoised scaler has no kernel for the glass: the signs in it may be tinted
+1 ref_metal: r_rt_windows is off: its pipeline was not built (a function is missing)
 2 ref_metal: rt air: cannot build its pipelines; no light in the air
 1 ref_metal: rt dust: cannot build its pipelines; no dust in the air
 1 ref_metal: r_skin_detail is off: its pipelines were not built: a function is missing

@@ -31,7 +31,8 @@
 #     tests/metal/rm_rtbody_test.c, the rule of the player's own body (TASK448: common/mtl_rtbody_math.h,
 #     header/rm_rtbody.h and rm_rt.c's instances), with a mutant of each of the three and the lines that use them,
 #     tests/metal/rm_rtglass_test.c, the rule of a monitor's glass as a mirror (TASK450: common/mtl_rtdir_math.h's
-#     and common/mtl_gbuf_math.h's glass), with mutants of the two and the lines that use them,
+#     and common/mtl_gbuf_math.h's glass), with mutants of the two and the lines that use them, and the rule of a
+#     window's pane as a mirror (TASK462, r_rt_windows: common/mtl_rtw_math.h's glass), with its mutants and lines,
 #     (rm_gbuf.c and common/mtl_gbuf_math.h, RT2, TASK54),
 #     tests/metal/rm_rtshadow_test.c, the pure part of the dynamic-light
 #     shadows (rm_rtshadow.c and common/mtl_rts_math.h, RT3, TASK55),
@@ -701,6 +702,10 @@ seg 2.05 "; the player's own body ${bd:-host test}, $bd_mutants rule mutants ref
 # that put the rule to use (the one sharp ray and the part in the kernel's file, the glass's light left at nothing by
 # the raster and added by the resolve, the pass after the trace and its switch) are held by their text and count,
 # and the first of each, removed, is refused.
+# TASK462: a window's pane as a mirror (r_rt_windows) is in the same test and the same two lists: which face stops the
+# eye's ray as glass, the part of a pane by the angle (Schlick's rule at its two faces), what the dirt of the face's
+# picture leaves of the mirror, and the colour and alpha that lay the mirror over the face in the stock blend
+# (common/mtl_rtw_math.h); the lines are the kernel's, the two fragment functions', the back end's and the scene's.
 gl=""
 gl_mutants=0
 gl_pins=0
@@ -786,6 +791,22 @@ fire-normal-in-still-water~rtw~s|m = mtl_rtw_mad(m, amp \* (pt + fine \* ft), t)
 stored-every-water~rtw~s|return (cls \& MTL_RTW_CLASS_FIRE) ? MTL_RTW_FIRE_MOST : 1\.0f;|return (cls \& MTL_RTW_CLASS_WATER) ? MTL_RTW_FIRE_MOST : 1.0f;|~mtl_rtw_stored(MTL_RTW_CLASS_WATER | MTL_RTW_LIT) == 1.0f
 store-cut-white~rtw~s|return (top > MTL_RTW_FIRE_MOST) ? 1\.0f / top : 1\.0f / MTL_RTW_FIRE_MOST;|return (top > 0.0f) ? 1.0f / MTL_RTW_FIRE_MOST : 1.0f / MTL_RTW_FIRE_MOST;|~NEAR(mtl_rtw_store(8.0f), 0.125f, 1.0e-7f)
 class-drops-the-fire~rtw~s/(from \& (MTL_RTW_CLASS_FROM | MTL_RTW_CLASS_WS | MTL_RTW_CLASS_FIRE))/(from \& (MTL_RTW_CLASS_FROM | MTL_RTW_CLASS_WS))/~mtl_rtw_class(1, 1, MTL_RTW_LIT | MTL_RTW_CLASS_FIRE) ==
+pane-face-a-tenth~rtw~s,MTL_RTW_GLASS_FACE (1\.0f / 39\.0f),MTL_RTW_GLASS_FACE (1.0f / 19.0f),~NEAR(mtl_rtw_glass_part(1.0f), 1.0f / 20.0f, 1.0e-6f)
+pane-one-face~rtw~s,return 2\.0f \* f / (1\.0f + f);,return f;,~mtl_rtw_glass_part(c80) >= 0.5f
+pane-third-power~rtw~s,lean \* lean \* lean \* lean \* lean;,lean * lean * lean;,~NEAR(mtl_rtw_glass_face(c60), MTL_RTW_GLASS_FACE + (1.0f - MTL_RTW_GLASS_FACE) / 32.0f, 1.0e-6f)
+pane-along-the-glass-nothing~rtw~s,if (!(cosi > 0\.0f)),if (cosi > 2.0f),~mtl_rtw_glass_part(-0.5f) == 1.0f
+pane-no-number-mirrors~rtw~s,if (!mtl_rtt_finite(cosi)),if (cosi > 2.0f),~mtl_rtw_glass_part(t_nan()) == 0.0f
+dirt-hides-the-mirror~rtw~s,MTL_RTW_GLASS_DIRT 0\.5f,MTL_RTW_GLASS_DIRT 1.0f,~(MTL_RTW_GLASS_DIRT > 0.2f) && (MTL_RTW_GLASS_DIRT <= 0.6f)
+dirt-no-streak~rtw~s,return 1\.0f - MTL_RTW_GLASS_DIRT \* ((d < 1\.0f) ? d : 1\.0f);,return 1.0f;,~NEAR(mtl_rtw_glass_clean(1.0f, 0.0f), 1.0f - MTL_RTW_GLASS_DIRT, 1.0e-6f)
+dirt-dark-streaks-shine~rtw~s,d = ((d < 0\.0f) ? -d : d) / MTL_RTW_GLASS_STREAK;,d = d / MTL_RTW_GLASS_STREAK;,~NEAR(mtl_rtw_glass_clean(0.0f, 1.0f), 1.0f - MTL_RTW_GLASS_DIRT, 1.0e-6f)
+eye-every-see-through-face~rtw~s,\&\& (flags \& MTL_RTW_SF_GLASS)),\&\& (flags | MTL_RTW_SF_GLASS)),~mtl_rtw_eye_step_at(MTL_GB_MAT_TRANS, MTL_RTW_SF_TRANS) == MTL_RTW_EYE_PASS
+eye-water-for-glass~rtw~s,if ((mat == MTL_GB_MAT_TRANS) \&\& (flags \& MTL_RTW_SF_GLASS)),if (flags \& MTL_RTW_SF_GLASS),~mtl_rtw_eye_step_at(MTL_GB_MAT_WATER, MTL_RTW_SF_WARP | MTL_RTW_SF_GLASS) == MTL_RTW_EYE_WATER
+class-drops-the-pane~rtw~s, | (from \& MTL_RTW_CLASS_GLASS);,;,~mtl_rtw_class(1, 1, MTL_RTW_LIT | MTL_RTW_CLASS_GLASS) ==
+pane-mirror-not-rooted~rtw~s,return MTL_SQRT((part < 1\.0f) ? part : 1\.0f) \* ((clean < 1\.0f) ? clean : 1\.0f);,return ((part < 1.0f) ? part : 1.0f) * ((clean < 1.0f) ? clean : 1.0f);,~NEAR(mtl_rtw_glass_mirror(mtl_rtw_glass_part(1.0f), 1.0f), sqrtf(1.0f / 20.0f), 1.0e-6f)
+pane-mirror-without-dirt~rtw~s,return MTL_SQRT((part < 1\.0f) ? part : 1\.0f) \* ((clean < 1\.0f) ? clean : 1\.0f);,return MTL_SQRT((part < 1.0f) ? part : 1.0f);,~NEAR(mtl_rtw_glass_mirror(0.25f, 0.5f), 0.25f, 1.0e-6f)
+pane-keeps-all-behind~rtw~s,return (part < 1\.0f) ? MTL_SQRT(1\.0f - part) : 0\.0f;,return 1.0f;,~NEAR(mtl_rtw_glass_through(0.75f), 0.5f, 1.0e-6f)
+pane-mix-behind-not-faded~rtw~s,a = 1\.0f - (1\.0f - c\.a) \* k;,a = c.a;,~NEAR(1.0f - got.a, (1.0f - alpha[a]) * keeps[k], 1.0e-6f)
+pane-mix-without-mirror~rtw~s,if (!(add > 0\.0f) || !mtl_rtt_finite(add) || ,if (!mtl_rtt_finite(add) || ,~(got.r == face.r) && (got.g == face.g) && (got.b == face.b) && (got.a == face.a)
 carry-always-opaque~rtw~s|up = (top \* a < 1\.0f) ? top \* a : 1\.0f;|up = 1.0f;|~NEAR(more.a, 0.5f, 1.0e-6f)
 carry-turns-white~rtw~s|c\.g = g / top;|c.g = (g * a / up < 1.0f) ? g * a / up : 1.0f;|~NEAR(most.g, 0.5f, 1.0e-6f)
 carry-what-fits~rtw~s/if (!(a > 0\.0f) || !(top \* a > a))/if (!(a > 0.0f))/~(keep.r == 0.8f) && (keep.g == 0.4f)
@@ -846,11 +867,29 @@ refresh/metal/rmb_rtdir.m~1~rmb_fx_set_glass(material);   /* the MetalFX denoise
 refresh/metal/rmb_metalfx.m~1~id<MTLComputePipelineState> glass = rmb_fx_dn_glass(s, color);
 refresh/metal/rm_rtdirscene.c~1~r_rt_glass = ri.Cvar_Get("r_rt_glass", "0", 0);
 refresh/metal/rm_rtgate.c~1~"r_rt_glass",
+refresh/metal/rm_rtwater.metal~1~step = mtl_rtw_eye_step_at(rm_rtw_mat(b, hit.primitive_id, tmat, ntris),
+refresh/metal/rm_rtwater.metal~1~glass = (step == MTL_RTW_EYE_GLASS) ? 1u : 0u;
+refresh/metal/rm_rtwater.metal~1~turb[mtl_rtw_warp_index(dot(p, rm_rtw_f3(ax.s)), v.time)], glass ? 0.0f : v.amp), nf);
+refresh/metal/rm_rtwater.metal~1~if (!glass && (v.amp > 0.0f))
+refresh/metal/rm_rtwater.metal~1~s.refl.a = float(mtl_rtw_class(1, 1, from | MTL_RTW_CLASS_GLASS)) / 255.0f;
+refresh/metal/rm_rtwater.metal~1~float(mtl_rtw_class(1, trans != 0, from | MTL_RTW_CLASS_FIRE | (glass ? MTL_RTW_CLASS_GLASS : 0u))) / 255.0f);
+refresh/metal/rm_rtwater.metal~1~const float part = mtl_rtw_glass_part(fabs(dot(ng, normalize(wp - v.eye.xyz))));
+refresh/metal/rm_rtwater.metal~1~const mtl_rgba_t m = mtl_rtw_glass_mix(c, lit.r, lit.g, lit.b, mtl_rtw_glass_through(part), mtl_rtw_glass_mirror(part, clean));
+refresh/metal/rm_rtwater.metal~1~o.rgb = o.rgb * mtl_rtw_glass_through(mtl_rtw_glass_part(o.cosi)) + mirror * mtl_rtw_glass_mirror(mtl_rtw_glass_part(o.cosi), pane_clean);
+refresh/metal/rm_rtwater.metal~1~return mtl_rtw_glass_clean(dot(tex.sample(smp, uv).rgb, lum), dot(tex.sample(smp, uv, level(16.0f)).rgb, lum));
+refresh/metal/rm_rtwater.metal~1~pane = (cls & MTL_RTW_CLASS_GLASS) != 0u;
+refresh/metal/rmb_rtwater.m~1~return (rtw_open && forward && t_refl && t_wdist) ? ((glass_n && glass_pipe) ? glass_pipe : trans_pipe) : nil;
+refresh/metal/rmb_rtwater.m~1~[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:glass_n * 3];
+refresh/metal/rm_rtwaterscene.c~1~return r_rt_windows && (RM_Effect(r_rt_windows) > 0) && (RM_PresentationMode() == RM_PRES_RTPRIMARY);
+refresh/metal/rm_rtwaterscene.c~1~const int is = (i >= 0) && (i < MAX_GLTEXTURES) && rm_rtw_glass((int)w->recs[s].texflags, gltextures[i].name);
+refresh/metal/rm_rtwaterscene.c~1~r_rt_windows = ri.Cvar_Get("r_rt_windows", "0", 0);
+refresh/metal/rm_rtwater.c~1~if (!(texflags & (RM_TEX_TRANS33 | RM_TEX_TRANS66)) || (texflags & (RM_TEX_WARP | RM_TEX_SKY)))
+refresh/metal/rm_rtgate.c~1~"r_rt_windows",
 refresh/metal/rm_rtwater.metal~1~if ((mir.models == 0u) || (mir.relit == 0u))
 refresh/metal/rm_rtwater.metal~1~const uint at = mtl_relit_at(relit[0], relit[1], mir.frame, inst);
 refresh/metal/rmb_rtdir.m~1~w[0] = (uint32_t)fno;
 refresh/metal/rm_rtscene.c~1~R_BurstMirror(fd, all);   /* TASK459 */
-refresh/metal/rm_rtwater.metal~1~if ((mir.models != 0u) && (v.amp > 0.0f))
+refresh/metal/rm_rtwater.metal~1~if (!glass && (mir.models != 0u) && (v.amp > 0.0f))
 refresh/metal/rm_rtwater.metal~1~turb[mtl_rtw_warp_index(dot(p, rm_rtw_f3(ax.s)), v.time)], mtl_rtw_figure(v.amp)), nf);
 refresh/metal/rm_rtwater.metal~1~hit = isect.intersect(ray(o, r3, 0.0f, MTL_RTW_FAR), ias, MTL_RTW_MASK_MAP);
 refresh/metal/rm_rtmirror.h~1~for (uint k = 0u; (k < mir.n) && (k < 4u); k++)
@@ -861,7 +900,7 @@ refresh/metal/rm_rtwater.metal~1~f = rm_mirror_fire(mir, o, r3, end, grain, MTL_
 refresh/metal/rm_burst.c~1~return !b_cannot && R_BurstWants(e);
 refresh/metal/rm_burst.c~1~if (fd && R_BurstOn())
 EOF
-seg 2.06 "; a monitor's glass ${gl:-host test}, $gl_mutants rule mutants refused, $gl_pins lines held and $gl_pmut refused without one"
+seg 2.06 "; a monitor's glass and a window's pane ${gl:-host test}, $gl_mutants rule mutants refused, $gl_pins lines held and $gl_pmut refused without one"
 
 # the MD5 models from the load to the raster's and the ray-traced scene's positions (TASK270): rm_md5.c as it
 # ships, with the parser, its pure parts, the cache and rm_rt.c's room for the vertices

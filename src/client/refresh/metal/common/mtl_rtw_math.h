@@ -1095,7 +1095,7 @@ mtl_rtw_class(int water, int trans, unsigned from)
 	}
 
 	return MTL_RTW_CLASS_WATER | (trans ? MTL_RTW_CLASS_TRANS : 0u) |
-		(from & (MTL_RTW_CLASS_FROM | MTL_RTW_CLASS_WS | MTL_RTW_CLASS_FIRE | MTL_RTW_CLASS_GLASS));
+		(from & (MTL_RTW_CLASS_FROM | MTL_RTW_CLASS_WS | MTL_RTW_CLASS_FIRE)) | (from & MTL_RTW_CLASS_GLASS);
 }
 
 /*
