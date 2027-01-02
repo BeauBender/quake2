@@ -156,6 +156,11 @@ rm_mark_at(rm_mark_varying in, rm_mark_texel p)
 	/* a pixel in the tile's measure, and a number of the mark's own, by the way it is turned */
 	const float px = max(length(dfdx(q)) + length(dfdy(q)), 1.0e-5f);
 	const float seed = 16.0f * fract(in.turn.x * 13.7f + in.turn.y * 7.3f + in.light.x * 3.1f);
+	/* one texel of the wall's detail in the tile's measure (r_detail_scale 1), and a grain of that size, which fades
+	   where the texels are smaller than the pixels: the scraped metal's edge breaks up over two or three of them */
+	const float unit = length(dfdx(in.view.xy)) + length(dfdy(in.view.xy));
+	const float texel = ((unit > 1.0e-6f) ? px / unit : 0.2f) / MTL_DETAIL_DENSITY;
+	const float fine = 0.5f + (mtl_mark_grain(q.x / texel + seed, q.y / texel - seed) - 0.5f) * clamp(texel / px, 0.0f, 1.0f);
 
 	o.inside = mtl_mark_inside(f.x, f.y);
 	o.edge = 0.0f;
@@ -165,8 +170,8 @@ rm_mark_at(rm_mark_varying in, rm_mark_texel p)
 	{
 		const float d = mtl_mark_scratch(q.x, q.y, mtl_mark_grain(q.x * 11.0f + seed, seed));
 
-		o.core = clamp(0.5f - d / px, 0.0f, 1.0f);
-		o.edge = clamp(0.5f - (d - MTL_MARK_EDGE_WIDE) / px, 0.0f, 1.0f) - o.core;
+		o.core = mtl_mark_broken(-d, max(0.4f * texel, px), fine);
+		o.edge = max(clamp(0.5f - (d - MTL_MARK_EDGE_WIDE) / px, 0.0f, 1.0f) - o.core, 0.0f);
 		o.gain = MTL_MARK_BEND_GRAZE;
 	}
 	else
@@ -178,7 +183,8 @@ rm_mark_at(rm_mark_varying in, rm_mark_texel p)
 		const float d2 = mtl_mark_stroke(q.x, q.y, cos(a2), sin(a2), 0.08f, 0.22f + 0.15f * mtl_mark_hash(seed, 4.0f));
 		const float hair = clamp(0.5f - (min(d1, d2) - MTL_MARK_HAIR) / px, 0.0f, 1.0f);
 
-		o.core = max(clamp(0.5f + s / max(fwidth(s), 1.0e-5f), 0.0f, 1.0f), 0.85f * hair);
+		/* (s by its own change along a pixel is how many pixels the place is inside the edge) */
+		o.core = max(mtl_mark_broken(s / max(fwidth(s), 1.0e-5f) * px, max(texel, px), fine), 0.85f * hair);
 		o.calm = clamp(p.r.b * 20.0f, 0.0f, 1.0f);
 		o.gain = 1.0f;
 	}
@@ -220,7 +226,8 @@ rm_fragment_mark(rm_mark_varying in [[stage_in]],
 			const bool traced = mtl_detail_packed(wall.a);
 			const float bend = mtl_mark_bend(lit, in.dent, o.gain * (traced ? MTL_MARK_BEND * MTL_MARK_BEND_TRACED : MTL_MARK_BEND));
 			const mtl_rgba_t w = { wall.r, wall.g, wall.b, 1.0f }, m = { in.metal.x, in.metal.y, in.metal.z, 1.0f };
-			const mtl_rgba_t d = mtl_mark_plated(w, m, traced ? tm * MTL_MARK_TRACED : tm, o.calm * in.dent, o.core, o.edge, bend, traced ? 0.0f : mtl_mark_glint(lit) * o.core * in.dent);
+			const mtl_rgba_t d = mtl_mark_plated(w, m, traced ? tm * MTL_MARK_TRACED : tm, o.calm * in.dent, o.core, o.edge, bend, traced ? 0.0f : mtl_mark_glint(lit) * o.core * in.dent,
+					traced ? MTL_MARK_BRUSH_TRACED : MTL_MARK_BRUSH);
 
 			c.r = wall.r + (d.r - wall.r) * o.inside;
 			c.g = wall.g + (d.g - wall.g) * o.inside;

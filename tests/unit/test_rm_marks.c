@@ -1531,10 +1531,62 @@ TEST(rm_marks_a_graze_on_a_wall_with_detail_is_a_narrow_scratch)
 	T_CHECK(MTL_MARK_HAIR < 0.02f);
 
 	/* the scratch is the plate's fresh metal, and its edge is darker than the wall by MTL_MARK_EDGE */
-	c = mtl_mark_plated(wall, plate, MTL_MARK_GREY, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f);
+	c = mtl_mark_plated(wall, plate, MTL_MARK_GREY, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, MTL_MARK_BRUSH);
 	T_CHECK(fabsf(c.r - 0.3f * MTL_MARK_FRESH) < 1e-6f && c.r == c.g && c.g == c.b && c.a == 1.0f);
-	c = mtl_mark_plated(wall, plate, MTL_MARK_GREY, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f);
+	c = mtl_mark_plated(wall, plate, MTL_MARK_GREY, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, MTL_MARK_BRUSH);
 	T_CHECK(fabsf(c.r - 0.3f * (1.0f - MTL_MARK_EDGE)) < 1e-6f && (MTL_MARK_EDGE <= 0.5f));
+}
+
+/*
+ * The scraped middle is no flat patch with a cut edge: the wall's own brushed metal shows through it, its scratches
+ * and its brightness, without the rust and with half of the dark film; it is as bright as the plate, a third darker
+ * than the first look's; and its edge breaks up over two to three texels of the wall's detail.
+ */
+TEST(rm_marks_the_scraped_middle_is_the_walls_brushed_metal)
+{
+	const mtl_rgba_t plate = { 0.3f, 0.3f, 0.3f, 1.0f }, scratch = { 0.45f, 0.45f, 0.45f, 1.0f }, film = { 0.24f, 0.24f, 0.24f, 1.0f };
+	const mtl_rgba_t rust = { 0.5f, 0.3f, 0.15f, 1.0f };
+	const float band = 0.025f;
+	mtl_rgba_t c;
+	float d, last = 0.0f;
+
+	T_CHECK(mtl_mark_brushed(1.0f, 0.0f) == 1.0f && mtl_mark_brushed(1.4f, 0.0f) == 1.4f);
+	T_CHECK(fabsf(mtl_mark_brushed(0.6f, 0.0f) - (1.0f - 0.4f * MTL_MARK_FILM)) < 1e-6f && (MTL_MARK_FILM <= 0.5f));
+	T_CHECK(mtl_mark_brushed(0.5f, 1.0f) == 1.0f && mtl_mark_brushed(1.4f, 1.0f) == 1.0f);
+	T_CHECK(MTL_MARK_FRESH <= 1.5f * 0.7f);
+
+	/* a clean scratch of the wall under the scraped metal is as much lighter there; the film half as much darker */
+	c = mtl_mark_plated(scratch, plate, MTL_MARK_GREY, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, MTL_MARK_BRUSH);
+	T_CHECK(fabsf(c.r - 0.45f * MTL_MARK_FRESH) < 1e-6f && c.r == c.g && c.g == c.b);
+	c = mtl_mark_plated(film, plate, MTL_MARK_GREY, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, MTL_MARK_BRUSH);
+	T_CHECK(fabsf(c.r - 0.27f * MTL_MARK_FRESH) < 1e-6f);
+	/* rust: the plate's own colour and brightness, no rust left */
+	c = mtl_mark_plated(rust, plate, MTL_MARK_GREY, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, MTL_MARK_BRUSH);
+	T_CHECK(fabsf(c.r - 0.3f * MTL_MARK_FRESH) < 1e-6f && c.r == c.g && c.g == c.b);
+	/* where the trace lights the place, the scratch makes the scraped metal no lighter than the plate; the film darkens it still */
+	c = mtl_mark_plated(scratch, plate, MTL_MARK_GREY, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, MTL_MARK_BRUSH_TRACED);
+	T_CHECK(fabsf(c.r - 0.3f * MTL_MARK_FRESH) < 1e-6f);
+	c = mtl_mark_plated(film, plate, MTL_MARK_GREY, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, MTL_MARK_BRUSH_TRACED);
+	T_CHECK(fabsf(c.r - 0.27f * MTL_MARK_FRESH) < 1e-6f);
+	/* and half scraped, half of each */
+	c = mtl_mark_plated(rust, plate, MTL_MARK_GREY, 0.0f, 0.5f, 0.0f, 1.0f, 0.0f, MTL_MARK_BRUSH);
+	T_CHECK(fabsf(c.r - 0.5f * (0.5f + 0.3f * MTL_MARK_FRESH)) < 1e-6f && fabsf(c.b - 0.5f * (0.15f + 0.3f * MTL_MARK_FRESH)) < 1e-6f);
+
+	/* the edge: at it the grain decides, half of the places at the grain's mean; well inside all is bare, well outside none */
+	T_CHECK(mtl_mark_broken(0.0f, band, 0.5f) == 0.5f && mtl_mark_broken(0.0f, band, 1.0f) == 1.0f && mtl_mark_broken(0.0f, band, 0.0f) == 0.0f);
+	T_CHECK(mtl_mark_broken(1.31f * band, band, 0.0f) == 1.0f && mtl_mark_broken(1.29f * band, band, 0.0f) < 1.0f);
+	T_CHECK(mtl_mark_broken(-1.31f * band, band, 1.0f) == 0.0f && mtl_mark_broken(-1.29f * band, band, 1.0f) > 0.0f);
+	/* so with a band of one texel the grain breaks the edge up over 2 to 3 of them */
+	T_CHECK((1.0f + MTL_MARK_BREAK >= 2.0f) && (1.0f + MTL_MARK_BREAK <= 3.0f));
+	T_CHECK(isfinite(mtl_mark_broken(0.1f, 0.0f, 0.5f)) && mtl_mark_broken(NAN, band, 0.5f) == 0.0f);
+
+	for (d = -0.05f; d < 0.05f; d += 0.001f)
+	{
+		const float x = mtl_mark_broken(d, band, 0.3f);
+
+		T_CHECK((x >= last) && (x - last < 0.05f));
+		last = x;
+	}
 }
 
 /*
@@ -1562,13 +1614,13 @@ TEST(rm_marks_dents_on_a_wall_with_detail_are_neither_black_nor_white)
 	T_CHECK((MTL_MARK_PLATE_DARK >= 0.2f) && (MTL_MARK_PLATE_LIGHT * MTL_MARK_PLATE_DARK < 0.5f));
 
 	/* rust in a bowl, on a level place of it: the wall's own colour, to the last bit */
-	c = mtl_mark_plated(walls[0], plate, MTL_MARK_GREY, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f);
+	c = mtl_mark_plated(walls[0], plate, MTL_MARK_GREY, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, MTL_MARK_BRUSH);
 	T_CHECK(c.r == walls[0].r && c.g == walls[0].g && c.b == walls[0].b);
 	/* and on its slopes darker and lighter, in the same colour */
-	c = mtl_mark_plated(walls[0], plate, MTL_MARK_GREY, 1.0f, 0.0f, 0.0f, 0.5f, 0.0f);
+	c = mtl_mark_plated(walls[0], plate, MTL_MARK_GREY, 1.0f, 0.0f, 0.0f, 0.5f, 0.0f, MTL_MARK_BRUSH);
 	T_CHECK(fabsf(c.r - 0.25f) < 1e-6f && fabsf(c.g - 0.15f) < 1e-6f && fabsf(c.b - 0.075f) < 1e-6f);
 	/* a highlight of the wall in the bowl: calmed, so the bowl's own light shows */
-	c = mtl_mark_plated(walls[3], plate, MTL_MARK_GREY, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f);
+	c = mtl_mark_plated(walls[3], plate, MTL_MARK_GREY, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, MTL_MARK_BRUSH);
 	T_CHECK(fabsf(c.r - (MTL_MARK_BAND + (2.9f / ps - MTL_MARK_BAND) * MTL_MARK_CALM) * ps / 2.9f) < 1e-5f && (c.r < 0.65f));
 
 	/* 30 dents on one place, each at the darkest and at the lightest its slope, its scraped middle and its highlight make */
@@ -1583,7 +1635,7 @@ TEST(rm_marks_dents_on_a_wall_with_detail_are_neither_black_nor_white)
 			for (i = 0; i < 30; i++)
 			{
 				c = mtl_mark_plated(c, plate, (how & 2) ? 0.42f : 0.34f, 1.0f, (how & 2) ? 1.0f : 0.0f, (how & 1) ? 0.0f : 1.0f,
-						(how & 1) ? MTL_MARK_BEND_MAX : MTL_MARK_BEND_MIN, (how & 1) ? 1.0f : 0.0f);
+						(how & 1) ? MTL_MARK_BEND_MAX : MTL_MARK_BEND_MIN, (how & 1) ? 1.0f : 0.0f, MTL_MARK_BRUSH);
 				T_CHECK(c.r + c.g + c.b >= fminf(MTL_MARK_PLATE_DARK * ps, ws) - 1e-5f);
 				T_CHECK(c.r + c.g + c.b <= fmaxf(MTL_MARK_PLATE_LIGHT * ps, ws) + 1e-5f);
 				T_CHECK((c.r <= 1.0f) && (c.g <= 1.0f) && (c.b <= 1.0f) && (c.r >= 0.0f) && (c.b >= 0.0f));

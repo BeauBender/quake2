@@ -228,13 +228,14 @@ mtl_mark_dented(float wall, float bare, float a, float form, float solid)
  * Such a wall's albedo holds its rust, its scratches and, in Enhanced, the
  * light of its bumps and its highlights; a dent that takes its bare metal
  * from the pixel (mtl_mark_bare) keeps all of them and is lost among them.
- * So there the bare metal is the wall's own, one colour for the whole dent
- * (rm_detail's tone for the plate), MTL_MARK_FRESH times it for being fresh
- * (the wall's own clean edges have 1.65, its deep scratches 1.9),
+ * So there the bare metal is the wall's own (rm_detail's tone for the
+ * plate), MTL_MARK_FRESH times it (1.5 at first: a flat light patch, like
+ * cut paper; now the plate's own brightness, and the wall's brushed metal
+ * shows through it, mtl_mark_brushed),
  * with the picture's grit: mark is the picture's grey, MTL_MARK_GREY where
  * no layer of it covers, metal one channel of the plate's colour.
  */
-#define MTL_MARK_FRESH 1.5f
+#define MTL_MARK_FRESH 1.0f
 #define MTL_MARK_GREY (100.0f / 255.0f)
 
 static inline float
@@ -400,6 +401,41 @@ mtl_mark_glint(float lit)
 	return (x > 0.0f) ? x : 0.0f;
 }
 
+/*
+ * The scraped middle is the wall's own brushed metal without its rust and
+ * its dark film: y is the wall's brightness there, times the plate's (after
+ * mtl_mark_calm), rusty mtl_mark_rusty. What is lighter than the plate, a
+ * scratch or the light on the brushing, shows as it is; what is darker, the
+ * film, by MTL_MARK_FILM of it; and rust not at all. Times the plate.
+ */
+#define MTL_MARK_FILM 0.5f
+
+static inline float
+mtl_mark_brushed(float y, float rusty)
+{
+	const float m = (y < 1.0f) ? 1.0f - (1.0f - y) * MTL_MARK_FILM : y;
+
+	return m + (1.0f - m) * rusty;
+}
+
+/*
+ * How much of a place is scraped bare, 0 to 1, across an edge that breaks
+ * up instead of being cut: d is how far inside the edge the place is (below
+ * 0 outside) and band one texel of the wall's detail, in one measure; n a
+ * grain of that texel's size there (0 to 1). All of it from
+ * (1 + MTL_MARK_BREAK) / 2 bands inside, none as far outside: 2.6 texels
+ * in which the grain decides.
+ */
+#define MTL_MARK_BREAK 1.6f
+
+static inline float
+mtl_mark_broken(float d, float band, float n)
+{
+	const float x = 0.5f + d / ((band > 1.0e-6f) ? band : 1.0e-6f) + (n - 0.5f) * MTL_MARK_BREAK;
+
+	return (x > 0.0f) ? ((x < 1.0f) ? x : 1.0f) : 0.0f;
+}
+
 #define MTL_MARK_PLATE_DARK 0.2f
 #define MTL_MARK_PLATE_LIGHT 2.1f
 
@@ -420,15 +456,24 @@ mtl_mark_held(float lum, float was, float ref)
  * there, plate the wall's bare metal, grey the picture's grey; calm is how
  * much of the place is the bowl, core how much of it is scraped bare, edge
  * how much the dark edge of a graze's scratch, bend mtl_mark_bend, glint
- * the highlight of the bare metal.
+ * the highlight of the bare metal, most the most the wall's brushing makes
+ * the scraped metal lighter than the plate, times (MTL_MARK_BRUSH; 1 where
+ * the trace lights it, whose lamp would make a white patch of more).
  */
+#define MTL_MARK_BRUSH 4.0f
+#define MTL_MARK_BRUSH_TRACED 1.0f
+
 static inline mtl_rgba_t
-mtl_mark_plated(mtl_rgba_t wall, mtl_rgba_t plate, float grey, float calm, float core, float edge, float bend, float glint)
+mtl_mark_plated(mtl_rgba_t wall, mtl_rgba_t plate, float grey, float calm, float core, float edge, float bend, float glint, float most)
 {
 	mtl_rgba_t c;
 	const float ws = wall.r + wall.g + wall.b, ps = plate.r + plate.g + plate.b;
-	const float k = mtl_mark_calm(ws, ps, mtl_mark_rusty(wall.r, wall.b, ws, plate.r, plate.b, ps), calm);
-	const float shine = 1.0f + glint * MTL_MARK_GLINT, shade = bend * (1.0f - edge * MTL_MARK_EDGE);
+	const float rusty = mtl_mark_rusty(wall.r, wall.b, ws, plate.r, plate.b, ps);
+	const float k = mtl_mark_calm(ws, ps, rusty, calm);
+	/* the scraped metal: the wall's own brushing in the plate's colour, with its highlight */
+	const float own = mtl_mark_brushed(ws * k / ((ps > 3.0e-4f) ? ps : 3.0e-4f), rusty);
+	const float shine = ((own < most) ? own : most) * (1.0f + glint * MTL_MARK_GLINT);
+	const float shade = bend * (1.0f - edge * MTL_MARK_EDGE);
 	float h;
 
 	c.r = (wall.r * k + (mtl_mark_metal(grey, plate.r) * shine - wall.r * k) * core) * shade;
@@ -452,7 +497,7 @@ mtl_mark_plated(mtl_rgba_t wall, mtl_rgba_t plate, float grey, float calm, float
  * -s, c there).
  */
 #define MTL_MARK_TILT 2.0f
-#define MTL_MARK_TRACED 0.75f   /* the picture's grey for the scraped middle where the trace lights it: less fresh, or its lamp makes a white patch */
+#define MTL_MARK_TRACED 1.125f   /* the picture's grey for the scraped middle where the trace lights it: what the owner saw and approved there */
 
 static inline float
 mtl_mark_tilt(float sx, float sy, float c, float s, int second)

@@ -48,11 +48,13 @@ without the detail and with and without the marks (1280x720, Enhanced as the men
 | --- | --- | --- | --- |
 | plain (`r_detail 0`) | 4.1 | 0.4 | 0.14 |
 | with detail, before | 4.1 | 3.3 | 0.95 |
-| with detail, now | 5.1 | 3.2 | 0.83 |
+| with detail, now | 4.5 | 3.2 | 0.88 |
 
 The fine relief is each changed pixel less the mean of the 5 by 5 around it, root mean square; the last column is its
 correlation with and without the marks, over every pixel the marks change. So a dent was as strong as on the plain
-wall, in a wall that is eight times as busy. With the detail's settings taken off one by one (real shots, another
+wall, in a wall that is eight times as busy. The last row does not show what the look is after now: the plate keeps its
+rust and its brushing on purpose, and a dent is read from the light and dark of its bowl, which a measure of fine
+relief does not count (the look that was dropped had 5.8 and 0.86; the pictures decided). With the detail's settings taken off one by one (real shots, another
 view): all of it 5.0, `r_detail_shine 0` 1.4, bumps and shapes off too 0.5, the colour off too 0.34, which is the plain
 wall's. In Ray traced 2.6, 2.1, 0.7, 0.4.
 
@@ -74,9 +76,16 @@ wall's. In Ray traced 2.6, 2.1, 0.7, 0.4.
 - **Bare plate only where the bullet scraped.** The deepest part of the bowl, from 0.78 of its depth, with an edge that
   a grain breaks (`mtl_mark_scraped`, `mtl_mark_ragged`): about a quarter of the bowl by area and never more than a third, on
   each of the picture's eight bowls. A short scratch or two lead out of it, and the light meets it in a narrow
-  highlight (`mtl_mark_glint`). Its colour is the plate's, 1.5 times for being fresh (`mtl_mark_metal`).
+  highlight (`mtl_mark_glint`).
+- **The scraped metal is the wall's own, brushed.** At first it was one colour, 1.5 times the plate's: close up a flat
+  light patch with a cut edge, like paper. Now it has the plate's colour and the wall's own brightness there
+  (`mtl_mark_brushed`): a scratch and the light on the brushing show as they are, the dark film half as dark, rust
+  not at all. So it is as bright as the plate (`MTL_MARK_FRESH` 1, a third darker than it was). Its edge breaks up:
+  across 2.6 texels of the wall's detail a grain of one texel's size decides which place is bare
+  (`mtl_mark_broken`); from so far that a texel is smaller than a pixel the grain fades and the edge is a pixel wide.
 - **A graze** is a narrow scratch of bare plate, 0.2 to 0.5 of a map unit wide for a bullet, thin where the bullet
-  touched down, with a thin dark edge (`mtl_mark_scratch`); its groove bends the plate a third as much as a dent.
+  touched down, with a thin dark edge (`mtl_mark_scratch`); its groove bends the plate a third as much as a dent. Its
+  bare metal is brushed as a dent's; it is one and a half to four texels wide, and its edge breaks up over one.
 - **Neither black nor white.** The place is held between 0.2 and 2.1 times the plate's brightness, unless the wall there
   was darker or lighter itself (`mtl_mark_held`): 30 dents on one place, each at its darkest or at its lightest, stay
   within that.
@@ -84,9 +93,10 @@ wall's. In Ray traced 2.6, 2.1, 0.7, 0.4.
   world (`mtl_detail_axis`), and each vertex has the first of them in the picture's own axes (`turn`). The second draw
   (`rm_fragment_mark_level`) reads the wall's tilt there, keeps a third of it in the bowl and adds the bowl's own
   (`mtl_mark_tilt`, twice the painted slope; `mtl_mark_tilted`), so the lamp's light and its highlight bend over the
-  dent. The polish stays the wall's. Half of the painted light is left there, since the trace gives the rest, no
-  painted highlight, and the scraped middle is hardly lighter than the plate: at 1.5 times, the trace's lamp made it a
-  white patch.
+  dent. The polish stays the wall's. Half of the painted light is left there, since the trace gives the rest, and no
+  painted highlight. The scraped middle is 1.125 times the plate (`MTL_MARK_TRACED`) and the wall's brushing makes it
+  no lighter there (`MTL_MARK_BRUSH_TRACED`): at 1.5 times the trace's lamp made it a white patch. The film's dark and
+  the broken edge are Enhanced's.
 - **Which vertex.** The cut gives each vertex the wall of its face (`rm_mark_hit_t`'s `wall`, one of `RM_MARK_WALLS`
   pictures a map), and each view asks which of them it draws with detail (`RM_Detail_Metal`). So a dent over the edge
   of two pictures bends the plate on one side only, `r_detail` can be switched in the level, and Stock, a wall without
@@ -95,9 +105,9 @@ wall's. In Ray traced 2.6, 2.1, 0.7, 0.4.
 ## What it costs
 
 Nothing was timed. Counted: the fragment reads the picture three times, as before. On a wall without detail a bullet's
-pixel runs what it ran. The fragment's LLVM text has 666 instructions with what it shares with the second draw (353,
-and 79, 184 and 50 shared), was 263 and before TASK436 179 (relaxed math, as built); the branch for a wall with detail
-works the grain out three times, with four sines each. The second draw's fragment has 437 with the shared
+pixel runs what it ran. The fragment's LLVM text has 721 instructions with what it shares with the second draw (367,
+and 79, 225 and 50 shared), was 263 and before TASK436 179 (relaxed math, as built); the branch for a wall with detail
+works the grain out four times, with four sines each. The second draw's fragment has 478 with the shared
 ones; it runs only in a view that packs a tilt, Ray traced with `r_detail 1`, then for every mark, and it reads the
 two alphas through framebuffer fetch. A vertex is 80 bytes, was 52; the picture has four more tiles in the room it
 had; two pipelines were added, no pass, texture or buffer.
@@ -117,8 +127,10 @@ had; two pipelines were added, no pass, texture or buffer.
 - Wear goes by the distance of two marks' middles, not by the pixel.
 - On a floor the one light comes from nearly straight above: a dent there shows by its metal more than by its shade.
 - On a wall with detail the dark side of a bowl on dark rust is 0.3 of that rust: close up it is nearly black.
-- The scraped middle is one colour with the picture's grit; its highlight is narrow and weak. In Ray traced the
-  scraped middle hardly shows, by the rule above.
+- The scraped middle's highlight is narrow and weak. In Ray traced no scratch of the wall's shows lighter than the
+  plate in it, by the rule above.
+- The texel of the broken edge is `r_detail_scale 1`'s on a wall whose picture has a texel a map unit. With a finer
+  detail or a stretched picture the edge is as wide on the wall, and not 2.6 of those texels.
 - 30 dents in one place scrape one large patch bare.
 - A rivet under a bowl is bent with the plate and stays a rivet; it is not torn off.
 - The shader's use of the rules (`rm_mark_at`) is proven by pictures; the host tests hold the arithmetic it calls, and
