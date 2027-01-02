@@ -31,6 +31,7 @@
 #include "header/rm_rtdirscene.h"
 #include "header/rm_rtmodel.h"
 #include "header/rm_rtmodelscene.h"
+#include "common/mtl_mood_math.h"
 
 static cvar_t *r_rt_direct_models;
 static cvar_t *r_rt_stats_ref;
@@ -165,6 +166,7 @@ RM_RTModel_View(const rm_view_t *view)
 	const byte *ml = R_Minlight();
 	rm_rtm_params_t p;
 	rm_rtm_weapon_t w;
+	const float dim = mtl_mood_mix(1.0f, MTL_MOOD_MODEL_DIM, R_MoodStrength());   /* TASK446: exactly 1 without the mood */
 	int i;
 
 	if (!rtm_active)
@@ -195,7 +197,7 @@ RM_RTModel_View(const rm_view_t *view)
 	for (i = 0; i < 256; i++)
 	{
 		t[i] = ml ? ml[i] : (unsigned char)i;
-		t[256 + i] = gammatable[i];
+		t[256 + i] = gammatable[mtl_mood_dim(i, dim)];
 	}
 
 	rmb_rtmodel_set_view(&p, t);

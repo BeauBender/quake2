@@ -60,6 +60,7 @@ using namespace metal::raytracing;
 #include "common/mtl_rtdir_math.h"
 #include "common/mtl_rtsun_math.h"
 #include "common/mtl_rtsky_math.h"
+#include "common/mtl_rtmove_math.h"
 
 /*
  * TASK432: rm_rtdir_detail.metal compiles this file once more, with the
@@ -105,7 +106,7 @@ struct rm_rtdir_view
 	uint nself;
 	uint frame;
 	uint nbrec;
-	float4 sun_dir;
+	float4 sun_dir;     /* w: the tangent of half the sun's width (TASK447), 0 for one ray */
 	float4 sun;         /* w: the light's limit (HD6) */
 	float4 sky;
 	float4 bounce;      /* x: the bounce's scale; y: the exposure the light is shown at, 0 where it is exposure (TASK433) */
@@ -139,10 +140,28 @@ static_assert(sizeof(rm_rtdir_light) == 48, "rm_rtdir_light_t's 48 bytes");
 struct rm_rtdir_dlight
 {
 	float4 pos;     /* origin, intensity */
-	float4 color;   /* rgb, 0 */
+	float4 color;   /* rgb; the radius of a ball of fire (TASK453), a laser's glow below 0 (TASK454), 0 for any other light */
+	float4 end;     /* a laser's other end */
 };
 
-static_assert(sizeof(rm_rtdir_dlight) == 32, "rm_rtdir_dlight_t's 32 bytes");
+static_assert(sizeof(rm_rtdir_dlight) == 48, "rm_rtdir_dlight_t's 48 bytes");
+
+/* what the moving light d gives the point p of unit normal n, per unit of its colour, and where its shadow ray goes */
+static float
+rm_rtdir_move(rm_rtdir_dlight d, float3 p, float3 n)
+{
+	return mtl_rtmove_add(mtl_rts_v3(p.x, p.y, p.z), mtl_rts_v3(n.x, n.y, n.z), mtl_rts_v3(d.pos.x, d.pos.y, d.pos.z),
+			mtl_rts_v3(d.end.x, d.end.y, d.end.z), d.pos.w, d.color.w);
+}
+
+static float3
+rm_rtdir_move_at(rm_rtdir_dlight d, float3 p, float3 n)
+{
+	const mtl_rts_v3_t q = mtl_rtmove_at(mtl_rts_v3(p.x, p.y, p.z), mtl_rts_v3(n.x, n.y, n.z),
+			mtl_rts_v3(d.pos.x, d.pos.y, d.pos.z), mtl_rts_v3(d.end.x, d.end.y, d.end.z), d.color.w);
+
+	return float3(q.x, q.y, q.z);
+}
 
 /* rm_gbuf.metal's rm_fs_varying (rm_vertex_fullscreen's output) */
 struct rm_fs_varying
@@ -343,8 +362,8 @@ rm_rtdir_dyn(constant rm_rtdir_view &v, float3 p, float3 n, float3 o, instance_a
 	for (uint i = 0; mtl_rtdir_dlight_walk(i, v.ndlights); i++)
 	{
 		const rm_rtdir_dlight d = dl[i];
-		const float a = mtl_rtdir_dlight_add(mtl_rts_v3(p.x, p.y, p.z), mtl_rts_v3(n.x, n.y, n.z),
-				mtl_rts_v3(d.pos.x, d.pos.y, d.pos.z), d.pos.w);
+		const float a = rm_rtdir_move(d, p, n);
+		const float3 at = rm_rtdir_move_at(d, p, n);
 
 		if (!(a > 0.0f))
 		{
@@ -355,7 +374,7 @@ rm_rtdir_dyn(constant rm_rtdir_view &v, float3 p, float3 n, float3 o, instance_a
 
 		if (v.show != 3u)
 		{
-			const float3 to = d.pos.xyz - o;
+			const float3 to = at - o;
 			const float len = length(to);
 
 			t.rays++;
@@ -369,8 +388,8 @@ rm_rtdir_dyn(constant rm_rtdir_view &v, float3 p, float3 n, float3 o, instance_a
 			t.lit++;
 		}
 
-		sum += a * d.color.rgb RM_RTDIR_BUMP(d.pos.xyz - p + n * 32.0f);
-		RM_RTDIR_SHINE(lamps, a * d.color.rgb, d.pos.xyz - p)
+		sum += a * d.color.rgb RM_RTDIR_BUMP(at - p + n * 32.0f);
+		RM_RTDIR_SHINE(lamps, a * d.color.rgb, at - p)
 	}
 
 	return sum;
@@ -568,6 +587,44 @@ rm_rtdir_sky_hit(ray r, instance_acceleration_structure ias, device const uint *
 }
 
 /*
+ * TASK447: how much of the sun the world point at o (a pixel px's, moved
+ * off its face) sees, 0 to 1: the one ray to its middle where it has no
+ * width, else MTL_RTDIR_SUN_RAYS rays to points of its disc
+ * (v.sun_dir.w the tangent of half its width, r_rt_sun_soft's) that lie
+ * apart from each other, by the sky ray's two numbers taken half a tile
+ * away from them, so that the sky's and the sun's rays are not drawn alike.
+ */
+static float
+rm_rtdir_sun_seen(constant rm_rtdir_view &v, uint2 px, float3 o, instance_acceleration_structure ias,
+		device const uint *inst, device const uchar *tmat, uint ntris, device const ushort *tile, thread rm_rtdir_tally &t)
+{
+	const uint h = MTL_RTAO_TILE / 2;
+	float u, w, lit = 0.0f;
+
+	if (!(v.sun_dir.w > 0.0f))
+	{
+		lit = rm_rtdir_sky_hit(ray(o, v.sun_dir.xyz, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris);
+		t.sun_rays++;
+		t.sun_lit += (lit > 0.5f) ? 1u : 0u;
+		return lit;
+	}
+
+	u = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x + h, px.y + h, 0u)], v.frame, 0u);
+	w = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x + h, px.y + h, 1u)], v.frame, 1u);
+
+	for (int k = 0; k < MTL_RTDIR_SUN_RAYS; k++)
+	{
+		const mtl_rtao_v3_t d = mtl_rtdir_sun_ray(mtl_rtao_v3(v.sun_dir.x, v.sun_dir.y, v.sun_dir.z), v.sun_dir.w, k, u, w);
+
+		lit += rm_rtdir_sky_hit(ray(o, float3(d.x, d.y, d.z), 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris);
+	}
+
+	t.sun_rays += MTL_RTDIR_SUN_RAYS;
+	t.sun_lit += uint(lit);
+	return lit / float(MTL_RTDIR_SUN_RAYS);
+}
+
+/*
  * TASK189, the sky light and the sun of RT-primary's light model at the
  * world point p of unit normal n (pixel px), in the light attachment's
  * units (mtl_rtsky_light adds them after the exposure): the sky's colour
@@ -605,10 +662,8 @@ rm_rtdir_open(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, instance_
 
 		if (nl > 0.0f)
 		{
-			const float vis = rm_rtdir_sky_hit(ray(o, v.sun_dir.xyz, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris);
+			const float vis = rm_rtdir_sun_seen(v, px, o, ias, inst, tmat, ntris, tile, t);
 
-			t.sun_rays++;
-			t.sun_lit += (vis > 0.5f) ? 1u : 0u;
 			sum += float3(mtl_rtsky_term(v.sun.r, vis * nl), mtl_rtsky_term(v.sun.g, vis * nl),
 					mtl_rtsky_term(v.sun.b, vis * nl)) RM_RTDIR_BUMP(v.sun_dir.xyz);
 			RM_RTDIR_SHINE(sun, v.sun.rgb * (vis * nl), v.sun_dir.xyz)

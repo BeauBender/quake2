@@ -26,6 +26,7 @@
 #     positions, or both the MD2), with eight text pins of their callers,
 #     tests/metal/rm_gbuf_test.c, the pure part of the G-buffer
 #     tests/unit/test_rm_screens.c, the rule of a screen's glass (TASK449), built alone with a small runner
+#     and so are test_rm_screenlight.c and test_rm_screenlightscene.c beside it, the light it gives (TASK455),
 #     (rm_gbuf.c and common/mtl_gbuf_math.h, RT2, TASK54),
 #     tests/metal/rm_rtshadow_test.c, the pure part of the dynamic-light
 #     shadows (rm_rtshadow.c and common/mtl_rts_math.h, RT3, TASK55),
@@ -83,6 +84,13 @@
 #     tests/metal/rm_rtexp_test.c, the brightness of the Ray traced look that
 #     follows the light in view and the choice of the live returned light's
 #     lights (common/mtl_rtexp_math.h, common/mtl_rtlive_math.h, TASK433),
+#     tests/metal/rm_rtmove_test.c, the moving lights of the live light
+#     (common/mtl_rtmove_math.h, TASK453, TASK454),
+#     tests/metal/rm_mood_test.c, the mood of the Ray traced look: what keeps
+#     its colour, the dark that is cold and still read, the light that loses
+#     warmth and not brightness, and the limits of the brightness with it
+#     (common/mtl_mood_math.h, TASK446; thirty-two mutants of the header must
+#     fail it),
 #     tests/metal/rm_rtptemporal_test.c, RT-primary's temporal accumulation
 #     (common/mtl_rtp_math.h, TASK190 slice 1), with five mutants of the
 #     header it must fail, the bit pattern that the guards read under Metal
@@ -812,6 +820,72 @@ if [ -n "$scr" ] && [ "$mskip" != 1 ]; then
 fi
 seg 3.1 "; screens ${scr:-host test}, $scr_mutants mutants refused"
 
+# TASK455: the light that a screen gives: rm_screenlight.c, which the first of the two tests calls, and
+# rm_screenlightscene.c, which the second includes whole (T_SCREENLIGHT_SCENE names the copy). `make test` runs both
+# with the suite; here they are built alone with the runner of the screens' test, and each mutant, a copy of one of
+# the two files, must fail them by the check that is its own.
+scl=""
+scl_mutants=0
+scl_dir=${tmp:?}/scl
+mkdir -p "$scl_dir"
+scl_build() { # <rm_screenlight.c> <rm_screenlightscene.c>: both tests built over them; the compiler's messages in cc.out
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' "-DT_SCREENLIGHT_SCENE=\"$2\"" -I"$rm_dir" -I"$scr_root" \
+		-o "$scl_dir/t" "$scr_root/run.c" tests/unit/test_rm_screenlight.c tests/unit/test_rm_screenlightscene.c \
+		"$1" "$rm_dir/rm_screens.c" "$rm_dir/rm_detail.c" -lm > "${tmp:?}/cc.out" 2>&1
+}
+scl_scene=$(cd "$rm_dir" && pwd -P)/rm_screenlightscene.c
+if ! scl_build "$rm_dir/rm_screenlight.c" "$scl_scene"; then
+	cat "${tmp:?}/cc.out"
+	bad "the tests of the screens' light do not compile alone"
+elif ! "$scl_dir/t" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "the tests of the screens' light failed"
+else
+	scl=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_screens: //')
+	case $scl in [1-9]*" tests, 0 failed") ;; *) bad "the tests of the screens' light printed no result line"; scl="";; esac
+fi
+# a line a mutant: its name ~ the file ~ what sed does ~ the check that refuses it
+if [ -n "$scl" ] && [ "$mskip" != 1 ]; then
+	while IFS='~' read -r sm sf sed_it sline; do
+		sed "$sed_it" "$rm_dir/$sf.c" > "$scl_dir/$sf.c"
+		scl_a=$rm_dir/rm_screenlight.c scl_b=$scl_scene
+		case $sf in
+			rm_screenlight) scl_a=$scl_dir/$sf.c ;;
+			rm_screenlightscene) scl_b=$scl_dir/$sf.c ;;
+		esac
+		if cmp -s "$rm_dir/$sf.c" "$scl_dir/$sf.c"; then
+			bad "the mutant of the screens' light ($sm) changed nothing"
+		elif ! scl_build "$scl_a" "$scl_b"; then
+			cat "${tmp:?}/cc.out"
+			bad "the mutant of the screens' light ($sm) does not compile"
+		elif "$scl_dir/t" > "${tmp:?}/out" 2>&1; then
+			bad "the tests of the screens' light pass a mutant ($sm)"
+		elif ! grep -qF -- "$sline" "${tmp:?}/out"; then
+			cat "${tmp:?}/out"
+			bad "the tests of the screens' light refuse a mutant ($sm) for another reason"
+		else
+			scl_mutants=$((scl_mutants + 1))
+		fi
+	done <<'EOF'
+dark-glass-glows~rm_screenlight~s/sum\[0\] += t\.r \* lit;/sum[0] += t.r;/~check failed: !rm_screenlight_glow(row, t_pic, (const unsigned *)t_pal, c)
+no-frame-light~rm_screenlight~s/{ 32\.0f, 6\.0f, 44\.0f, 4\.0f },/{ 32.0f, 6.0f, 44.0f, 0.1f },/~check failed: (frame > 0.2f) && (frame < 0.6f)
+no-floor-light~rm_screenlight~s/{ 96\.0f, 12\.0f, 104\.0f, 2\.3f },/{ 96.0f, 12.0f, 104.0f, 0.1f },/~check failed: (floor > 0.03f) && (floor < 0.3f)
+room-aglow~rm_screenlight~s/{ 96\.0f, 12\.0f, 104\.0f, 2\.3f },/{ 96.0f, 12.0f, 300.0f, 2.3f },/~t_lit(n, 32, -130, 40, 0, 1, 0) == 0.0f
+behind-the-glass~rm_screenlight~s/mid\[k\] + n\[k\] \* kind->front/mid[k] - n[k] * kind->front/~check failed: (t_l[i].pos[1] < -3.0f) && (t_l[i].pos[1] > -16.0f)
+large-is-a-lamp~rm_screenlight~s/area \/ sqrtf(whole)/area \/ SL_SIZE + 0.0f * whole/~check failed: (large > small) && (large < 2.5f * small)
+pane-not-cut~rm_screenlight~s/(y + 1) \/ (float)v, -1\.0f, b)/(y + 9) \/ (float)v, -1.0f, b)/~check failed: (fabsf(across - 32.0f) < 0.01f) && (fabsf(up - (64.0f - 31.5f)) < 0.01f)
+past-the-room~rm_screenlight~s/if (n >= cap)/if (n > cap)/~n == RM_SCREENLIGHT_MAX: got 513, want 512
+style-of-a-light~rm_screenlight~s/l\[i\]\.color\[3\] != (float)s/l[i].color[3] != (float)-s/~s == 253: got 255, want 253
+blink-jumps~rm_screenlight~s/part = (part < 1\.0f) ? .*/part = 1.0f;/~check failed: (was < 0.0f) || (fabsf(c[0] - was) < 0.25f * 0.4f)
+counted-twice~rm_screenlightscene~s/(SURF_LIGHT | SURF_SKY/(SURF_SKY/~RM_ScreenLight_Gather(&t_model, t_l, 0, RM_RTDIR_MAX_UPLOAD) > 0 == faces[i].lit: got 1, want 0
+dark-one-lights~rm_screenlightscene~s/style = lit ? /style = (lit | 1) ? /~RM_ScreenLight_Gather(&t_model, t_l, 0, RM_RTDIR_MAX_UPLOAD) > 0 == faces[i].lit: got 1, want 0
+with-the-exposure~rm_screenlightscene~s/SCREENLIGHT_MOST) \/ exposure/SCREENLIGHT_MOST)/~check failed: fabsf(styles[3 * s] - (want ? 4.0f * want[0] : 1.0f)) < 1e-5f
+off-is-on~rm_screenlightscene~s/SCREENLIGHT_MOST) > 0\.0f/SCREENLIGHT_MOST) > -2.0f/~check failed: !RM_ScreenLight_On()
+EOF
+fi
+seg 3.2 "; the screens' light ${scl:-host test}, $scl_mutants mutants refused"
+
 # the pure part of the dynamic-light shadows (RT3, TASK55): rm_rtshadow.c and common/mtl_rts_math.h,
 # held to gl1's falloff and lightmap store (rm_pure.c), with rm_rt.c for the material ids
 rts=""
@@ -1447,6 +1521,9 @@ else
 	case $sunsc in *", 0 failed") ;; *) bad "tests/metal/rm_rtsunscene_test.c printed no result line"; sunsc="";; esac
 	cat > "${tmp:?}/sunsc" <<'EOF'
 RM_RTSun_Init~RM_RTSun_SkyForget();~
+RM_RTSun_Line~low && RM_Effect(r_rt_sun_low)~low && !RM_Effect(r_rt_sun_low)
+RM_RTSun_Primary~rm_rtsun_table_find_low(sun_table, sun_ntable, key)~NULL
+RM_RTSun_Measure~sun_entry_low = rm_rtsun_table_find_low(sun_table, sun_ntable, key);~
 RM_RTSun_NoSky~ || RM_RTSun_EntityHas(RM_RTSun_FaceSky)~
 RM_RTSun_ViewNoWater~RM_RTSun_EntityHas(RM_RTSun_FaceWarp)~0
 RM_RTSun_SkyBuild~(double)m->leafs[i].nummarksurfaces + ~
@@ -1517,6 +1594,76 @@ s/return (d < 0) ? -px : px;/return px;/
 s/return mtl_rtlive_next(x + mtl_rtlive_next(y + mtl_rtlive_next(f)));/return mtl_rtlive_next(x + y + mtl_rtlive_next(f));/
 EOT
 seg 7.2 "; brightness and returned light ${math_said:-host test}, $math_mut mutants refused"
+# the moving lights of the live light: an explosion is a ball of fire (TASK453)
+math_plain rm_rtmove_test
+math_mutants rm_rtmove_test mtl_rtmove_math.h <<'EOT'
+s/const float whole = (float)(int)((left > 0.0f) ? ((left < 17.0f) ? left + 0.5f : 17.0f) : 0.0f);/const float whole = left;/
+s/return (float)MTL_RTFIRE_STEPS - whole + /return whole + /
+s/	if ((r != 1.0f) || (g != 0.5f)/	if ((r != 1.0f) || (g < 0.0f)/
+s/!(whole <= (float)MTL_RTFIRE_STEPS)/(whole < 0.0f)/
+s/!(off > -0.01f)/!(off > -0.9f)/
+s/while ((i < 5) /while ((i < 4) /
+s/if (!(age >= 0.0f) ||/if (/
+s/	f.g = v\[1\] \* v\[2\];/	f.g = v[2];/
+s/sum += ((w \& 1) ? -bow : bow)/sum += bow/
+s/const float x = t \* \(.*\) + seed \* .*;/const float x = t * \1 + 0.0f * seed;/
+s/if (!(h > 0.0f) ||/if (!(h > -99.0f) ||/
+s/ \* (1.0f - x) \* (1.0f - x);/;/
+s/ \/ (d2 + size \* size) / \/ (100.0f * MTL_RTS_SQRT(d2) + size * size) /
+s/((h + soft) \/ /((MTL_RTS_SQRT(d2) + soft) \/ /
+s/return (size > 0.0f) ? mtl_rtfire_add/return (size < 0.0f) ? mtl_rtfire_add/
+s/return (size > 0.0f) ? MTL_RTFIRE_RETURN : 1.0f;/return (size > 0.0f) ? MTL_RTFIRE_RETURN : MTL_RTFIRE_RETURN;/
+s/if (s.ok \&\& !(ha > 0.0f))/if (s.ok \&\& (ha < -1.0e9f))/
+s/else if (s.ok \&\& !(hb > 0.0f))/else if (s.ok \&\& (hb < -1.0e9f))/
+s/(to \/ rb - from \/ ra)/(to \/ rb + from \/ ra)/
+s/ + mtl_rts_dot(n, u) \* (1.0f \/ ra - 1.0f \/ rb);/;/
+s/h2 = mtl_rts_dot(q, q) + thick \* thick;/h2 = mtl_rts_dot(q, q) + 0.0f * thick;/
+s/MTL_RTBEAM_POWER \* sum \* (1.0f - x) \* (1.0f - x)/MTL_RTBEAM_POWER * sum/
+s/return mtl_rtbeam_add(p, n, o, e, reach, -size);/return mtl_rtbeam_add(p, n, o, e, reach, -2.0f * size);/
+s/(t < 1.0f - end) ? t : 1.0f - end) : end/(t < 1.0f) ? t : 1.0f) : 0.0f/
+s/end = (len > 2.0f \* MTL_RTBEAM_END) ? MTL_RTBEAM_END \/ len : 0.5f;/end = MTL_RTBEAM_END \/ len;/
+s/	s = mtl_rtbeam_before(p, n, o, e);/	s.a = mtl_rts_v3(o.x - p.x, o.y - p.y, o.z - p.z); s.b = mtl_rts_v3(e.x - p.x, e.y - p.y, e.z - p.z); s.ok = (int)(0.0f * n.x);/
+EOT
+seg 7.3 "; moving lights ${math_said:-host test}, $math_mut mutants refused"
+
+# the mood of the Ray traced look (TASK446): common/mtl_mood_math.h. What keeps its colour, the cold dark that
+# is still read, the light that loses warmth and not brightness, and the limits of the brightness with the mood.
+math_plain rm_mood_test
+math_mutants rm_mood_test mtl_mood_math.h <<'EOT'
+s/return 0.06f \* r + 0.58f \* g + 0.36f \* b;/return 0.2126f * r + 0.7152f * g + 0.0722f * b;/
+s/#define MTL_MOOD_LIFT 2.0f/#define MTL_MOOD_LIFT 0.0f/
+s/#define MTL_MOOD_COLD_R 0.72f/#define MTL_MOOD_COLD_R 1.2f/
+s/#define MTL_MOOD_BROWN_LO 0.55f/#define MTL_MOOD_BROWN_LO 0.12f/
+s/return mtl_mood_step(MTL_MOOD_SAT_LO, MTL_MOOD_SAT_HI, (mx - mn) \/ mx) \*/return/
+s/o.b = b + (y \* 1.17f - b) \* k;/o.b = b + (y * 0.5f - b) * k;/
+s/#define MTL_MOOD_ADAPT_MAX 1.6f/#define MTL_MOOD_ADAPT_MAX 4.0f/
+s/	if (!(v > lo))/	if (v < lo)/
+s/#define MTL_MOOD_FADE_DARK 0.6f/#define MTL_MOOD_FADE_DARK 0.0f/
+s/const float dark = 1.0f - mtl_mood_step(0.0f, MTL_MOOD_DARK_END, y);/const float dark = 1.0f;/
+s/return n + MTL_MOOD_LIFT \* n \* q \* q;/return n + 12.0f * MTL_MOOD_LIFT * n * q * q;/
+s/float q = 1.0f - ((n < 1.0f) ? n : 1.0f);/float q = 1.0f - n;/
+s/ \* (1.0f - mtl_mood_step(0.78f, 0.96f, t));/;/
+s/#define MTL_MOOD_LIVE 0.12f/#define MTL_MOOD_LIVE 1.0f/
+s/#define MTL_MOOD_FLASH 0.5f/#define MTL_MOOD_FLASH 1.0f/
+s/#define MTL_MOOD_FLASH_REACH 0.3f/#define MTL_MOOD_FLASH_REACH 1.0f/
+s/	o.g \*= gain;/	o.g *= 1.0f;/
+s/	if (!(y >= least))/	if (y < 0.0f)/
+s/		o.b += add \* 1.17f;/		o.b += add * 0.5f;/
+s/return mtl_mood_step(0.25f, 0.4f, t) \*/return mtl_mood_step(0.08f, 0.25f, t) */
+s/	if (!on || !(v > 0.0f))/	if (!on)/
+s/const float w = s \* (1.0f - mtl_mood_keep(r, g, b));/const float w = (0.5f + 0.5f * s) * (1.0f - mtl_mood_keep(r, g, b));/
+s/	if (!(up < 1.0f + MTL_MOOD_LIFT))/	if (up < 0.0f)/
+s/mtl_mood_light(r, g, b, mtl_mood_cool(MTL_MOOD_MODEL, s));/mtl_mood_light(r, g, b, MTL_MOOD_MODEL);/
+s/return (full > 0.0f) ? powf(full, s) : 0.0f;/return (full > 0.0f) ? powf(full, 0.5f + 0.5f * s) : 0.0f;/
+s/return without + (with - without) \* s;/return without + (with - without) * s * s;/
+s/return k \* s \* (2.0f - s);/return k * s;/
+s/return n + MTL_MOOD_LIFT \* n \* q \* q;/return n + MTL_MOOD_LIFT * n;/
+s/return share + (1.0f - share) \* knee \/ (p + knee);/return share + (1.0f - share) * knee \/ (p + 1.0f);/
+s/const float p = (y > 0.0f) ? y : 0.0f;/const float p = y;/
+s/return (g > 0.0f) ? (int)((float)i \* g + 0.5f) : 0;/return i;/
+s/const float gain = 1.0f + (MTL_MOOD_MODEL_DIM - 1.0f) \* s, /const float gain = 1.0f, /
+EOT
+seg 7.22 "; mood ${math_said:-host test}, $math_mut mutants refused"
 
 # the RT-primary presentation's direct light (TASK188, PM6): rm_rtdir.c and common/mtl_rtdir_math.h, with
 # rm_rtshadow.c for the view's inverse, rm_rtgate.c for the mode and its overlay (and the effect table's host
@@ -1552,13 +1699,15 @@ seg 7.5 "; direct light ${rtdir:-host test}"
 # Scratch mutants of rm_rtdir.c the test must fail (TASK188 slice 3c): the exposure fit's line test with a
 # leaf never solid, a split segment's first half sent down the wrong side, a point at 0 put behind, the
 # depth cap a level deeper, the visit cap gone; the fixtures sampled; the luxel's s without texturemins;
-# the sample stride rounded down; and five of TASK433's rules, named below
+# the sample stride rounded down; and five of TASK433's rules, three of TASK453's and five of TASK454's, named below
 rtdir_mutants=0
 if [ -n "$rtdir" ]; then
 	mkdir "${tmp:?}/dirm"
 	if [ "$mskip" != 1 ]; then
 	for dm in leaf-never-solid sides-swapped front-zero-behind depth-cap-off visits-uncapped fixtures-sampled \
-		luxel-s-unshifted every-floor head-not-told adapt-no-sky reach-for-all no-sun-lit live-every-view; do
+		luxel-s-unshifted every-floor head-not-told adapt-no-sky reach-for-all no-sun-lit live-every-view \
+		fire-by-steps fire-unmarked fire-shades \
+		beam-flickers beam-of-a-point beam-thin beams-over-lights beams-in-order; do
 		case $dm in
 			leaf-never-solid) sed 's/return !(nd.contents & RM_RTDIR_CONTENTS_SOLID);/return 1;/' ;;
 			sides-swapped) sed 's/rm_rtdir_clear_node(t, nd.child\[side\], a, mid, depth + 1)/rm_rtdir_clear_node(t, nd.child[!side], a, mid, depth + 1)/' ;;
@@ -1573,6 +1722,16 @@ if [ -n "$rtdir" ]; then
 			reach-for-all) sed 's/- 1.0f) \* size \* size;/- 1.0f) * ((size > 0.0f) ? 1.0f : 0.0f);/' ;;
 			no-sun-lit) sed 's/if (!(m > 0.0f) || !(strength > 0.0f))/if (m < 0.0f)/' ;;
 			live-every-view) sed 's/mtl_rtsky_bounces(show, scale)/mtl_rtsky_bounces(0u * show, scale)/' ;;
+			# TASK453: a ball of fire that jumps with the client's steps; one lit by gl1's rule; an explosion's model that shades
+			fire-by-steps) sed 's/d->color\[2\], steps - floorf(steps));/d->color[2], 0.0f * steps);/' ;;
+			fire-unmarked) sed 's/^\td->color\[3\] = f.size;//' ;;
+			fire-shades) sed 's/return (flags \& (RM_RF_FULLBRIGHT | RM_RF_NOSHADOW | RM_RF_WEAPONMODEL)) ==/return (flags \& RM_RF_WEAPONMODEL) ==/' ;;
+			# TASK454: a laser in the colour of this picture; a spark that lights; a fat one no stronger; one that takes a light's place; the first ones, not the nearest
+			beam-flickers) sed 's/const int at = .*;/const int at = (index \& 0xff) + 0 * i;/' ;;
+			beam-of-a-point) sed 's/!(len2 > 1.0f) ||/(len2 < 0.0f) ||/' ;;
+			beam-thin) sed 's/ \* sqrtf(thick \/ RM_RTDIR_BEAM_THIN)//' ;;
+			beams-over-lights) sed 's/^\t\td\[k++\] = beams\[at\];/\t\td[--max] = beams[at];/' ;;
+			beams-in-order) sed 's/if ((i == 0) || (far < best))/if ((i == 0) || (far < best - 1.0e12f))/' ;;
 			every-floor) sed 's|return 1 + (total - 1) / cap;|return total / cap;|' ;;
 		esac < "$rm_dir/rm_rtdir.c" > "${tmp:?}/dirm/rm_rtdir.c"
 		if cmp -s "$rm_dir/rm_rtdir.c" "${tmp:?}/dirm/rm_rtdir.c"; then
@@ -1812,6 +1971,67 @@ EOF
 	fi
 fi
 seg 7.61 "; work left out counted on the host, $cnt_mut mutants refused by name"
+
+# TASK447: the sun's width and the table's low rows. test_sun_width of rm_rtdir_test.c ("-sun" runs it alone) and
+# test_low of rm_rtsun_test.c ran above; each mutant here must compile and fail its test. "~" between the test, the file,
+# the function, what is taken out and what is put in: the rays gathered in the middle, a ray no longer of unit length,
+# a disc that is an ellipse, one turned over where the sun is under the horizon, a width of 0 that moves the ray, the
+# rays of a pixel in one line or all in one ring, the width taken for its half, no end to the width, a width that is no number; the word "low" read without its blank, a
+# low row taken for a second row of its map, and the look-ups that give each other's rows
+sunw_dir=${tmp:?}/sunw sunw_mut=0 sunw_rows=0
+if [ -n "$rtdir" ] && [ -n "$rtsun" ] && [ "$mskip" != 1 ]; then
+	mkdir -p "$sunw_dir/$rm_dir" "$sunw_dir/tests/metal"
+	cp -R "$rm_dir/common" "$rm_dir/header" "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtsun.c" "$sunw_dir/$rm_dir/"
+	cp -R src/client/refresh/constants "$sunw_dir/src/client/refresh/"
+	cp tests/metal/rm_rtdir_test.c tests/metal/rm_rtsun_test.c tests/metal/rm_rtfx_host.h "$sunw_dir/tests/metal/"
+	cat > "$sunw_dir/rows" <<'EOF'
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_dir~spread * MTL_SQRT(w)~spread * w
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_dir~1.0f / MTL_SQRT(1.0f + r * r)~1.0f + 0.0f * r
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_dir~c = r * MTL_RTAO_COS(~c = 0.5f * r * MTL_RTAO_COS(
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_dir~(l.z >= 0.0f) ? 1.0f : -1.0f~(l.z >= -2.0f) ? 1.0f : -1.0f
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_dir~if (!(spread > 0.0f))~if (spread < 0.0f)
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_ray~0.38196601f * (float)k~0.0f * (float)k
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_ray~((float)k + w) / (float)MTL_RTDIR_SUN_RAYS~w
+rtdir~rm_rtdir.c~rm_rtdir_view_soft~M_PI / 360.0~M_PI / 180.0
+rtdir~rm_rtdir.c~rm_rtdir_view_soft~(degrees < MTL_RTDIR_SUN_WIDTH_MAX)~(degrees < 1e9f)
+rtdir~rm_rtdir.c~rm_rtdir_view_soft~!isfinite(degrees) || ~
+rtsun~rm_rtsun.c~rm_rtsun_take_low~ || !rm_rtsun_blank(e[-4])~
+rtsun~rm_rtsun.c~rm_rtsun_table_parse~e.low ? rm_rtsun_table_find_low(out, n, e.map) : ~
+rtsun~rm_rtsun.c~rm_rtsun_table_row~(t[i].low == low) && ~(low < 2) && 
+EOF
+	while IFS='~' read -r sw_t sw_f sw_fn sw_from sw_to; do
+		sunw_rows=$((sunw_rows + 1))
+		sw_n=$(fn_sub "$rm_dir/$sw_f" "$sw_fn" "$sw_from" "$sw_to" "$sunw_dir/$rm_dir/$sw_f")
+		rc=0
+		if [ "$sw_t" = rtdir ]; then
+			# shellcheck disable=SC2086 # flags is a word list
+			cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"$rm_dir" \
+				-o "$sunw_dir/t" "$sunw_dir/tests/metal/rm_rtdir_test.c" "$sunw_dir/$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtgate.c" \
+				"$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
+				"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1 || rc=99
+		else
+			# shellcheck disable=SC2086 # flags is a word list
+			cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "$sunw_dir/t" "$sunw_dir/tests/metal/rm_rtsun_test.c" \
+				"$sunw_dir/$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" \
+				"$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" "$rm_dir/rm_rttemporal.c" \
+				src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1 || rc=99
+		fi
+		if [ "$sw_n" != 1 ] || [ "$rc" = 99 ]; then
+			cat "${tmp:?}/cc.out"
+			bad "the sun's width: the mutant of $sw_fn does not compile, or its target is there $sw_n times, not once: $sw_from"
+		elif "$sunw_dir/t" -sun > "$sunw_dir/out" 2>&1; then
+			bad "tests/metal/rm_${sw_t}_test.c passes the mutant of $sw_fn ($sw_from -> $sw_to)"
+		elif ! grep -q '^FAIL ' "$sunw_dir/out"; then
+			cat "$sunw_dir/out"
+			bad "the sun's width: the mutant of $sw_fn stops the test, which names nothing: $sw_from"
+		else
+			sunw_mut=$((sunw_mut + 1))
+		fi
+		cp "$rm_dir/$sw_f" "$sunw_dir/$rm_dir/$sw_f"
+	done < "$sunw_dir/rows"
+	[ "$sunw_mut" = "$sunw_rows" ] || bad "the sun's width: the tests refused $sunw_mut of $sunw_rows mutants"
+fi
+seg 7.62 "; the sun's width and its low rows, $sunw_mut mutants refused"
 
 # RT-primary's light on alias models (TASK191 slice 1, PM9): rm_rtmodel.c, common/mtl_rtm_math.h and
 # common/rm_gun_reader.h (the weapon in the scene, FIX474), held
@@ -9912,7 +10132,7 @@ rm_model.c 6
 rm_rtairscene.c 1
 rm_rtaoscene.c 3
 rm_rtdata.c 1
-rm_rtdirscene.c 11
+rm_rtdirscene.c 13
 rm_rtmodelscene.c 2
 rm_rtscene.c 8
 rm_rtshadowscene.c 4

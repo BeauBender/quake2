@@ -492,7 +492,7 @@ static const char *const kernel_defines[] = {
 
 /*
  * TASK188 slice 3b: the dynamic lights' term, whole: under its own bound
- * (mtl_rtdir_dlight_walk), gl1's radius rule (mtl_rtdir_dlight_add), one
+ * (mtl_rtdir_dlight_walk), its rule (rm_rtdir_move, gl1's radius rule but for a ball of fire, TASK453, and a laser, TASK454), one
  * shadow ray each that passes the model carrying the light, and its
  * colour; and the three terms' sum, the dynamic lights alone under view 4
  */
@@ -500,8 +500,8 @@ static const char *const kernel_defines[] = {
 	"\tfor (uint i = 0; mtl_rtdir_dlight_walk(i, v.ndlights); i++)\n" \
 	"\t{\n" \
 	"\t\tconst rm_rtdir_dlight d = dl[i];\n" \
-	"\t\tconst float a = mtl_rtdir_dlight_add(mtl_rts_v3(p.x, p.y, p.z), mtl_rts_v3(n.x, n.y, n.z),\n" \
-	"\t\t\t\tmtl_rts_v3(d.pos.x, d.pos.y, d.pos.z), d.pos.w);\n" \
+	"\t\tconst float a = rm_rtdir_move(d, p, n);\n" \
+	"\t\tconst float3 at = rm_rtdir_move_at(d, p, n);\n" \
 	"\n" \
 	"\t\tif (!(a > 0.0f))\n" \
 	"\t\t{\n" \
@@ -512,7 +512,7 @@ static const char *const kernel_defines[] = {
 	"\n" \
 	"\t\tif (v.show != 3u)\n" \
 	"\t\t{\n" \
-	"\t\t\tconst float3 to = d.pos.xyz - o;\n" \
+	"\t\t\tconst float3 to = at - o;\n" \
 	"\t\t\tconst float len = length(to);\n" \
 	"\n" \
 	"\t\t\tt.rays++;\n" \
@@ -1628,7 +1628,7 @@ static const struct
 	{ 1, DETAIL_BUMP, "the traced light does not take the bump" },
 	{ 1, DETAIL_SHINE, "the traced light gives no highlight on the bump" },
 	{ 1, "raw += add RM_RTDIR_BUMP(l.pos.xyz - p);\n\t\tRM_RTDIR_SHINE(lamps, add, l.pos.xyz - p)", "a map light is without the bump" },
-	{ 1, "sum += a * d.color.rgb RM_RTDIR_BUMP(d.pos.xyz - p + n * 32.0f);\n\t\tRM_RTDIR_SHINE(lamps, a * d.color.rgb, d.pos.xyz - p)", "a moving light is without the bump" },
+	{ 1, "sum += a * d.color.rgb RM_RTDIR_BUMP(at - p + n * 32.0f);\n\t\tRM_RTDIR_SHINE(lamps, a * d.color.rgb, at - p)", "a moving light is without the bump" },
 	{ 1, "RM_RTDIR_BUMP(v.sun_dir.xyz);\n\t\t\tRM_RTDIR_SHINE(sun, v.sun.rgb * (vis * nl), v.sun_dir.xyz)", "the sun is without the bump" },
 	{ 1, "const float2 code = world ? float2(albedo.read(px).a, lm.read(px).a) : float2(0.0f);", "the two alphas are not read as they were packed" },
 	{ 1, DETAIL_BENT, "the two alphas are not read as they were packed" },
@@ -1697,7 +1697,7 @@ test_detail_unit(void)
 		{ "bump-flat", 1, "dot(t.bent, normalize(dir)))\n", "dot(n, normalize(dir)))\n", "the traced light does not take the bump" },
 		{ "shine-flat", 1, "mtl_detail_gloss(dot(t.bent,", "mtl_detail_gloss(dot(n,", "the traced light gives no highlight on the bump" },
 		{ "lamp-flat", 1, "raw += add RM_RTDIR_BUMP(l.pos.xyz - p);", "raw += add;", "a map light is without the bump" },
-		{ "moving-flat", 1, " RM_RTDIR_BUMP(d.pos.xyz - p + n * 32.0f);", ";", "a moving light is without the bump" },
+		{ "moving-flat", 1, " RM_RTDIR_BUMP(at - p + n * 32.0f);", ";", "a moving light is without the bump" },
 		{ "sun-flat", 1, " RM_RTDIR_BUMP(v.sun_dir.xyz);", ";", "the sun is without the bump" },
 		{ "alphas-swapped", 1, ", code.x, code.y)", ", code.y, code.x)", "the two alphas are not read as they were packed" },
 		{ "bump-left-out", 1, "mtl_detail_untilt(normalize(nn.xyz * 2.0f - 1.0f), code.x, code.y)", "normalize(nn.xyz * 2.0f - 1.0f)", "the two alphas are not read as they were packed" },
@@ -1832,8 +1832,7 @@ test_no_lightmap_kernel(void)
 		{ "dlight-noshadow", { { "\t\t\tif ((len > 1.0f) &&\n\t\t\t\t(rm_rtdir_seen(",
 			"\t\t\tif ((len > 1.0f) && (v.nself == 12345u) &&\n\t\t\t\t(rm_rtdir_seen(" } } },
 		{ "dlight-unbounded", { { "mtl_rtdir_dlight_walk(i, v.ndlights)", "(i < v.ndlights)" } } },
-		{ "dlight-falloff", { { "\t\tconst float a = mtl_rtdir_dlight_add(mtl_rts_v3(p.x, p.y, p.z), mtl_rts_v3(n.x, n.y, n.z),\n"
-			"\t\t\t\tmtl_rts_v3(d.pos.x, d.pos.y, d.pos.z), d.pos.w);\n",
+		{ "dlight-falloff", { { "\t\tconst float a = rm_rtdir_move(d, p, n);\n",
 			"\t\tconst float a = d.pos.w - distance(p, d.pos.xyz);\n" } } },
 		{ "dlight-no-carrier", { { "ntris, mtl_rtdir_dlight_bit(i)) < 0.5f))", "ntris, 0u) < 0.5f))" } } },
 		{ "dlight-dropped", { { "(raw + dyn + own)", "(raw + own)" } } },
@@ -3042,7 +3041,7 @@ test_view_lines(void)
 	char line[512];
 
 	CHECK(sizeof(rm_rtdir_view_t) == 192);
-	CHECK(sizeof(rm_rtdir_dlight_t) == 32);
+	CHECK(sizeof(rm_rtdir_dlight_t) == 48);
 	CHECK(sizeof(rm_rtdir_light_t) == 48);
 	CHECK(rm_rtdir_view(ident, ident, &vp, eye, 4, 2.0f, 7, 2, &v) == 1);
 	CHECK(v.exposure == 2.0f && v.nlights == 7 && v.show == 2 && v.eye[0] == 1 && v.eye[2] == 3 && v.vp[2] == 640);
@@ -3688,16 +3687,43 @@ test_self(void)
 	"\n" \
 	"\t\tif (nl > 0.0f)\n" \
 	"\t\t{\n" \
-	"\t\t\tconst float vis = rm_rtdir_sky_hit(ray(o, v.sun_dir.xyz, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris);\n" \
+	"\t\t\tconst float vis = rm_rtdir_sun_seen(v, px, o, ias, inst, tmat, ntris, tile, t);\n" \
 	"\n" \
-	"\t\t\tt.sun_rays++;\n" \
-	"\t\t\tt.sun_lit += (vis > 0.5f) ? 1u : 0u;\n" \
 	"\t\t\tsum += float3(mtl_rtsky_term(v.sun.r, vis * nl), mtl_rtsky_term(v.sun.g, vis * nl),\n" \
 	"\t\t\t\t\tmtl_rtsky_term(v.sun.b, vis * nl));\n" \
 	"\t\t}\n" \
 	"\t}\n" \
 	"\n" \
 	"\treturn sum;\n" \
+	"}"
+
+/* TASK447: one ray to the sun's middle where it has no width, else its rays to the points of its disc, and their mean */
+#define SUN_SEEN_BODY \
+	"{\n" \
+	"\tconst uint h = MTL_RTAO_TILE / 2;\n" \
+	"\tfloat u, w, lit = 0.0f;\n" \
+	"\n" \
+	"\tif (!(v.sun_dir.w > 0.0f))\n" \
+	"\t{\n" \
+	"\t\tlit = rm_rtdir_sky_hit(ray(o, v.sun_dir.xyz, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris);\n" \
+	"\t\tt.sun_rays++;\n" \
+	"\t\tt.sun_lit += (lit > 0.5f) ? 1u : 0u;\n" \
+	"\t\treturn lit;\n" \
+	"\t}\n" \
+	"\n" \
+	"\tu = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x + h, px.y + h, 0u)], v.frame, 0u);\n" \
+	"\tw = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x + h, px.y + h, 1u)], v.frame, 1u);\n" \
+	"\n" \
+	"\tfor (int k = 0; k < MTL_RTDIR_SUN_RAYS; k++)\n" \
+	"\t{\n" \
+	"\t\tconst mtl_rtao_v3_t d = mtl_rtdir_sun_ray(mtl_rtao_v3(v.sun_dir.x, v.sun_dir.y, v.sun_dir.z), v.sun_dir.w, k, u, w);\n" \
+	"\n" \
+	"\t\tlit += rm_rtdir_sky_hit(ray(o, float3(d.x, d.y, d.z), 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris);\n" \
+	"\t}\n" \
+	"\n" \
+	"\tt.sun_rays += MTL_RTDIR_SUN_RAYS;\n" \
+	"\tt.sun_lit += uint(lit);\n" \
+	"\treturn lit / float(MTL_RTDIR_SUN_RAYS);\n" \
 	"}"
 
 /* rm_rtdir_sky_hit's walk: RT2's rule at each face (mtl_rtsky_at), nothing met shadowed, at most MTL_RTSUN_LAYERS + 1 */
@@ -3769,7 +3795,7 @@ static const char *
 open_broken(const char *src)
 {
 	static char text[65536];
-	fn_t k, open, hit, out;
+	fn_t k, open, sun, hit, out;
 	int r;
 
 	strip_comments(src, text, sizeof(text));
@@ -3798,6 +3824,11 @@ open_broken(const char *src)
 		return PIN_WHY(r, "rm_rtdir_open is not one sky ray and one sun ray by their rules");
 	}
 
+	if (!find_fn(text, "static float\nrm_rtdir_sun_seen(", &sun) || (pin_is(sun.body, sun.nbody, SUN_SEEN_BODY) != PIN_OK))
+	{
+		return "rm_rtdir_sun_seen is not one ray to the sun's middle, or the mean of its rays by the tile's numbers of the frame";
+	}
+
 	if ((r = pin_is(hit.body, hit.nbody, SKY_HIT_BODY)) != PIN_OK)
 	{
 		return PIN_WHY(r, "rm_rtdir_sky_hit is not RT2's sun rule at each face");
@@ -3811,9 +3842,9 @@ open_broken(const char *src)
 	}
 
 	/* the rays and the noise: the two calls of the walk, the tile read twice and named nowhere else */
-	/* slice 2: and the bounce's two numbers, read in rm_rtdir_bounce (bounce_broken) */
-	if ((count_in(text, strlen(text), "rm_rtdir_sky_hit(") != 3) || (count_in(text, strlen(text), "tile[") != 4) ||
-		(words_in(text, strlen(text), "tile") != 9) || (count_in(text, strlen(text), "mtl_rtsky_at(") != 1))
+	/* slice 2: and the bounce's two numbers, read in rm_rtdir_bounce (bounce_broken); TASK447: and the sun ray's two */
+	if ((count_in(text, strlen(text), "rm_rtdir_sky_hit(") != 4) || (count_in(text, strlen(text), "tile[") != 6) ||
+		(words_in(text, strlen(text), "tile") != 13) || (count_in(text, strlen(text), "mtl_rtsky_at(") != 1))
 	{
 		return "the sky's and the sun's rays are not rm_rtdir_open's two, on the tile's noise";
 	}
@@ -3905,7 +3936,11 @@ test_open_kernel(void)
 			"for (int layer = 0; layer <= 64; layer++)\n\t{\n\t\tintersection_result<triangle_data, instancing> hit = isect.intersect(r, ias, MTL_RTAO_MASK);\n\t\tuint b, m = 0xffu, at;" } } },
 		{ "sky-two-rays", { { "\t\tt.sky_rays++;\n",
 			"\t\tt.sky_rays++;\n\t\tsum += v.sky.rgb * rm_rtdir_sky_hit(ray(o, n, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris);\n" } } },
-		{ "sky-no-frame", { { "v.frame, 0u)", "0u, 0u)" } } },
+		{ "sky-no-frame", { { "const float w = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 1u)], v.frame, 1u);",
+			"const float w = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 1u)], 0u, 1u);" } } },
+		{ "sun-no-frame", { { "px.y + h, 0u)], v.frame, 0u)", "px.y + h, 0u)], 0u, 0u)" } } },
+		{ "sun-one-of-four", { { "k < MTL_RTDIR_SUN_RAYS", "k < 1" } } },
+		{ "sun-always-wide", { { "\tif (!(v.sun_dir.w > 0.0f))\n", "\tif (v.sun_dir.w < 0.0f)\n" } } },
 		{ "sky-ungated", { { "mtl_rtsky_traces(v.show, MTL_RTSKY_TERM_SKY, max(v.sky.r, max(v.sky.g, v.sky.b)))",
 			"(max(v.sky.r, max(v.sky.g, v.sky.b)) > 0.0f)" } } },
 		{ "open-dropped", { { "rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w)", "rm_rtdir_out(raw, v.exposure, v.sun.w), float3(0.0f), v.show, v.sun.w)" } } },
@@ -4121,10 +4156,10 @@ test_sky_sun(void)
 	CHECK(mtl_rtsky_alone(5) && mtl_rtsky_alone(6) && !mtl_rtsky_alone(0) && !mtl_rtsky_alone(1) && !mtl_rtsky_alone(4));
 
 	/* the ray bound: one sky ray and one sun ray a pixel, beside the direct light's */
-	CHECK(MTL_RTSKY_RAYS == 1 && MTL_RTSKY_SUN_RAYS == 1);
+	CHECK(MTL_RTSKY_RAYS == 1 && MTL_RTSKY_SUN_RAYS == 4);
 	/* slice 2: and one bounce ray */
 	CHECK(MTL_RTSKY_BOUNCE_RAYS == 1);
-	CHECK(MTL_RTSKY_PIXEL_RAYS == MTL_RTDIR_MAX_RAYS + MTL_RTDIR_MAX_DLIGHTS + 4 && MTL_RTSKY_PIXEL_RAYS == 68);
+	CHECK(MTL_RTSKY_PIXEL_RAYS == MTL_RTDIR_MAX_RAYS + MTL_RTDIR_MAX_DLIGHTS + 7 && MTL_RTSKY_PIXEL_RAYS == 71);
 
 	/* the sky ray: unit, above the plane by MTL_RTAO_MIN_COS, cosine-weighted (mean cosine 2/3), the whole circle */
 	for (i = 0; i < 64; i++)
@@ -4184,7 +4219,7 @@ test_sky_sun(void)
 	s.bounce_hits = 40;
 	CHECK(rm_rtdir_open_format(&s, line, sizeof(line)) && !strcmp(line,
 		"ref_metal: rt direct sky: frame 9: 50 world, 50 sky rays (20 reached the sky), 30 sun rays (10 lit), "
-		"50 bounce rays (40 read a lightmap), at most 68 rays a pixel"));
+		"50 bounce rays (40 read a lightmap), at most 71 rays a pixel"));
 	CHECK(!rm_rtdir_open_format(&s, line, 16) && line[0] == 0);
 
 	/* the AO off under RT-primary and on under enhanced, as the overlay reads r_rt_ao; RT2's sun likewise, its scale the user's */
@@ -4194,6 +4229,148 @@ test_sky_sun(void)
 	CHECK(rm_pres_value(RM_PRES_RTPRIMARY, "r_rt_sun", 1) == 0 && rm_pres_value(RM_PRES_ENHANCED, "r_rt_sun", 0) == 1);
 	CHECK(rm_pres_value(RM_PRES_RTPRIMARY, "r_rt_sunscale", 0.5f) == 0.5f);
 	CHECK(rm_pres_value(RM_PRES_RTPRIMARY, "r_rt_direct_sky", 0.5f) == 0.5f);
+}
+
+/* ---- TASK447: the sun's width --------------------------------------------------------- */
+
+/* of n x n sun rays from a point, the share that passes a straight edge dist away which covers everything left of x */
+static double
+sun_passes(mtl_rtao_v3_t l, mtl_rtao_v3_t across, float spread, double dist, double x, int n)
+{
+	int i, j, lit = 0;
+
+	for (i = 0; i < n; i++)
+	{
+		for (j = 0; j < n; j++)
+		{
+			const mtl_rtao_v3_t d = mtl_rtdir_sun_dir(l, spread, ((float)i + 0.5f) / (float)n, ((float)j + 0.5f) / (float)n);
+			const double along = (double)d.x * l.x + (double)d.y * l.y + (double)d.z * l.z;
+			const double side = (double)d.x * across.x + (double)d.y * across.y + (double)d.z * across.z;
+
+			lit += (side / along * dist > x) ? 1 : 0;
+		}
+	}
+
+	return (double)lit / ((double)n * n);
+}
+
+static void
+test_sun_width(void)
+{
+	/* up, down, level on each side, the low suns, one just under the horizon; and one unit vector across each */
+	static const float suns[][6] = {
+		{ 0, 0, 1, 1, 0, 0 }, { 0, 0, -1, 1, 0, 0 }, { 1, 0, 0, 0, 0, 1 }, { 0, -1, 0, 1, 0, 0 },
+		{ -0.3171156f, -0.8712678f, 0.3746066f, 0.9396926f, -0.3420201f, 0 }, { 0.6f, 0, -0.8f, 0, 1, 0 },
+	};
+	const float spread = (float)tan(1.5 * M_PI / 180), vz[3] = { 1, 2, 3 };
+	rm_rtdir_view_t v;
+	size_t k;
+	int i, j;
+
+	for (k = 0; k < sizeof(suns) / sizeof(suns[0]); k++)
+	{
+		const mtl_rtao_v3_t l = mtl_rtao_v3(suns[k][0], suns[k][1], suns[k][2]);
+		const mtl_rtao_v3_t across = mtl_rtao_v3(suns[k][3], suns[k][4], suns[k][5]);
+		mtl_rtao_v3_t d = mtl_rtdir_sun_dir(l, 0.0f, 0.3f, 0.7f);
+		double mx = 0, my = 0, mz = 0, worst = 0, unit = 0, square = 0;
+
+		/* no width: the vector itself, every bit, so the picture is the one before */
+		CHECK(!memcmp(&d, &l, sizeof(l)));
+		d = mtl_rtdir_sun_dir(l, NAN, 0.3f, 0.7f);
+		CHECK(!memcmp(&d, &l, sizeof(l)));
+
+		/* a width: unit vectors, none past the disc's rim, spread evenly about the middle */
+		for (i = 0; i < 64; i++)
+		{
+			for (j = 0; j < 64; j++)
+			{
+				double along, t2, len;
+
+				d = mtl_rtdir_sun_dir(l, spread, ((float)i + 0.5f) / 64, ((float)j + 0.5f) / 64);
+				len = sqrt((double)d.x * d.x + (double)d.y * d.y + (double)d.z * d.z);
+				along = (double)d.x * l.x + (double)d.y * l.y + (double)d.z * l.z;
+				t2 = len * len / (along * along) - 1;
+				unit = fmax(unit, fabs(len - 1));
+				worst = fmax(worst, t2);
+				square += t2 / 4096;
+				mx += d.x / 4096.0;
+				my += d.y / 4096.0;
+				mz += d.z / 4096.0;
+			}
+		}
+
+		CHECK(unit < 1e-5);
+		CHECK(sqrt(worst) < spread * 1.01 && sqrt(worst) > spread * 0.97);
+		CHECK(fabs(mx - l.x) < 0.001 && fabs(my - l.y) < 0.001 && fabs(mz - l.z) < 0.001);
+		CHECK(fabs(square / (spread * spread) - 0.5) < 0.02);   /* evenly over the disc: the mean of the radius squared is half */
+
+		/*
+		 * a shadow's edge: half of the sun at the edge itself; its light comes in over 2 x spread x the distance,
+		 * so 8 units of distance make an edge under half a unit wide and 500 one of 26
+		 */
+		CHECK(fabs(sun_passes(l, across, spread, 500, 0, 64) - 0.5) < 0.03);
+		CHECK(sun_passes(l, across, spread, 8, -0.25, 64) == 1 && sun_passes(l, across, spread, 8, 0.25, 64) == 0);
+		CHECK(sun_passes(l, across, spread, 500, -14, 64) == 1 && sun_passes(l, across, spread, 500, 14, 64) == 0);
+		CHECK(fabs(sun_passes(l, across, spread, 500, -6.5, 64) - 0.805) < 0.03);
+		CHECK(fabs(sun_passes(l, across, spread, 500, 6.5, 64) - 0.195) < 0.03);
+		CHECK(sun_passes(l, across, 0.0f, 500, -0.01, 8) == 1 && sun_passes(l, across, 0.0f, 500, 0.01, 8) == 0);
+	}
+
+	/*
+	 * a pixel's rays lie apart: whatever its two numbers, the light at the edge itself is one to three of the four, and
+	 * over the numbers it comes out at half; a quarter of the way in it is never dark; and each ray keeps to its own ring
+	 * of the disc, all rings of one area
+	 */
+	{
+		const mtl_rtao_v3_t l = mtl_rtao_v3(suns[4][0], suns[4][1], suns[4][2]);
+		const mtl_rtao_v3_t across = mtl_rtao_v3(suns[4][3], suns[4][4], suns[4][5]);
+		int least = 9, most = 0, in = 9, sum = 0, off = 0;
+
+		for (i = 0; i < 64 * 64; i++)
+		{
+			int n = 0, n2 = 0;
+
+			for (j = 0; j < MTL_RTDIR_SUN_RAYS; j++)
+			{
+				const mtl_rtao_v3_t d = mtl_rtdir_sun_ray(l, spread, j, ((float)(i % 64) + 0.5f) / 64, ((float)(i / 64) + 0.5f) / 64);
+				const float side = (d.x * across.x + d.y * across.y + d.z * across.z) / spread;
+				const double c = (double)d.x * l.x + (double)d.y * l.y + (double)d.z * l.z;
+				const double ring = (1.0 / (c * c) - 1.0) / ((double)spread * spread) * MTL_RTDIR_SUN_RAYS;
+
+				n += (side > 0) ? 1 : 0;
+				n2 += (side > -0.5f) ? 1 : 0;
+				off += (ring < j - 0.05 || ring > j + 1.05) ? 1 : 0;
+			}
+
+			least = (n < least) ? n : least;
+			most = (n > most) ? n : most;
+			in = (n2 < in) ? n2 : in;
+			sum += n;
+		}
+
+		CHECK(least >= 1 && most <= 3 && in >= 2);
+		CHECK(off == 0);
+		CHECK(near(sum / (4096.0 * MTL_RTDIR_SUN_RAYS), 0.5, 0.01));
+	}
+
+	/* r_rt_sun_soft into the view: the width across, so half of it; what is no width is none, and it ends at the most */
+	memset(&v, 0, sizeof(v));
+	rm_rtdir_view_open(&v, NULL, 0, vz, vz, 0);
+	CHECK(v.sun_dir[3] == 0);
+	rm_rtdir_view_soft(&v, 3);
+	CHECK(near(v.sun_dir[3], tan(1.5 * M_PI / 180), 1e-7) && v.sun_dir[0] == 1 && v.sun_dir[2] == 3);
+	rm_rtdir_view_soft(&v, 1000);
+	CHECK(near(v.sun_dir[3], tan(0.5 * MTL_RTDIR_SUN_WIDTH_MAX * M_PI / 180), 1e-7));
+	rm_rtdir_view_soft(&v, NAN);
+	CHECK(v.sun_dir[3] == 0);
+	rm_rtdir_view_soft(&v, 3);
+	rm_rtdir_view_soft(&v, -1);
+	CHECK(v.sun_dir[3] == 0);
+	rm_rtdir_view_soft(&v, INFINITY);
+	CHECK(v.sun_dir[3] == 0);
+	rm_rtdir_view_soft(&v, 3);
+	rm_rtdir_view_soft(&v, 0);
+	CHECK(v.sun_dir[3] == 0);
 }
 
 /* ---- TASK189, PM7 slice 2: the bounce ------------------------------------------------- */
@@ -4632,7 +4809,7 @@ test_bounce(void)
 	CHECK(!mtl_rtsky_bounces(5, 1) && !mtl_rtsky_bounces(6, 1));
 
 	/* the bound: one bounce ray a pixel, beside the others: 68 */
-	CHECK(MTL_RTSKY_BOUNCE_RAYS == 1 && MTL_RTSKY_PIXEL_RAYS == 68);
+	CHECK(MTL_RTSKY_BOUNCE_RAYS == 1 && MTL_RTSKY_PIXEL_RAYS == 71);
 
 	/* the direction: the tile's third and fourth numbers, another place in the tile than the sky ray's; unit, above the plane */
 	ok = 1;
@@ -4680,7 +4857,7 @@ test_bounce(void)
 	/* TASK433: the brightness scales every term of the light once, and at 1, or no number, nothing at all */
 	{
 		rm_rtdir_view_t a, b;
-		mtl_rtlive_t k = { 9, 9, 9, 9 };
+		mtl_rtlive_t k = { 9, 9, 9, 9, 0, 0, 0, 0 };
 		float *x[] = { &b.exposure, &b.sky[1], &b.sun[2], &b.bounce[0] }, *y[] = { &a.exposure, &a.sky[1], &a.sun[2], &a.bounce[0] };
 		int i;
 
@@ -4718,15 +4895,103 @@ test_bounce(void)
 		/* the live returned light: no view but the picture and the bounce's own; each parameter in its range */
 		CHECK(!rm_rtdir_live(1, 1, 1, 1, 1, 1, 1, &k) && !rm_rtdir_live(0, 0, 1, 1, 1, 1, 1, &k) &&
 			!rm_rtdir_live(0, 1, 1, NAN, 1, 1, 1, &k) && (k.scale == 9));
+		k.cool = k.share = k.knee = 9;
 		CHECK(rm_rtdir_live(0, 1, 2, 3, 0.25f, 2, 1, &k) && k.scale == 3 && k.lightmap == 0.5f && k.rays == 2 && k.smooth == 1);
+		CHECK(k.cool == 0 && k.share == 1 && k.knee == 0);   /* TASK446: a filled set has no mood until its caller gives it one */
 		CHECK(rm_rtdir_live(7, 1, 1, 99, 7, NAN, NAN, &k) && k.scale == MTL_RTLIVE_SCALE_MAX && k.lightmap == 1 && k.rays == 1 && k.smooth == 0);
 		CHECK(rm_rtdir_live(0, 1, 1, 1, NAN, 99, 0, &k) && k.lightmap == 0 && k.rays == MTL_RTLIVE_RAYS);
 	}
 
+	/* TASK453: an explosion's light is a ball of fire of its own age; any other is left alone */
+	{
+		const rm_rtdir_dlight_t born = { { 1, 2, 3, 350 }, { 1, 0.5f, 0.5f, 0 }, { 0 } }, late = { { 400, 2, 3, 350 / 16.0f * 8 }, { 1, 0.5f, 0.5f, 0 }, { 0 } };
+		const rm_rtdir_dlight_t shot = { { 1, 2, 3, 215 }, { 1, 1, 0, 0 }, { 0 } };
+		rm_rtdir_dlight_t d = born, e = late, n = shot, half = born;
+		float lift[3] = { 9, 9, 9 }, other[3];
+
+		/* 12.5 s: into no tenth of a second, so the ages are 0 and 8 */
+		CHECK(rm_rtdir_live_fire(&d, 2.5f, 1, 12.5f, lift) == 1 && d.pos[0] == 1 && d.pos[2] == 3 && d.pos[3] == 875);
+		CHECK(d.color[1] > 0.85f * d.color[0] && d.color[3] == mtl_rtfire(0).size && lift[2] == 0);
+		CHECK(rm_rtdir_live_fire(&e, 2.5f, 1, 12.5f, other) == 1 && e.color[0] < 0.5f * d.color[0] && e.color[1] < 0.5f * e.color[0]);
+		CHECK(e.color[3] > d.color[3] && other[2] == mtl_rtfire(8).rise && fabsf(other[0]) <= 6 && fabsf(other[1]) <= 6);
+		/* between two steps of the client's the ball goes on */
+		CHECK(rm_rtdir_live_fire(&half, 2.5f, 1, 12.55f, other) == 1 && half.color[3] > d.color[3] && half.color[3] < mtl_rtfire(1).size && other[2] > 0);
+		/* the strength, and no strength */
+		d = born;
+		e = born;
+		CHECK(rm_rtdir_live_fire(&d, 1, 1, 12.5f, lift) && rm_rtdir_live_fire(&e, 1, 2, 12.5f, lift) && e.color[1] == 2 * d.color[1] && e.pos[3] == 350);
+		d = born;
+		CHECK(rm_rtdir_live_fire(&d, NAN, NAN, 12.5f, lift) && d.color[0] == 0 && d.pos[3] == 350);
+		/* a time that is no number is the start of a step */
+		d = born;
+		CHECK(rm_rtdir_live_fire(&d, 1, 1, NAN, lift) && d.color[3] == mtl_rtfire(0).size);
+		/* a shot */
+		lift[0] = 9;
+		CHECK(rm_rtdir_live_fire(&n, 2.5f, 1, 12.5f, lift) == 0 && !memcmp(&n, &shot, sizeof(n)) && lift[0] == 9);
+		/* the models that shade nothing: an explosion's, and no shot, smoke or weapon */
+		CHECK(rm_rtdir_fire_model(0x8 | 0x2000) && rm_rtdir_fire_model(0x8 | 0x2000 | 0x20) && !rm_rtdir_fire_model(0x8) &&
+			!rm_rtdir_fire_model(0x2000) && !rm_rtdir_fire_model(0x8 | 0x2000 | 0x4) && !rm_rtdir_fire_model(0));
+	}
+
+	/* TASK454: a laser of the refdef is a light with two ends, in the mean of its four colours */
+	{
+		const unsigned char px[4][4] = { { 200, 0, 0, 255 }, { 50, 50, 250, 255 }, { 240, 20, 0, 255 }, { 0, 0, 250, 255 } };
+		const float from[3] = { 10, 20, 30 }, to[3] = { 10, 20, 130 }, bad[3] = { 10, NAN, 30 }, eye[3] = { 0, 0, 0 };
+		unsigned pal[256] = { 0 };
+		rm_rtdir_dlight_t b, c, d[MTL_RTDIR_MAX_DLIGHTS], many[40];
+		int n;
+
+		memcpy(&pal[0xf0], px, sizeof(px));
+		memcpy(&pal[0xd0], px, sizeof(px));
+		CHECK(rm_rtdir_live_beam(from, to, 4, pal, 0xf0, 1, &b) == 1 && b.pos[0] == 10 && b.pos[2] == 30 && b.end[2] == 130);
+		CHECK(b.pos[3] == MTL_RTBEAM_REACH && b.color[3] == -MTL_RTBEAM_GLOW - 4 && fabsf(b.color[0] - 1) < 1e-5f && b.color[2] == 0);
+		/* whichever of its colours the client took for this picture */
+		CHECK(rm_rtdir_live_beam(from, to, 4, pal, 0xf2, 1, &c) == 1 && !memcmp(&b, &c, sizeof(b)));
+		CHECK(rm_rtdir_live_beam(from, to, 4, pal, 0xf1, 1, &b) && rm_rtdir_live_beam(from, to, 4, pal, 0xf3, 1, &c) &&
+			!memcmp(&b, &c, sizeof(b)) && fabsf(b.color[2] - 1) < 1e-5f && b.color[0] < 0.2f);
+		CHECK(rm_rtdir_live_beam(from, to, 4, pal, 0xd0, 1, &b) && b.color[0] > 0.9f && b.color[2] > 0.9f);
+
+		for (i = 1; i < 4; i++)
+		{
+			CHECK(rm_rtdir_live_beam(from, to, 4, pal, 0xd0 + i, 1, &c) && !memcmp(&b, &c, sizeof(b)));
+		}
+
+		/* a fat one twice as strong; the strength; none for a spark, a place that is none or a colour that is black */
+		CHECK(rm_rtdir_live_beam(from, to, 16, pal, 0xf0, 1, &b) && fabsf(b.color[0] - 2) < 1e-5f && b.color[3] == -MTL_RTBEAM_GLOW - 16);
+		CHECK(rm_rtdir_live_beam(from, to, 4, pal, 0xf0, 3, &b) && fabsf(b.color[0] - 3) < 1e-5f);
+		c = b;
+		CHECK(!rm_rtdir_live_beam(from, from, 4, pal, 0xf0, 1, &c) && !rm_rtdir_live_beam(bad, to, 4, pal, 0xf0, 1, &c) &&
+			!rm_rtdir_live_beam(from, bad, 4, pal, 0xf0, 1, &c) && !rm_rtdir_live_beam(from, to, 4, pal, 0x10, 1, &c) &&
+			!memcmp(&b, &c, sizeof(b)));
+		CHECK(rm_rtdir_live_beam(from, to, -7, pal, 0x1f0, 1, &b) && b.color[3] == -MTL_RTBEAM_GLOW - 1);
+
+		/* 40 lasers and 29 lights: every light stays, and the three places left go to the nearest lasers */
+		memset(d, 0, sizeof(d));
+		memset(many, 0, sizeof(many));
+
+		for (i = 0; i < 29; i++)
+		{
+			d[i].pos[0] = (float)(1000 + i);
+		}
+
+		for (i = 0; i < 40; i++)
+		{
+			/* both ends far to the sides, the middle at 100 + 10 * i, out of order */
+			many[(i * 7) % 40].pos[0] = many[(i * 7) % 40].end[0] = (float)(100 + 10 * i);
+			many[(i * 7) % 40].pos[1] = -5000;
+			many[(i * 7) % 40].end[1] = 5000;
+		}
+
+		n = rm_rtdir_live_beams(d, 29, MTL_RTDIR_MAX_DLIGHTS, many, 40, eye);
+		CHECK(n == MTL_RTDIR_MAX_DLIGHTS && d[28].pos[0] == 1028 && d[29].pos[0] == 100 && d[30].pos[0] == 110 && d[31].pos[0] == 120);
+		CHECK(rm_rtdir_live_beams(d, 32, 32, many, 30, eye) == 32 && d[31].pos[0] == 120 && rm_rtdir_live_beams(d, 5, 32, many, 2, eye) == 7 &&
+			d[4].pos[0] == 1004 && rm_rtdir_live_beams(d, 5, 32, many, 0, eye) == 5);
+	}
+
 	/* TASK433: a moving light given more reach and strength, an explosion's turned toward orange, another hue kept */
 	{
-		rm_rtdir_dlight_t d = { { 1, 2, 3, 350 }, { 1, 0.5f, 0.5f } }, e = { { 0, 0, 0, 700 }, { 0.25f, 0.5f, 1 } };
-		rm_rtdir_dlight_t n = { { 0, 0, 0, 200 }, { -1, -1, -1 } }, r = { { 0, 0, 0, 175 }, { 1, 0.25f, 0 } };
+		rm_rtdir_dlight_t d = { { 1, 2, 3, 350 }, { 1, 0.5f, 0.5f }, { 0 } }, e = { { 0, 0, 0, 700 }, { 0.25f, 0.5f, 1 }, { 0 } };
+		rm_rtdir_dlight_t n = { { 0, 0, 0, 200 }, { -1, -1, -1 }, { 0 } }, r = { { 0, 0, 0, 175 }, { 1, 0.25f, 0 }, { 0 } };
 		float sun[4] = { 0.1f, 0.05f, 0.2f, 1 }, none[4] = { 0, 0, 0, 0 };
 
 		rm_rtdir_live_dlight(&d, 2, 3);
@@ -4737,6 +5002,7 @@ test_bounce(void)
 		rm_rtdir_live_dlight(&r, 3, 1);
 		CHECK(r.pos[3] == 175 * 1.5f && r.color[0] == 1 && r.color[1] > 0.3f && r.color[2] > 0);
 		rm_rtdir_live_dlight(&n, NAN, NAN);
+		CHECK(d.color[3] == 0 && e.color[3] == 0);
 		CHECK(n.pos[3] == 200 && n.color[0] == 0 && n.color[2] == 0);
 		rm_rtdir_live_sun(none, 2);
 		CHECK(none[0] == 0 && none[1] == 0 && none[2] == 0);
@@ -5954,6 +6220,13 @@ main(int argc, char **argv)
 		return failures ? 1 : 0;
 	}
 
+	if ((argc > 1) && !strcmp(argv[1], "-sun"))
+	{
+		test_sun_width();
+		printf("rm_rtdir_test: %d checks, %d failed\n", checks, failures);
+		return failures ? 1 : 0;
+	}
+
 	test_on();
 	test_scale();
 	test_at();
@@ -5992,6 +6265,7 @@ main(int argc, char **argv)
 	test_self();
 	test_mode();
 	test_sky_sun();
+	test_sun_width();
 	test_bounce();
 	test_reload();
 	test_reload_glue();

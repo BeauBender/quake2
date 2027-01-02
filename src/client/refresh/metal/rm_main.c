@@ -54,6 +54,7 @@
 #include "common/mtl_retro_math.h"
 #include "common/mtl_hdr_math.h"
 #include "common/mtl_bloom_math.h"
+#include "common/mtl_mood_math.h"   /* TASK446: the mood's strength */
 #include <time.h>
 
 refimport_t ri;
@@ -101,6 +102,8 @@ cvar_t *r_2d_brightness;
 cvar_t *gl1_waterwarp;
 cvar_t *r_water_ripple;
 static cvar_t *r_bloom;   /* TASK425 */
+static cvar_t *r_rt_mood; /* TASK446 */
+static cvar_t *r_rt_mood_strength;
 cvar_t *r_modulate;
 cvar_t *gl1_minlight;
 cvar_t *gl3_colorlight;
@@ -502,6 +505,8 @@ R_Register(void)
 	gl1_waterwarp = ri.Cvar_Get("gl1_waterwarp", "1.0", CVAR_ARCHIVE);
 	r_water_ripple = ri.Cvar_Get("r_water_ripple", "1", CVAR_ARCHIVE);
 	r_bloom = ri.Cvar_Get("r_bloom", "0", CVAR_ARCHIVE);
+	r_rt_mood = ri.Cvar_Get("r_rt_mood", "0", CVAR_ARCHIVE);
+	r_rt_mood_strength = ri.Cvar_Get("r_rt_mood_strength", "0.75", CVAR_ARCHIVE);
 	r_lightlevel = ri.Cvar_Get("r_lightlevel", "0", 0);
 	gl1_overbrightbits = ri.Cvar_Get("gl1_overbrightbits", "0", CVAR_ARCHIVE);
 	r_modulate = ri.Cvar_Get("r_modulate", "1", CVAR_ARCHIVE);
@@ -1694,6 +1699,37 @@ R_Bloom(const refdef_t *fd)
 	rmb_bloom_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h, strength);
 }
 
+/* TASK446: how much of its mood the Ray traced look has, 0 to 1: 0 in every other look, whatever r_rt_mood says */
+float
+R_MoodStrength(void)
+{
+	return mtl_mood_strength((rm_presentation == RM_PRES_RTPRIMARY) && (RM_Effect(r_rt_mood) > 0.0f),
+			RM_Effect(r_rt_mood_strength));
+}
+
+/*
+ * r_rt_mood (TASK446; common/mtl_mood_math.h, docs/runbook/TASK446.md),
+ * off by default: the pass over the view fd just drawn, after the bloom
+ * and before the tone map and the 2D layer, which so keeps its colours.
+ * Never for the menu's player model or under a development view.
+ */
+static void
+R_Mood(const refdef_t *fd)
+{
+	const float s = R_MoodStrength();
+	rm_viewport_t vp;
+	int tw = 0, th = 0;
+
+	if (!(s > 0.0f) || (fd->rdflags & RDF_NOWORLDMODEL) || rm_rtfx_show_asked() || RM_GB_Show())
+	{
+		return;
+	}
+
+	rmb_target_size(&tw, &th);
+	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, &rm_place, fd->rdflags, th, &vp);
+	rmb_mood_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h, s);
+}
+
 /*
  * TASK196 (HD3): under r_hdr 1, the tone map over the rectangle of the
  * view fd just drawn, at the Retro pass's seat (R_RetroFinish): after the
@@ -1880,6 +1916,7 @@ RI_RenderFrame(refdef_t *fd)
 	}
 
 	R_Bloom(fd);
+	R_Mood(fd);
 
 	if (rm_presentation == RM_PRES_RETRO)
 	{

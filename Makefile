@@ -1293,6 +1293,8 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_rtwater.o \
 	src/client/refresh/metal/rm_rtwaterscene.o \
 	src/client/refresh/metal/rm_scrap.o \
+	src/client/refresh/metal/rm_screenlight.o \
+	src/client/refresh/metal/rm_screenlightscene.o \
 	src/client/refresh/metal/rm_screens.o \
 	src/client/refresh/metal/rm_sdl.o \
 	src/client/refresh/metal/rm_skin.o \
@@ -1759,6 +1761,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/refresh/metal/rm_md5cache.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5pure.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_pure.o \
+	$(TESTDIR)/src/client/refresh/metal/rm_screenlight.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_screens.o \
 	$(TESTDIR)/src/client/refresh/files/surf.o \
 	$(patsubst %.c,$(TESTDIR)/%.o,$(TEST_SRCS))
@@ -1788,6 +1791,7 @@ $(TESTDIR)/tests/unit/test_rm_model.o : src/client/refresh/metal/rm_model.c src/
 $(TESTDIR)/tests/unit/test_rm_image.o : src/client/refresh/metal/rm_image.c
 $(TESTDIR)/tests/unit/test_rm_marksscene.o : src/client/refresh/metal/rm_marksscene.c
 $(TESTDIR)/tests/unit/test_rm_detailscene.o : src/client/refresh/metal/rm_detailscene.c src/client/refresh/metal/rm_gloss.c
+$(TESTDIR)/tests/unit/test_rm_screenlightscene.o : src/client/refresh/metal/rm_screenlightscene.c
 
 # test_imgsize.c includes these whole, and the .d files of these objects do not list them (-MMD tracks the
 # included headers, not the .c files that are included whole)

@@ -513,10 +513,15 @@ static const char *const rtg_cvars[] = {
 	"r_rt_live_scale",
 	"r_rt_live_smooth",
 	"r_rt_live_sun",
+	/* TASK446: the mood of the Ray traced look, a pass over the finished view and colder light: it traces nothing */
+	"r_rt_mood",
+	"r_rt_mood_strength",
 	/* RT2's depth and motion on the raster path (an upscaler's input), on any Metal GPU */
 	"r_rt_motion",
 	/* a check of the motion images, the raster path's */
 	"r_rt_motion_test",
+	/* TASK455: the strength of the light that the game's screens give the room, read only while the direct light runs */
+	"r_rt_screens",
 	/* RT3's dynamic-light shadows (TASK55): a ray each light and pixel */
 	"r_rt_shadows",
 	/* TASK126: the size the shadows trace at, a setting (its effect is off without ray tracing) */
@@ -534,10 +539,14 @@ static const char *const rtg_cvars[] = {
 	   (RM_RTSun_Show needs sun_active) */
 	"r_rt_sun_angles",
 	/* TASK126: the size the sun traces at, a setting (its effect is off without ray tracing) */
+	/* TASK447: whether the sun takes a map's low row of the table, read only where a sun is traced */
+	"r_rt_sun_low",
 	"r_rt_sun_scale",
 	"r_rt_sun_show",
 	/* FIX416: read-only report of whether the map in view has sky for the sun, for the menu: it traces nothing */
 	"r_rt_sun_sky",
+	/* TASK447: the sun's width, which spreads the one sun ray of the direct light: read only while that runs */
+	"r_rt_sun_soft",
 	"r_rt_sunfloor",
 	"r_rt_sunscale",
 	/* RT7's temporal accumulation (TASK59): it blends what the effects traced and traces no ray itself;

@@ -2293,7 +2293,7 @@ is.
 * **r_rt_dust**: Dust in the light in the air. With `r_rt_air 1`, small
   specks drift slowly through the air and catch its light: they are seen
   in a shaft of light and near a lamp, and hardly at all in the dark. The
-  air itself is a little thicker here and thinner there, in wide soft
+  air itself is a little thicker here and thinner there, in wide mild
   clouds that move slowly. `0` (the default) is off, `1` on. It is a part
   of `r_rt_air` and does nothing without it, so it is in the same looks
   only: *Ray traced*, and *Enhanced* however it is written. A speck is
@@ -2437,9 +2437,13 @@ is.
   each), one moving light (a rocket, an explosion, a muzzle flash), the
   sun, the sky and the face's own glow, times the mean colour of the
   face's texture. The moving lights also reach further and are stronger,
-  an explosion's is orange, and the sun has the strength of
-  `r_rt_live_sun`. With `0` (the default) it is the stock lightmap's
-  (`r_rt_direct_bounce`, which scales both and at `0` turns both off).
+  and the sun has the strength of `r_rt_live_sun`. An explosion's light
+  is a ball of fire: nearly white at first, then orange, then a red that
+  dies, it rises and sways a little, so its shadows move, and its own
+  model casts none. A laser beam lights what is within 200 units of it,
+  along its whole length and in its own colour. With `0` (the default) it
+  is the stock lightmap's (`r_rt_direct_bounce`, which scales both and at
+  `0` turns both off).
   It lights the world; models keep the stock bounce, but take the stronger
   moving lights and the sun. Under `r_rt_direct_show 7` it is shown alone.
   Saved with the configuration. Applies at once.
@@ -2472,6 +2476,37 @@ is.
   sky's and half a warm white. `0` keeps the strength and the colour of
   `r_rt_sunscale`. A map whose sky has no sun gets none.
 
+* **r_rt_mood**: With `1`, the Ray traced look (`r_presentation 3`) has a
+  mood: a cold, hostile world in which lamps, fires and the sky are the
+  warm things. What gives light or warns keeps its colour (a lamp's
+  face, lava, a red warning lamp, blood, a display, the sky). Walls,
+  floors, monsters, items and the weapon lose a part of theirs, more in
+  the dark, where they are tinted cold and the darkest is lifted a
+  little, so that a shape in the dark is still seen; rust stays rust and
+  skin stays skin. The light of the sky, the sun and the sun in the air
+  (`r_rt_air`) loses most of its warmth. Monsters, items and the weapon
+  are dimmer, so that a monster before a lit wall stays the darker
+  shape. With `r_rt_live`, the light that walls give back is cooler, and
+  weaker where it was strong, and a moving light is weaker and reaches
+  less far; with `r_rt_adapt`, a dark room is lifted less, toward a
+  darker mean. How much of all this there is, is `r_rt_mood_strength`;
+  the other numbers are constants. The status bar, the menus and the
+  console are not changed, and the other three looks are not either. `0`
+  (the default) is the picture without it. In no preset. Saved with the
+  configuration. Applies at once.
+
+* **r_rt_mood_strength**: How much of `r_rt_mood` there is, `0` to `1`,
+  default `0.75`. At `0` the picture is the one without the mood. At `1`
+  a wall loses three tenths of its colour in the light and six tenths in
+  the dark, a model has 0.45 of its brightness, strong returned light of
+  `r_rt_live` has about an eighth of its strength, a moving light half,
+  and `r_rt_adapt` follows the mood's own numbers (a mean of 0.32,
+  limits 0.8 and 1.6). Between them the colour, the cold, a model's
+  brightness and `r_rt_adapt`'s numbers go in a straight line, and the
+  strengths of the returned and the moving light by stops. A value
+  outside `0` to `1` is held to it. Does nothing while `r_rt_mood` is
+  `0` or in another look. Saved with the configuration. Applies at once.
+
 * **r_rt_motion**: A development switch of the Metal renderer. When set
   to anything but `0` (and `r_rt_gbuffer` is `0`), a view with the world
   is drawn as by default and also keeps its depth and how far each pixel
@@ -2485,6 +2520,18 @@ is.
   so that every pixel's motion is that of a known turn (shown with
   `r_rt_gbuffer_show 4`). `0` (the default) uses the real last frame.
   Applies from the next frame.
+
+* **r_rt_screens**: With `r_screens 1`, how much light a monitor gives
+  what stands right before it, in the look *Ray traced*: its own frame,
+  the floor at its foot and whoever stands there get a weak light in the
+  colour of its display, and nothing more than 104 units away gets any.
+  `0` (the default) is none, `1` the light it is made for, up to `4`. A
+  monitor whose picture is dark gives none, a sign that blinks fades with
+  its picture, and one that the map itself marks as a light is left as it
+  is. The light is as bright as the display, whatever `r_rt_adapt` makes of
+  the room's, and is not in the light in the air (`r_rt_air`) or in the
+  returned light (`r_rt_live`). The other looks read it as `0`. It applies
+  from the next frame and is not saved.
 
 * **r_rt_shadows**: When set to `1`, the Metal renderer gives the dynamic
   lights (muzzle flashes, explosions, rockets in flight) ray-traced shadows
@@ -2733,7 +2780,7 @@ is.
   is counted twice. The sky's colour is the mean of the sky box's five
   upper faces, scaled so its brightest channel is full. The sun's
   direction is the map's line of `scripts/rt/sun-angles.txt`, which the
-  renderer is built with, or else `r_rt_sun_angles`. A map whose sky
+  renderer is built with (its low one with `r_rt_sun_low`), or else `r_rt_sun_angles`. A map whose sky
   faces are under 2 % of its face area is drawn as with the setting off,
   and nothing is traced, built or kept for the sun on it (the renderer
   prints the map's share once). Needs a GPU with ray
@@ -2757,6 +2804,27 @@ is.
   the next frame.
   In the menu it is "sun height" and "sun direction" of "Ray tracing: amounts".
   In the menu it applies at once.
+
+* **r_rt_sun_low**: With `1` a map that has a row with the word `low` in
+  `scripts/rt/sun-angles.txt` takes that row's direction for the sun: a
+  sun that stands low, where the sky of the map shows one, so that light
+  falls in flat through the openings and the shadows are long. It counts
+  for the sun of *Ray traced* and for `r_rt_sun`, and for the shafts of
+  `r_rt_air`. Five maps have such a row: `base1`, `base2`, `base3`,
+  `ware1` and `ware2`; every other map stays as it is. `0` (the default)
+  reads no such row. It applies from the next frame and is not saved.
+
+* **r_rt_sun_soft**: In *Ray traced* (`r_presentation 3`) of the Metal
+  renderer, how wide the sun is, in degrees across, `0` to `12`. A wide
+  sun makes a shadow that is sharp where the thing stands and softer the
+  farther it falls: with `3` the edge is half a unit wide after 10 units
+  and 26 after 500. `0` (the default) is a sun without a width, whose
+  shadows are sharp everywhere. A pixel that faces the sun traces four
+  rays to it in place of one, to other points each frame, and the accumulation
+  (`r_rt_temporal`, or the denoised scaler, `r_rt_denoiser`) makes the
+  soft edge of them; with `r_rt_denoiser 0` the edge is grain. The sun of
+  the other looks (`r_rt_sun`) does not read it. It applies from the next
+  frame and is not saved.
 
 * **r_rt_sun_sky**: Read only, set by the Metal renderer: `1` when the map
   in view has enough sky for `r_rt_sun` (at least 2 % of the world's

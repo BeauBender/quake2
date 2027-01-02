@@ -1816,6 +1816,8 @@ id<MTLRenderPipelineState> rmb_hdr_read_pipe(void);
 id<MTLRenderPipelineState> rmb_tonemap_pipe(void);
 /* r_water_ripple (TASK382), built at its first use */
 id<MTLRenderPipelineState> rmb_ripple_pipe(void);
+/* r_rt_mood (TASK446), built at its first use */
+id<MTLRenderPipelineState> rmb_mood_pipe(void);
 /* r_bloom (TASK425): one of RMB_BLOOM_* (rmb_internal.h), built at its first use */
 id<MTLRenderPipelineState> rmb_bloom_pipe(int which);
 #endif
@@ -1927,6 +1929,13 @@ int rmb_retro_pass(int x, int y, int w, int h, int board, float expo);
  * untouched, as rmb_retro_pass.
  */
 int rmb_ripple_pass(int x, int y, int w, int h, float time);
+
+/*
+ * r_rt_mood (TASK446; common/mtl_mood_math.h): the rectangle of the frame
+ * with the mood (rm_fragment_mood), each pixel from itself through a copy
+ * of the rectangle. 0, the frame untouched, as rmb_retro_pass.
+ */
+int rmb_mood_pass(int x, int y, int w, int h, float strength);
 
 /*
  * r_bloom (TASK425; common/mtl_bloom_math.h), what gives light in the view.
