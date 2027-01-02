@@ -1758,6 +1758,13 @@ rmb_gbuf_refract_bind(id<MTLRenderCommandEncoder> enc, int pipe, int kind)
 	return 1;
 }
 
+/* r_burst: TASK428's copy of the level's depth while the forward pass of a G-buffer view that made it is open, else nil */
+id<MTLTexture>
+rmb_gbuf_soft_depth(void)
+{
+	return (soft_made && (pass_kind == RMB_GB_PASS_MOTION) && (view_path == RM_GB_PATH_GBUFFER)) ? t_sdepth : nil;
+}
+
 void
 rmb_gbuf_set_forward(unsigned code)
 {

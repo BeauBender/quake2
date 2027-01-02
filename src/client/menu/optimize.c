@@ -212,6 +212,7 @@ Optimize_SpeedCvar(int i, const char **value)
 		{ "gl1_particle_square", "0" }, { "gl1_pointparameters", "1" }, { "metal_particle_cap", "0" }, { "r_particle_fade", "0" }, { "r_particle_soft", "0" }, { "r_refract", "0" }, { "r_2d_brightness", "1" },
 		{ "r_md5_glow", "0" },   /* the glow pictures add a draw a model (TASK424); the looks' times are without them */
 		{ "r_skin_detail", "0" },   /* the railgun's detail adds reads to each of its pixels (TASK437); likewise */
+		{ "r_burst", "0" },   /* the fire in an explosion's place marches through a volume for each of its pixels (TASK457); likewise */
 		/* and what the client gives the renderer, at the demo's pace */
 		{ "cl_entities", "1" }, { "cl_lights", "1" }, { "cl_particles", "1" }, { "cl_blend", "1" }, { "cl_gun", "2" },
 		{ "cl_testentities", "0" }, { "cl_testlights", "0" }, { "cl_testparticles", "0" }, { "cl_testblend", "0" },

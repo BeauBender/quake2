@@ -132,6 +132,7 @@ cvar_t *gl1_pointparameters;
 cvar_t *r_particle_fade;
 cvar_t *r_particle_soft;
 cvar_t *r_refract;
+cvar_t *r_burst;
 
 unsigned long rm_noop_calls;
 
@@ -539,6 +540,7 @@ R_Register(void)
 	r_particle_fade = ri.Cvar_Get("r_particle_fade", "1.2", CVAR_ARCHIVE);
 	r_particle_soft = ri.Cvar_Get("r_particle_soft", "0", CVAR_ARCHIVE);
 	r_refract = ri.Cvar_Get("r_refract", "0", CVAR_ARCHIVE);
+	r_burst = ri.Cvar_Get("r_burst", "0", CVAR_ARCHIVE);   /* off: the explosions' models; read each frame (docs/runbook/TASK457.md) */
 
 	ri.Cmd_AddCommand("screenshot", R_ScreenShot);
 	ri.Cmd_AddCommand("imagelist", R_ImageList_f);
@@ -888,6 +890,7 @@ RI_Shutdown(void)
 	ri.Cmd_RemoveCommand("metal_hdr_info");
 	ri.Cmd_RemoveCommand("metal_hdr_probe");
 	RM_Marks_Shutdown();   /* r_mark and the marks' picture (TASK427) */
+	R_BurstShutdown();     /* r_burst's pipeline */
 	Mod_FreeAll();
 	RM_ShutdownDraw();
 	RM_Detail_Shutdown();
@@ -1484,6 +1487,12 @@ R_EntitySplit(const entity_t *e)
 		kind = (m->type == mod_alias) ? RM_GB_KIND_ALIAS : (m->type == mod_brush) ? RM_GB_KIND_BRUSH : RM_GB_KIND_OTHER;
 	}
 
+	/* r_burst: the fire that stands in for an explosion's model is the forward pass's */
+	if (R_BurstTakes(e))
+	{
+		return RM_GB_ENT_FORWARD;
+	}
+
 	/* TASK191 slice 2: under RT-primary's traced models, the models that keep gl1's light go forward */
 	if (RM_TracedModels())
 	{
@@ -1641,6 +1650,7 @@ R_RenderViewGB(refdef_t *fd, int stencil)
 	R_DrawEntitiesSplit(1);
 	RM_Marks_Draw(&r_view, fd);   /* TASK427: the shot marks, into the albedo before it is lit */
 	R_SoftView(&r_view);   /* TASK428 */
+	R_BurstView(&r_view);  /* r_burst */
 	RM_GB_Resolve();
 	rm_rtfx_drawn();        /* the effects' passes are encoded: what drew is known (FIX362) */
 	r_dlight_term = true;   /* nothing after the resolve is resolved: a lightmap built from here keeps gl1's term */
