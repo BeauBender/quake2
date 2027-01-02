@@ -49,6 +49,7 @@
 #include "header/rm_rtaoscene.h"
 #include "header/rm_gbufscene.h"
 #include "header/rm_rtair.h"
+#include "header/rm_screenlight.h"
 
 static cvar_t *r_rt_direct;
 static cvar_t *r_rt_direct_exposure;
@@ -75,6 +76,7 @@ static unsigned long dir_count;     /* TASK189: the views traced, the sky ray's 
 
 /* the map's lights, then its emissive faces (TASK188 slice 2) */
 static rm_rtdir_light_t dir_lights[RM_RTDIR_MAX_UPLOAD];
+static long dir_nscreens;           /* TASK455: the screens' lights after them, -1 while they were not looked for */
 static long dir_nself;              /* the emissive faces drawn at their own light (TASK188 slice 3b) */
 static float dir_styles[3 * RM_RTL_STYLES];
 
@@ -122,6 +124,7 @@ RM_RTDir_Init(const rmb_caps_t *caps)
 	r_rt_live_rays = ri.Cvar_Get("r_rt_live_rays", "6", CVAR_ARCHIVE);
 	r_rt_live_smooth = ri.Cvar_Get("r_rt_live_smooth", "1", CVAR_ARCHIVE);
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
+	RM_ScreenLight_Init();   /* TASK455 */
 	dir_adapt.k = dir_adapt.wait = dir_adapt_goal = 0;
 	dir_count = 0;
 	dir_device = caps->raytracing != 0;
@@ -153,7 +156,7 @@ RM_RTDir_Shutdown(void)
  * a face outside the world model's own range (a brush entity's: qrad3
  * lets only the world's faces emit).
  */
-static int
+int
 RM_RTDir_Face(void *ctx, long face, rm_rtdir_face_t *out)
 {
 	const model_t *wm = ctx;
@@ -521,6 +524,46 @@ RM_RTDir_Lights(void)
 	}
 
 	RM_RTDir_Bounce(wm);
+	dir_nscreens = -1;
+}
+
+/*
+ * TASK455: the lights of the map's screens (r_rt_screens), which join the
+ * map's own in the buffer at the first view that shows them, after all of
+ * them and after the exposure was fitted: nothing else reads them but the
+ * trace of a view that counts them in its nlights. Returns how many the
+ * view has: 0 while the switch is off, and then nothing was made.
+ */
+static long
+RM_RTDir_Screens(void)
+{
+	if (dir_lent || !RM_ScreenLight_On())
+	{
+		return 0;
+	}
+
+	if (dir_nscreens < 0)
+	{
+		dir_nscreens = RM_ScreenLight_Gather(r_worldmodel, dir_lights, dir_nlights, RM_RTDIR_MAX_UPLOAD);
+
+		if ((dir_nscreens > 0) && !rmb_rtdir_set_lights(dir_lights, dir_nlights + dir_nscreens))
+		{
+			R_Printf(PRINT_ALL, "ref_metal: r_rt_screens: %s: the screens' lights cannot be uploaded; none\n", dir_map);
+			dir_nscreens = 0;
+
+			if (!rmb_rtdir_set_lights(dir_lights, dir_nlights))
+			{
+				dir_nlights = 0;
+			}
+		}
+
+		if (r_rt_stats_ref && r_rt_stats_ref->value)
+		{
+			R_Printf(PRINT_ALL, "ref_metal: rt direct: %s: %ld lights of screens\n", dir_map, dir_nscreens);
+		}
+	}
+
+	return dir_nscreens;
 }
 
 /*
@@ -826,6 +869,19 @@ RM_RTDir_View(const rm_view_t *view)
 	 * in the bounce's place, each with the head room and the soft end of the light; with both off, the view as it is
 	 */
 	adapt = dir_lent ? 0 : RM_RTDir_Adapt();
+
+	/* TASK455: the light of the screens, as bright as they are themselves, whatever the brightness of the room's */
+	{
+		const long screens = RM_RTDir_Screens();
+
+		if (screens)
+		{
+			v.nlights = (unsigned)(dir_nlights + screens);
+			RM_ScreenLight_Styles(dir_styles, exposure * ((adapt > 0) ? adapt : 1.0f));
+		}
+
+		rmb_rtdir_set_room((unsigned long)dir_nlights);
+	}
 
 	if (rmb_rtdir_set_tone(((adapt > 0) || live) ? contrast : 0, (unsigned long)w, (unsigned long)h))
 	{
