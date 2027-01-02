@@ -48,13 +48,11 @@ without the detail and with and without the marks (1280x720, Enhanced as the men
 | --- | --- | --- | --- |
 | plain (`r_detail 0`) | 4.1 | 0.4 | 0.14 |
 | with detail, before | 4.1 | 3.3 | 0.95 |
-| with detail, now | 5.8 | 3.1 | 0.86 |
+| with detail, now | 5.1 | 3.2 | 0.83 |
 
 The fine relief is each changed pixel less the mean of the 5 by 5 around it, root mean square; the last column is its
-correlation with and without the marks, over every pixel the marks change: most of a dent's square is wall that only
-its shade touches, so the last row counts much that is meant to stay. In Ray traced the same view went from 7.3 and
-0.84 to 9.7 and 0.63; the lit wall in Enhanced from 4.3 and 0.96 to 6.5 and 0.82. So a dent was as strong as on the plain wall, in a wall that is eight times as
-busy, and it left that wall as busy as it was. With the detail's settings taken off one by one (real shots, another
+correlation with and without the marks, over every pixel the marks change. So a dent was as strong as on the plain
+wall, in a wall that is eight times as busy. With the detail's settings taken off one by one (real shots, another
 view): all of it 5.0, `r_detail_shine 0` 1.4, bumps and shapes off too 0.5, the colour off too 0.34, which is the plain
 wall's. In Ray traced 2.6, 2.1, 0.7, 0.4.
 
@@ -62,26 +60,47 @@ wall's. In Ray traced 2.6, 2.1, 0.7, 0.4.
   bare metal took its brightness from the pixel (`mtl_mark_bare`): the dent was the wall's own picture, a little greyer,
   times a shade. In Ray traced the bumps' tilt and the polish are in the alphas of the albedo and of the light
   (`mtl_detail_pack`), which no mark wrote, so the trace lit the dent's pixels as the bumps and gave them the highlight.
-- **The plate.** A dent on a wall that the view draws with detail takes that wall's plate for its bare metal
-  (`mtl_mark_metal`): `rm_detail`'s tone for the metal, 1.5 times it for being fresh (the wall's own clean edges have
-  1.65), one colour under the whole dent, with the picture's grit. What the wall holds at the pixel is left by a
-  thirtieth in the bowl. A dark pixel of such a wall is a bump's shadow and no hole, so `mtl_mark_solid` is not asked.
-  The dent's form and burnt edge shade it as before.
-- **Level and dull.** In Ray traced the marks are drawn a second time (`rm_fragment_mark_level`), into the two alphas
-  alone: where a dent's bare metal covers more than half of a pixel (`mtl_mark_levels`) the tilt becomes level and the
-  polish the least (`MTL_MARK_FLAT`), so the wall's bumps and its highlight end at the dent. The dent has no highlight of its own.
+- **Tried and dropped: the plate's colour under the whole dent.** One colour, 1.5 times the wall's plate, over all that
+  the picture has as bare metal, level and dull for the trace. It measured well (0.86 left of the wall's relief) and
+  looked like grey clay stuck on the wall. A dent in armour plate is the plate bent: its rust and its paint stay on it.
+- **The plate bends.** What stands out is the light and dark of the bowl's slope, 2.2 times as strong as on a plain
+  wall, from 0.3 to 2 times the wall there (`mtl_mark_bend`; 1.5, 2.2 and 3 were drawn side by side, and 3 made the dark
+  side a black blot). The wall's own colour goes on through the bowl. No burnt edge, no paint flaked off and no splash
+  on such a wall: a ring of another colour round a dent is what made it a disc.
+- **The wall's own relief is calmed in the bowl.** A highlight, a clean scratch and a bump's shadow keep a third of what
+  they are lighter or darker than 1.3 times, or a 1.3rd of, the plate's brightness (`mtl_mark_calm`); within that band
+  nothing changes, so a panel that is a little lighter or darker than the plate gets no disc. Rust is dark by its
+  colour (`mtl_mark_rusty`: redder than the plate) and a hole by having no metal: neither is made lighter.
+- **Bare plate only where the bullet scraped.** The deepest part of the bowl, from 0.78 of its depth, with an edge that
+  a grain breaks (`mtl_mark_scraped`, `mtl_mark_ragged`): about a quarter of the bowl by area and never more than a third, on
+  each of the picture's eight bowls. A short scratch or two lead out of it, and the light meets it in a narrow
+  highlight (`mtl_mark_glint`). Its colour is the plate's, 1.5 times for being fresh (`mtl_mark_metal`).
+- **A graze** is a narrow scratch of bare plate, 0.2 to 0.5 of a map unit wide for a bullet, thin where the bullet
+  touched down, with a thin dark edge (`mtl_mark_scratch`); its groove bends the plate a third as much as a dent.
+- **Neither black nor white.** The place is held between 0.2 and 2.1 times the plate's brightness, unless the wall there
+  was darker or lighter itself (`mtl_mark_held`): 30 dents on one place, each at its darkest or at its lightest, stay
+  within that.
+- **Ray traced: the bowl's tilt goes to the trace.** The two alphas allow it: they hold a tilt along two axes of the
+  world (`mtl_detail_axis`), and each vertex has the first of them in the picture's own axes (`turn`). The second draw
+  (`rm_fragment_mark_level`) reads the wall's tilt there, keeps a third of it in the bowl and adds the bowl's own
+  (`mtl_mark_tilt`, twice the painted slope; `mtl_mark_tilted`), so the lamp's light and its highlight bend over the
+  dent. The polish stays the wall's. Half of the painted light is left there, since the trace gives the rest, no
+  painted highlight, and the scraped middle is hardly lighter than the plate: at 1.5 times, the trace's lamp made it a
+  white patch.
 - **Which vertex.** The cut gives each vertex the wall of its face (`rm_mark_hit_t`'s `wall`, one of `RM_MARK_WALLS`
   pictures a map), and each view asks which of them it draws with detail (`RM_Detail_Metal`). So a dent over the edge
-  of two pictures has the plate on one side only, `r_detail` can be switched in the level, and Stock, a wall without
+  of two pictures bends the plate on one side only, `r_detail` can be switched in the level, and Stock, a wall without
   detail, `r_detail 0` and every blast run the code they ran: a vertex without a plate takes the old branch.
 
 ## What it costs
 
-Nothing was timed. Counted: the fragment reads the picture three times, as before; its LLVM text has 333 instructions
-with the read it now shares with the second draw (254 and 79), was 263 and before TASK436 179 (relaxed math, as
-built), and only a bullet's pixel runs the dent's branch. The second draw's fragment has 121; it runs only in a view
-that packs a tilt, Ray traced with `r_detail 1`, and then for every mark. A vertex is 68 bytes, was 52; the picture has
-four more tiles in the room it had; two pipelines were added, no pass, texture or buffer.
+Nothing was timed. Counted: the fragment reads the picture three times, as before. On a wall without detail a bullet's
+pixel runs what it ran. The fragment's LLVM text has 666 instructions with what it shares with the second draw (353,
+and 79, 184 and 50 shared), was 263 and before TASK436 179 (relaxed math, as built); the branch for a wall with detail
+works the grain out three times, with four sines each. The second draw's fragment has 437 with the shared
+ones; it runs only in a view that packs a tilt, Ray traced with `r_detail 1`, then for every mark, and it reads the
+two alphas through framebuffer fetch. A vertex is 80 bytes, was 52; the picture has four more tiles in the room it
+had; two pipelines were added, no pass, texture or buffer.
 
 ## Tried and dropped
 
@@ -97,13 +116,17 @@ four more tiles in the room it had; two pipelines were added, no pass, texture o
   dent at any angle; a monster's shot that lands in the middle of the view is taken for the player's.
 - Wear goes by the distance of two marks' middles, not by the pixel.
 - On a floor the one light comes from nearly straight above: a dent there shows by its metal more than by its shade.
-- On a wall with detail the plate is one colour for the whole wall: a dent is lighter than a dark panel's metal and
-  darker than a highlight. It breaks the highlight and the bumps; it does not bend them, and has no shine of its own.
-- A rivet under a dent's bare metal is gone, and the rest of it stands.
-- The shader's use of the rule is proven by pictures; `tests/check-ref-metal.sh` pins no line of it.
+- On a wall with detail the dark side of a bowl on dark rust is 0.3 of that rust: close up it is nearly black.
+- The scraped middle is one colour with the picture's grit; its highlight is narrow and weak. In Ray traced the
+  scraped middle hardly shows, by the rule above.
+- 30 dents in one place scrape one large patch bare.
+- A rivet under a bowl is bent with the plate and stays a rivet; it is not torn off.
+- The shader's use of the rules (`rm_mark_at`) is proven by pictures; the host tests hold the arithmetic it calls, and
+  `tests/check-ref-metal.sh` pins no line of it.
 - The pictures' scene and tools are not in the tree: they place the marks by `r_mark` on a map of the game's, at
   standing places written from its data. With the shadows as the only ray-traced layer two runs give the same bytes:
   so drawn, three views with `r_marks 0`, and the same with the marks on the wall without detail (dents, grazes,
-  pellets, a blaster's, a railgun's, a rocket's and a grenade's mark), are equal byte for byte before and after. A
-  fourth view, with the sky in it, differs from run to run also with `r_marks 0`. With every layer of Enhanced on, the
-  layers' noise differs from run to run in a tenth of the bytes, by 1 of 255.
+  pellets, a blaster's, a railgun's, a rocket's and a grenade's mark), are equal byte for byte before TASK436's rule
+  for the wall with detail and after. A fourth view, with the sky in it, differs from run to run also with
+  `r_marks 0`. With every layer of Enhanced on, the layers' noise differs from run to run in a tenth of the bytes, by
+  1 of 255.

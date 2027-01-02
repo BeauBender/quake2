@@ -1353,6 +1353,10 @@ TEST(rm_marks_a_dent_on_a_wall_with_detail_bends_the_plate)
 				MTL_MARK_BEND_GRAZE * (mtl_mark_bend(0.5f, 1.0f, MTL_MARK_BEND) - 1.0f)) < 1e-6f);
 	T_CHECK((MTL_MARK_BEND_GRAZE < 0.5f) && (MTL_MARK_BEND_TRACED <= 0.5f) && (MTL_MARK_BEND_TRACED > 0.0f));
 
+	/* the scraped metal's highlight is narrow: all of it at one angle of the slope to the light, none a little beside */
+	T_CHECK(mtl_mark_glint(1.2f) == 1.0f && mtl_mark_glint(1.0f) == 0.0f && mtl_mark_glint(1.4f) == 0.0f && mtl_mark_glint(NAN) == 0.0f);
+	T_CHECK(fabsf(mtl_mark_glint(1.245f) - 0.5f) < 1e-4f && fabsf(mtl_mark_glint(1.155f) - 0.5f) < 1e-4f);
+
 	t_wall_light(0.0f, light);
 
 	for (tile = 0; tile < 2 * RM_MARK_VARIANTS; tile++)
@@ -1450,6 +1454,8 @@ TEST(rm_marks_a_dent_is_scraped_bare_only_in_its_middle)
 	}
 
 	T_CHECK(mtl_mark_grain(3.0f, -7.0f) == mtl_mark_hash(3.0f, -7.0f));
+	T_CHECK(fabsf(mtl_mark_grain(3.5f, -7.0f) - 0.5f * (mtl_mark_hash(3.0f, -7.0f) + mtl_mark_hash(4.0f, -7.0f))) < 1e-5f);
+	T_CHECK(fabsf(mtl_mark_grain(3.0f, -6.5f) - 0.5f * (mtl_mark_hash(3.0f, -7.0f) + mtl_mark_hash(3.0f, -6.0f))) < 1e-5f);
 	T_CHECK(mtl_mark_hash(3.0f, -7.0f) != mtl_mark_hash(4.0f, -7.0f));
 
 	for (tile = 0; tile < 2 * RM_MARK_VARIANTS; tile++)
