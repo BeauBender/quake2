@@ -38,6 +38,7 @@
 
 char rm_rtfx_host_log[1024];
 const char *rm_rtfx_host_yes = "";
+int (*rm_rtfx_host_air_wanted)(void);   /* TASK426: when set, what the air's wanted entry answers */
 
 /* logs what, and says whether it is in rm_rtfx_host_yes */
 static int
@@ -47,6 +48,11 @@ rm_rtfx_host_call(const char *what)
 	const char *p = rm_rtfx_host_yes;
 
 	snprintf(rm_rtfx_host_log + n, sizeof(rm_rtfx_host_log) - n, "%s%s", n ? " " : "", what);
+
+	if (rm_rtfx_host_air_wanted && !strcmp(what, "air:wanted"))
+	{
+		return rm_rtfx_host_air_wanted();
+	}
 
 	while (p && (p = strstr(p, what)) != NULL)
 	{
@@ -99,6 +105,7 @@ RM_RTFX_HOST_SCENE(RM_RTSun, "sun")
 RM_RTFX_HOST_SCENE(RM_RTW, "water")
 RM_RTFX_HOST_SCENE(RM_RTDir, "direct")
 RM_RTFX_HOST_SCENE(RM_RTModel, "models")
+RM_RTFX_HOST_SCENE(RM_RTAir, "air")
 
 /* FIX519: whether its frame would trace a view (the models' answer is the direct light's) */
 RM_RTFX_HOST_WILL(RM_RTS_Will, "shadows:will")
@@ -106,6 +113,7 @@ RM_RTFX_HOST_WILL(RM_RTAO_Will, "ao:will")
 RM_RTFX_HOST_WILL(RM_RTSun_Will, "sun:will")
 RM_RTFX_HOST_WILL(RM_RTW_Will, "water:will")
 RM_RTFX_HOST_WILL(RM_RTDir_Will, "direct:will")
+RM_RTFX_HOST_WILL(RM_RTAir_Will, "air:will")
 
 /* FIX362: the line of the stage its queries ran on */
 RM_RTFX_HOST_VOID(RM_RTS_Drawn, "shadows:drawn")
@@ -129,5 +137,7 @@ RM_RTFX_HOST_VOID(rmb_rtw_view_end, "water:view_end")
 RM_RTFX_HOST_IO(rmb_rtdir_fx_trace, "direct:trace")
 RM_RTFX_HOST_IO(rmb_rtdir_fx_show, "direct:show")
 RM_RTFX_HOST_IO(rmb_rtmodel_fx_trace, "models:trace")
+RM_RTFX_HOST_IO(rmb_rtair_fx_trace, "air:trace")
+RM_RTFX_HOST_IO(rmb_rtair_fx_post, "air:post")
 
 #endif
