@@ -386,6 +386,8 @@ Mod_ForName(const char *name, model_t *parent_model, qboolean crash)
 				ri.Sys_Error(ERR_DROP, "%s: Failed to load %s", __func__, mod->name);
 			}
 
+			mod->burst_own = R_BurstFile(mod->name, buf, modfilelen);   /* r_burst takes the game's own file alone (TASK457) */
+
 			/* the skins the loader would have found, now that a drop frees the hunk with the slot */
 			Mod_ReLoadSkins((struct image_s **)mod->skins, (findimage_t)R_FindImage, mod->extradata, mod->type);
 

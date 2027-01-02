@@ -53,6 +53,7 @@
 #include "common/mtl_bloom_math.h"
 #include "common/mtl_iq_math.h"   /* TASK110 slice 3a: the region view's forward codes */
 #include "common/mtl_refract_math.h"   /* TASK439 */
+#include "header/rm_burst.h"   /* TASK457: rm_burst_crossed */
 
 int r_framecount;     /* used for dlight push checking */
 int r_visframecount;  /* bumped when going to a new PVS */
@@ -618,6 +619,40 @@ R_RefractFaces(int on)
 {
 	r_refract_view = (on && r_alpha_surfaces) ? 1 : 0;
 	return r_refract_view;
+}
+
+/*
+ * r_burst (TASK457): how many of the see-through faces that
+ * R_DrawAlphaSurfaces draws next the straight way from one place to
+ * another goes through, by each face's flat polygon as the world's
+ * buffers hold it (rm_burst_crossed). A burst behind one of them is drawn
+ * before them, one on the eye's side after them (rm_burst.c).
+ */
+int
+R_AlphaSurfacesCrossed(const float *from, const float *to)
+{
+	const rm_world_t *w = r_worldmodel ? r_worldmodel->world : NULL;
+	long left = r_worldmodel ? r_worldmodel->numsurfaces : 0;
+	const msurface_t *s;
+	int n = 0;
+
+	if (!w || !w->verts)
+	{
+		return 0;
+	}
+
+	for (s = r_alpha_surfaces; s && (left > 0); s = s->texturechain, left--)
+	{
+		/* the face's corners within the buffer, whatever the map's file said */
+		if ((s->num_vertices < 3) || (s->first_vertex > w->size.verts) || (s->num_vertices > w->size.verts - s->first_vertex))
+		{
+			continue;
+		}
+
+		n += rm_burst_crossed(from, to, w->verts[s->first_vertex].pos, (long)sizeof(w->verts[0]), (int)s->num_vertices);
+	}
+
+	return n;
 }
 
 /*
