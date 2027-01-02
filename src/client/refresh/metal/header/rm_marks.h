@@ -33,6 +33,8 @@
 
 #include <stddef.h>
 
+#include "rm_detail.h"   /* RM_DETAIL_WALLS */
+
 /* the kinds, the first argument of r_mark; never renumbered (the client writes them) */
 #define RM_MARK_BULLET 0    /* the machinegun's and the chaingun's bullet */
 #define RM_MARK_SHELL 1     /* one pellet of a shotgun */
@@ -54,7 +56,7 @@
 #define RM_MARK_ARGS 8          /* the arguments of r_mark after its name */
 #define RM_MARK_ARGS_WAY 11     /* with the way the shot flew after them (TASK436) */
 #define RM_MARK_WEAR 0.55f      /* two dents wear each other when their middles are nearer than this times both halves */
-#define RM_MARK_WALLS 8         /* the pictures with detail (r_detail) that one map's marks can lie on (TASK436) */
+#define RM_MARK_WALLS RM_DETAIL_WALLS   /* the pictures with detail (r_detail) that one map's marks can lie on (TASK436): every row of the table */
 #define RM_MARK_WORN 0.25f      /* what a dent keeps of its form for each 1 it is worn by */
 #define RM_MARK_WORN_MIN 1.0e-6f /* and at the least: no form that is seen, and never 0, which tells the fragment that it is no dent */
 #define RM_MARK_GRAZE 1.25f     /* a bullet's mark drawn out by this or more is a graze, with a picture of its own */

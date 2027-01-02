@@ -91,6 +91,33 @@ metal shines by its polish.
 `rm_gb_material_px` leaves a draw alone whose wall has detail, so the two never
 add up on one wall.
 
+## What the walls hold in memory
+
+These numbers are computed from the sizes in the code. Nothing here was
+measured.
+
+- **Off (`r_detail 0`).** Each image of the table keeps a copy of its picture, 4
+  bytes for each texel as it was uploaded: 16, 32 or 64 KiB for the game's own
+  pictures, 496 KiB for all thirteen. After a fourfold `upscale_textures` a copy
+  is 16 times that, 7.75 MiB for all thirteen. No texture is made.
+- **On.** The first view with detail makes two textures for each such image of
+  the level and frees its copy (`RM_Detail_MakeWalls`). The shapes have 8
+  texels a unit and the plain picture 2, whatever size the picture was
+  uploaded in; both have 4 bytes a texel and all their mips, a third more.
+
+| the wall, in units | rows | shapes | plain | both, with mips | the copy |
+| --- | --- | --- | --- | --- | --- |
+| 64 x 64 | 5 | 512 x 512, 1 MiB | 128 x 128, 64 KiB | 1.42 MiB | 16 KiB |
+| 64 x 128 | 3 | 512 x 1024, 2 MiB | 128 x 256, 128 KiB | 2.83 MiB | 32 KiB |
+| 128 x 128 | 5 | 1024 x 1024, 4 MiB | 256 x 256, 256 KiB | 5.67 MiB | 64 KiB |
+| all thirteen | 13 | 31 MiB | 1.94 MiB | 43.9 MiB | 496 KiB |
+
+A level makes the textures of the rows it loads, and the table has pictures of
+two units, so no level of the game has all thirteen. The rust and the plate
+under it, which all walls share, are two more textures of 512 x 512, 2.67 MiB
+together. While a wall is baked, about three times its shapes are held for a
+moment beside them, 12 MiB for the largest wall, one wall at a time.
+
 ## What is tested
 
 `tests/unit/test_rm_relief.c` walks the table by its index: the raw count of a

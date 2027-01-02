@@ -29,6 +29,8 @@
 #include "common/mtl_shader_math.h"
 #include "common/mtl_detail_math.h"   /* mtl_detail_axis: the axes of a wall's packed tilt (TASK436) */
 
+_Static_assert(RM_MARK_WALLS <= 255, "a vertex's wall (rm_mark_t) is a byte");
+
 #define MARK_PI 3.14159265358979f
 #define MARK_FACE_COS 0.98f     /* a face within about 11 degrees of the hit's normal */
 #define MARK_FACE_DIST 1.5f     /* and no farther from the hit */

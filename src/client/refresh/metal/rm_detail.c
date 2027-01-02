@@ -104,6 +104,9 @@ static const struct
 		metal2_4_rivets, sizeof(metal2_4_rivets) / sizeof(metal2_4_rivets[0]), 1, RM_RELIEF_NONE },
 };
 
+_Static_assert(sizeof(detail_textures) / sizeof(detail_textures[0]) == RM_DETAIL_WALLS,
+		"RM_DETAIL_WALLS (header/rm_detail.h) is the number of rows of detail_textures");
+
 int
 rm_detail_row(int row, rm_detail_row_t *out)
 {

@@ -33,6 +33,7 @@
 #define RM_Detail_Metal t_ms_Detail_Metal
 
 #include "../../src/client/refresh/metal/rm_marksscene.c"
+#include "../../src/client/refresh/metal/header/rm_detail.h"   /* the table of walls with detail, by its rows */
 
 #define T_TEX 77
 
@@ -428,6 +429,8 @@ TEST(rm_marks_scene_makes_the_picture_with_the_map)
 TEST(rm_marks_scene_a_dent_has_the_plate_of_a_wall_with_detail)
 {
 	long n, i, with = 0;
+	rm_detail_row_t row;
+	int rows;
 
 	t_start(1);
 	t_image[1].detail = 5;                       /* its pictures are made */
@@ -469,7 +472,15 @@ TEST(rm_marks_scene_a_dent_has_the_plate_of_a_wall_with_detail)
 	T_REQUIRE(t_view(1) > n);
 	T_CHECK(t_v[t_nv - 1].metal[0] == T_PLATE(2));
 
-	/* RM_MARK_WALLS pictures of a map: a ninth's dents keep the pixel's rule. The next map starts anew */
+	/* RM_MARK_WALLS is every row of the table of walls with detail (rm_detail.c), so the marks of one map can lie on
+	   all of them and the last row's dents have their plate. Only a picture more than the table holds, which no map
+	   has, keeps the pixel's rule. The next map starts anew */
+	for (rows = 0; rm_detail_row(rows, &row); rows++)
+	{
+	}
+
+	T_EQ_INT(RM_MARK_WALLS, rows);
+
 	for (i = 3; i <= RM_MARK_WALLS + 1; i++)
 	{
 		t_image[i].detail = 7;
