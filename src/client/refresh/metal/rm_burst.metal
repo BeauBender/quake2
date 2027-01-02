@@ -35,6 +35,7 @@ using namespace metal;
 
 #include "common/mtl_shader_math.h"
 #include "common/mtl_burst_math.h"
+#include "rm_burststep.h"
 
 /* rm_avert_t (header/rmb.h): a corner of the box, its place from the burst's middle in color */
 struct rm_burst_vert
@@ -158,41 +159,25 @@ rm_burst_walk(float3 from, float2 pixel, constant rm_burst_u &u, float4 walls, f
 	/* it stops where nothing of what is behind is left to see */
 	for (i = 0; (i < steps) && (most > 0.02f); i++, t += dt)
 	{
-		const float3 p = ro + rd * t;                 /* from the middle, in units */
-		const float3 e = o + d * t;                   /* in the ellipsoid */
-		const float r = length(e);
-		mtl_burst_at_t at;
-		mtl_burst_rgb_t c, s;
-		float3 colour;
-		float fire;
+		/* at ro + rd * t from the middle, in units, which is o + d * t in the ellipsoid */
+		const rm_burst_lit_t l = rm_burst_lit(ro + rd * t, o + d * t, age, life, u.col, u.seed, room, flash);
 
-		if (r >= 1.0f)
+		if (!(l.dens > 0.0f))
 		{
 			continue;
 		}
 
-		at = mtl_burst_at(p.x, p.y, p.z, e.x, e.y, e.z, age, life, u.col, u.seed);
-
-		if (!(at.dens > 0.0f))
-		{
-			continue;
-		}
-
-		fire = mtl_burst_fire(at.heat);
-		c = mtl_burst_emit(at.heat);
-		s = mtl_burst_smoke(at.n, at.r, e.z, room, c, age);
-		colour = mix(float3(s.r, s.g, s.b), float3(c.r, c.g, c.b) * flash, fire);
 		most = 0.0f;
 
 		for (k = 0; k < taps; k++)
 		{
-			const float dens = at.dens * mtl_burst_touch(walls[k] - t);   /* it thins before the level */
+			const float dens = l.dens * mtl_burst_touch(walls[k] - t);   /* it thins before the level */
 
 			if (dens > 0.0f)
 			{
-				const float cover = mtl_burst_cover(dens, fire, dt, left);
+				const float cover = mtl_burst_cover(dens, l.fire, dt, left);
 
-				sum[k] += trans[k] * cover * colour;
+				sum[k] += trans[k] * cover * l.colour;
 				trans[k] *= 1.0f - cover;
 			}
 

@@ -68,6 +68,8 @@ using namespace metal::raytracing;
 #include "common/mtl_rtw_math.h"
 #include "common/mtl_refract_math.h"   /* TASK439: rm_fragment_rtw_trans_refract */
 #include "common/mtl_rthit_math.h"   /* TASK442: rm_rthit_over, the colour where a ray meets a model */
+#include "common/mtl_rtdir_math.h"   /* TASK459: the table of the models' new light, mtl_rtdir_mirror_relit */
+#include "rm_rtmirror.h"             /* TASK459: rm_mirror_u */
 
 /*
  * TASK442: the frame's table of its models and their skins, for the two
@@ -78,8 +80,8 @@ using namespace metal::raytracing;
 #define RM_RTW_HITS_P
 #define RM_RTW_HITS_A
 #else
-#define RM_RTW_HITS_P , device const uint *hits, constant rm_rthit_skins &skins
-#define RM_RTW_HITS_A , hits, skins
+#define RM_RTW_HITS_P , device const uint *hits, constant rm_rthit_skins &skins, device const uint *relit, constant rm_mirror_u &mir
+#define RM_RTW_HITS_A , hits, skins, relit, mir
 #endif
 
 /*
@@ -1017,6 +1019,87 @@ rm_rtw_trace_lo(constant rm_rtw_lo &lo [[buffer(17)]],
 }
 #endif /* RM_RTW_RS_TU */
 
+#ifndef RM_RTW_RS_TU
+/*
+ * TASK459 (r_rt_mirror_models): what the colour of a model that the picture
+ * does not show is times, so that it stands in the light of the room and
+ * not in the stock light of its row: the direct light that the trace of the
+ * direct light found on the model's sides this frame (rm_rtdir_relight's
+ * table), for a face that looks back along the ray (n), and the room's
+ * share of the stock light for what the room returns
+ * (mtl_rtdir_mirror_room). 1 where there is no such light: the setting off, no
+ * table of this frame, a model with a light of its own.
+ */
+static float3
+rm_rtw_relit(device const uint *hits, device const uint *relit, constant rm_mirror_u &mir, uint inst, uint prim, float2 bc,
+		float3 n)
+{
+	if ((mir.models == 0u) || (mir.relit == 0u))
+	{
+		return float3(1.0f);
+	}
+
+	const uint at = mtl_relit_at(relit[0], relit[1], mir.frame, inst);
+	const mtl_rthit_at_t row = mtl_rthit_at(hits, inst, prim, bc.x, bc.y);
+
+	if ((at == 0u) || !row.known || (mtl_rtdir_glass_lit(row.r, row.g, row.b) == 0) ||
+		!(as_type<float>(relit[at + MTL_RELIT_DONE]) > 0.5f))
+	{
+		return float3(1.0f);
+	}
+
+	float3 l = float3(mtl_rtdir_mirror_room(row.r, row.g, row.b));
+
+	for (uint a = 0; a < MTL_RELIT_SIDES; a++)
+	{
+		l += mtl_relit_side(a, n.x, n.y, n.z) * float3(as_type<float>(relit[at + MTL_RELIT_LIGHT + 3u * a]),
+				as_type<float>(relit[at + MTL_RELIT_LIGHT + 3u * a + 1u]), as_type<float>(relit[at + MTL_RELIT_LIGHT + 3u * a + 2u]));
+	}
+
+	const float top = max(l.r, max(l.g, l.b));
+
+	return float3(mtl_rtdir_mirror_relit(row.r, l.r, top), mtl_rtdir_mirror_relit(row.g, l.g, top),
+			mtl_rtdir_mirror_relit(row.b, l.b, top));
+}
+
+/*
+ * TASK459 (r_burst): the fire of the view's bursts in moving water, at the
+ * place p of the water whose flat normal is nf, seen along dir; o is where
+ * the mirror's rays leave and end how far the room's went. The words are
+ * mtl_rtw_fine's (common/mtl_rtw_math.h): MTL_RTW_FIRE_RAYS directions
+ * about the warp's and the finer ripple's tilt, spread along the line in
+ * which the eye looks over the water, each as bright as its ripple's angle
+ * makes it. rgb is what the bursts add and a what they hide, as
+ * rm_mirror_fire gives them. No ray is traced.
+ */
+static float4
+rm_rtw_fire(constant rm_mirror_u &mir, constant rm_rtw_view &v, constant float *turb, float3 p, float3 o, float3 dir,
+		mtl_rtw_v3_t nf, mtl_rtw_axes_t ax, float end, float grain)
+{
+	const float3 n = rm_rtw_f3(nf);
+	const float ss = dot(p, rm_rtw_f3(ax.s)), tt = dot(p, rm_rtw_f3(ax.t));
+	const float ps = turb[mtl_rtw_warp_index(tt, v.time)], pt = turb[mtl_rtw_warp_index(ss, v.time)];
+	const mtl_rtw_slope_t fine = mtl_rtw_fine(ss, tt, v.time);
+	const mtl_rtw_v3_t u = mtl_rtw_unit(rm_rtw_v(dir - n * dot(dir, n)));
+	float4 all = float4(0.0f);
+
+	for (int k = 0; k < MTL_RTW_FIRE_RAYS; k++)
+	{
+		const float x = mtl_rtw_fire_tilt(k, MTL_RTW_FIRE_RAYS, grain);
+		const mtl_rtw_v3_t np = mtl_rtw_fire_normal(nf, ax, ps, pt, fine.s, fine.t, u, x, v.amp, MTL_RTW_FIRE_FINE, MTL_RTW_FIRE_SPREAD);
+		const float4 f = rm_mirror_fire(mir, o, rm_rtw_f3(mtl_rtw_reflect(rm_rtw_v(dir), np, nf)), end,
+				fract(grain + 0.61803399f * float(k)), MTL_RTW_FIRE_STEPS);
+
+		/* no brighter than the picture can show the fire, in its own colour, then as bright as the ripple's angle makes it */
+		all += float4(f.rgb * (mtl_rtw_fire_share(-dot(dir, rm_rtw_f3(np))) / max(1.0f, max(f.r, max(f.g, f.b)))), f.a) *
+			(mtl_rtw_fire_soft(x) / float(MTL_RTW_FIRE_RAYS));
+	}
+
+	all.a = min(all.a, 1.0f);
+	return all;
+}
+#endif
+
 /*
  * r_rt_water_hits 1 (TASK158): TASK58's kernel on the compaction's list,
  * one pixel a thread, with world-space shading of a hit the picture does
@@ -1157,6 +1240,37 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 
 			/* the first hit: every face stops it, the water and translucent faces too (design section 1); past an alias model the picture does not show it goes on, see TASK158 below */
 			isect.assume_geometry_type(geometry_type::triangle);
+#ifndef RM_RTW_RS_TU
+			/*
+			 * TASK459 (r_rt_mirror_models): a figure in moving water. First the ray with a part of the ripple's
+			 * tilt (mtl_rtw_figure): where a model is the first thing it meets, the pixel mirrors along it, so
+			 * the figure keeps its outline. Else the ray with the whole tilt, which meets the map alone: the
+			 * room ripples as it did, and no shard of a model stands beside the figure. One ray more for a
+			 * pixel of water that shows no model; none with the setting off or in still water.
+			 */
+			bool room = false;
+
+			if ((mir.models != 0u) && (v.amp > 0.0f))
+			{
+				const mtl_rtw_v3_t part = mtl_rtw_reflect(rm_rtw_v(dir), mtl_rtw_normal(nf, ax,
+						turb[mtl_rtw_warp_index(dot(p, rm_rtw_f3(ax.t)), v.time)],
+						turb[mtl_rtw_warp_index(dot(p, rm_rtw_f3(ax.s)), v.time)], mtl_rtw_figure(v.amp)), nf);
+
+				hit = isect.intersect(ray(o, rm_rtw_f3(part), 0.0f, MTL_RTW_FAR), ias, RM_RTW_WS_MASK);
+
+				if ((hit.type != intersection_type::none) && (inst[2 * hit.instance_id] == 0xffffffffu))
+				{
+					rd = part;
+					r3 = rm_rtw_f3(rd);
+				}
+				else
+				{
+					room = true;
+					hit = isect.intersect(ray(o, r3, 0.0f, MTL_RTW_FAR), ias, MTL_RTW_MASK_MAP);
+				}
+			}
+			else
+#endif
 			hit = isect.intersect(ray(o, r3, 0.0f, MTL_RTW_FAR), ias, RM_RTW_WS_MASK);
 
 			/*
@@ -1174,7 +1288,18 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 			 */
 			uint qmask = RM_RTW_WS_MASK;
 			int map = 0;
+
+#ifndef RM_RTW_RS_TU
+			if (room)
+			{
+				qmask = MTL_RTW_MASK_MAP;   /* TASK459: the room's ray stays with the map */
+				map = 1;
+			}
+#endif
 			float4 acc = float4(0.0f, 0.0f, 0.0f, 1.0f);   /* TASK442: the models on the way, and what still gets through */
+#ifndef RM_RTW_RS_TU
+			float stop = MTL_RTW_FAR;   /* TASK459: how far the ray goes to the first model it met */
+#endif
 
 			for (int layer = 0; ; layer++)
 			{
@@ -1243,10 +1368,17 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 				 * stands; the ray ends at a solid one and goes on behind a see-through one, as below. One the
 				 * table knows nothing of (r_rt_mirror_models 0: no rows) is passed over as ever.
 				 */
+				const float4 was = acc;
+
 				if ((from == MTL_RTW_MISS) && (kind == 2) && (b == 0xffffffffu) &&
 					rm_rthit_over(hits, skins, hit.instance_id, hit.primitive_id, hit.triangle_barycentric_coord,
 						(dist + hit.distance) * v.lod_k, acc))
 				{
+					/* TASK459: in the light of the room, not in the stock light of its row */
+					acc.rgb = was.rgb + (acc.rgb - was.rgb) * rm_rtw_relit(hits, relit, mir, hit.instance_id, hit.primitive_id,
+							hit.triangle_barycentric_coord, -r3);
+					stop = min(stop, hit.distance);
+
 					if (rm_rthit_done(acc))
 					{
 						break;
@@ -1299,8 +1431,55 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 				rc = acc.rgb + acc.a * rc;
 				from = (from == MTL_RTW_MISS) ? (MTL_RTW_LIT | MTL_RTW_WS) : from;
 			}
+
+#ifndef RM_RTW_RS_TU
+			/*
+			 * TASK459 (r_burst): the fire of the view's bursts on the ray's way to the first model or to where the ray
+			 * ended, over what it found. The picture that the ray reads has no fire in it (the fire is drawn after
+			 * the water has read it), so a burst is in the water once.
+			 */
+			if (mir.n != 0u)
+			{
+				const float end = min(stop, (hit.type != intersection_type::none) ? hit.distance : MTL_RTW_FAR);
+				const float grain = rm_mirror_grain(float2(RM_RTW_AT(px)));
+				float4 f;
+
+				if (v.amp > 0.0f)
+				{
+					/* the second round: in moving water streaks and patches of the fire, never its picture */
+					f = rm_rtw_fire(mir, v, turb, p, o, dir, nf, ax, end, grain);
+				}
+				else
+				{
+					/* a still pool is a clean mirror: the room's own ray, and the fire as bright as the angle makes it */
+					f = rm_mirror_fire(mir, o, r3, end, grain, MTL_BURST_MIRROR_STEPS);
+					f.rgb *= mtl_rtw_fire_share(-dot(dir, n)) / max(1.0f, max(f.r, max(f.g, f.b)));
+				}
+
+				if (f.a > 0.0f)
+				{
+					rc = f.rgb + rc * (1.0f - f.a);
+					from = (from == MTL_RTW_MISS) ? (MTL_RTW_LIT | MTL_RTW_WS) : from;
+				}
+			}
+#endif
 		}
 	}
+
+#ifndef RM_RTW_RS_TU
+	/*
+	 * TASK459: in a frame with a burst in it every reflection is stored at a part of itself and says so in its class
+	 * (mtl_rtw_stored), so that the fire in the water can be brighter than the 1 that the 8 bits hold.
+	 */
+	if ((mir.n != 0u) && water)
+	{
+		rm_rtw_px s = rm_rtw_px_out(rc, wd, water, trans, eyes, from);
+
+		s.refl = float4(rc * mtl_rtw_store(max(rc.r, max(rc.g, rc.b))),
+				float(mtl_rtw_class(1, trans != 0, from | MTL_RTW_CLASS_FIRE)) / 255.0f);
+		return s;
+	}
+#endif
 
 	return rm_rtw_px_out(rc, wd, water, trans, eyes, from);
 }
@@ -1337,6 +1516,8 @@ rm_rtw_trace_ws_lo(constant rm_rtw_lo &lo [[buffer(17)]],
 		device const uint *list [[buffer(16)]],
 		device const uint *hits [[buffer(18)]],           /* TASK442: the frame's table of its models (rmb_rt_bind_hits) */
 		constant rm_rthit_skins &skins [[buffer(19)]],    /* and their skins */
+		device const uint *relit [[buffer(20)]],          /* TASK459: the new light of each model (rmb_rtdir_relit_bind) */
+		constant rm_mirror_u &mir [[buffer(21)]],         /* and what else the mirror is told */
 		uint tid [[thread_position_in_grid]])
 {
 	const uint w = RM_RTW_PIC(refl, depth).get_width(), h = RM_RTW_PIC(refl, depth).get_height();
@@ -1389,6 +1570,15 @@ rm_fragment_rtw_blend(rm_fs_varying in [[stage_in]],
 		!mtl_rtw_is_water(mat.read(px).r) || (k == 0.0f))
 	{
 		discard_fragment();
+	}
+
+	/* TASK459: a frame with a burst in it, whose fire in the water can be brighter than 1 */
+	if (cls & MTL_RTW_CLASS_FIRE)
+	{
+		const float3 lit = r.rgb * mtl_rtw_stored(cls);
+		const mtl_rgba_t c = mtl_rtw_carry(lit.r, lit.g, lit.b, k);
+
+		return float4(c.r, c.g, c.b, c.a);
 	}
 
 	return float4(r.rgb, k);
@@ -1464,7 +1654,18 @@ rm_fragment_rtw_trans(rm_varying3d in [[stage_in]],
 			mtl_rtw_is_trans_water(cls, wdist.read(px).r,
 				distance(rm_rtw_unproject(v, in.position.xy, in.position.z), v.eye.xyz)))
 		{
-			c = mtl_rtw_blend(c, r.r, r.g, r.b, v.reflect, cls & MTL_RTW_CLASS_FROM);
+			/* TASK459: a frame with a burst in it, whose fire in the water can be brighter than 1 */
+			if (cls & MTL_RTW_CLASS_FIRE)
+			{
+				const float3 lit = r.rgb * mtl_rtw_stored(cls);
+				const mtl_rgba_t m = mtl_rtw_blend(c, lit.r, lit.g, lit.b, v.reflect, cls & MTL_RTW_CLASS_FROM);
+
+				c = mtl_rtw_carry(m.r, m.g, m.b, m.a);
+			}
+			else
+			{
+				c = mtl_rtw_blend(c, r.r, r.g, r.b, v.reflect, cls & MTL_RTW_CLASS_FROM);
+			}
 		}
 	}
 
@@ -1510,11 +1711,11 @@ rm_fragment_rtw_trans_refract(rm_varying3d in [[stage_in]],
 				distance(rm_rtw_unproject(v, in.position.xy, in.position.z), v.eye.xyz)))
 		{
 			has = true;
-			mirror = r.rgb;
+			mirror = r.rgb * mtl_rtw_stored(cls);   /* TASK459: times 1, or what a frame with a burst in it stores it at */
 
 			{
 				/* what today's mirror makes of the face's colour */
-				const mtl_rgba_t m = mtl_rtw_blend(c, r.r, r.g, r.b, v.reflect, cls & MTL_RTW_CLASS_FROM);
+				const mtl_rgba_t m = mtl_rtw_blend(c, mirror.r, mirror.g, mirror.b, v.reflect, cls & MTL_RTW_CLASS_FROM);
 
 				/* the light that it adds to the pixel, at the face's stock share: the bend takes none of it away */
 				glint = max(float3(m.r - c.r, m.g - c.g, m.b - c.b), 0.0f) * c.a;
@@ -1542,7 +1743,7 @@ rm_fragment_rtw_trans_refract(rm_varying3d in [[stage_in]],
 
 			if ((c2 & MTL_RTW_CLASS_WATER) && (c2 & MTL_RTW_CLASS_TRANS) && ((c2 & MTL_RTW_CLASS_FROM) != MTL_RTW_MISS))
 			{
-				mirror = r2.rgb;
+				mirror = r2.rgb * mtl_rtw_stored(c2);
 			}
 		}
 

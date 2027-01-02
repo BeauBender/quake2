@@ -680,4 +680,51 @@ mtl_burst_keep(float a, float left)
 	return (a > left) ? ((a > 0.0f) ? (left / a) : 0.0f) : 1.0f;
 }
 
+/*
+ * TASK459: a burst in a mirror. The samples that a mirror's ray takes on
+ * its way through a burst: few, since the mirror is water that moves or
+ * worn metal and shows the burst small; the first is moved by the pixel's
+ * grain, so the steps show as grain and not as rings.
+ */
+#define MTL_BURST_MIRROR_STEPS 10
+
+/*
+ * The stretch of a ray inside a burst, from t0 to t1 along the ray, for the
+ * ray o + t d in the ellipsoid's own space, whose rim is at 1: qa = d . d,
+ * qb = o . d, qc = o . o - 1. It starts at the ray's start when that is
+ * inside, and stops at end, where the ray met the first thing: a burst
+ * behind a wall is not in the mirror. t1 = t0 = 0 for a ray that misses
+ * the burst, leaves it behind or ends before it, and for no number.
+ */
+typedef struct
+{
+	float t0, t1;
+} mtl_burst_span_t;
+
+static inline mtl_burst_span_t
+mtl_burst_span(float qa, float qb, float qc, float end)
+{
+	mtl_burst_span_t s = { 0.0f, 0.0f };
+	const float disc = qb * qb - qa * qc;
+	float root;
+
+	if (!(disc > 0.0f) || !(qa > 0.0f) || !(end > 0.0f))
+	{
+		return s;
+	}
+
+	root = MTL_BURST_SQRT(disc);
+	s.t0 = (-qb - root) / qa;
+	s.t1 = (-qb + root) / qa;
+	s.t0 = (s.t0 > 0.0f) ? s.t0 : 0.0f;
+	s.t1 = (s.t1 < end) ? s.t1 : end;
+
+	if (!(s.t1 > s.t0))
+	{
+		s.t0 = s.t1 = 0.0f;
+	}
+
+	return s;
+}
+
 #endif

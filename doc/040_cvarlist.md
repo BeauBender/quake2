@@ -1437,7 +1437,13 @@ every other line of the console is.
   thins to nothing at its outline, but the outline is its own and mostly
   wider than the ball: it hides a little more at the sides. The light an
   explosion throws, its sparks and its sound are the same either way,
-  but sparks in front of the fire are under it. Only in the looks *Ray traced* (`r_presentation 3`) and
+  but sparks in front of the fire are under it. Water that mirrors
+  (`r_rt_water`) mirrors the fire too, the first four explosions of a
+  view: a still pool as a clean picture, moving water as streaks and
+  patches of the fire's colour, drawn out toward the eye and broken by
+  the ripples, and brighter the flatter the water is seen. Polished
+  metal shows an explosion by the gleam of its light, as without the
+  setting; the fire's picture is not in it. Only in the looks *Ray traced* (`r_presentation 3`) and
   *Enhanced*: that is `r_presentation 1`, and also `0` with one or more
   of `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` on, which is
   how the menu and the presets write it. `0` with none of them, *Stock*,
@@ -2615,7 +2621,9 @@ is.
   `r_rt_gloss` in *Ray traced*) and water (`r_rt_water 1`) mirror the
   monsters, the items, the rockets and the explosions too, also those
   outside the view: each in its
-  own skin and in the light of the place where it stands. The weapon in
+  own skin, and in the water of *Ray traced* in the light that it has
+  in the room. In moving water a figure keeps its
+  outline: it ripples a quarter as much as the room around it. The weapon in
   the hand is not mirrored, the player's own body is `r_rt_body`'s, and a
   see-through
   model is see-through in the mirror. On worn metal a monster is a dark,

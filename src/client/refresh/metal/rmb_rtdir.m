@@ -53,6 +53,7 @@
 #include "header/rm_caustic.h"
 #include "header/rm_metalfx.h"   /* TASK450: rmb_fx_set_glass */
 #include "header/rmb_internal.h"
+#include "header/rm_burst.h"     /* TASK459: rm_mirror_u_t */
 
 #if !__has_feature(objc_arc)
 #error "rmb_rtdir.m is written for ARC: compile it with -fobjc-arc"
@@ -95,6 +96,9 @@ static unsigned long nroom;             /* TASK455: the first of them that are t
 static float glass_part[2];             /* TASK450: how much a monitor's glass mirrors and how bright the room is shown (rmb_rtdir_set_glass); 0: nothing */
 static id<MTLComputePipelineState> glass_pipe;   /* rm_rtdir_glass_trace, made at the first view whose glass mirrors */
 static int glass_refused;
+static id<MTLComputePipelineState> relit_pipe;   /* TASK459: rm_rtdir_relight, made at the first frame with a mirrored model */
+static id<MTLBuffer> relit_buf;                  /* its table, one for each frame in flight */
+static int relit_refused;
 static id<MTLBuffer> grid;              /* TASK414: the lights by world cell (rm_rtdir_grid_build), made with them */
 static id<MTLBuffer> counts;            /* RMB_FRAMES_IN_FLIGHT slots of RMB_RTDIR_COUNTS */
 static id<MTLBuffer> selftab;           /* the map's per-triangle own light (TASK188 slice 3b), at least one word long */
@@ -330,6 +334,8 @@ rmb_rtdir_close(void)
 		RMB_RTDIR_SET(trace_pipe, nil);
 		RMB_RTDIR_SET(detail_pipe, nil);
 		RMB_RTDIR_SET(glass_pipe, nil);
+		RMB_RTDIR_SET(relit_pipe, nil);
+		RMB_RTDIR_SET(relit_buf, nil);
 		RMB_RTDIR_SET(show_pipe, nil);
 		RMB_RTDIR_SET(t_vis, nil);
 		RMB_RTDIR_SET(t_light, nil);
@@ -361,7 +367,7 @@ rmb_rtdir_close(void)
 	}
 
 	rm_rtt_hist_reset(&thist);
-	tview_set = hist_cur = tmp_refused = dn_refused = detail_refused = glass_refused = acc_view = 0;
+	tview_set = hist_cur = tmp_refused = dn_refused = detail_refused = glass_refused = relit_refused = acc_view = 0;
 	tmp_bad_w = tmp_bad_h = 0;
 	tshow = 0;
 	thead = 0;
@@ -753,6 +759,102 @@ rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *st)
 
 	memcpy(styles, st, sizeof(styles));
 	view_set = 1;
+}
+
+/*
+ * TASK459: one light for each model of the frame (rm_rtdir_relight), for the water's pass, which has no lights to
+ * trace: the scene's places, the table of each frame in flight in one buffer, and the kernel, made at the first frame
+ * that has a place.
+ */
+#define RMB_RTDIR_RELIT_BYTES ((MTL_RELIT_HEAD + (size_t)RM_RT_MAX_INSTANCES * MTL_RELIT_STRIDE) * sizeof(uint32_t))
+
+static float relit_say[RM_RT_MAX_INSTANCES][5];
+static int relit_n;
+
+void
+rmb_rtdir_relit(const float *places, int n)
+{
+	relit_n = 0;
+
+	if (places && (n > 0) && (n <= RM_RT_MAX_INSTANCES))
+	{
+		memcpy(relit_say, places, (size_t)n * sizeof(relit_say[0]));
+		relit_n = n;
+	}
+}
+
+int
+rmb_rtdir_relit_bind(id<MTLComputeCommandEncoder> ce, unsigned long fno, int at)
+{
+	if (!ce || !relit_buf)
+	{
+		return 0;
+	}
+
+	[ce setBuffer:relit_buf offset:(NSUInteger)(fno % RMB_FRAMES_IN_FLIGHT) * RMB_RTDIR_RELIT_BYTES atIndex:(NSUInteger)at];
+	return 1;
+}
+
+/*
+ * On the trace's encoder after the trace, with its bindings: the frame's table is written (its head names the frame,
+ * so a pass that reads an older one knows it) and the kernel lights each model. The view is the trace's without the
+ * own light of a face: a model is no emissive face (as rm_rtm_trace's view).
+ */
+static void
+rmb_rtdir_relight(id<MTLComputeCommandEncoder> ce, unsigned long fno, const rm_rtdir_view_t *view)
+{
+	if (relit_n <= 0)
+	{
+		return;
+	}
+
+	if (!relit_pipe && !relit_refused)
+	{
+		@autoreleasepool
+		{
+			NSError *e = nil;
+			id<MTLFunction> k = [rmb_library() newFunctionWithName:@"rm_rtdir_relight"];
+
+			RMB_RTDIR_SET(relit_pipe, k ? [rmb_device newComputePipelineStateWithFunction:k error:&e] : nil);
+			RMB_RTDIR_SET(relit_buf, relit_pipe ? [rmb_device newBufferWithLength:RMB_FRAMES_IN_FLIGHT * RMB_RTDIR_RELIT_BYTES
+					options:MTLResourceStorageModeShared] : nil);
+
+			if (!relit_pipe || !relit_buf)
+			{
+				RMB_RTDIR_SET(relit_pipe, nil);
+				RMB_RTDIR_SET(relit_buf, nil);
+				relit_refused = 1;
+				fprintf(stderr, "ref_metal: mirrored models keep their stock light in water: %s\n",
+						e ? e.localizedDescription.UTF8String : "the kernel or its table is missing");
+			}
+		}
+	}
+
+	if (relit_pipe && relit_buf)
+	{
+		const NSUInteger off = (NSUInteger)(fno % RMB_FRAMES_IN_FLIGHT) * RMB_RTDIR_RELIT_BYTES;
+		uint32_t *w = (uint32_t *)((unsigned char *)relit_buf.contents + off);
+		rm_rtdir_view_t own = *view;
+		int i;
+
+		w[0] = (uint32_t)fno;
+		w[1] = (uint32_t)relit_n;
+
+		for (i = 0; i < relit_n; i++)
+		{
+			float *f = (float *)(w + MTL_RELIT_HEAD + (size_t)i * MTL_RELIT_STRIDE);
+
+			memset(f, 0, MTL_RELIT_STRIDE * sizeof(float));
+			memcpy(f, relit_say[i], sizeof(relit_say[i]));
+		}
+
+		own.nself = 0;
+		[ce setComputePipelineState:relit_pipe];
+		[ce setBytes:&own length:sizeof(own) atIndex:0];
+		[ce setBuffer:relit_buf offset:off atIndex:24];
+		[ce dispatchThreads:MTLSizeMake((NSUInteger)relit_n, 1, 1)
+				threadsPerThreadgroup:MTLSizeMake(relit_pipe.threadExecutionWidth, 1, 1)];
+	}
 }
 
 /* TASK430: floors and metal that answer the lamps (r_rt_gloss), for the detail unit's kernel; a strength of 0: none */
@@ -1388,6 +1490,7 @@ rmb_rtdir_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 		[ce setBuffer:tile offset:0 atIndex:12];
 		[ce dispatchThreads:MTLSizeMake(w, h, 1) threadsPerThreadgroup:MTLSizeMake(RMB_RTDIR_GROUP, RMB_RTDIR_GROUP, 1)];
 		rmb_rtdir_glass(ce, fno, w, h, material);   /* TASK450 */
+		rmb_rtdir_relight(ce, fno, &view);          /* TASK459 */
 		[ce endEncoding];
 
 		slot_pending[slot] = 1;

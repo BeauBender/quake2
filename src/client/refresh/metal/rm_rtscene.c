@@ -46,6 +46,7 @@
 #include "header/rm_rthit.h"
 #include "common/mtl_mood_math.h"   /* TASK446: a model's light with the mood */
 #include "header/rm_rtbody.h"
+#include "header/rm_burst.h"    /* TASK459: rmb_rtdir_relit */
 
 #define RT_MAX_AMODELS 512   /* rm_model.c's MAX_MOD_KNOWN */
 #define RT_TIMES 8192        /* the frames whose GPU times the summary spreads */
@@ -603,10 +604,40 @@ RM_RT_HitsModels(void)
  * r_rt_mirror_models says, and with that at 0 they alone: a mirror's ray
  * meets them by their own mask bit, and this is their skin and light.
  */
+/*
+ * TASK459: where the light of a model in a mirror is traced once a frame (rm_rtdir_relight): its middle and how far
+ * its sides are from it, sideways and up and down, by the box of its frame; a detailed model, which has no such box,
+ * as a figure of a soldier's size.
+ */
+static void
+RM_RT_RelitPlace(const entity_t *e, const model_t *mod, int md2, float *out)
+{
+	float mid = 4.0f, side = 20.0f, up = 30.0f;
+
+	if (md2 && mod && mod->extradata)
+	{
+		const dmdl_t *hdr = (const dmdl_t *)mod->extradata;
+		const int fr = ((e->frame >= 0) && (e->frame < hdr->num_frames)) ? e->frame : 0;
+		const daliasframe_t *f = (const daliasframe_t *)((const byte *)hdr + hdr->ofs_frames + (size_t)fr * hdr->framesize);
+		const float hx = 127.5f * f->scale[0], hy = 127.5f * f->scale[1], hz = 127.5f * f->scale[2];
+
+		mid = f->translate[2] + hz;
+		side = ((hx > hy) ? hx : hy) + 4.0f;
+		up = hz + 4.0f;
+	}
+
+	out[0] = e->origin[0];
+	out[1] = e->origin[1];
+	out[2] = e->origin[2] + mid;
+	out[3] = (side > 8.0f) ? ((side < 128.0f) ? side : 128.0f) : 8.0f;
+	out[4] = (up > 8.0f) ? ((up < 128.0f) ? up : 128.0f) : 8.0f;
+}
+
 static void
 RM_RT_Hits(const refdef_t *fd, const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps)
 {
 	static rm_rthit_inst_t say[RM_RT_MAX_INSTANCES];
+	static float relit[RM_RT_MAX_INSTANCES][5];
 	static unsigned st[MTL_RTHIT_TRI * (RM_ALIAS_MAX_INDICES / 3)];
 	const long cap = (long)(sizeof(st) / sizeof(st[0]));
 	const int all = r_rt_mirror_models && (RM_Effect(r_rt_mirror_models) > 0);
@@ -618,9 +649,12 @@ RM_RT_Hits(const refdef_t *fd, const rm_rt_inst_t *inst, int n, const rmb_rt_ler
 		own |= (inst[i].body != 0);
 	}
 
+	R_BurstMirror(fd, all);   /* TASK459 */
+
 	if ((!all && !own) || (!RM_RTW_Wanted() && !RM_RTDir_Wanted()))
 	{
 		rmb_rt_hits(NULL, 0);
+		rmb_rtdir_relit(NULL, 0);
 		return;
 	}
 
@@ -628,6 +662,7 @@ RM_RT_Hits(const refdef_t *fd, const rm_rt_inst_t *inst, int n, const rmb_rt_ler
 	keep = r_newrefdef;
 	r_newrefdef = *fd;
 	memset(say, 0, (size_t)n * sizeof(say[0]));
+	memset(relit, 0, (size_t)n * sizeof(relit[0]));
 
 	for (i = 0; i < n; i++)
 	{
@@ -716,10 +751,16 @@ RM_RT_Hits(const refdef_t *fd, const rm_rt_inst_t *inst, int n, const rmb_rt_ler
 		say[i].tid = skin->texnum;
 		VectorCopy(rgba, say[i].light);
 		say[i].alpha = rgba[3];
+
+		if (all && rm_alias_lit(e->flags))
+		{
+			RM_RT_RelitPlace(e, mod, l->skin < 0, relit[i]);
+		}
 	}
 
 	r_newrefdef = keep;
 	rmb_rt_hits(say, n);
+	rmb_rtdir_relit(all ? &relit[0][0] : NULL, n);
 }
 
 void

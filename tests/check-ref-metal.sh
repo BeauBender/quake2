@@ -679,7 +679,7 @@ refresh/metal/rm_rtdirscene.c~1~v.sky[3] = RM_RT_HitsModels() ? 1.0f : 0.0f;
 refresh/metal/rm_rtmodel.metal~1~t.own = ((f & MTL_RTM_WEAPON) != 0u) ? 1u : 0u;
 refresh/metal/rm_rtmtemporal.metal~1~t.own = ((f & MTL_RTM_WEAPON) != 0u) ? 1u : 0u;
 refresh/metal/rm_rtwater.metal~1~#define RM_RTW_WS_MASK mtl_rtbody_mirror_ray(MTL_RTW_MASK)
-refresh/metal/rm_rtwater.metal~1~ias, RM_RTW_WS_MASK);
+refresh/metal/rm_rtwater.metal~2~ias, RM_RTW_WS_MASK);
 refresh/metal/rm_rtwater.metal~1~uint qmask = RM_RTW_WS_MASK;
 refresh/metal/rm_rtscene.c~1~own |= (inst[i].body != 0);
 refresh/metal/rm_rtscene.c~1~if ((inst[i].body ? 0 : (!all || (inst[i].noao & 1u))) || (l->mid <= 0))
@@ -727,6 +727,8 @@ if [ -n "$gl" ] && [ "$mskip" != 1 ]; then
 	while IFS='~' read -r gm gf sed_it gline; do
 		case $gf in
 			rtdir) gfile=common/mtl_rtdir_math.h ;;
+			rtw) gfile=common/mtl_rtw_math.h ;;
+			burst) gfile=common/mtl_burst_math.h ;;
 			*) gfile=common/mtl_gbuf_math.h ;;
 		esac
 		rm -rf "${gl_dir:?}/m"
@@ -758,6 +760,35 @@ model-in-stock-light~rtdir~s,return want / ((stock > 1\.0f / 256\.0f) ? stock : 
 model-in-the-dark~rtdir~s,want = (want > MTL_RTDIR_GLASS_LEAST) ? want : MTL_RTDIR_GLASS_LEAST;,,~NEAR(mtl_rtdir_glass_relit(0.5f, 0.2f, 0.05f), 2.0f * MTL_RTDIR_GLASS_LEAST, 1.0e-6f)
 model-as-the-room~rtdir~s,part \*= MTL_RTDIR_GLASS_MODEL;,,~mtl_rtdir_glass_model(mtl_rtdir_glass(1.0f, 1.0f)) == 1.0f
 blast-lit-anew~rtdir~s,return (r < 0\.99f) || (g < 0\.99f) || (b < 0\.99f);,return (r < 9.0f) || (g < 0.99f) || (b < 0.99f);,~!mtl_rtdir_glass_lit(1.0f, 1.0f, 1.0f)
+mirror-least-of-the-glass~rtdir~s,want = (top > MTL_RTDIR_MIRROR_FLOOR) ? traced : MTL_RTDIR_MIRROR_FLOOR;,want = (traced > 0.5f) ? traced : 0.5f;,~NEAR(mtl_rtdir_mirror_relit(0.5f, 0.2f, 0.25f), 0.4f, 1.0e-6f)
+mirror-no-floor~rtdir~s,want = (top > MTL_RTDIR_MIRROR_FLOOR) ? traced : MTL_RTDIR_MIRROR_FLOOR;,want = traced;,~NEAR(mtl_rtdir_mirror_relit(0.5f, 0.02f, 0.05f), 2.0f * MTL_RTDIR_MIRROR_FLOOR, 1.0e-6f)
+mirror-no-number~rtdir~s,if (!(stock > 0\.0f) || !(traced >= 0\.0f) || !(top >= traced)),if (!(stock > 0.0f) || !(traced >= 0.0f)),~mtl_rtdir_mirror_relit(0.5f, 0.5f, t_nan()) == 1.0f
+relit-side-behind~rtdir~s,return (s > 0\.0f) ? s \* s : 0\.0f;,return s * s;,~mtl_relit_side(1u, 1.0f, 0.0f, 0.0f) == 0.0f
+relit-other-frame~rtdir~s,return ((have == want) && (inst < n)),return ((inst < n)),~mtl_relit_at(6u, 3u, 7u, 0u) == 0u
+relit-past-the-count~rtdir~s,return ((have == want) && (inst < n)),return ((have == want)),~mtl_relit_at(7u, 3u, 7u, 3u) == 0u
+figure-whole-tilt~rtw~s,return (amp > 0\.0f) ? amp \* MTL_RTW_FIGURE : 0\.0f;,return (amp > 0.0f) ? amp : 0.0f;,~NEAR(mtl_rtw_figure(0.08f), 0.08f * MTL_RTW_FIGURE, 1.0e-7f)
+figure-no-number~rtw~s,return (amp > 0\.0f) ? amp \* MTL_RTW_FIGURE : 0\.0f;,return amp * MTL_RTW_FIGURE;,~mtl_rtw_figure(-1.0f) == 0.0f
+span-past-the-end~burst~s,s\.t1 = (s\.t1 < end) ? s\.t1 : end;,;,~mtl_burst_span(1.0f, -3.0f, 8.0f, 3.0f).t1 == 3.0f
+span-from-behind~burst~s,s\.t0 = (s\.t0 > 0\.0f) ? s\.t0 : 0\.0f;,;,~mtl_burst_span(1.0f, 0.0f, -1.0f, 9.0f).t0 == 0.0f
+span-left-behind~burst~s,if (!(s\.t1 > s\.t0)),if (0),~mtl_burst_span(1.0f, 3.0f, 8.0f, 9.0f).t1 == 0.0f
+fine-in-step~rtw~s|- time \* 1\.7f + 1\.3f)|- time * 1.7f)|~NEAR(mtl_rtw_fine(0.0f, 0.0f, 1.0f).t, 0.4f * sinf(-0.4f)
+fine-no-number~rtw~s/if (!mtl_rtt_finite(s) || !mtl_rtt_finite(t) || !mtl_rtt_finite(time))/if (!mtl_rtt_finite(s) || !mtl_rtt_finite(t))/~mtl_rtw_fine(0.0f, 0.0f, t_nan()).t == 0.0f
+fine-one-wave~rtw~s|f\.s = 0\.4f \* MTL_RTW_SIN(t \* 0\.29f + s \* 0\.17f - time \* 1\.7f) + 0\.33f \* MTL_RTW_SIN(s \* 0\.49f - t \* 0\.31f + time \* 2\.16f) +|f.s = 0.4f * MTL_RTW_SIN(t * 0.29f + s * 0.17f - time * 1.7f) + 0.33f * MTL_RTW_SIN(t * 0.29f + s * 0.17f - time * 1.7f) +|~NEAR(mtl_rtw_fine(10.0f, 0.0f, 0.0f).s, 0.4f * sinf(1.7f)
+tilt-no-grain~rtw~s|return 2\.0f \* ((float)k + grain) / (float)n - 1\.0f;|return 2.0f * (float)k / (float)n - 1.0f;|~NEAR(mtl_rtw_fire_tilt(1, 4, 0.5f), -0.25f, 1.0e-6f)
+tilt-past-the-spread~rtw~s/ || (k >= n) || / || /~mtl_rtw_fire_tilt(4, 4, 0.5f) == 0.0f
+soft-hard-ends~rtw~s|return 1\.5f \* (1\.0f - x \* x);|return 1.0f;|~NEAR(mtl_rtw_fire_soft(0.0f), 1.5f, 1.0e-6f)
+soft-past-the-ends~rtw~s/if (!(x > -1\.0f) || !(x < 1\.0f))/if (!(x > -1.0f))/~mtl_rtw_fire_soft(3.0f) == 0.0f
+share-flat~rtw~s|return 1\.0f + (MTL_RTW_FIRE_MOST - 1\.0f) \* g \* g \* g;|return 1.0f + 0.0f * g;|~NEAR(mtl_rtw_fire_share(0.0f), MTL_RTW_FIRE_MOST, 1.0e-6f)
+share-above-the-top~rtw~s|g = (cosi < 1\.0f) ? 1\.0f - cosi : 0\.0f;|g = 1.0f - cosi;|~mtl_rtw_fire_share(2.0f) == 1.0f
+fire-normal-no-spread~rtw~s|return mtl_rtw_unit(mtl_rtw_mad(m, amp \* spread \* x, u));|return mtl_rtw_unit(mtl_rtw_mad(m, 0.0f * spread * x, u));|~NEAR(lean.x, 0.08f * MTL_RTW_FIRE_SPREAD
+fire-normal-no-fine~rtw~s|m = mtl_rtw_mad(n, amp \* (ps + fine \* fs), s);|m = mtl_rtw_mad(n, amp * (ps + 0.0f * fine * fs), s);|~NEAR(fine.x, 0.08f * MTL_RTW_FIRE_FINE
+fire-normal-in-still-water~rtw~s|m = mtl_rtw_mad(m, amp \* (pt + fine \* ft), t);|m = mtl_rtw_mad(m, (pt + fine * ft), t);|~NEAR(same.x, plain.x, 1.0e-6f)
+stored-every-water~rtw~s|return (cls \& MTL_RTW_CLASS_FIRE) ? MTL_RTW_FIRE_MOST : 1\.0f;|return (cls \& MTL_RTW_CLASS_WATER) ? MTL_RTW_FIRE_MOST : 1.0f;|~mtl_rtw_stored(MTL_RTW_CLASS_WATER | MTL_RTW_LIT) == 1.0f
+store-cut-white~rtw~s|return (top > MTL_RTW_FIRE_MOST) ? 1\.0f / top : 1\.0f / MTL_RTW_FIRE_MOST;|return (top > 0.0f) ? 1.0f / MTL_RTW_FIRE_MOST : 1.0f / MTL_RTW_FIRE_MOST;|~NEAR(mtl_rtw_store(8.0f), 0.125f, 1.0e-7f)
+class-drops-the-fire~rtw~s/(from \& (MTL_RTW_CLASS_FROM | MTL_RTW_CLASS_WS | MTL_RTW_CLASS_FIRE))/(from \& (MTL_RTW_CLASS_FROM | MTL_RTW_CLASS_WS))/~mtl_rtw_class(1, 1, MTL_RTW_LIT | MTL_RTW_CLASS_FIRE) ==
+carry-always-opaque~rtw~s|up = (top \* a < 1\.0f) ? top \* a : 1\.0f;|up = 1.0f;|~NEAR(more.a, 0.5f, 1.0e-6f)
+carry-turns-white~rtw~s|c\.g = g / top;|c.g = (g * a / up < 1.0f) ? g * a / up : 1.0f;|~NEAR(most.g, 0.5f, 1.0e-6f)
+carry-what-fits~rtw~s/if (!(a > 0\.0f) || !(top \* a > a))/if (!(a > 0.0f))/~(keep.r == 0.8f) && (keep.g == 0.4f)
 room-is-warm~rtdir~s,(0\.3f \* r + 0\.59f \* g + 0\.11f \* b),(0.59f * r + 0.3f * g + 0.11f * b),~NEAR(mtl_rtdir_glass_grey(0.0f, 1.0f, 0.0f), 0.59f * MTL_RTDIR_GLASS_ROOM, 1.0e-6f)
 glass-adds-colours~gbuf~s,MTL_SQRT(own \* own + mirror \* mirror),(own + mirror),~NEAR(o.r, sqrtf(0.25f * 0.25f + 0.025f * 0.025f), 1.0e-6f)
 crack-mirrors-on~gbuf~s,return (crack > dead) ? crack : dead;,return dead;,~mtl_gb_glass_broken(0.0f, 1.0f) == 1.0f
@@ -815,6 +846,20 @@ refresh/metal/rmb_rtdir.m~1~rmb_fx_set_glass(material);   /* the MetalFX denoise
 refresh/metal/rmb_metalfx.m~1~id<MTLComputePipelineState> glass = rmb_fx_dn_glass(s, color);
 refresh/metal/rm_rtdirscene.c~1~r_rt_glass = ri.Cvar_Get("r_rt_glass", "0", 0);
 refresh/metal/rm_rtgate.c~1~"r_rt_glass",
+refresh/metal/rm_rtwater.metal~1~if ((mir.models == 0u) || (mir.relit == 0u))
+refresh/metal/rm_rtwater.metal~1~const uint at = mtl_relit_at(relit[0], relit[1], mir.frame, inst);
+refresh/metal/rmb_rtdir.m~1~w[0] = (uint32_t)fno;
+refresh/metal/rm_rtscene.c~1~R_BurstMirror(fd, all);   /* TASK459 */
+refresh/metal/rm_rtwater.metal~1~if ((mir.models != 0u) && (v.amp > 0.0f))
+refresh/metal/rm_rtwater.metal~1~turb[mtl_rtw_warp_index(dot(p, rm_rtw_f3(ax.s)), v.time)], mtl_rtw_figure(v.amp)), nf);
+refresh/metal/rm_rtwater.metal~1~hit = isect.intersect(ray(o, r3, 0.0f, MTL_RTW_FAR), ias, MTL_RTW_MASK_MAP);
+refresh/metal/rm_rtmirror.h~1~for (uint k = 0u; (k < mir.n) && (k < 4u); k++)
+refresh/metal/rm_rtwater.metal~1~if (mir.n != 0u)
+refresh/metal/rm_rtwater.metal~1~if ((mir.n != 0u) && water)
+refresh/metal/rm_rtwater.metal~2~if (cls & MTL_RTW_CLASS_FIRE)
+refresh/metal/rm_rtwater.metal~1~f = rm_mirror_fire(mir, o, r3, end, grain, MTL_BURST_MIRROR_STEPS);
+refresh/metal/rm_burst.c~1~return !b_cannot && R_BurstWants(e);
+refresh/metal/rm_burst.c~1~if (fd && R_BurstOn())
 EOF
 seg 2.06 "; a monitor's glass ${gl:-host test}, $gl_mutants rule mutants refused, $gl_pins lines held and $gl_pmut refused without one"
 

@@ -59,6 +59,7 @@ static int b_order[RM_BURST_MAX];
 static int b_n;          /* how many wait */
 static int b_hold;       /* 1 from R_BurstView of a view with a burst until its last turn: R_BurstDraw keeps them */
 static int b_model;      /* 1 while a burst that could not be drawn is drawn as its model */
+static int b_cannot;     /* TASK459: 1 from a fire that could not be drawn until one is drawn (R_BurstTakes) */
 
 static int
 R_BurstOn(void)
@@ -66,13 +67,30 @@ R_BurstOn(void)
 	return r_burst && rm_burst_on(R_BloomLook(), RM_Effect(r_burst));
 }
 
-int
-R_BurstTakes(const entity_t *e)
+/* whether the fire stands for e where it can be drawn */
+static int
+R_BurstWants(const entity_t *e)
 {
 	const model_t *m = e->model;
 
 	return R_BurstOn() && m && (m->type == mod_alias) &&
 		rm_burst_takes(e->flags, e->skin != NULL, m->name, m->burst_own);
+}
+
+/*
+ * Whether the fire stands for e, for the passes that run before the fire's
+ * own is open and cannot ask it (the models' places in the passes, the
+ * rays' scene, the mirrors' list): not while the last fire that was asked
+ * for could not be drawn (b_cannot) and its model was drawn instead. Then
+ * the model is in the rays' scene and no fire is in the list, so a mirror
+ * shows what the room shows. The fire is asked for again each frame
+ * (R_BurstView and R_BurstDraw go by R_BurstWants), and once it is drawn
+ * this is as before.
+ */
+int
+R_BurstTakes(const entity_t *e)
+{
+	return !b_cannot && R_BurstWants(e);
 }
 
 /*
@@ -111,7 +129,7 @@ R_BurstView(const rm_view_t *view)
 
 	for (i = 0; i < n; i++)
 	{
-		if (R_BurstTakes(&r_newrefdef.entities[i]))
+		if (R_BurstWants(&r_newrefdef.entities[i]))
 		{
 			/* the copy of the level's depth, whatever r_particle_soft asked for this view */
 			rmb_gbuf_set_soft(1, view->proj[10], view->proj[14]);
@@ -119,6 +137,100 @@ R_BurstView(const rm_view_t *view)
 			return;
 		}
 	}
+}
+
+/*
+ * The burst that stands for the entity of an explosion's model, by its frame's place in the run of the frames' names;
+ * 0 for a model without such a run or with no shape, which is drawn as it is.
+ */
+static int
+R_BurstOf(const entity_t *currententity, const model_t *currentmodel, rm_burst_t *out)
+{
+	const dmdl_t *hdr = (const dmdl_t *)currentmodel->extradata;
+	const daliasframe_t *frame, *oldframe;
+	entity_t e;
+	vec3_t axis[3];
+	rm_burst_t b;
+	int index, count;
+
+	e = *currententity;
+	rm_alias_frames(&e.frame, &e.oldframe, hdr->num_frames, 1);
+	rm_alias_frames(&e.frame, &e.oldframe, hdr->num_frames, 0);
+	frame = (const daliasframe_t *)((const byte *)hdr + hdr->ofs_frames + (size_t)e.frame * hdr->framesize);
+	oldframe = (const daliasframe_t *)((const byte *)hdr + hdr->ofs_frames + (size_t)e.oldframe * hdr->framesize);
+
+	if (!r_lerpmodels->value)
+	{
+		e.backlerp = 0;
+	}
+
+	/* the frame's place in its run of names: the burst's age; a model without such a run is drawn as it is */
+	if (!rm_burst_run((const unsigned char *)hdr + hdr->ofs_frames + offsetof(daliasframe_t, name), hdr->framesize,
+			hdr->num_frames, e.frame, &index, &count))
+	{
+		return 0;
+	}
+
+	/* the model's forward, left and up (R_RotateForEntity) */
+	AngleVectors(e.angles, axis[0], axis[1], axis[2]);
+	VectorInverse(axis[1]);
+
+	if (!rm_burst_shape(frame->scale, frame->translate, oldframe->scale, oldframe->translate, e.backlerp, e.origin,
+			(const float (*)[3])axis, (float)index - e.backlerp, (float)(count - 1), &b))
+	{
+		return 0;
+	}
+
+	b.seed = rm_burst_seed(e.origin, e.angles[1]);
+	*out = b;
+	return 1;
+}
+
+/*
+ * TASK459: what the water's pass, which walks a mirrored ray, is told of the view fd before it runs (RM_RT_Hits): whether
+ * r_rt_mirror_models is on (models), and the view's bursts, the first RM_BURST_MIRRORED of its entities that the fire
+ * stands for, each as the fire's pass takes it but from the world's origin, so that a ray from any place finds it
+ * (rm_mirror_fire). With r_burst off, none. The fire's pass is not open yet, so whether it can draw cannot be asked
+ * (rmb_burst_ready); R_BurstTakes says no while the last fire could not be drawn, and then the list is empty.
+ */
+void
+R_BurstMirror(const refdef_t *fd, int models)
+{
+	static const float none[3] = {0.0f, 0.0f, 0.0f};
+	rm_mirror_u_t l;
+	int i;
+
+	memset(&l, 0, sizeof(l));
+	l.models = models ? 1u : 0u;
+
+	if (fd && R_BurstOn())
+	{
+		/* R_LightPoint reads the view's lights and styles, which the view's own setup takes from fd after this */
+		const refdef_t keep = r_newrefdef;
+
+		r_newrefdef = *fd;
+
+		for (i = 0; (i < fd->num_entities) && (l.n < RM_BURST_MIRRORED); i++)
+		{
+			entity_t e = fd->entities[i];
+			vec3_t light, centre;
+			rm_burst_t b;
+
+			if (!R_BurstTakes(&e) || !R_BurstOf(&e, e.model, &b))
+			{
+				continue;
+			}
+
+			/* the light a white model would have there, for the smoke */
+			VectorCopy(b.centre, centre);
+			R_LightPoint(&e, centre, light);
+			rm_burst_uniform(&b, none, none, light, 1.0f, &l.u[l.n++]);
+		}
+
+		r_newrefdef = keep;
+	}
+
+	rmb_rtw_mirror(&l);
 }
 
 /*
@@ -175,8 +287,11 @@ R_BurstPaint(const rm_burst_t *b, const entity_t *from, const rm_view_t *view, i
 	/* where the fire cannot be drawn the model is: never nothing */
 	if (!rmb_draw_alias(b_verts, (unsigned)nv, b_idx, (unsigned long)ni, &d, view->mvp, &view->vp))
 	{
+		b_cannot = 1;
 		return 0;
 	}
+
+	b_cannot = 0;
 
 	/* then the depth of its opaque part, so that a spark behind it is hidden as the model hid it; without it the fire stands */
 	d.blend = 0;
@@ -189,47 +304,23 @@ R_BurstPaint(const rm_burst_t *b, const entity_t *from, const rm_view_t *view, i
 int
 R_BurstDraw(const entity_t *currententity, const model_t *currentmodel, const rm_view_t *view)
 {
-	const dmdl_t *hdr = (const dmdl_t *)currentmodel->extradata;
-	const daliasframe_t *frame, *oldframe;
-	entity_t e;
-	vec3_t axis[3];
 	rm_burst_t b;
-	int index, count;
 
-	if (b_model || !R_BurstTakes(currententity) || !rmb_burst_ready())
+	if (b_model || !R_BurstWants(currententity))
 	{
 		return 0;
 	}
 
-	e = *currententity;
-	rm_alias_frames(&e.frame, &e.oldframe, hdr->num_frames, 1);
-	rm_alias_frames(&e.frame, &e.oldframe, hdr->num_frames, 0);
-	frame = (const daliasframe_t *)((const byte *)hdr + hdr->ofs_frames + (size_t)e.frame * hdr->framesize);
-	oldframe = (const daliasframe_t *)((const byte *)hdr + hdr->ofs_frames + (size_t)e.oldframe * hdr->framesize);
-
-	if (!r_lerpmodels->value)
+	if (!rmb_burst_ready())
 	{
-		e.backlerp = 0;
-	}
-
-	/* the frame's place in its run of names: the burst's age; a model without such a run is drawn as it is */
-	if (!rm_burst_run((const unsigned char *)hdr + hdr->ofs_frames + offsetof(daliasframe_t, name), hdr->framesize,
-			hdr->num_frames, e.frame, &index, &count))
-	{
+		b_cannot = 1;
 		return 0;
 	}
 
-	/* the model's forward, left and up (R_RotateForEntity) */
-	AngleVectors(e.angles, axis[0], axis[1], axis[2]);
-	VectorInverse(axis[1]);
-
-	if (!rm_burst_shape(frame->scale, frame->translate, oldframe->scale, oldframe->translate, e.backlerp, e.origin,
-			(const float (*)[3])axis, (float)index - e.backlerp, (float)(count - 1), &b))
+	if (!R_BurstOf(currententity, currentmodel, &b))
 	{
 		return 0;
 	}
-
-	b.seed = rm_burst_seed(e.origin, e.angles[1]);
 
 	/* in the forward pass of its view it waits for its turn (R_BurstFlush); one more than the list holds is drawn here */
 	if (b_hold && (b_n < RM_BURST_MAX))
@@ -344,5 +435,6 @@ R_BurstFlush(const rm_view_t *view, int side)
 void
 R_BurstShutdown(void)
 {
+	b_cannot = 0;
 	rmb_burst_close();
 }

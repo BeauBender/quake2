@@ -419,6 +419,7 @@ void R_SoftView(const rm_view_t *view);
 int R_BurstTakes(const entity_t *e);
 int R_BurstFile(const char *name, const void *file, int len);   /* 1 for the game's own file of an explosion's model, asked when a model is read */
 void R_BurstView(const rm_view_t *view);
+void R_BurstMirror(const refdef_t *fd, int models);   /* TASK459: what the mirrors' passes are told of the view */
 int R_BurstDraw(const entity_t *currententity, const model_t *currentmodel, const rm_view_t *view);
 void R_BurstFlush(const rm_view_t *view, int side);   /* the view's bursts that wait, from far to near: 0 those behind a see-through face, before those faces; 1 the others, after them */
 const msurface_t *R_AlphaSurfaceAfter(const msurface_t *s);   /* rm_surf.c: the see-through faces that are drawn next, one after another: the first for NULL, NULL after the last */
