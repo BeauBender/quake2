@@ -1641,7 +1641,8 @@ seg 7.057 "; ripples ${math_said:-host test}, $math_mut mutants refused"
 
 # the ripples' scene side (TASK440): tests/metal/rm_causticscene_test.c over rm_caustic.c, the map and the back end stubbed.
 # The mutants: the switch not asked, each thing that leaves a face out not looked at, a file's numbers not checked, the
-# highest water wrong, the table made in every view or kept while off
+# highest water wrong, the table made in every view or kept while off; of one water whose faces do not flow the same
+# way, one keeps its flow, or a water that flows one way loses it, or another model's or another height's is taken for it
 ctcsc="" ctcsc_mut=0
 ctcsc_test() { # <rm_caustic.c>: builds and runs it; 99 when it does not compile
 	# shellcheck disable=SC2086 # flags and san are word lists
@@ -1679,7 +1680,16 @@ s/at\[2\] = mid\[2\] - 2;/at[2] = mid[2] + 2;/
 s/if (fa->texinfo->flags & SURF_FLOWING)/if (0)/
 s/fy = fa->texinfo->vecs\[0\]\[1\];/fy = fa->texinfo->vecs[0][0];/
 s/(f >= wm->numsurfaces) || (f >= (long)w->size.surfs) ||/(f >= 1000000) ||/
-s/words\[first + k\] = word;/words[first] = word;/
+s/words\[tops\[i\].first + k\] = tops\[i\].word;/words[tops[i].first] = tops[i].word;/
+s/ctc_one_way(tops, ctc_faces);/ctc_one_way(tops, 0);/
+s/t\[k\].word = MTL_CTC_STILL;/t[k].word = MTL_CTC_NONE;/
+s/(t\[i\].model == t\[i - 1\].model) && //
+s/ && !(t\[i\].z - t\[i - 1\].z > CTC_LEVEL)//
+s/#define CTC_LEVEL 1.0f/#define CTC_LEVEL 0.0f/
+s/ways |= t\[k\].word != t\[from\].word;/ways |= t[k].word != MTL_CTC_STILL;/
+s/ways |= t\[k\].word != t\[from\].word;/ways |= (t[k].word ^ t[from].word) \& 15u;/
+s/qsort(t, (size_t)n, /qsort(t, 1, /
+s/^		from = i;$//
 s/z = m ? MTL_CTC_ANYWHERE : z;/z = z + 0.0f;/
 s/(!ctc_faces || (z > ctc_top)) ? z : ctc_top;/z;/
 s/(s < sub->nummodelsurfaces) && (head >= 0)/(s < sub->nummodelsurfaces) \&\& (head >= -1)/
@@ -1736,6 +1746,13 @@ s/return q2 \/ (1.0f + q2) \* (g \* g \* g);/return q2 \/ (1.0f + q2) * g;/
 s/const float g = (q2 < 1.0f) ? q2 : 1.0f;/const float g = q2;/
 s/const float q2 = q \* q;/const float q2 = q;/
 s/const float q = (!(v > 0.0f) ? 0.0f : ((v < 1.0e6f) ? v : 1.0e6f)) \/ MTL_DUST_KNEE;/const float q = v \/ MTL_DUST_KNEE;/
+s/d->from\[0\] = vp\[0\] + jx;/d->from[0] = vp[0];/
+s/d->from\[1\] = vp\[1\] + jy;/d->from[1] = jy;/
+s/d->off\[0\] = -jx \/ k;/d->off[0] = jx \/ k;/
+s/d->off\[1\] = -jy \/ k;/d->off[1] = -jy;/
+s/^	d->scale \/= k;$//
+s/if (!(k > 0.0f))/if (k < 0.0f)/
+s/		vp\[i\] = rect\[i\];/		vp[i] = vp[i];/
 EOT
 seg 7.06 "; dust ${math_said:-host test}, $math_mut mutants refused"
 
@@ -1778,6 +1795,7 @@ s/strength = mtl_dust_strength(r_rt_dust_strength->value);/strength = r_rt_dust_
 s/if ((strength > 0.0f) \&\&/if ((strength >= 0.0f) \&\&/
 s/a->time = r_newrefdef.time;/a->time = 0.0f;/
 s/d.count = n;/d.count = n + 1u;/
+s/d.cool = a->cool;/d.cool = 0.0f;/
 s/d.scale = (float)view->vp.h \/ d.height;/d.scale = 1.0f;/
 s/const int rows = RM_ViewOutRows();/const int rows = 0;/
 s/r_rt_dust = ri.Cvar_Get("r_rt_dust", "0", 0);/r_rt_dust = ri.Cvar_Get("r_rt_dust", "1", 0);/
@@ -1963,7 +1981,15 @@ s/ \* (1.0f - x) \* (1.0f - x);/;/
 s/ \/ (d2 + size \* size) / \/ (100.0f * MTL_RTS_SQRT(d2) + size * size) /
 s/((h + soft) \/ /((MTL_RTS_SQRT(d2) + soft) \/ /
 s/return (size > 0.0f) ? mtl_rtfire_add/return (size < 0.0f) ? mtl_rtfire_add/
-s/return (size > 0.0f) ? MTL_RTFIRE_RETURN : 1.0f;/return (size > 0.0f) ? MTL_RTFIRE_RETURN : MTL_RTFIRE_RETURN;/
+s/if ((size > 0.0f) \&\& (size <= MTL_RTSHOT))/if (size < 0.0f)/
+s/return (size > MTL_RTSHOT) ? MTL_RTFIRE_RETURN/return (size > 0.0f) ? MTL_RTFIRE_RETURN/
+s/#define MTL_RTSHOT 0.25f/#define MTL_RTSHOT 90.0f/
+s/#define MTL_RTSHOT_WHOLE 128.0f/#define MTL_RTSHOT_WHOLE 1.0f/
+s/#define MTL_RTSHOT_WHOLE 128.0f/#define MTL_RTSHOT_WHOLE 190.0f/
+s/left \* t \* t \* (3.0f - 2.0f \* t)/left * (float)(t >= 0.5f)/
+s/MTL_RTS_SQRT((along > 0.0f) ? along : 0.0f)/mtl_rts_octagon((int)q.x, (along > 0.0f) ? (int)q.y : 0)/
+s/return ((h >= 0.0f) \&\& (left > 0.0f))/return (left > 0.0f)/
+s/return (size > MTL_RTSHOT) ? MTL_RTFIRE_RETURN : 1.0f;/return (size > MTL_RTSHOT) ? MTL_RTFIRE_RETURN : MTL_RTFIRE_RETURN;/
 s/if (s.ok \&\& !(ha > 0.0f))/if (s.ok \&\& (ha < -1.0e9f))/
 s/else if (s.ok \&\& !(hb > 0.0f))/else if (s.ok \&\& (hb < -1.0e9f))/
 s/(to \/ rb - from \/ ra)/(to \/ rb + from \/ ra)/
@@ -5675,7 +5701,9 @@ seg 12.1 "; who has the air ${airwho:-host test}, $airwho_mut mutants refused"
 # what the direct light's view is handed over with (TASK433): tests/metal/rm_rtdirscene_test.c over rm_rtdirscene.c
 # whole and the real rm_rtdir.c. The mutants: without the tone pass the live light, or the brightness, stays; the
 # measures of before the switches went off are kept; nothing is said when the air cannot have the direct light; the
-# particles get the brightness of a view before, or the one that the tone pass refused
+# particles get the brightness of a view before, or the one that the tone pass refused; with the mood (TASK446) an
+# explosion, a shot or a laser keeps its whole light, or an explosion or a shot its whole reach, or the mood's strength
+# does not count
 dirsc_test() { # <rm_rtdirscene.c>: builds and runs it; 99 when it does not compile
 	# shellcheck disable=SC2086 # flags and san are word lists
 	cco $flags $san '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -I"$rm_dir/header" -o "${tmp:?}/rm_rtdirscene_test" \
@@ -5712,6 +5740,17 @@ RM_RTDir_View~RM_RTDir_Measure(0, 0);~;
 RM_RTDir_Lend~if (dir_refused)~if (0)
 RM_RTDir_Bright~dir_viewed ? dir_bright : 0~dir_bright
 RM_RTDir_View~	dir_bright = adapt;~	dir_bright = dir_adapt.k;
+RM_RTDir_View~rm_rtdir_live_fire(&dl[k], reach, power~rm_rtdir_live_fire(&dl[k], stretch, power
+RM_RTDir_View~rm_rtdir_live_fire(&dl[k], reach, power~rm_rtdir_live_fire(&dl[k], reach, strength
+RM_RTDir_View~rm_rtdir_live_dlight(&dl[k], reach, power)~rm_rtdir_live_dlight(&dl[k], stretch, power)
+RM_RTDir_View~rm_rtdir_live_dlight(&dl[k], reach, power)~rm_rtdir_live_dlight(&dl[k], reach, strength)
+RM_RTDir_View~else if (live || (adapt > 0))~else if (live)
+RM_RTDir_View~else if (live || (adapt > 0))~else
+RM_RTDir_View~dl[k].color[3] = MTL_RTSHOT;~;
+RM_RTDir_View~RM_RTDir_Beams(dl, k, power)~RM_RTDir_Beams(dl, k, strength)
+RM_RTDir_Beams~				power, b))~				(power > 0) ? 1.0f : 0.0f, b))
+RM_RTDir_View~mtl_mood_mix(1.0f, MTL_MOOD_FLASH_REACH, mood)~MTL_MOOD_FLASH_REACH
+RM_RTDir_View~strength * mtl_mood_share(MTL_MOOD_FLASH, mood)~strength * MTL_MOOD_FLASH
 EOT
 	fi
 fi

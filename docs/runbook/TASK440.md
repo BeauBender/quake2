@@ -15,7 +15,8 @@ between them is a little darker. The other looks read the setting as `0`.
   does not arrive.
 - **They follow the water.** The waves go by the clock of the stock warp, which is a wave of 50 units in 2 pi seconds;
   a longer wave is slower for its length, as on real water. Flowing water carries them along at the 32 units a second
-  that its picture moves.
+  that its picture moves, if all of that water flows one way. Where a current lies beside still water, or a river bends,
+  the lines stay in their place under all of it, moving as the still water's do (`ctc_one_way` in `rm_caustic.c`).
 - **Depth.** At the surface there is nothing (the light is not gathered yet), at 9 units half, and deep water takes the
   contrast away again: 37 % is left at 320 units and nothing at 900.
 - **Only under water.** A dry surface, one under slime or lava, and one behind a fall have none. Mud neither: to the
@@ -36,7 +37,8 @@ One compute pass, `rm_caustic_light`, over the direct light after it was traced,
    `rm_rtdir_direct`: one ray to the sun and one to each of the twelve strongest lights.
 2. The first water that a ray meets is looked up in a table with one word for each triangle of the map, made once a map by
    `rm_caustic.c`: the top of still water, the top of flowing water with its direction, or nothing. A face counts when it
-   is level, water is two units under it, and neither a liquid nor a wall is two units over it.
+   is level, water is two units under it, and neither a liquid nor a wall is two units over it. Faces of one model
+   within a unit of one height are one water; if their words differ, all of them get the still water's.
 3. The length of the way under water gives the depth, and Snell's law the place on the surface where the light came in
    (light under water is steeper than in the air).
 4. The pattern at that place (`mtl_ctc_pattern` in `common/mtl_caustic_math.h`): the surface is eight waves of 23 to 78
@@ -74,7 +76,8 @@ The time is not measured (the card's order: the look first).
   mutants of `mtl_caustic_math.h` are refused.
 - `tests/metal/rm_causticscene_test.c`, over `rm_caustic.c` with a small map: slime, lava, mud, a fall, a floor, water
   under water or under a wall, and a file's numbers that point outside the map's tables have no word; off asks the map
-  nothing. 21 mutants are refused.
+  nothing. Water that flows one way keeps its flow; a current in still water, two ways of flowing and water as good as
+  level have one pattern; a step, or still water of another model, parts them. 30 mutants are refused.
 - Both were written after the code they test; the mutants are what shows that each rule is held.
 - Not held by a test: the shader's walk and the back end's pass. They are seen in the pictures and counts below only.
 
@@ -136,7 +139,10 @@ differs.
   `bunk1`, `fact1`, `biggun` and `hangar2` were looked at. It was not forced.
 - On walls under lamps that hang high the lines are nearly upright streaks: light that comes from straight above slides
   down a wall. It is what the rule gives, and it looks a little like stains until it moves.
-- On some edges of `waste2`'s rock a line ends hard where the next face of the rock begins. Why was not looked into.
+- A river that bends or meets still water has lines that do not drift with it. Before that rule the lines and the dark
+  between them ended at a straight, hard edge on the floor, which looked like the edge of a face of the rock: it was the
+  light that came through the next face of the water, whose pattern had flowed elsewhere (`waste2`, where a current
+  crosses a still pool). Most of the large waters of `waste1`, `waste2` and `cool1` are of that kind.
 - A floor in full sun is darker by up to 42 % between its lines (`mtl_ctc_room`), so a sunlit pool as a whole is darker
   than without the setting.
 - Glass between the lamp and the water is passed as the trace passes it; the lines do not bend at it.

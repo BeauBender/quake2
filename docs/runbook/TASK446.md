@@ -28,6 +28,19 @@ still read. The cold comes from the light more than from colour taken away: rust
 - **Light loses warmth and not brightness** (`mtl_mood_light`, toward a cold white of the same luma): the sky's by 0.8
   of the way, the sun's by 0.7, the sun's in the air by 0.8 (a lamp's glow in the air is not cooled), and what walls
   give back by 0.85. The warmth goes early with the strength (`mtl_mood_cool`): 0.94 of these shares at 0.75.
+- **With `r_rt_live` the sun on the walls loses less than that**, about two fifths of its warmth and not two thirds.
+  `RM_RTDir_View` cools the sun first, and `rm_rtdir_live_sun` then mixes it half and half with a warm white of its own
+  (1, 0.88, 0.66), which the mood does not cool. For a sun of (1, 0.55, 0.30), red over blue:
+
+  | the sun at the strength 0.75 | without `r_rt_live` | with it |
+  | --- | --- | --- |
+  | without the mood | 3.33 | 2.08 |
+  | with the mood | 1.19 | 1.33 |
+  | the share of the warmth that goes | 0.66 | 0.41 |
+
+  The suns (1, 0.8, 0.6) and (0.2, 0.1, 0.1) lose 0.36 and 0.38; a white one, whose only warmth is the warm white's,
+  0.19. The warmth here is red less blue over the luma, counted from the cold white. In the other order the sun would
+  lose 0.66 and be next to white (1.03). The pictures below were drawn and judged with this order, so it stays.
 - **A model is dimmer**: 0.45 of its brightness at full strength, 0.59 at the default. A traced model is dimmed in its
   colour table, after its light and that light's limit (`mtl_mood_dim`, in `rm_rtmodelscene.c`); a model drawn with
   the stock light in that light (`mtl_mood_model`, in `rm_mesh.c`), which also loses 0.35 of its warmth and is never
@@ -38,7 +51,10 @@ still read. The cold comes from the light more than from colour taken away: rust
   (`mtl_mood_back`): of light with the luma y, `share + (1 - share) * knee / (y + knee)` is left, with a share of 0.12
   and a knee of 0.25, after `r_rt_live_scale`. So it is never more than without the mood, an explosion does not make a
   vault glow, and a corner that only such light reaches keeps walls that can be read. A moving light (an explosion, a
-  muzzle flash) is half as strong and takes 0.3 of the reach that `r_rt_live_reach` adds to it.
+  shot, a laser) is half as strong, and an explosion and a shot take 0.3 of the reach that `r_rt_live_reach` adds to
+  them; a laser's reach is its own (`MTL_RTBEAM_REACH`). The two numbers are worked out once for a view, in
+  `RM_RTDir_View`, and all three kinds of light get them: an explosion and a laser have functions of their own
+  (TASK453, TASK454), and for a while the mood did not reach them.
 - **With `r_rt_adapt`** the brightness follows the view by numbers between the settings' own and the mood's: a mean of
   0.32 (the setting: 0.6), 0.35 of the way, within 0.8 and 1.6, a contrast of 1.2. At full strength a dark room is
   lifted by two thirds of a stop at most.
@@ -153,6 +169,9 @@ with and without the mood; with it the dark is grey where it was brown, and the 
   the display shows above white cannot be read from a file and was not judged.
 - **The arithmetic** has `tests/metal/rm_mood_test.c` (18,973 checks) and thirty-two mutants of the header in
   `tests/check-ref-metal.sh`, each refused.
+- **The moving lights**: `tests/metal/rm_rtdirscene_test.c` sends an explosion, a shot and a laser through
+  `RM_RTDir_View` without the mood and at 0.75, and holds the strength and the reach of each; eight mutants of
+  `rm_rtdirscene.c` in the same check.
 
 ## What is open
 

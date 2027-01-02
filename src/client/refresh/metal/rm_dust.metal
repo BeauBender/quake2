@@ -69,8 +69,9 @@ rm_dust_light(constant rm_rtdir_view &v [[buffer(0)]],
 	const float3 p = float3(m.x, m.y, m.z);
 	const float3 to = p - v.eye.xyz;
 	const float3 dir = to / max(length(to), 0.001f);
-	const float3 sun = MTL_RTA_SUN * mtl_rta_phase(dot(v.sun_dir.xyz, dir)) *
-			mix(v.sun.rgb, max(v.sun.r, max(v.sun.g, v.sun.b)) * float3(1.0f, 0.86f, 0.66f), MTL_RTA_PALE);
+	/* with the mood as cold as the air's: a speck is not warmer than the shaft it hangs in */
+	const float3 sun = rm_rta_mood(MTL_RTA_SUN * mtl_rta_phase(dot(v.sun_dir.xyz, dir)) *
+			mix(v.sun.rgb, max(v.sun.r, max(v.sun.g, v.sun.b)) * float3(1.0f, 0.86f, 0.66f), MTL_RTA_PALE), d.cool);
 	float3 sum = float3(0.0f);
 	float shaft = 0.0f;
 
@@ -141,7 +142,7 @@ rm_vertex_dust(uint vid [[vertex_id]],
 	else
 	{
 		const float2 n = h.xy / h.w;
-		const float2 px = float2(v.vp.x + (n.x * 0.5f + 0.5f) * v.vp.z, v.vp.y + (0.5f - n.y * 0.5f) * v.vp.w) + o.at;
+		const float2 px = float2(v.vp.x + (n.x * 0.5f + 0.5f) * v.vp.z, v.vp.y + (0.5f - n.y * 0.5f) * v.vp.w) + o.at + float2(d.off[0], d.off[1]);
 
 		o.position = float4(px.x / d.target[0] * 2.0f - 1.0f, 1.0f - px.y / d.target[1] * 2.0f, 0.5f, 1.0f);
 	}
@@ -164,8 +165,10 @@ rm_fragment_dust(rm_dust_varying in [[stage_in]],
 		discard_fragment();
 	}
 
-	const uint2 px = min(uint2(f), uint2(depth.get_width() - 1u, depth.get_height() - 1u));
-	const float len = rm_rta_ray(v, px, depth.read(px), 1.0e6f, dir);
+	/* after the scaler the depth is the small view's */
+	const uint2 px = min((d.deep > 0.0f) ? uint2(max(float2(d.from[0], d.from[1]) + (f - v.vp.xy) * d.deep, 0.0f)) : uint2(f),
+			uint2(depth.get_width() - 1u, depth.get_height() - 1u));
+	const float len = rm_rta_ray(v, (d.deep > 0.0f) ? uint2(f) : px, depth.read(px), 1.0e6f, dir);
 	/* soft at its rim: a disc where it is wide, a dot where it is fine */
 	const float a = 1.0f - smoothstep(max(in.half_width - 1.0f, 0.0f), in.half_width + 1.0f, length(in.at));
 

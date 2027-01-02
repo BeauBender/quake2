@@ -34,6 +34,12 @@ that *Enhanced* lends its lights for (TASK426's air) never has either. The owner
   of the later turns. All times the mean colour of the face's texture.
 - The moving lights reach further and an explosion's is orange, direct and returned (a ball of fire since [TASK453](TASK453.md)). The added reach grows with the
   square of the light's size: with the same factor for all, a rocket in flight lit a room as much as its explosion.
+- A shot's light ends softly while either switch is on (`mtl_rtshot_add` in `common/mtl_rtmove_math.h`). The stock rule
+  stops at 64 of 255, along the straight lines of its eight-sided distance. Made brighter by `r_rt_adapt` that stood as a
+  yellow patch with hard edges on a dark wall beside a muzzle flash. Here the same strength runs out from 128 to 0 and the
+  distance is a circle's, so the light reaches a little further and is weaker at its rim; near by it is the stock one. The
+  host marks such a light with `MTL_RTSHOT` where a ball of fire has its radius; with both off it does not, and the
+  stock rule is asked to the bit.
 - The returned light alone is smoothed before it is added (`rm_rtlive_add`, `r_rt_live_smooth`): seven by seven pixels,
   1, 5 and 6 away to each side (`mtl_rtlive_tap`), of the same plane. The filter that follows the accumulation works only
   on pixels with a short history, so it left the grain of a settled picture.
@@ -117,6 +123,8 @@ This part is no switch: it changes *Ray traced* wherever a light is too bright f
 - `tests/metal/rm_rtdir_test.c`: what the host asks the kernel for with each switch.
 - `tests/metal/rm_rtdirscene_test.c`, on the host: what the view, the lights, the brightness and the measure are with
   the tone pass there and refused. Four mutants are refused.
+- `tests/metal/rm_rtmove_test.c`, `test_shot`: the soft end of a shot, as much light as before, round, the stock one near by and
+  nothing from behind. Eight mutants of the header and three of `rm_rtdirscene.c` are refused.
 - `tests/metal/rm_hdrlight_test.c`: a lamp's colour in each of the four places.
 - `room_view()` and `rooms()` in `tests/metal/rmb_light_probe.m`, on the GPU: with the head room on and the brightness
   at 1 the picture is the plain one below the soft end; the returned light of a ceiling that a lamp lights, gone with

@@ -69,8 +69,8 @@ cvar_t *r_fullbright = &zero, *r_modulate = &one, *gl_znear = &near_z, *r_drawen
 typedef struct
 {
 	rm_rtdir_view_t view;
-	rm_rtdir_dlight_t dl;
-	int live, metered;
+	rm_rtdir_dlight_t dl, dls[3];
+	int ndl, live, metered;
 	float meter_k, bright, sun[3], exposure;
 } handed_t;
 
@@ -89,8 +89,10 @@ int RM_SkyMeans(float (*mean)[3], int *have) { memset(mean, 0, 6 * sizeof(*mean)
 void RM_GB_TargetSize(int *w, int *h) { *w = 64; *h = 48; }
 void Com_Printf(const char *msg, ...) { (void)msg; }
 
-/* no mood (TASK446), no screens (TASK455) and no map to stand in: none of them is what is asked here */
-float R_MoodStrength(void) { return 0; }
+static float mood_now;      /* the mood's strength (TASK446), 0 but in moving_lights */
+
+/* no screens (TASK455) and no map to stand in: none of them is what is asked here */
+float R_MoodStrength(void) { return mood_now; }
 void RM_ScreenLight_Init(void) { }
 void RM_Caustic_Init(void) { }
 void RM_Caustic_Map(void) { }
@@ -130,7 +132,7 @@ void rmb_rtdir_close(void) { }
 int rmb_rtdir_set_lights(const rm_rtdir_light_t *l, long n) { (void)l; (void)n; return 1; }
 int rmb_rtdir_set_self(const unsigned *t, unsigned long n) { (void)t; (void)n; return 1; }
 int rmb_rtdir_set_bounce(const unsigned *t, unsigned long n, int lmtex) { (void)t; (void)n; (void)lmtex; return 1; }
-void rmb_rtdir_set_dlights(const rm_rtdir_dlight_t *d, int n) { CHECK(n == 1); got.dl = d[0]; }
+void rmb_rtdir_set_dlights(const rm_rtdir_dlight_t *d, int n) { CHECK((n >= 1) && (n <= 3)); got.ndl = n; memcpy(got.dls, d, (size_t)n * sizeof(*d)); got.dl = d[0]; }
 int rmb_rtdir_prepare(unsigned long w, unsigned long h) { (void)w; (void)h; return 1; }
 int rmb_rtdir_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h) { (void)t; (void)w; (void)h; return 0; }
 int rmb_rtdir_set_tone(float contrast, unsigned long w, unsigned long h) { return (contrast > 0) && (w == 64) && (h == 48) && !refuse_tone; }
@@ -223,6 +225,73 @@ frame(float adapt, float live, float contrast)
 	return got;
 }
 
+/*
+ * moving_lights: the lights of one view with r_rt_live at the mood's
+ * strength, the same moment each time: an explosion (0), a shot (1) and a
+ * laser (2)
+ */
+static handed_t
+moving_lights(const rm_view_t *view, float mood)
+{
+	static dlight_t dl[2] = { { .origin = { 0, 0, 0 }, .color = { 1, 0.5f, 0.5f }, .intensity = 350 },
+		{ .origin = { 90, 0, 0 }, .color = { 1, 1, 0 }, .intensity = 200 } };
+	static entity_t beam = { .origin = { 0, 64, 0 }, .oldorigin = { 300, 64, 0 }, .frame = 4, .flags = RF_BEAM };
+	int i;
+
+	for (i = 0; i < 256; i++)
+	{
+		d_8to24table[i] = 0xff0000ff;
+	}
+
+	r_newrefdef.dlights = dl;
+	r_newrefdef.num_dlights = 2;
+	r_newrefdef.entities = &beam;
+	r_newrefdef.num_entities = 1;
+	r_newrefdef.time = 1;
+	mood_now = mood;
+	memset(&got, 0, sizeof(got));
+	RM_RTDir_Frame(&r_newrefdef, 1);
+	RM_RTDir_View(view);
+	mood_now = 0;
+	r_newrefdef.num_entities = 0;
+	return got;
+}
+
+static int
+near_to(float a, float b)
+{
+	return fabsf(a - b) < 0.001f * (1 + fabsf(b));
+}
+
+/* TASK446: with the mood an explosion, a shot and a laser each have mtl_mood_share of their light, and less of r_rt_live_reach */
+static void
+mood_moving(const rm_view_t *view)
+{
+	const float s = 0.75f, share = powf(0.5f, s), reach = t_cvar("r_rt_live_reach", "0", 0)->value;
+	const float less = 1 + (reach - 1) * (1 + (0.3f - 1) * s), size = 200.0f / 350.0f;
+	const handed_t a = moving_lights(view, 0), b = moving_lights(view, s);
+	int i, k;
+
+	CHECK((a.ndl == 3) && (b.ndl == 3) && (reach > 1.5f));
+	CHECK((a.dls[0].color[3] > 0) && (a.dls[1].color[3] == MTL_RTSHOT) && (a.dls[2].color[3] < 0));   /* a ball of fire, a point, a tube */
+
+	for (i = 0; i < 3; i++)
+	{
+		CHECK(a.dls[i].color[0] > 0.1f);
+
+		for (k = 0; k < 3; k++)
+		{
+			CHECK(near_to(b.dls[i].color[k], share * a.dls[i].color[k]));
+			CHECK(b.dls[i].pos[k] == a.dls[i].pos[k]);
+		}
+	}
+
+	/* how far each reaches: the setting's stretch at its share; a laser's reach is its own and takes none of it */
+	CHECK(near_to(a.dls[0].pos[3], 350 * reach) && near_to(b.dls[0].pos[3], 350 * less));
+	CHECK(near_to(a.dls[1].pos[3], 200 * (1 + (reach - 1) * size * size)) && near_to(b.dls[1].pos[3], 200 * (1 + (less - 1) * size * size)));
+	CHECK(b.dls[2].pos[3] == a.dls[2].pos[3]);
+}
+
 int
 main(void)
 {
@@ -279,9 +348,14 @@ main(void)
 		CHECK(RM_RTDir_Bright() == 0);
 	}
 
+	/* a shot has gl1's light to the bit with both off, and one that ends softly (TASK433) with either on */
+	h = frame(1, 0, 1.2f);
+	CHECK((plain.dl.color[3] == 0) && (h.dl.color[3] == MTL_RTSHOT) && (h.dl.pos[3] == plain.dl.pos[3]) && !memcmp(h.dl.color, plain.dl.color, 3 * sizeof(float)));
+
 	/* the live light alone has no brightness to follow; and a view that is lent to the air (Enhanced) has none, whatever is set */
 	h = frame(0, 1, 1.2f);
 	CHECK(h.live && (RM_RTDir_Bright() == 0));
+	mood_moving(&lent);   /* a view of the Ray traced look: the direct light is still on, and it is lent to nobody */
 	frame(1, 0, 1.2f);
 	CHECK(RM_RTDir_Bright() > 0);
 	t_cvar("r_rt_direct", "0", 0)->value = 0;
