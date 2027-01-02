@@ -36,6 +36,7 @@
 #include "../../src/client/refresh/metal/header/rm_rtfx.h"
 #include "../../src/client/refresh/metal/header/rm_rtgate.h"
 #include "../../src/client/refresh/metal/header/rm_rtair.h"
+#include "../../src/client/refresh/metal/header/rm_dust.h"
 #include "../../src/client/refresh/metal/header/rm_rtdata.h"
 #include "../../src/client/refresh/metal/header/rm_rtdirscene.h"
 #include "../../src/client/refresh/metal/header/rm_rtlights.h"
@@ -72,6 +73,9 @@ int RM_RTDir_Lend(void) { return 1; }
 int rmb_rtair_open(char *err, size_t n) { (void)err; (void)n; return 1; }
 void rmb_rtair_close(void) { }
 void rmb_rtair_set_view(const mtl_rta_view_t *v, const float *mvp, const float *vp, const float *eye) { (void)v; (void)mvp; (void)vp; (void)eye; }
+/* TASK443: the dust in that air has its own test (rm_dustscene_test.c) */
+void RM_Dust_Init(void) { }
+void RM_Dust_View(const rm_view_t *view, mtl_rta_view_t *a) { (void)view; (void)a; }
 int rm_rt_wanted(float value, int raytracing) { return value && raytracing; }   /* as rm_rt.c's, which links more of the renderer */
 int RM_SkyMeans(float (*mean)[3], int *have) { (void)mean; (void)have; return 0; }
 void Com_Printf(const char *msg, ...) { (void)msg; }

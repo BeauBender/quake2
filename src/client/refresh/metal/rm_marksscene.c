@@ -53,6 +53,32 @@ static rm_mark_hit_t cut_hit;
 static rm_mark_t cut_mark[RM_MARK_PARTS];
 static float cut_angle, cut_reach;
 static int cut_faces;   /* the faces it was cut to so far */
+/* TASK436: the pictures that can have detail (r_detail, TASK432) of the faces this map's marks were cut to: a vertex's
+   wall is 1 and its place here. Images live as long as their map, and the marks no longer */
+static const image_t *mark_walls[RM_MARK_WALLS];
+
+/* the wall of a face with that picture: 0 for one that can have no detail, and for one more than the table holds */
+static int
+RM_MarkWall(const image_t *image)
+{
+	int i;
+
+	if (!image || (!image->detail_rgba && !image->detail))
+	{
+		return 0;
+	}
+
+	for (i = 0; i < RM_MARK_WALLS; i++)
+	{
+		if (!mark_walls[i] || (mark_walls[i] == image))
+		{
+			mark_walls[i] = image;
+			return i + 1;
+		}
+	}
+
+	return 0;
+}
 
 static void
 RM_MarkSurface(const rm_world_t *w, const msurface_t *surf)
@@ -77,6 +103,7 @@ RM_MarkSurface(const rm_world_t *w, const msurface_t *surf)
 	if (rm_mark_face_ok(&cut_hit, normal, dist) && (cut_faces < RM_MARK_FACES))
 	{
 		cut_faces++;
+		cut_hit.wall = RM_MarkWall(surf->texinfo->image);
 		rm_mark_clip(&cut_hit, cut_angle, w->verts[surf->first_vertex].pos,
 				(int)(sizeof(rm_wvert_t) / sizeof(float)), (int)surf->num_vertices, normal, cut_mark, RM_MARK_PARTS);
 	}
@@ -135,19 +162,19 @@ RM_MarkPicture(void)
 static void
 RM_Mark_f(void)
 {
-	const char *argv[RM_MARK_ARGS];
+	const char *argv[RM_MARK_ARGS_WAY];
 	const int argc = ri.Cmd_Argc() - 1;
 	float half;
 	int i, under;
 
-	for (i = 0; (i < argc) && (i < RM_MARK_ARGS); i++)
+	for (i = 0; (i < argc) && (i < RM_MARK_ARGS_WAY); i++)
 	{
 		argv[i] = ri.Cmd_Argv(i + 1);
 	}
 
 	if (!rm_mark_parse(argc, argv, &cut_hit))
 	{
-		R_Printf(PRINT_ALL, "usage: r_mark <kind 0-%d> <x> <y> <z> <nx> <ny> <nz> <size>\n", RM_MARK_KINDS - 1);
+		R_Printf(PRINT_ALL, "usage: r_mark <kind 0-%d> <x> <y> <z> <nx> <ny> <nz> <size> [<wx> <wy> <wz>]\n", RM_MARK_KINDS - 1);
 		return;
 	}
 
@@ -171,12 +198,12 @@ RM_Mark_f(void)
 	/* no two holes of a burst are one size: a bullet's and a pellet's follow from the place too, 0.7 to 1 of it */
 	if ((cut_hit.kind == RM_MARK_BULLET) || (cut_hit.kind == RM_MARK_SHELL))
 	{
-		cut_hit.scale *= 0.7f + 0.3f * (cut_angle * 5.0f / 6.2831853f - (float)(int)(cut_angle * 5.0f / 6.2831853f));
+		cut_hit.scale *= 0.85f + 0.15f * (cut_angle * 5.0f / 6.2831853f - (float)(int)(cut_angle * 5.0f / 6.2831853f));
 	}
 
-	/* the square's corner is the farthest of it */
-	cut_reach = rm_mark_radius(cut_hit.kind) * cut_hit.scale * 1.4143f;
+	/* the corner of the square, or of a slanted shot's longer mark, is the farthest of it */
 	half = rm_mark_radius(cut_hit.kind) * cut_hit.scale;
+	cut_reach = half * (rm_mark_slant(&cut_hit, &cut_angle) + 0.4143f);
 	cut_faces = 0;
 	under = rm_marks_under(&marks, &cut_hit, half);
 
@@ -188,6 +215,12 @@ RM_Mark_f(void)
 	}
 
 	RM_MarkNode(r_worldmodel, r_worldmodel->nodes);
+
+	if (cut_mark[0].nv >= 3)
+	{
+		rm_marks_wear(&marks, &cut_hit, half);   /* the dents it lies on are worn by it */
+	}
+
 	rm_marks_add(&marks, cut_mark, RM_MARK_PARTS);
 }
 
@@ -197,6 +230,7 @@ RM_Marks_Init(void)
 	r_marks = ri.Cvar_Get("r_marks", "0", CVAR_ARCHIVE);
 	ri.Cmd_AddCommand("r_mark", RM_Mark_f);
 	rm_marks_clear(&marks);
+	memset(mark_walls, 0, sizeof(mark_walls));
 	mark_now = 0.0f;
 	mark_tex = 0;   /* made with r_marks on, when a map loads or at a hit: off, the renderer holds nothing of the marks */
 }
@@ -219,6 +253,7 @@ void
 RM_Marks_NewMap(void)
 {
 	rm_marks_clear(&marks);
+	memset(mark_walls, 0, sizeof(mark_walls));
 	mark_now = 0.0f;
 
 	/* here, while the map loads, so that the first shot does not wait for it */
@@ -232,6 +267,7 @@ void
 RM_Marks_Draw(const rm_view_t *view, const refdef_t *fd)
 {
 	long n;
+	int i;
 
 	mark_now = fd->time;
 
@@ -245,6 +281,15 @@ RM_Marks_Draw(const rm_view_t *view, const refdef_t *fd)
 		(RM_PresentationMode() == RM_PRES_RETRO))
 	{
 		return;
+	}
+
+	/* a wall that this view draws with detail gives its dents its plate */
+	for (i = 0; i < RM_MARK_WALLS; i++)
+	{
+		if (!RM_Detail_Metal(mark_walls[i], marks.metal[i]))
+		{
+			marks.metal[i][0] = marks.metal[i][1] = marks.metal[i][2] = 0.0f;
+		}
 	}
 
 	n = rm_marks_emit(&marks, mark_now, fd->vieworg, mark_verts, (long)(sizeof(mark_verts) / sizeof(mark_verts[0])));

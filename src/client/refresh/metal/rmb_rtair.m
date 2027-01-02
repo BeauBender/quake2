@@ -37,6 +37,7 @@
 #include "header/rm_rt.h"
 #include "header/rm_rtdir.h"
 #include "header/rm_rtair.h"
+#include "header/rm_dust.h"
 #include "header/rmb_internal.h"
 #include "common/mtl_rtexp_math.h"
 
@@ -142,6 +143,7 @@ rmb_rtair_close(void)
 	}
 
 	rmb_rtdir_set_air(nil, 0);
+	rmb_dust_close();
 	air_open = view_set = traced = last.valid = 0;
 }
 
@@ -266,6 +268,7 @@ rmb_rtair_fx_trace(rmb_rtfx_io_t *io)
 		[ce setTexture:t_kept[kept] atIndex:2];
 		[ce setTexture:t_kept[1 - kept] atIndex:3];
 		[ce dispatchThreads:size threadsPerThreadgroup:group];
+		rmb_dust_fx_light(ce);   /* TASK443: each speck's light, with the scene and the lights as they are bound here */
 		[ce endEncoding];
 	}
 
@@ -300,4 +303,5 @@ rmb_rtair_fx_post(rmb_rtfx_io_t *io)
 	[io->enc setFragmentTexture:t_kept[kept] atIndex:1];
 	[io->enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 	rmb_counts.draws++;
+	rmb_dust_fx_draw(io, &dview);   /* TASK443: the specks over the air's light */
 }

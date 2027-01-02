@@ -1,7 +1,7 @@
 # TASK432: a wall's detail up close, tried on one texture
 
 `r_detail 1` gives the wall texture `e1u1/metal2_1` bare metal with fine
-scratches, crusted rust, round rivets and clean seams near the eye, with bumps
+scratches, crusted rust, worn rivets and clean seams near the eye, with bumps
 that take the light. This is the trial: the strengths are settings
 (`doc/040_cvarlist.md`), to be tuned before other walls follow. It is off by
 default.
@@ -208,7 +208,7 @@ with `r_detail 0` as with 1.
 
 | Place | *Enhanced* | *Ray traced* |
 | --- | --- | --- |
-| close, 40 units | the blur is bare metal with fine upright lines, rust with a clear border, round rivets, a seam; a streaky highlight where the lightmap is brightest | the same, lighter and without that one highlight; the plates mirror the room, as soft pale patches |
+| close, 40 units | the blur is bare metal with fine upright lines, rust with a clear border, rivets, a seam; a streaky highlight where the lightmap is brightest | the same, lighter and without that one highlight; the plates mirror the room, as soft pale patches |
 | at an angle | rust's edges and the rivets catch the light on one side; two rivets are gone and left a hole; the detail ends softly at the third panel | the same under the red sky: metal and rivets take its colour |
 | 300 units | the wall everybody knows; panels differ in lightness and rust, one is bluer | the same, a little more |
 | from the side, three steps along the wall at 40 units | the streaky highlight goes with the eye, from panel to panel; each panel has its own rust, and a dark one beside a light one meets it at the seam | no such highlight; the panel in shadow is the warmer one, its fine lines and a deep scratch show, and the metal is lighter than the blur was |
@@ -224,6 +224,6 @@ bullets are small dark dents that show less than the wall's own rivets.
 ## What is left
 
 - #1805: the frame rate.
-- The rivets are still a little too even (the owner: later).
+- The rivets were still a little too even; [TASK429](TASK429.md) gives each its own shape and wear.
 - The other walls. `e3u3/metal2_1` and `e2u3/bmetl2_1` are the same picture, and
   `e1u1/metal2_4` nearly.

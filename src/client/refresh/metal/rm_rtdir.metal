@@ -70,6 +70,7 @@ using namespace metal::raytracing;
  */
 #ifdef RM_RTDIR_DETAIL_TU
 #include "common/mtl_detail_math.h"
+#include "common/mtl_material_math.h"
 #define RM_RTDIR_BUMP(dir) * mtl_detail_ratio(dot(n, normalize(dir)), dot(t.bent, normalize(dir)))
 /*
  * TASK430: one light's highlight, added to the tally's sum (t.lamps or
@@ -948,6 +949,18 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 	t.polish = float(mtl_detail_bit(code.x) + 2 * mtl_detail_bit(code.y)) / 3.0f;
 	t.gain = (world && mtl_detail_packed(code.y)) ? shine * mtl_detail_gain(t.polish, 1.0f) : 0.0f;
 	t.lamps = t.sun = float3(0.0f);
+
+	/* TASK451: a wall by its class is level, and its polish is the albedo's whole alpha */
+	const int width = world ? mtl_material_width(code.y) : -1;
+	const bool classed = width >= 0;
+	const float worn = mtl_material_unpack(code.x);
+
+	if (classed)
+	{
+		t.bent = normalize(nn.xyz * 2.0f - 1.0f);
+		t.polish = mtl_material_as_polish(width, worn);
+		t.gain = shine * mtl_material_gain(worn) * mtl_material_slant(dot(t.bent, normalize(v.eye.xyz - rm_rtdir_position(v, px, d))));
+	}
 #endif
 
 	/* the traced light, from the lights alone (no texture reaches rm_rtdir_direct) */
@@ -973,10 +986,16 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 		{
 #ifdef RM_RTDIR_DETAIL_TU
 			/* TASK430: the highlights and the mirror join the light, so they have the wall's colour, as metal has them; more of it at a slant */
-			const float4 dull = rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w);
+			/*
+			 * TASK451: a polished place of a wall by its class keeps less of its lamps' dull light. Of that light as it is
+			 * under the limit: taken off before, a light that is cut there had changed its colour and lost nothing.
+			 */
+			const float4 lamps = rm_rtdir_out(raw, v.exposure, v.sun.w);
+			const float4 dull = rm_rtdir_out_open(classed ? float4(lamps.rgb * mtl_material_keep(worn), lamps.a) : lamps,
+					open + bounce, v.show, v.sun.w);
 			float3 gloss = t.lamps * (MTL_RTDIR_UNIT * v.exposure) + t.sun;
 
-			if ((t.gain > 0.0f) && (t.polish > 0.0f) && (v.show == 0u))
+			if ((t.gain > 0.0f) && mtl_material_mirrors(classed, t.polish) && (v.show == 0u))
 			{
 				const float3 p = rm_rtdir_position(v, px, d), n = normalize(nn.xyz * 2.0f - 1.0f);
 				const float slant = 1.0f - mtl_clamp01(dot(n, normalize(v.eye.xyz - p)));
@@ -989,7 +1008,7 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 			}
 
 			/* made to fit as a whole: cut channel by channel, a bright red in it turned yellow, and green on blue-grey steel */
-			const float3 room = max(float3(v.sun.w) - dull.rgb, 0.0f) / max(gloss, 0.0001f);
+			const float3 room = max(float3(mtl_material_top(classed, v.sun.w)) - dull.rgb, 0.0f) / max(gloss, 0.0001f);
 
 			light_out.write(float4(dull.rgb + gloss * min(1.0f, min(room.r, min(room.g, room.b))), dull.a), px);
 #else

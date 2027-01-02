@@ -25,6 +25,7 @@
 #     ships, TASK270: the raster and the ray-traced scene draw one set of
 #     positions, or both the MD2), with eight text pins of their callers,
 #     tests/metal/rm_gbuf_test.c, the pure part of the G-buffer
+#     tests/unit/test_rm_screens.c, the rule of a screen's glass (TASK449), built alone with a small runner
 #     (rm_gbuf.c and common/mtl_gbuf_math.h, RT2, TASK54),
 #     tests/metal/rm_rtshadow_test.c, the pure part of the dynamic-light
 #     shadows (rm_rtshadow.c and common/mtl_rts_math.h, RT3, TASK55),
@@ -676,6 +677,141 @@ else
 fi
 seg 3 "; G-buffer ${gb:-host test}"
 
+# TASK449: the rule of a screen's glass: mtl_gb_screen, mtl_gb_screen_lit and mtl_gb_screen_in of
+# common/mtl_gbuf_math.h, the glass's region in common/mtl_iq_math.h, and rm_screens.c with its table.
+# tests/unit/test_rm_screens.c, which `make test` runs with the suite, is built here alone over a copy of what it
+# reads, with a runner of a few lines, and each mutant of the rule must fail it by the check that is its own.
+scr=""
+scr_mutants=0
+scr_root=${tmp:?}/scr
+mkdir -p "$scr_root/tests/unit" "$scr_root/src/client/refresh/files" "$scr_root/src/client/refresh/metal" "$scr_root/src/common"
+if ! { cp tests/unit/test.h tests/unit/test_rm_screens.c "$scr_root/tests/unit/" &&
+	cp -R "$rm_dir/common" "$rm_dir/header" "$scr_root/src/client/refresh/metal/" &&
+	cp "$rm_dir/rm_screens.c" "$scr_root/src/client/refresh/metal/" &&
+	cp src/client/refresh/files/imgsize.h "$scr_root/src/client/refresh/files/" &&
+	cp -R src/common/header "$scr_root/src/common/"; }; then
+	bad "the screens' test and what it reads could not be copied"
+fi
+cat > "$scr_root/run.c" <<'EOF'
+/* the runner of tests/unit/test.h in a few lines: every test, a line for each check that fails and for each test that did */
+#include <stdarg.h>
+#include <stdio.h>
+#include "tests/unit/test.h"
+static t_case_t *cases;
+static jmp_buf out;
+static int failed, now;
+void t_register(t_case_t *tc) { tc->next = cases; cases = tc; }
+void t_abort_test(void) { longjmp(out, 1); }
+void
+t_fail(const char *file, int line, const char *fmt, ...)
+{
+	va_list ap;
+
+	now = 1;
+	printf("%s:%d: ", file, line);
+	va_start(ap, fmt);
+	vprintf(fmt, ap);
+	va_end(ap);
+	printf("\n");
+}
+int
+main(void)
+{
+	t_case_t *c;
+	int n = 0;
+
+	for (c = cases; c; c = c->next)
+	{
+		now = 0;
+		n++;
+		if (!setjmp(out))
+		{
+			c->fn();
+		}
+		if (now)
+		{
+			failed++;
+			printf("not ok %s\n", c->name);
+		}
+	}
+	printf("rm_screens: %d tests, %d failed\n", n, failed);
+	return failed != 0;
+}
+EOF
+scr_build() { # the copy's test, built: 0 when it compiled; its messages in cc.out
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$scr_root" -o "$scr_root/t" "$scr_root/run.c" \
+		"$scr_root/tests/unit/test_rm_screens.c" "$scr_root/src/client/refresh/metal/rm_screens.c" -lm > "${tmp:?}/cc.out" 2>&1
+}
+if ! scr_build; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/unit/test_rm_screens.c does not compile alone"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "$scr_root/t" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/unit/test_rm_screens.c failed"
+else
+	scr=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_screens: //')
+	case $scr in [1-9]*" tests, 0 failed") ;; *) bad "tests/unit/test_rm_screens.c printed no result line"; scr="";; esac
+fi
+if [ -n "$scr" ] && [ "$mskip" != 1 ]; then
+	for sm in glass-a-hole glass-warm trace-gone glass-lit display-flat display-past-white frame-is-glass no-repeat \
+		glass-lit-by-the-room glass-no-region header-unchecked size-unchecked sum-unchecked any-picture \
+		no-screen-mark light-outside; do
+		# the file, and the check that refuses it
+		case $sm in
+			glass-a-hole) sf=common/mtl_gbuf_math.h sline='check failed: c.b >= 4.0f / 255.0f' ;;
+			glass-warm) sf=common/mtl_gbuf_math.h sline='check failed: (c.b > c.g) && (c.g > c.r)' ;;
+			trace-gone) sf=common/mtl_gbuf_math.h sline='check failed: mtl_gb_screen(t_texel(54, 38, 22)).b > mtl_gb_screen(t_texel(8, 4, 2)).b + 4.0f / 255.0f' ;;
+			glass-lit) sf=common/mtl_gbuf_math.h sline='check failed: t_max(c) <= 0.07f' ;;
+			display-flat) sf=common/mtl_gbuf_math.h sline='check failed: lit.r / dim.r > 174.0f / 102.0f * 1.2f' ;;
+			display-past-white) sf=common/mtl_gbuf_math.h sline='check failed: (top.r <= 1.000001f) && (top.r > 0.95f)' ;;
+			frame-is-glass) sf=common/mtl_gbuf_math.h sline='check failed: !mtl_gb_screen_in(u0, v0 - tv, a[0], a[1], b[0], b[1])' ;;
+			no-repeat) sf=common/mtl_gbuf_math.h sline='check failed: mtl_gb_screen_in(u0 + 3.0f, v1 - 2.0f, a[0], a[1], b[0], b[1])' ;;
+			glass-lit-by-the-room) sf=common/mtl_gbuf_math.h sline='&c and &glass differ in the first 16 bytes' ;;
+			glass-no-region) sf=common/mtl_iq_math.h sline='(int)mtl_iq_region(MTL_GB_MAT_GLASS, 0u) == MTL_GB_MAT_WORLD: got 0, want 1' ;;
+			header-unchecked) sf=rm_screens.c sline='check failed: rm_screen_header(row, file, s->size) == NULL' ;;
+			size-unchecked) sf=rm_screens.c sline='check failed: rm_screen_header(row, file, s->size) == NULL' ;;
+			sum-unchecked) sf=rm_screens.c sline='check failed: !rm_screen_listed(path, s->size, s->sum + 1)' ;;
+			any-picture) sf=rm_screens.c sline='check failed: !rm_screen_same(row, rgba, s->w, s->h, texels, palette)' ;;
+			no-screen-mark) sf=rm_screens.c sline='d.on == MTL_GB_SCREEN: got 1, want 2' ;;
+			light-outside) sf=rm_screens.c sline='check failed: !px[0] && !px[1] && !px[2]' ;;
+		esac
+		case $sm in
+			glass-a-hole) sed 's/^#define MTL_GB_SCREEN_GLASS_B 0\.018f$/#define MTL_GB_SCREEN_GLASS_B 0.0f/' ;;
+			glass-warm) sed 's/^#define MTL_GB_SCREEN_GLASS_R 0\.012f$/#define MTL_GB_SCREEN_GLASS_R 0.024f/' ;;
+			trace-gone) sed 's/^#define MTL_GB_SCREEN_TRACE 0\.2f$/#define MTL_GB_SCREEN_TRACE 0.0f/' ;;
+			glass-lit) sed 's/^#define MTL_GB_SCREEN_LO 0\.26f$/#define MTL_GB_SCREEN_LO 0.0f/' ;;
+			display-flat) sed 's/^#define MTL_GB_SCREEN_CURVE 0\.6f$/#define MTL_GB_SCREEN_CURVE 0.0f/' ;;
+			display-past-white) sed 's|gain = (m \* gain > 1\.0f) ? (1\.0f / m) : gain;|gain = (m * gain > 9.0f) ? (1.0f / m) : gain;|' ;;
+			frame-is-glass) sed 's/return (u >= x0) && (u < x1) && (v >= y0) && (v < y1);/return (u >= x0) \&\& (u < x1) \&\& (v >= 0.0f * y0) \&\& (v < 1.0f + y1);/' ;;
+			no-repeat) sed 's/^	u -= MTL_FLOOR(u);$/	u -= 0.0f * MTL_FLOOR(u);/' ;;
+			glass-lit-by-the-room) sed 's/^#define MTL_GB_MAT_GLASS 6\([^0-9].*\)\{0,1\}$/#define MTL_GB_MAT_GLASS MTL_GB_MAT_WORLD/' ;;
+			glass-no-region) sed 's/^	if (material == MTL_GB_MAT_GLASS)$/	if (material == MTL_GB_MAT_GLASS + 7)/' ;;
+			header-unchecked) sed 's/!IMGSIZE_BodyFits(len, (int64_t)ofs, s->w, s->h, 1))$/!IMGSIZE_BodyFits(len + 0x7fffffff, 1 + 0 * (int64_t)ofs, s->w, s->h, 1))/' ;;
+			size-unchecked) sed 's/(screen_le32(b + WAL_HEIGHT) != (unsigned long)s->h) ||$/(screen_le32(b + WAL_HEIGHT) == 0xfffffffful) ||/' ;;
+			sum-unchecked) sed 's/return s && (s->size == size) && (s->sum == sum);/return s \&\& (s->size == size) \&\& ((s->sum == sum) || 1);/' ;;
+			any-picture) sed 's/<= RM_DETAIL_APART;$/<= RM_DETAIL_APART * 1000.0;/' ;;
+			no-screen-mark) sed 's/^	d->on = MTL_GB_SCREEN;$/	d->on = 1;/' ;;
+			light-outside) sed 's/^			float lit = 0\.0f;$/			float lit = 1.0f;/' ;;
+		esac < "$rm_dir/$sf" > "$scr_root/src/client/refresh/metal/$sf"
+		if cmp -s "$rm_dir/$sf" "$scr_root/src/client/refresh/metal/$sf"; then
+			bad "the screens' mutant ($sm) changed nothing"
+		elif ! scr_build; then
+			cat "${tmp:?}/cc.out"
+			bad "the screens' mutant ($sm) does not compile"
+		elif "$scr_root/t" > "${tmp:?}/out" 2>&1; then
+			bad "tests/unit/test_rm_screens.c passes the screens' mutant ($sm)"
+		elif ! grep -qF -- "$sline" "${tmp:?}/out"; then
+			cat "${tmp:?}/out"
+			bad "tests/unit/test_rm_screens.c refuses the screens' mutant ($sm) for another reason"
+		else
+			scr_mutants=$((scr_mutants + 1))
+		fi
+		cp "$rm_dir/$sf" "$scr_root/src/client/refresh/metal/$sf"
+	done
+fi
+seg 3.1 "; screens ${scr:-host test}, $scr_mutants mutants refused"
+
 # the pure part of the dynamic-light shadows (RT3, TASK55): rm_rtshadow.c and common/mtl_rts_math.h,
 # held to gl1's falloff and lightmap store (rm_pure.c), with rm_rt.c for the material ids
 rts=""
@@ -1183,7 +1319,94 @@ s/return 1.0f - (1.0f - MTL_RFR_DARK) \* absorb;/return 1.0f - 0.0f * absorb;/
 s/return MTL_RFR_F0 + (1.0f - MTL_RFR_F0) \* m \* m \* m;/return MTL_RFR_F0 + (1.0f - MTL_RFR_F0) * m;/
 s/return (cosi < 0.0f) ? 1.0f : 0.0f;/return 1.0f;/
 EOT
-seg 7.06 "; refraction ${math_said:-host test}, $math_mut mutants refused"
+seg 7.055 "; refraction ${math_said:-host test}, $math_mut mutants refused"
+
+# the dust in the air (TASK443): where the specks are, how wide and how bright one is drawn, how uneven the haze is
+math_plain rm_dust_test
+math_mutants rm_dust_test mtl_dust_math.h <<'EOT'
+s/if (solid \&\& solid(p, ctx))/if (solid \&\& solid(p, ctx) \&\& (n > max))/
+s/if (n >= max)/if (n >= 4u * max)/
+s/if (!(dist > MTL_DUST_NEAR) || !(dist < far) ||/if (!(dist > 0.0f) || !(dist < far) ||/
+s/if (!(dist > MTL_DUST_NEAR) || !(dist < far) ||/if (!(dist > MTL_DUST_NEAR) || !(dist < 2.0f * far) ||/
+s/if ((ml > far + slack) ||/if ((ml > far - slack) ||/
+s/< cosang \* ml - 2.0f \* slack))/< cosang * ml + slack))/
+s/c\[i\] = (int)MTL_FLOOR((eye\[i\] - wind\[i\]) \/ side);/c[i] = (int)MTL_FLOOR(eye[i] \/ side);/
+s/if (!(time >= 0.0f) || !(time < MTL_DUST_TIME_MAX))/if (time < 0.0f)/
+s/for (level = 0; level < MTL_DUST_LEVELS; level++)/for (level = 0; level < 1u; level++)/
+s/#define MTL_DUST_W1 0.12f/#define MTL_DUST_W1 0.5f/
+s/#define MTL_DUST_WIND_X 0.9f/#define MTL_DUST_WIND_X 9.0f/
+s/+ MTL_DUST_WIND_Z \* time + mtl_dust_wander(h, 2u, time);/+ mtl_dust_wander(h, 2u, time);/
+s/m.seed = (float)level + 0.999f \* mtl_dust_unit(h, 15u);/m.seed = (float)level + 0.999f * mtl_dust_unit(h + (unsigned)(time * 8.0f), 15u);/
+s/(unsigned)z \* 0xc2b2ae3du + 0x27d4eb2fu/(unsigned)(z \& 1) + 0x27d4eb2fu/
+s/const unsigned h = mtl_dust_hash(mtl_dust_cell(cx, cy, cz) + level \* 0x68bc21ebu);/const unsigned h = mtl_dust_hash(mtl_dust_cell(cx, cy, cz));/
+s/const float a = mtl_dust_01((dist - MTL_DUST_NEAR) \/ MTL_DUST_NEAR);/const float a = (dist > MTL_DUST_NEAR) ? 1.0f : 0.0f;/
+s/const float b = mtl_dust_01((far - dist) \/ (0.3f \* far));/const float b = (dist < far) ? 1.0f : 0.0f;/
+s/return (e > most) ? most : e;/return (e > 4.0f * most) ? most : e;/
+s/const float e = (d > MTL_DUST_FINE) ? d : MTL_DUST_FINE;/const float e = d;/
+s/#define MTL_DUST_WIDE (1.0f \/ 360.0f)/#define MTL_DUST_WIDE (1.0f \/ 90.0f)/
+s/return (k > 0.0f) ? MTL_DUST_LENS \* focal \* k : 0.0f;/return MTL_DUST_LENS * focal * k;/
+s/return k \* MTL_SQRT(k);/return 1.0f + 0.0f * k;/
+s/return 0.25f + 0.75f \* s \* s;/return 1.0f + 0.0f * s;/
+s/return (w > MTL_DUST_FINE) ? w : MTL_DUST_FINE;/return (w > MTL_DUST_FINE) ? w : 2.0f * MTL_DUST_FINE;/
+s/const float k = mtl_dust_01(width \* scale \/ drawn);/const float k = mtl_dust_01(width * scale * scale \/ drawn);/
+s/return 0.65f + 0.35f \* MTL_SIN(time \* (0.6f + 1.4f \*/return 0.65f + 0.35f * MTL_SIN(time * (6.0f + 1.4f */
+s/return 1.0f + amount \* (1.3f \* (a - 0.5f) + 0.7f \* (b - 0.5f));/return 1.0f + amount * (1.3f * a + 0.7f * (b - 0.5f));/
+s/return 1.0f + amount \* (1.3f \* (a - 0.5f) + 0.7f \* (b - 0.5f));/return 1.1f + amount * (1.3f * (a - 0.5f) + 0.7f * (b - 0.5f));/
+s/const float fz = z - MTL_DUST_FLOW \* MTL_DUST_WIND_Z \* time;/const float fz = z - 40.0f * MTL_DUST_FLOW * time;/
+s/#define MTL_DUST_WISP 61.0f/#define MTL_DUST_WISP 3.0f/
+s/return !(v > 0.0f) ? 0.0f : ((v < MTL_DUST_STRENGTH_MAX) ? v : MTL_DUST_STRENGTH_MAX);/return (v < 0.0f) ? 0.0f : ((v < MTL_DUST_STRENGTH_MAX) ? v : MTL_DUST_STRENGTH_MAX);/
+s/return q \* q \/ (1.0f + q \* q);/return q \/ (1.0f + q);/
+s/const float q = (!(v > 0.0f) ? 0.0f : ((v < 1.0e6f) ? v : 1.0e6f)) \/ MTL_DUST_KNEE;/const float q = v \/ MTL_DUST_KNEE;/
+EOT
+seg 7.06 "; dust ${math_said:-host test}, $math_mut mutants refused"
+
+# the dust's scene side (TASK443): tests/metal/rm_dustscene_test.c over rm_dust.c, the map and the back end stubbed.
+# The mutants: the switch not asked, the air made uneven while off, water, the outside of the map and a wall's solid
+# not looked at, an eye under water, the strength not held, and no speck kept out at strength 0
+dustsc="" dustsc_mut=0
+dustsc_test() { # <rm_dust.c>: builds and runs it; 99 when it does not compile
+	# shellcheck disable=SC2086 # flags and san are word lists
+	cco $flags $san '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -o "${tmp:?}/rm_dustscene_test" tests/metal/rm_dustscene_test.c "$1" -lm > "${tmp:?}/out" 2>&1 || return 99
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rm_dustscene_test" > "${tmp:?}/out" 2>&1
+}
+if ! dustsc_test "$rm_dir/rm_dust.c"; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_dustscene_test.c failed or does not compile"
+else
+	dustsc=$(sed -n 's/^rm_dustscene_test: //p' "${tmp:?}/out" | tail -n 1)
+	case $dustsc in *", 0 failed") ;; *) bad "tests/metal/rm_dustscene_test.c printed no result line"; dustsc="";; esac
+	if [ -n "$dustsc" ] && [ "$mskip" != 1 ]; then
+	mkdir "${tmp:?}/dustsc"
+	while IFS= read -r dustsc_m; do
+		sed "$dustsc_m" "$rm_dir/rm_dust.c" > "${tmp:?}/dustsc/rm_dust.c"
+		rc=0
+		dustsc_test "${tmp:?}/dustsc/rm_dust.c" || rc=$?
+		if cmp -s "$rm_dir/rm_dust.c" "${tmp:?}/dustsc/rm_dust.c" || [ "$rc" = 99 ]; then
+			bad "the mutant of the dust's scene ($dustsc_m) changes nothing or does not compile"
+		elif [ "$rc" = 0 ]; then
+			bad "tests/metal/rm_dustscene_test.c passes a mutant ($dustsc_m)"
+		else
+			dustsc_mut=$((dustsc_mut + 1))
+		fi
+	done <<'EOT'
+s/(r_rt_dust->value == 0) || //
+s/^		return;$/		a->haze = MTL_DUST_HAZE;/
+s/(CONTENTS_SOLID | MASK_WATER)/(CONTENTS_SOLID)/
+s/(CONTENTS_SOLID | MASK_WATER)/(MASK_WATER)/
+s/(leaf->cluster == -1) || //
+s/ \&\& !(r_newrefdef.rdflags \& RDF_UNDERWATER)//
+s/strength = mtl_dust_strength(r_rt_dust_strength->value);/strength = r_rt_dust_strength->value;/
+s/if ((strength > 0.0f) \&\&/if ((strength >= 0.0f) \&\&/
+s/a->time = r_newrefdef.time;/a->time = 0.0f;/
+s/d.count = n;/d.count = n + 1u;/
+s/d.scale = (float)view->vp.h \/ d.height;/d.scale = 1.0f;/
+s/(r_newrefdef.height > view->vp.h) ? r_newrefdef.height : view->vp.h/view->vp.h/
+s/r_rt_dust = ri.Cvar_Get("r_rt_dust", "0", 0);/r_rt_dust = ri.Cvar_Get("r_rt_dust", "1", 0);/
+EOT
+	rm -rf "${tmp:?}/dustsc"
+	fi
+fi
+seg 7.07 "; dust's scene ${dustsc:-host test}, $dustsc_mut mutants refused"
 
 # what the sun and the water ask the map (TASK420): rm_rtsunscene.c whole, on small maps, over two starts of the
 # renderer. The mutants, "~" between the function, what is taken out and what is put in: the marks kept over a start,
@@ -1271,6 +1494,8 @@ s/return (p.w > 0.0f) ? p.sum \/ p.w : 0.0f;/return (p.w > 0.0f) ? 1.0f : 0.0f;/
 s/if (!(facing > 0.9f) || !(off < room))/if (!(facing > 0.9f))/
 s/if (!(facing > 0.9f) ||/if (!(facing > -9.0f) ||/
 s/ \/ (1.0f + 0.15f \* (float)(dx \* dx + dy \* dy));/ + 0.0f * (float)(dx + dy);/
+s/const int px = (a < 2) ? a : a + 3;/const int px = 2 * a;/
+s/return (d < 0) ? -px : px;/return px;/
 s/return mtl_rtlive_next(x + mtl_rtlive_next(y + mtl_rtlive_next(f)));/return mtl_rtlive_next(x + y + mtl_rtlive_next(f));/
 EOT
 seg 7.2 "; brightness and returned light ${math_said:-host test}, $math_mut mutants refused"
@@ -1454,7 +1679,67 @@ if [ -n "$rtdir" ] && [ "$mskip" != 1 ]; then
 		fi
 	done
 fi
-seg 7.6 ", $rtdir_detail detail mutants, $rtdir_rivets rivet mutants, $rtdir_mutants fit mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
+# TASK451: a wall's shine by its class (common/mtl_material_math.h), each mutant refused by the line of test_material
+# that is its own: a wall by its class sending a mirror ray, a class's code that is a tilt's, the wear past its
+# limits, grey steel taken for a stain, a stain that shines as the steel, a shine that never fades with the
+# distance, a place without polish that shines, one width for every class, a worn edge darker than its plate, a
+# slant that is not 1 straight on, a highlight past the picture's limit, a wear whose ends have an edge, a light
+# texel that keeps all of its polish, and a blurred texel read at every distance
+rtdir_material=0
+if [ -n "$rtdir" ] && [ "$mskip" != 1 ]; then
+	mkdir -p "${tmp:?}/dirm/incm/common"
+	for dm in class-mirrors code-a-tilt wear-unheld steel-stained stain-shines never-fades dirt-shines widths-alike \
+		edge-darker slant-none top-none ease-none even-none blurs-far; do
+		case $dm in
+			class-mirrors) dline="material: a wall by its class sends a mirror ray"
+				sed 's/return !classed && (polish \* 3\.0f/return (classed >= 0) \&\& (polish * 3.0f/' ;;
+			code-a-tilt) dline="material: a class's code is a tilt's or none"
+				sed 's/return (float)(1 + ((width > 0)/return (float)(4 + ((width > 0)/' ;;
+			wear-unheld) dline="material: the wear leaves its limits"
+				sed 's/return !(w > -1\.0f) ? -1\.0f : (w > 1\.0f) ? 1\.0f : w;/return w;/' ;;
+			steel-stained) dline="material: grey steel is stained or rust is not"
+				sed 's/#define MTL_MATERIAL_GREY 0\.2f/#define MTL_MATERIAL_GREY 0.0f/' ;;
+			stain-shines) dline="material: a stain shines as the steel"
+				sed 's/ \* (1\.0f - mtl_clamp01(dulls) \* mtl_clamp01(stained));/ * (1.0f - 0.0f * mtl_clamp01(dulls) * mtl_clamp01(stained));/' ;;
+			never-fades) dline="material: the shine does not fade with the distance"
+				sed 's/return (f > 0\.0f) ? ((f < 1\.0f) ? f : 1\.0f) : 0\.0f;/return (f > 0.0f) ? 1.0f : 0.0f;/' ;;
+			dirt-shines) dline="material: a place without polish shines"
+				sed 's/return MTL_MATERIAL_GAIN \* p \* p;/return MTL_MATERIAL_GAIN * (0.25f + 0.75f * p);/' ;;
+			widths-alike) dline="material: a rough class's highlight is no wider than a smooth one's"
+				sed 's/((width >= MTL_MATERIAL_NARROW) ? 0\.48f : (width == MTL_MATERIAL_MIDDLE) ? 0\.62f : 0\.75f)/((width >= MTL_MATERIAL_NARROW) ? 0.62f : 0.62f)/' ;;
+			edge-darker) dline="material: a worn edge is darker than its plate"
+				sed 's/((p < MTL_MATERIAL_DARKEST) ? p : MTL_MATERIAL_DARKEST)/p/' ;;
+			slant-none) dline="material: the slant is not 1 straight on and more along the face"
+				sed 's/return (s > 0\.0f) ? 1\.0f + MTL_MATERIAL_SLANT \* (s \* s \* s) : 1\.0f;/return 1.0f + MTL_MATERIAL_SLANT * (s * s * s);/' ;;
+			ease-none) dline="material: a worn place has an edge"
+				sed 's/return w \* (1\.5f - 0\.5f \* (w \* w));/return w;/' ;;
+			even-none) dline="material: a light texel shines towards white"
+				sed 's/return MTL_SQRT(1\.0f - s \* (1\.0f - level \/ own));/return (s >= 0.0f) ? 1.0f : 0.0f;/' ;;
+			blurs-far) dline="material: a far wall's wear is read at a fixed level"
+				sed 's/mtl_clamp01(2\.0f - 2\.0f \* texels)/1.0f/' ;;
+			top-none) dline="material: a class's highlight passes the picture's limit"
+				sed 's/return (classed && (lim > MTL_MATERIAL_TOP)) ? MTL_MATERIAL_TOP : lim;/return (classed \&\& (lim > 1.0e9f)) ? MTL_MATERIAL_TOP : lim;/' ;;
+		esac < "$rm_dir/common/mtl_material_math.h" > "${tmp:?}/dirm/incm/common/mtl_material_math.h"
+		if cmp -s "$rm_dir/common/mtl_material_math.h" "${tmp:?}/dirm/incm/common/mtl_material_math.h"; then
+			bad "the material's mutant ($dm) changed nothing"
+		# shellcheck disable=SC2086 # flags is a word list
+		elif ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"${tmp:?}/dirm/incm" -I"$rm_dir" \
+			-o "${tmp:?}/dirm/t" tests/metal/rm_rtdir_test.c "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtgate.c" \
+			"$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
+			"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/dirm.out" 2>&1; then
+			cat "${tmp:?}/dirm.out"
+			bad "the material's mutant ($dm) does not compile"
+		elif "${tmp:?}/dirm/t" > "${tmp:?}/dirm.out" 2>&1; then
+			bad "tests/metal/rm_rtdir_test.c passes the material's mutant ($dm)"
+		elif ! grep -qxF "$dline" "${tmp:?}/dirm.out"; then
+			cat "${tmp:?}/dirm.out"
+			bad "tests/metal/rm_rtdir_test.c refuses the material's mutant ($dm) for another reason"
+		else
+			rtdir_material=$((rtdir_material + 1))
+		fi
+	done
+fi
+seg 7.6 ", $rtdir_detail detail mutants, $rtdir_rivets rivet mutants, $rtdir_material material mutants, $rtdir_mutants fit mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
 
 # TASK435: work that TASK414 and TASK419 leave out, counted on the host (test_counts of rm_rtdir_test.c, which ran with the
 # rest above; "-counts" runs it alone): the cells tried and the lights listed when a map loads, and the shadow rays of a
@@ -6761,7 +7046,7 @@ grep -vF "$hl_told" "$rm_dir/rm_rtwaterscene.c" > "${tmp:?}/hl/untold.c"
 
 hl_probe() { # <a directory searched first, or empty> <exe>: the probe built and run, its output in $tmp/probe.out; 99 when it does not build
 	hl_src=""
-	for hl_f in rmb_rt.m rmb_rtsun.m rmb_rtao.m rmb_rtdir.m rmb_rtshadow.m rmb_rtwater.m rmb_rtair.m; do
+	for hl_f in rmb_rt.m rmb_rtsun.m rmb_rtao.m rmb_rtdir.m rmb_rtshadow.m rmb_rtwater.m rmb_rtair.m rmb_dust.m; do
 		if [ -n "$1" ] && [ -f "$1/$hl_f" ]; then hl_src="$hl_src $1/$hl_f"; else hl_src="$hl_src $rm_dir/$hl_f"; fi
 	done
 	# shellcheck disable=SC2086 # flags is a word list
@@ -6858,7 +7143,7 @@ EOF
 # ray cast where none can meet the sky and nowhere else; the air's light and sun through a roof (TASK426); and the Ray
 # traced look's brightness and returned light (TASK433): what cannot show judged by the traced exposure, the head room
 # left in, the pixels counted twice, and the returned light without the lamp, the lamp's style, the lightmap's share or
-# the smoothing's sum
+# the smoothing's sum, or smoothed over every second pixel
 cat > "${tmp:?}/hl/sites-tiles" <<'EOF'
 rm_rtsun~rm_rtsun_temporal~left = mtl_rtd_tile_leave(~left = !mtl_rtd_tile_leave(
 rm_rtsun~rm_rtsun_temporal~tiles_was[mtl_rtd_tile_at(px.x, px.y, w)]~tiles_was[mtl_rtd_tile_at(px.x, px.y, w)] ^ 3u
@@ -6874,6 +7159,7 @@ rm_rtlive~rm_rtlive_light~if (pick[j].w > 0.0f)~if (pick[j].w < 0.0f)
 rm_rtlive~rm_rtlive_light~float3(c.r, c.g, c.b) * float3(styles[0])~float3(c.r, c.g, c.b)
 rm_rtlive~rm_rtlive_ray~l += k.lightmap~l += 1.0f
 rm_rtlive~rm_rtlive_add~sum.rgb / sum.w~sum.rgb
+rm_rtlive~rm_rtlive_add~int2(mtl_rtlive_tap(dx), mtl_rtlive_tap(dy))~int2(dx, dy) * 2
 rm_rtair~rm_rta_trace~lit.x * part * mtl_rta_before(t)~lit.x * part
 rm_rtair~rm_rta_at~tmat, ntris, 0u) > 0.5f)~tmat, ntris, 0u) > -0.5f)
 rm_rtair~rm_rta_at~MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > 0.5f))~MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > -0.5f))
@@ -9596,7 +9882,7 @@ seg 7.99 "; image-quality outputs ${iq:-host test}, $iq_mutants mutants refused 
 say_count() { # <dir>
 	(cd "$1" && grep -c PRINT_ALL ./*.c | sed -n 's|^\./\(.*\):\([1-9][0-9]*\)$|\1 \2|p')
 }
-say_want='rm_detailscene.c 2
+say_want='rm_detailscene.c 3
 rm_draw.c 5
 rm_fxscene.c 1
 rm_image.c 7

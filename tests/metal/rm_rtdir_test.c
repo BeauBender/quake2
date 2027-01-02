@@ -43,6 +43,7 @@
 #include "../../src/client/refresh/metal/common/mtl_gbuf_math.h"
 #include "../../src/client/refresh/metal/common/mtl_shader_math.h"
 #include "common/mtl_detail_math.h"   /* TASK432: by the include path, so that the check can put a mutant in its place */
+#include "common/mtl_material_math.h" /* TASK451: likewise */
 
 /* src/common/shared/shared.c, linked for rm_pure.c, prints through the engine */
 void
@@ -939,6 +940,423 @@ stock_unit(char *src, char *detail)
 	}
 
 	return !mode && (blocks > 0) && !strstr(src, "RM_RTDIR_BUMP") && !strstr(src, "RM_RTDIR_SHINE") && !strstr(src, "RM_RTDIR_DETAIL_TU");
+}
+
+/*
+ * TASK451: the arithmetic of a wall's shine by its class
+ * (common/mtl_material_math.h), each rule with a line of its own. The
+ * mutants that leave one out are in tests/check-ref-metal.sh.
+ */
+static void
+test_material(void)
+{
+	static const float nan_f = NAN;
+	int code_good = 1, bits_good = 1, wear_good = 1, stain_good = 1, polish_good = 1, far_good = 1, dirt_good = 1;
+	int width_good = 1, keep_good = 1, slant_good = 1, mirror_good = 1, top_good = 1;
+	float was;
+	int i, w;
+
+	/* the three codes are no tilt's (4 to 253) and no wall's with nothing (0 and 255), and each names its width */
+	for (i = 0; i < 256; i++)
+	{
+		const float a = (float)i / 255.0f;
+
+		code_good = code_good && (mtl_material_width(a) == (((i >= 1) && (i <= 3)) ? i - 1 : -1));
+		/* the polish has all 8 bits: each byte is read back as it was written */
+		bits_good = bits_good && (fabsf(mtl_material_pack(a) - a) < 1.0e-6f) && (fabsf(mtl_material_unpack(mtl_material_pack(a)) - a) < 1.0e-6f);
+	}
+
+	for (i = 0; i < 125; i++)
+	{
+		const float t = (float)(i - 62) / 62.0f;
+
+		code_good = code_good && (mtl_material_width(mtl_detail_pack(t, 0)) == -1) && (mtl_material_width(mtl_detail_pack(t, 1)) == -1);
+	}
+
+	for (w = MTL_MATERIAL_WIDE; w <= MTL_MATERIAL_NARROW; w++)
+	{
+		code_good = code_good && (mtl_material_width(mtl_material_code(w)) == w) && (mtl_material_code(w) * 255.0f > 0.5f) &&
+			(mtl_material_code(w) * 255.0f < 3.5f);
+	}
+
+	code_good = code_good && (mtl_material_width(mtl_material_code(-5)) == MTL_MATERIAL_WIDE) && (mtl_material_width(mtl_material_code(9)) == MTL_MATERIAL_NARROW);
+	bits_good = bits_good && (mtl_material_pack(-1.0f) == 0.0f) && (mtl_material_pack(7.0f) == 1.0f) && (mtl_material_pack(0.001f) == 0.0f);
+
+	/* the wear: 0 as the surroundings, more the lighter, within -1 and 1, and never what is no number */
+	wear_good = wear_good && (mtl_material_wear(0.3f, 0.3f) == 0.0f) && (mtl_material_wear(0.0f, 0.0f) == 0.0f);
+	wear_good = wear_good && (mtl_material_wear(0.6f, 0.3f) == 1.0f) && (mtl_material_wear(1.0f, 0.001f) == 1.0f);
+	wear_good = wear_good && (mtl_material_wear(0.0f, 0.3f) == -1.0f) && (mtl_material_wear(nan_f, 0.3f) == -1.0f) && (mtl_material_wear(0.3f, nan_f) == -1.0f);
+
+	for (i = 0, was = -2.0f; i <= 100; i++)
+	{
+		const float v = mtl_material_wear((float)i / 100.0f, 0.5f);
+
+		wear_good = wear_good && (v >= was) && (v >= -1.0f) && (v <= 1.0f);
+		was = v;
+	}
+
+	wear_good = wear_good && (mtl_material_wear(0.55f, 0.5f) > 0.0f) && (mtl_material_wear(0.55f, 0.5f) < 1.0f) && (mtl_material_wear(0.45f, 0.5f) < 0.0f);
+
+	/* the wear's ends have a slope and no edge: -1, 0 and 1 stay, it never turns back, and next to 1 it hardly changes */
+	{
+		int ease_good = (mtl_material_ease(0.0f) == 0.0f) && (mtl_material_ease(1.0f) == 1.0f) && (mtl_material_ease(-1.0f) == -1.0f) &&
+			(mtl_material_ease(3.0f) == 1.0f) && (mtl_material_ease(-3.0f) == -1.0f) && (mtl_material_ease(nan_f) == -1.0f);
+
+		for (i = 0, was = -2.0f; i <= 200; i++)
+		{
+			const float v = mtl_material_ease((float)(i - 100) / 100.0f);
+
+			ease_good = ease_good && (v > was) && (v >= -1.0f) && (v <= 1.0f);
+			was = v;
+		}
+
+		ease_good = ease_good && (mtl_material_ease(1.0f) - mtl_material_ease(0.9f) < 0.02f) && (mtl_material_ease(-0.9f) - mtl_material_ease(-1.0f) < 0.02f) &&
+			(mtl_material_ease(0.1f) > 0.14f) && (MTL_MATERIAL_SOFT > 0.0f);
+
+		if (!ease_good)
+		{
+			printf("material: a worn place has an edge\n");
+		}
+
+		CHECK(ease_good);
+	}
+
+	/* the blurred texel only where a texel is large on the screen: all of it from two pixels a texel up, none from one pixel down */
+	{
+		int blurs_good = (mtl_material_blurs(0.0f) == 1.0f) && (mtl_material_blurs(0.25f) == 1.0f) && (mtl_material_blurs(0.5f) == 1.0f) &&
+			(mtl_material_blurs(0.75f) == 0.5f) && (mtl_material_blurs(1.0f) == 0.0f) && (mtl_material_blurs(16.0f) == 0.0f) &&
+			(mtl_material_blurs(nan_f) == 1.0f) && (mtl_material_blurs(-1.0f) == 1.0f);
+
+		for (i = 0, was = 2.0f; i <= 200; i++)
+		{
+			const float v = mtl_material_blurs((float)i / 100.0f);
+
+			blurs_good = blurs_good && (v <= was) && (v >= 0.0f) && (v <= 1.0f);
+			was = v;
+		}
+
+		if (!blurs_good)
+		{
+			printf("material: a far wall's wear is read at a fixed level\n");
+		}
+
+		CHECK(blurs_good);
+	}
+
+	/*
+	 * metal's highlight in the metal's colour: a texel lighter than its surroundings loses of its polish what its lightness would
+	 * add to the highlight, all of it at share 1 (the strength goes by the polish's square), none at 0; one no lighter keeps all
+	 */
+	{
+		int even_good = (mtl_material_even(0.4f, 0.4f, 0.75f) == 1.0f) && (mtl_material_even(0.2f, 0.4f, 0.75f) == 1.0f) &&
+			(mtl_material_even(0.8f, 0.4f, 0.0f) == 1.0f) && (mtl_material_even(0.8f, 0.4f, -2.0f) == 1.0f) &&
+			(mtl_material_even(nan_f, 0.4f, 0.75f) == 1.0f) && (mtl_material_even(0.8f, nan_f, 0.75f) == 1.0f) &&
+			(mtl_material_even(0.0f, 0.0f, 1.0f) == 1.0f) && (mtl_material_even(0.8f, -0.1f, 1.0f) == 1.0f);
+
+		for (i = 1; i <= 100; i++)
+		{
+			const float own = 0.4f + 0.006f * (float)i, all = mtl_material_even(own, 0.4f, 1.0f), most = mtl_material_even(own, 0.4f, 0.75f);
+
+			/* all: as bright as its surroundings; most: between that and its own; and never more polish than it had */
+			even_good = even_good && (fabsf(all * all * own - 0.4f) < 1.0e-5f) && (most > all) && (most < 1.0f) &&
+				(fabsf(most * most - (1.0f - 0.75f * (1.0f - 0.4f / own))) < 1.0e-5f) && (mtl_material_even(own, 0.4f, 7.0f) == all);
+		}
+
+		even_good = even_good && (mtl_material_even(0.8f, 0.0f, 1.0f) == 0.0f) && (mtl_material_even(0.8f, 0.0f, 0.75f) == 0.5f);
+
+		if (!even_good)
+		{
+			printf("material: a light texel shines towards white\n");
+		}
+
+		CHECK(even_good);
+	}
+
+	/* the stain: grey steel and the game's brownish steel have none, rust and moss are stained through, black is not stained */
+	stain_good = stain_good && (mtl_material_stained(0.4f, 0.4f, 0.4f) == 0.0f) && (mtl_material_stained(0.40f, 0.36f, 0.33f) == 0.0f);
+	stain_good = stain_good && (mtl_material_stained(0.35f, 0.38f, 0.42f) == 0.0f) && (mtl_material_stained(0.0f, 0.0f, 0.0f) == 0.0f);
+	stain_good = stain_good && (mtl_material_stained(0.5f, 0.25f, 0.12f) == 1.0f) && (mtl_material_stained(0.3f, 0.45f, 0.15f) == 1.0f);
+	stain_good = stain_good && (mtl_material_stained(0.12f, 0.25f, 0.5f) == 1.0f);
+	stain_good = stain_good && (mtl_material_stained(0.5f, 0.42f, 0.34f) > 0.0f) && (mtl_material_stained(0.5f, 0.42f, 0.34f) < 1.0f);
+
+	/* the polish: the middle, moved by the spread as the place is worn, less by the stain's share; a class without one has none */
+	polish_good = polish_good && (fabsf(mtl_material_polish(0.5f, 0.3f, 0.8f, 0.0f, 0.0f) - 0.5f) < 1.0e-6f);
+	polish_good = polish_good && (fabsf(mtl_material_polish(0.5f, 0.3f, 0.8f, 1.0f, 0.0f) - 0.8f) < 1.0e-6f);
+	polish_good = polish_good && (fabsf(mtl_material_polish(0.5f, 0.3f, 0.8f, -1.0f, 0.0f) - 0.2f) < 1.0e-6f);
+	polish_good = polish_good && (mtl_material_polish(0.9f, 0.5f, 0.0f, 1.0f, 0.0f) == 1.0f) && (mtl_material_polish(0.1f, 0.5f, 0.0f, -1.0f, 0.0f) == 0.0f);
+	polish_good = polish_good && (mtl_material_polish(0.0f, 0.0f, 0.0f, 1.0f, 0.0f) == 0.0f) && (mtl_material_polish(0.0f, 0.0f, 1.0f, -1.0f, 1.0f) == 0.0f);
+
+	if (!(fabsf(mtl_material_polish(0.5f, 0.3f, 0.8f, 0.0f, 1.0f) - 0.1f) < 1.0e-6f) || !(mtl_material_polish(0.5f, 0.3f, 0.0f, 0.0f, 1.0f) == 0.5f) ||
+		!(mtl_material_polish(0.5f, 0.3f, 0.8f, 0.0f, 0.5f) < 0.5f) || !(mtl_material_polish(0.5f, 0.3f, 7.0f, 0.0f, 7.0f) == 0.0f))
+	{
+		printf("material: a stain shines as the steel\n");
+		CHECK(0);
+	}
+
+	/* the distance: all near, none far, and never more on the way */
+	far_good = far_good && (mtl_material_far(0.0f) == 1.0f) && (mtl_material_far(MTL_MATERIAL_NEAR - 1.0f) == 1.0f) &&
+		(mtl_material_far(MTL_MATERIAL_NEAR) > 0.9999f);
+	/* at the far end less than the least step of the polish, and nothing a unit on */
+	far_good = far_good && (mtl_material_far(MTL_MATERIAL_FAR) < 0.0001f) && (mtl_material_pack(mtl_material_far(MTL_MATERIAL_FAR)) == 0.0f) &&
+		(mtl_material_far(MTL_MATERIAL_FAR + 1.0f) == 0.0f) && (mtl_material_far(1.0e9f) == 0.0f) && (mtl_material_far(nan_f) == 0.0f);
+
+	for (i = 0, was = 1.0f; i <= 100; i++)
+	{
+		const float v = mtl_material_far(MTL_MATERIAL_NEAR + (MTL_MATERIAL_FAR - MTL_MATERIAL_NEAR) * (float)i / 100.0f);
+
+		far_good = far_good && (v <= was) && (v >= 0.0f);
+		was = v;
+	}
+
+	far_good = far_good && (fabsf(mtl_material_far(0.5f * (MTL_MATERIAL_NEAR + MTL_MATERIAL_FAR)) - 0.5f) < 1.0e-4f);
+
+	/* the strength: none without polish, so a far wall and a class that never shines have no highlight; more the more polish */
+	dirt_good = dirt_good && (mtl_material_gain(0.0f) == 0.0f) && (mtl_material_gain(-1.0f) == 0.0f) && (mtl_material_gain(1.0f) == MTL_MATERIAL_GAIN);
+	dirt_good = dirt_good && (mtl_material_gain(2.0f) == MTL_MATERIAL_GAIN) && (mtl_material_gain(0.2f) < 0.1f * mtl_material_gain(0.8f));
+
+	for (i = 0, was = -1.0f; i <= 100; i++)
+	{
+		const float v = mtl_material_gain((float)i / 100.0f);
+
+		dirt_good = dirt_good && (v > was);
+		was = v;
+	}
+
+	/* the width: wide on a rough class and narrow on a smooth one, narrower the more polish, and the polish that mtl_detail_gloss takes has it */
+	for (i = 0; i <= 100; i++)
+	{
+		const float p = (float)i / 100.0f;
+
+		width_good = width_good && (mtl_material_rough(MTL_MATERIAL_WIDE, p) > mtl_material_rough(MTL_MATERIAL_MIDDLE, p) + 0.1f) &&
+			(mtl_material_rough(MTL_MATERIAL_MIDDLE, p) > mtl_material_rough(MTL_MATERIAL_NARROW, p) + 0.1f);
+
+		for (w = MTL_MATERIAL_WIDE; w <= MTL_MATERIAL_NARROW; w++)
+		{
+			const float a = mtl_material_rough(w, p);
+
+			width_good = width_good && (a >= 0.25f) && (a <= 0.75f) && (fabsf(mtl_detail_rough(mtl_material_as_polish(w, p)) - a) < 1.0e-5f) &&
+				(!i || (a < mtl_material_rough(w, (float)(i - 1) / 100.0f)));
+			/* a highlight's middle is as bright on each, and beside it a wide one has more left */
+			width_good = width_good && (fabsf(mtl_detail_gloss(1.0f, mtl_material_as_polish(w, p)) - 1.0f) < 1.0e-3f);
+		}
+
+		width_good = width_good && (mtl_detail_gloss(0.9f, mtl_material_as_polish(MTL_MATERIAL_WIDE, p)) >
+				mtl_detail_gloss(0.9f, mtl_material_as_polish(MTL_MATERIAL_NARROW, p)));
+	}
+
+	/* the dull light: all of it without polish, less with more, and a worn edge keeps what the plate keeps */
+	keep_good = keep_good && (mtl_material_keep(0.0f) == 1.0f) && (mtl_material_keep(-3.0f) == 1.0f) && (mtl_material_keep(0.25f) < 1.0f);
+	keep_good = keep_good && (mtl_material_keep(0.25f) > mtl_material_keep(MTL_MATERIAL_DARKEST)) && (mtl_material_keep(MTL_MATERIAL_DARKEST) > 0.5f);
+
+	if (!(mtl_material_keep(1.0f) == mtl_material_keep(MTL_MATERIAL_DARKEST)) || !(mtl_material_keep(0.75f) == mtl_material_keep(MTL_MATERIAL_DARKEST)))
+	{
+		printf("material: a worn edge is darker than its plate\n");
+		CHECK(0);
+	}
+
+	/* the slant: 1 straight on, more along the face, 1 for what is no number */
+	slant_good = slant_good && (mtl_material_slant(1.0f) == 1.0f) && (mtl_material_slant(2.0f) == 1.0f) && (mtl_material_slant(nan_f) == 1.0f);
+	slant_good = slant_good && (fabsf(mtl_material_slant(0.0f) - 1.0f - MTL_MATERIAL_SLANT) < 1.0e-6f) && (mtl_material_slant(-1.0f) == mtl_material_slant(0.0f));
+	slant_good = slant_good && (mtl_material_slant(0.5f) > 1.0f) && (mtl_material_slant(0.5f) < mtl_material_slant(0.2f));
+
+	/* a highlight of a class ends at what the picture shows without HDR; another wall's at the store's limit */
+	top_good = top_good && (mtl_material_top(1, 1.0f) == MTL_MATERIAL_TOP) && (mtl_material_top(1, 8.0f) == MTL_MATERIAL_TOP) && (mtl_material_top(1, 0.5f) == 0.5f) &&
+		(MTL_MATERIAL_TOP <= 1.0f);
+	top_good = top_good && (mtl_material_top(0, 8.0f) == 8.0f) && (mtl_material_top(0, 1.0f) == 1.0f);
+
+	/* the mirror ray: a wall by its class sends none whatever its polish; one with detail of its own from the first step above none */
+	for (i = 0; i <= 255; i++)
+	{
+		mirror_good = mirror_good && !mtl_material_mirrors(1, (float)i / 255.0f);
+	}
+
+	if (!mirror_good)
+	{
+		printf("material: a wall by its class sends a mirror ray\n");
+	}
+
+	mirror_good = mirror_good && !mtl_material_mirrors(0, 0.0f) && mtl_material_mirrors(0, 1.0f / 3.0f) && mtl_material_mirrors(0, 2.0f / 3.0f) &&
+		mtl_material_mirrors(0, 1.0f) && (MTL_MATERIAL_MIRROR_STEP == 1);
+
+	if (!code_good)
+	{
+		printf("material: a class's code is a tilt's or none\n");
+	}
+
+	if (!bits_good)
+	{
+		printf("material: the polish is not read back as it was packed\n");
+	}
+
+	if (!wear_good)
+	{
+		printf("material: the wear leaves its limits\n");
+	}
+
+	if (!stain_good)
+	{
+		printf("material: grey steel is stained or rust is not\n");
+	}
+
+	if (!polish_good)
+	{
+		printf("material: the polish is not the class's, moved by the wear\n");
+	}
+
+	if (!far_good)
+	{
+		printf("material: the shine does not fade with the distance\n");
+	}
+
+	if (!dirt_good)
+	{
+		printf("material: a place without polish shines\n");
+	}
+
+	if (!width_good)
+	{
+		printf("material: a rough class's highlight is no wider than a smooth one's\n");
+	}
+
+	if (!slant_good)
+	{
+		printf("material: the slant is not 1 straight on and more along the face\n");
+	}
+
+	if (!top_good)
+	{
+		printf("material: a class's highlight passes the picture's limit\n");
+	}
+
+	CHECK(code_good);
+	CHECK(bits_good);
+	CHECK(wear_good);
+	CHECK(stain_good);
+	CHECK(polish_good);
+	CHECK(far_good);
+	CHECK(dirt_good);
+	CHECK(width_good);
+	CHECK(keep_good);
+	CHECK(slant_good);
+	CHECK(top_good);
+	CHECK(mirror_good);
+}
+
+/* TASK451: what the two shaders do for a wall by its class, each line once */
+static const struct
+{
+	int trace;   /* in rm_rtdir.metal, else in rm_gbuf.metal */
+	const char *line, *why;
+} material_pins[] = {
+	{ 0, "if (!dt.pack || dt.on || !(dt.worn_mid + dt.worn_spread > 0.0f))\n\t{\n\t\treturn;\n\t}", "a look without the trace, or a wall with detail of its own, takes the class's shine" },
+	{ 0, "const float3 around = tex.sample(rm_gb_dsmp, in.uv, level(dt.worn_level)).rgb;", "the texel is not held against its picture's blurred level" },
+	{ 0, "const float3 soft = mix(t.rgb, tex.sample(rm_gb_dsmp, in.uv, level(min(dt.worn_level, MTL_MATERIAL_SOFT))).rgb,", "a worn place has an edge" },
+	{ 0, "const float2 across = in.uv * float2(float(tex.get_width()), float(tex.get_height()));", "a far wall's wear is read at a fixed level" },
+	{ 0, "mtl_material_blurs(max(length(dfdx(across)), length(dfdy(across)))));", "a far wall's wear is read at a fixed level" },
+	{ 0, "const float wear = mtl_material_ease(mtl_material_wear(rm_gb_lum(soft), rm_gb_lum(around)));", "a worn place has an edge" },
+	{ 0, "const float even = mtl_material_even(max(t.r, max(t.g, t.b)), max(around.r, max(around.g, around.b)), dt.worn_tint);", "a light texel shines towards white" },
+	{ 0, "mtl_material_stained(soft.r, soft.g, soft.b)) * even * mtl_material_far(length(in.pt.xyz)));", "the class's shine does not fade with the distance" },
+	{ 0, "if (polish > 0.0f)\n\t{\n\t\tt.a = polish;\n\t\tlight.a = mtl_material_code(int(dt.worn_width));\n\t}", "a place without polish is packed" },
+	{ 0, "rm_gb_detail_px(in, dt, pl, m, det, shapes, plate, plain, lm, lsmp, l.slice, t, light);\n\t\trm_gb_material_px(in, dt, tex, t, light);", "the class's shine is not the last to pack" },
+	{ 1, "const int width = world ? mtl_material_width(code.y) : -1;\n\tconst bool classed = width >= 0;\n\tconst float worn = mtl_material_unpack(code.x);", "the class's two alphas are not read as they were packed" },
+	{ 1, "if (classed)\n\t{\n\t\tt.bent = normalize(nn.xyz * 2.0f - 1.0f);", "a wall by its class is not level" },
+	{ 1, "t.polish = mtl_material_as_polish(width, worn);", "the highlight of a class has not its width" },
+	{ 1, "t.gain = shine * mtl_material_gain(worn) * mtl_material_slant(dot(t.bent, normalize(v.eye.xyz - rm_rtdir_position(v, px, d))));", "the highlight of a class has not its strength" },
+	{ 1, "if ((t.gain > 0.0f) && mtl_material_mirrors(classed, t.polish) && (v.show == 0u))", "a wall by its class sends a mirror ray" },
+	{ 1, "rm_rtdir_out_open(classed ? float4(lamps.rgb * mtl_material_keep(worn), lamps.a) : lamps,", "another wall's light is darkened" },
+	{ 1, "const float3 room = max(float3(mtl_material_top(classed, v.sun.w)) - dull.rgb, 0.0f) / max(gloss, 0.0001f);", "a class's highlight passes the picture's limit" },
+};
+
+static const char *
+material_broken(const char *rt, const char *gb)
+{
+	static char trt[65536], tgb[65536];
+	int i;
+
+	strip_comments(rt, trt, sizeof(trt));
+	strip_comments(gb, tgb, sizeof(tgb));
+
+	for (i = 0; i < (int)(sizeof(material_pins) / sizeof(material_pins[0])); i++)
+	{
+		const char *t = material_pins[i].trace ? trt : tgb;
+
+		if (count_in(t, strlen(t), material_pins[i].line) != 1)
+		{
+			return material_pins[i].why;
+		}
+	}
+
+	return NULL;
+}
+
+/*
+ * TASK451: the shaders use the rule, and each mutant that leaves a part of
+ * it out is refused by that part's line: the class's shine in a look
+ * without the trace, on a wall with detail of its own, never fading, packed
+ * where there is none, a mirror ray from any polish, the light of other
+ * walls darkened, and the highlight past the picture's limit.
+ */
+static void
+test_material_unit(void)
+{
+	static char src[65536], gb[65536], m[65536 + 1024];
+	const char *why;
+	int i, refused = 0;
+
+	static const struct
+	{
+		const char *name;
+		int trace;
+		const char *from, *to, *why;
+	} mutants[] = {
+		{ "other-looks", 0, "if (!dt.pack || dt.on || !(dt.worn_mid", "if (dt.on || !(dt.worn_mid", "a look without the trace, or a wall with detail of its own, takes the class's shine" },
+		{ "own-detail-too", 0, "if (!dt.pack || dt.on || !(dt.worn_mid", "if (!dt.pack || !(dt.worn_mid", "a look without the trace, or a wall with detail of its own, takes the class's shine" },
+		{ "never-fades", 0, " * mtl_material_far(length(in.pt.xyz)));", ");", "the class's shine does not fade with the distance" },
+		{ "level-zero", 0, "level(dt.worn_level)", "level(0.0f)", "the texel is not held against its picture's blurred level" },
+		{ "hard-edge", 0, "level(min(dt.worn_level, MTL_MATERIAL_SOFT))", "level(0.0f)", "a worn place has an edge" },
+		{ "no-ease", 0, "mtl_material_ease(mtl_material_wear(", "(mtl_material_wear(", "a worn place has an edge" },
+		{ "far-unfiltered", 0, "mtl_material_blurs(max(length(dfdx(across)), length(dfdy(across)))));", "1.0f);", "a far wall's wear is read at a fixed level" },
+		{ "across-a-pixel", 0, "const float2 across = in.uv * float2(float(tex.get_width()), float(tex.get_height()));", "const float2 across = in.uv;", "a far wall's wear is read at a fixed level" },
+		{ "towards-white", 0, ", dt.worn_tint);", ", 0.0f);", "a light texel shines towards white" },
+		{ "even-left-out", 0, " * even * mtl_material_far(", " * mtl_material_far(", "the class's shine does not fade with the distance" },
+		{ "dull-packed", 0, "if (polish > 0.0f)\n\t{\n\t\tt.a = polish;", "{\n\t\tt.a = polish;", "a place without polish is packed" },
+		{ "packs-first", 0, "\n\t\trm_gb_material_px(in, dt, tex, t, light);", "", "the class's shine is not the last to pack" },
+		{ "alphas-swapped", 1, "mtl_material_width(code.y)", "mtl_material_width(code.x)", "the class's two alphas are not read as they were packed" },
+		{ "tilted", 1, "if (classed)\n\t{\n\t\tt.bent = normalize(nn.xyz * 2.0f - 1.0f);", "if (classed)\n\t{", "a wall by its class is not level" },
+		{ "one-width", 1, "mtl_material_as_polish(width, worn)", "worn", "the highlight of a class has not its width" },
+		{ "no-slant", 1, " * mtl_material_slant(dot(t.bent, normalize(v.eye.xyz - rm_rtdir_position(v, px, d))));", ";", "the highlight of a class has not its strength" },
+		{ "mirror-any-polish", 1, "mtl_material_mirrors(classed, t.polish)", "(t.polish > 0.0f)", "a wall by its class sends a mirror ray" },
+		{ "mirror-unclassed", 1, "mtl_material_mirrors(classed, t.polish)", "mtl_material_mirrors(false, t.polish)", "a wall by its class sends a mirror ray" },
+		{ "all-darker", 1, "classed ? float4(lamps.rgb * mtl_material_keep(worn), lamps.a) : lamps,", "float4(lamps.rgb * mtl_material_keep(worn), lamps.a),", "another wall's light is darkened" },
+		{ "no-top", 1, "float3(mtl_material_top(classed, v.sun.w))", "float3(v.sun.w)", "a class's highlight passes the picture's limit" },
+	};
+
+	CHECK(read_file("src/client/refresh/metal/rm_gbuf.metal", gb, sizeof(gb)));
+	CHECK(read_file("src/client/refresh/metal/rm_rtdir.metal", src, sizeof(src)));
+	why = material_broken(src, gb);
+
+	if (why)
+	{
+		printf("material: %s\n", why);
+	}
+
+	CHECK(why == NULL);
+
+	for (i = 0; i < (int)(sizeof(mutants) / sizeof(mutants[0])); i++)
+	{
+		why = mutate(mutants[i].trace ? src : gb, mutants[i].from, mutants[i].to, m, sizeof(m)) ?
+			material_broken(mutants[i].trace ? m : src, mutants[i].trace ? gb : m) : NULL;
+
+		if (!why || strcmp(why, mutants[i].why))
+		{
+			printf("material mutant %s: %s\n", mutants[i].name, why ? why : "not refused");
+		}
+
+		CHECK(why && !strcmp(why, mutants[i].why));
+		refused += why && !strcmp(why, mutants[i].why);
+	}
+
+	printf("rm_rtdir_test: %d material mutants refused\n", refused);
 }
 
 /* TASK432: each bump that the raster packs, on walls of many directions, is the one that the trace reads back */
@@ -5542,6 +5960,8 @@ main(int argc, char **argv)
 	test_detail_unit();
 	test_detail_tilt();
 	test_detail_rivets();
+	test_material();
+	test_material_unit();
 	test_host_binding();
 	test_open_kernel();
 	test_fit_binding();

@@ -26,6 +26,7 @@
 #include "header/local.h"
 #include "header/rm_detail.h"
 #include "header/rm_gbuf.h"
+#include "header/rm_material.h"
 #include "header/rm_md5.h"
 #include "header/rm_rtdirscene.h"
 
@@ -34,6 +35,247 @@ static int picture;     /* the texture of rust; 0 not made, -1 refused */
 static int plate;       /* and of the metal under it */
 static int walls;       /* how many images of the level can have detail */
 static int on, packed;  /* this view's walls have detail; its tilt goes to the trace */
+static cvar_t *r_material;   /* TASK451 */
+static int classed;     /* this view's walls without detail of their own shine by their class */
+static int listed;      /* the level whose classes the log has */
+
+/* ---- the screens of the game (TASK449) ---------------------------------------------------- */
+
+/*
+ * A screen is dark glass with a display that gives its own light, in Ray
+ * traced alone and with r_screens 1: the pixels of its glass have a material
+ * of their own (rm_screens.c has the table, common/mtl_gbuf_math.h the rule).
+ * Its draws take the pipeline of a wall's detail, which reads what a draw is
+ * told; without r_detail a picture of one texel stands for the detail's.
+ * With r_screens 0 no texture and no pipeline is made and nothing is drawn
+ * differently: an image that is a screen keeps a number, and that is all.
+ */
+static cvar_t *r_screens, *gl1_intensity;
+static signed char screen_row[MAX_GLTEXTURES];   /* an image's row in the table and 1; 0 for what is no screen of the game's */
+static int screen_light[MAX_GLTEXTURES];        /* the texture of its own light, for the halo; 0 not made, -1 refused */
+static int screens;                             /* how many images of the level are one */
+static int screen_stand;                        /* the picture of one texel; 0 not made, -1 refused */
+static int glass;                               /* this view's screens are glass: the texture that stands for the detail's pictures */
+
+static int
+RM_Screens_At(const image_t *image)
+{
+	return (image && (image >= gltextures) && (image < &gltextures[MAX_GLTEXTURES])) ? (int)(image - gltextures) : -1;
+}
+
+/*
+ * An image is loaded (rm_image.c, before anything changes the picture):
+ * whether it is a screen of the original game's, by its .wal and by the
+ * picture that is drawn for it. A mod's picture of that name is no screen.
+ */
+void
+RM_Screens_Its(const image_t *image, const unsigned *data, int width, int height)
+{
+	const int at = RM_Screens_At(image);
+	char name[sizeof(image->name) + 4];
+	const unsigned char *texels;
+	void *buf = NULL;
+	const char *dot;
+	int len, row;
+
+	if (at < 0)
+	{
+		return;
+	}
+
+	if (screen_row[at])
+	{
+		screens--;
+		screen_row[at] = 0;
+	}
+
+	if ((image->type != it_wall) || (rm_screen_row(image->name) < 0))
+	{
+		return;
+	}
+
+	/* the picture can be another file's (r_retexturing): the .wal says what it is a picture of */
+	dot = strrchr(image->name, '.');
+	snprintf(name, sizeof(name), "%.*s.wal", dot ? (int)(dot - image->name) : (int)strlen(image->name), image->name);
+	len = ri.FS_LoadFile(name, &buf);
+
+	if (!buf || (len <= 0))
+	{
+		if (buf)
+		{
+			ri.FS_FreeFile(buf);
+		}
+
+		return;
+	}
+
+	row = rm_screen_wal(name, buf, len, rm_md5_sum(RM_MD5_SUM, buf, len), &texels);
+
+	if ((row >= 0) && rm_screen_same(row, (const unsigned char *)data, width, height, texels, d_8to24table))
+	{
+		screen_row[at] = (signed char)(row + 1);
+		screens++;
+	}
+	else
+	{
+		R_Printf(PRINT_DEVELOPER, "r_screens: %s: not the original game's picture, drawn as it is\n", image->name);
+	}
+
+	ri.FS_FreeFile(buf);
+}
+
+static void
+RM_Screens_Free(const image_t *image)
+{
+	const int at = RM_Screens_At(image);
+
+	if ((at >= 0) && screen_row[at])
+	{
+		screens--;
+		screen_row[at] = 0;
+	}
+
+	if ((at >= 0) && (screen_light[at] > 0))
+	{
+		rmb_texture_free(screen_light[at]);
+	}
+
+	if (at >= 0)
+	{
+		screen_light[at] = 0;
+	}
+}
+
+static void
+RM_Screens_Shutdown(void)
+{
+	if (screen_stand > 0)
+	{
+		rmb_texture_free(screen_stand);
+	}
+
+	screen_stand = glass = 0;
+}
+
+/* the view begins: the texture that stands for the detail's pictures where the screens are glass in it, else 0 */
+static int
+RM_Screens_Begin(int gbuffer)
+{
+	static const unsigned char texel[4] = { 0, 0, 0, 255 };
+
+	glass = 0;
+
+	if (!gbuffer || !screens || !(rm_detail_strength(r_screens->value, 1.0f) > 0.0f) || r_fullbright->value || !RM_RTDir_Active())
+	{
+		return 0;
+	}
+
+	if (!screen_stand)
+	{
+		screen_stand = rmb_texture_upload(0, texel, 1, 1, 0, 0);
+
+		if (!screen_stand)
+		{
+			R_Printf(PRINT_ALL, "ref_metal: r_screens is off: no memory for its picture\n");
+			screen_stand = -1;
+		}
+	}
+
+	glass = (screen_stand > 0) ? screen_stand : 0;
+	return glass;
+}
+
+/* a draw of image: its glass, where it is a screen in a view that has them */
+static void
+RM_Screens_Wall(const image_t *image, rm_detail_t *d)
+{
+	const int at = glass ? RM_Screens_At(image) : -1;
+
+	if ((at >= 0) && screen_row[at])
+	{
+		rm_screen_glass(screen_row[at] - 1, d);
+	}
+}
+
+/* the halo's (rm_surf.c): the display of image gives light in this view */
+int
+RM_Screens_Glows(const image_t *image)
+{
+	const int at = glass ? RM_Screens_At(image) : -1;
+
+	return (at >= 0) && screen_row[at];
+}
+
+/*
+ * The texture of the light that the screen of image gives by itself
+ * (rm_screen_light), made from its .wal at the first halo that shows it, as
+ * bright as the picture was uploaded (R_LightScaleTexture). 0 without one:
+ * the screen then has no halo.
+ */
+int
+RM_Screens_Light(const image_t *image)
+{
+	const int at = RM_Screens_Glows(image) ? RM_Screens_At(image) : -1;
+	char name[sizeof(image->name) + 4];
+	const unsigned char *texels;
+	unsigned char *rgba;
+	void *buf = NULL;
+	const char *dot;
+	int len, row, i, k;
+
+	if (at < 0)
+	{
+		return 0;
+	}
+
+	if (screen_light[at])
+	{
+		return (screen_light[at] > 0) ? screen_light[at] : 0;
+	}
+
+	screen_light[at] = -1;
+	dot = strrchr(image->name, '.');
+	snprintf(name, sizeof(name), "%.*s.wal", dot ? (int)(dot - image->name) : (int)strlen(image->name), image->name);
+	len = ri.FS_LoadFile(name, &buf);
+	row = (buf && (len > 0)) ? rm_screen_wal(name, buf, len, rm_md5_sum(RM_MD5_SUM, buf, len), &texels) : -1;
+
+	if (row == screen_row[at] - 1)
+	{
+		const rm_screen_t *s = rm_screen(row);
+		const size_t n = (size_t)s->w * (size_t)s->h;
+
+		rgba = malloc(n * 8);
+
+		if (rgba)
+		{
+			for (i = 0; i < (int)n; i++)
+			{
+				const unsigned char *c = (const unsigned char *)&d_8to24table[texels[i]];
+
+				for (k = 0; k < 3; k++)
+				{
+					const float v = (float)c[k] * ((gl1_intensity->value > 1.0f) ? gl1_intensity->value : 1.0f);
+
+					rgba[(size_t)i * 4 + (size_t)k] = gammatable[(v < 255.0f) ? (int)v : 255];
+				}
+
+				rgba[(size_t)i * 4 + 3] = 255;
+			}
+
+			rm_screen_light(row, rgba, s->w, s->h, rgba + n * 4);
+			i = rmb_texture_upload(0, rgba + n * 4, s->w, s->h, 1, 1);
+			screen_light[at] = i ? i : -1;
+			free(rgba);
+		}
+	}
+
+	if (buf)
+	{
+		ri.FS_FreeFile(buf);
+	}
+
+	return (screen_light[at] > 0) ? screen_light[at] : 0;
+}
 
 void
 RM_Detail_Init(void)
@@ -44,6 +286,9 @@ RM_Detail_Init(void)
 	r_detail_shape = ri.Cvar_Get("r_detail_shape", "1", 0);
 	r_detail_shine = ri.Cvar_Get("r_detail_shine", "1", 0);
 	r_detail_scale = ri.Cvar_Get("r_detail_scale", "1", 0);
+	r_screens = ri.Cvar_Get("r_screens", "0", 0);   /* TASK449 */
+	gl1_intensity = ri.Cvar_Get("gl1_intensity", "2", CVAR_ARCHIVE);   /* rm_image.c's: what a texture is brightened by */
+	r_material = ri.Cvar_Get("r_material", "0", 0);
 }
 
 void
@@ -55,7 +300,8 @@ RM_Detail_Shutdown(void)
 		rmb_texture_free(plate);
 	}
 
-	picture = plate = on = packed = 0;
+	picture = plate = on = packed = classed = listed = 0;
+	RM_Screens_Shutdown();
 }
 
 static void
@@ -154,6 +400,8 @@ RM_Detail_Free(image_t *image)
 		walls--;
 	}
 
+	RM_Screens_Free(image);   /* TASK449 */
+
 	free(image->detail_rgba);
 	rmb_texture_free(image->detail);
 	rmb_texture_free(image->detail_plain);
@@ -200,25 +448,69 @@ RM_Detail_MakeWalls(void)
 	}
 }
 
+/*
+ * TASK451: whether this view's walls shine by their class: in Ray traced
+ * alone, whose trace has the highlights. With developer 1 the log has, once
+ * for a level, the class of each of its walls' pictures.
+ */
+static int
+RM_Material_Begin(int gbuffer)
+{
+	int i;
+
+	if (!gbuffer || !(rm_detail_strength(r_material->value, RM_MATERIAL_MOST) > 0.0f) || r_fullbright->value || !RM_RTDir_Active())
+	{
+		return 0;
+	}
+
+	if (listed != registration_sequence)
+	{
+		listed = registration_sequence;
+
+		for (i = 0; i < numgltextures; i++)
+		{
+			const image_t *image = &gltextures[i];
+
+			if ((image->type == it_wall) && (image->registration_sequence == registration_sequence))
+			{
+				R_Printf(PRINT_DEVELOPER, "r_material: %s: %s\n", image->name, rm_material_name(rm_material_class(image->name)));
+			}
+		}
+	}
+
+	return 1;
+}
+
 void
 RM_Detail_Begin(int gbuffer)
 {
 	on = gbuffer && walls && (rm_detail_strength(r_detail->value, 1.0f) > 0.0f) && !r_fullbright->value && R_BloomLook();
+	classed = RM_Material_Begin(gbuffer);
 
-	if (on && !picture)
+	if ((on || classed) && !picture)
 	{
 		RM_Detail_MakePictures();
 	}
 
 	on = on && (picture > 0);
+	classed = classed && (picture > 0);
 
 	if (on)
 	{
 		RM_Detail_MakeWalls();
 	}
 
-	packed = on && RM_RTDir_Active();
-	rmb_gbuf_set_detail(on ? picture : 0, plate, packed, rm_detail_strength(r_detail_shine->value, 4.0f));
+	packed = (on || classed) && RM_RTDir_Active();
+	/* TASK449: without a wall's detail or class, a view whose screens are glass still has its pipeline */
+	if (!RM_Screens_Begin(gbuffer) || on || classed)
+	{
+		rmb_gbuf_set_detail((on || classed) ? picture : 0, plate, packed, rm_detail_strength(r_detail_shine->value, 4.0f));
+	}
+	else
+	{
+		rmb_gbuf_set_detail(glass, glass, 0, 0.0f);
+	}
+
 	RM_Detail_Lights(NULL);
 }
 
@@ -227,7 +519,7 @@ RM_Detail_Lights(const entity_t *e)
 {
 	rm_plights_t l;
 
-	if (!on)
+	if (!on && !classed)
 	{
 		return;
 	}
@@ -249,7 +541,7 @@ RM_Detail_Wall(const image_t *image)
 	rm_detail_t d;
 	float density;
 
-	if (!on)
+	if (!on && !classed && !glass)
 	{
 		return;
 	}
@@ -257,7 +549,8 @@ RM_Detail_Wall(const image_t *image)
 	memset(&d, 0, sizeof(d));
 	d.pack = packed;
 
-	if (image && (image->detail > 0) && (image->detail_plain > 0))
+	/* TASK449: on, since a view whose screens are glass comes here without r_detail too */
+	if (on && image && (image->detail > 0) && (image->detail_plain > 0))
 	{
 		density = MTL_DETAIL_DENSITY * rm_detail_strength(r_detail_scale->value, 4.0f) / (float)MTL_DETAIL_SIZE;
 		d.on = density > 0.0f;
@@ -272,6 +565,27 @@ RM_Detail_Wall(const image_t *image)
 		memcpy(d.ratio, &image->detail_tone[3], sizeof(d.ratio));
 		rm_detail_plate(image->name, &d);
 	}
+	else if (classed && image)
+	{
+		/* TASK451: every other wall, and that one too while it has no detail (r_detail 0, or a picture that is not the game's) */
+		rm_material_wall(image->name, image->width, image->height, image->upload_width, image->upload_height,
+				r_material->value, d.worn);
+	}
 
-	rmb_gbuf_set_detail_wall(&d, image ? image->detail : 0, image ? image->detail_plain : 0);
+	RM_Screens_Wall(image, &d);   /* TASK449 */
+	rmb_gbuf_set_detail_wall(&d, (on && image) ? image->detail : 0, (on && image) ? image->detail_plain : 0);
+}
+
+/* TASK436: the marks' question (rm_marksscene.c), asked after RM_Detail_Begin: RM_Detail_Wall's condition for d.on */
+int
+RM_Detail_Metal(const image_t *image, float *rgb)
+{
+	if (!on || !image || (image->detail <= 0) || (image->detail_plain <= 0) ||
+		!(rm_detail_strength(r_detail_scale->value, 4.0f) > 0.0f))
+	{
+		return 0;
+	}
+
+	memcpy(rgb, image->detail_tone, 3 * sizeof(float));
+	return 1;
 }

@@ -352,7 +352,7 @@ rm_rtlive_add(depth2d<float, access::read> depth [[texture(0)]],
 		{
 			for (int dx = -taps; dx <= taps; dx++)
 			{
-				const int2 q = int2(px) + int2(dx, dy) * MTL_RTLIVE_STRIDE;
+				const int2 q = int2(px) + int2(mtl_rtlive_tap(dx), mtl_rtlive_tap(dy));
 				float4 rn;
 
 				if (((dx == 0) && (dy == 0)) || any(q < 0) || any(q >= size))

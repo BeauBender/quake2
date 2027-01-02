@@ -28,6 +28,7 @@
 
 #include "../common/mtl_shader_math.h"
 #include "../common/mtl_detail_math.h"
+#include "../common/mtl_gbuf_math.h"   /* TASK449: MTL_GB_SCREEN and the rule of the glass */
 
 /* the materials; 0 is a texture without detail */
 #define RM_DETAIL_NONE 0
@@ -94,7 +95,7 @@ int rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm
 /* a strength from a cvar: held to 0 to max, 0 for what is no number */
 float rm_detail_strength(float v, float max);
 
-/* rm_gbuf.metal's rm_detail, 328 bytes */
+/* rm_gbuf.metal's rm_detail, 352 bytes */
 typedef struct
 {
 	float color, bump, shape;   /* the strengths */
@@ -108,9 +109,77 @@ typedef struct
 	float ratio[3];             /* its rust's over that */
 	int nrivets;
 	float rivets[RM_DETAIL_RIVETS][2];
+	float worn[6];              /* TASK451, a wall without detail of its own: rm_material_wall's numbers; all 0: dull */
 } rm_detail_t;
 
 /* the plate's size and rivets of a listed wall, by its path; nothing for another */
 void rm_detail_plate(const char *name, rm_detail_t *d);
+
+/*
+ * TASK449: the screens of the game, rm_screens.c. A screen is a wall's
+ * picture with glass in it: a display behind it that gives its own light,
+ * and round that the frame, which stays the wall it was. The table has a row
+ * for each picture, each frame of a chain that runs or blinks its own: the
+ * name, the original game's .wal (its bytes and rm_md5_sum), its size in
+ * texels and the rectangles of the glass in them, from x0, y0 up to but
+ * without x1, y1. A new screen is a new row; a picture with more panes of
+ * glass has more rectangles.
+ */
+#define RM_SCREEN_RECTS 4
+
+typedef struct
+{
+	short x0, y0, x1, y1;
+} rm_screen_rect_t;
+
+typedef struct
+{
+	const char *name;             /* without "textures/" and extension */
+	long size;
+	unsigned long long sum;
+	int w, h;
+	int nrects;
+	rm_screen_rect_t rects[RM_SCREEN_RECTS];
+} rm_screen_t;
+
+/* the rows, and the one of i; NULL outside them */
+int rm_screen_count(void);
+const rm_screen_t *rm_screen(int row);
+
+/* the row of an image by its game path, as rm_detail_material reads one; -1 for a picture that is no screen */
+int rm_screen_row(const char *name);
+
+/* as rm_detail_listed: the .wal of that name, size bytes with the sum rm_md5_sum, is the original game's */
+int rm_screen_listed(const char *name, long size, unsigned long long sum);
+
+/*
+ * The first picture of the .wal of row, len bytes at wal, or NULL. A sum can
+ * be forged, so the header is read as any file's, as wal.c reads it: it has
+ * to say the row's width and height, and all of that picture has to be
+ * inside the file (IMGSIZE_BodyFits).
+ */
+const unsigned char *rm_screen_header(int row, const void *wal, long len);
+
+/* the row of the .wal of that name, len bytes with the sum rm_md5_sum, when it is the original game's (rm_screen_listed) and its header holds (rm_screen_header), its first picture in texels; else -1 and NULL */
+int rm_screen_wal(const char *name, const void *wal, long len, unsigned long long sum, const unsigned char **texels);
+
+/* as rm_detail_same: the picture that is drawn (RGBA, w x h) is the .wal's own (texels, rm_screen_header's) or made from it */
+int rm_screen_same(int row, const unsigned char *rgba, int w, int h, const unsigned char *texels, const unsigned *palette);
+
+/*
+ * What a draw of the screen of row is told, in the fields that a wall's
+ * detail does not use then: on is MTL_GB_SCREEN, and each rectangle is two
+ * of rivets, its first and its last corner in parts of the picture, nrivets
+ * counting both, none of it outside the picture. Nothing for a row that
+ * there is not.
+ */
+void rm_screen_glass(int row, rm_detail_t *d);
+
+/*
+ * The light that a screen's picture (RGBA, w x h) gives by itself, for the
+ * halo: mtl_gb_screen's display inside the glass of row, black round it and
+ * where the glass is dark. RGBA into out, w x h.
+ */
+void rm_screen_light(int row, const unsigned char *rgba, int w, int h, unsigned char *out);
 
 #endif

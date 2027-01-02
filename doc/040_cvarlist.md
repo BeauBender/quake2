@@ -1259,9 +1259,17 @@ every other line of the console is.
   move. With `gl1_waterwarp 0` there is neither. *Retro* reads it as `0`. Saved with the configuration; applies from the next frame.
 
 * **r_marks**: `1` lets shots leave marks on the walls, floors and ceilings
-  of the level in the Metal renderer: a hole for a bullet, a smaller one for
+  of the level in the Metal renderer: a dent for a bullet, a smaller one for
   each pellet of a shotgun, a scorch for a blaster bolt, a small, clean hole
-  for the railgun, and a blast mark for a rocket and for a grenade. `0` (the
+  for the railgun, and a blast mark for a rocket and for a grenade. A
+  bullet's dent is that of armour plate: a shallow bowl of bare metal with
+  a raised lip and a thin burnt edge, seen by its shading and not by a dark
+  colour, and drawn out into a graze along the shot's way when the player's
+  own shot came at a slant. The player's machine gun leaves the largest,
+  the chaingun a smaller one and a soldier's gun the smallest. A burst in
+  one place wears the older dents down under the new ones. Every wall gets
+  this mark, stone and wood too: a map does not say what a wall is made
+  of. `0` (the
   default) leaves none, and the picture is the one without the setting; no
   look and no graphics preset turns it on, and the video menu has no row
   for it. The marks are drawn in the *Enhanced* and *Ray traced* looks,
@@ -1395,6 +1403,37 @@ every other line of the console is.
   own design; on another the engine's log says once that it is off. No
   preset turns it on and no menu has it. Saved with the configuration;
   applies from the next frame.
+
+* **r_screens**: A trial: in the look *Ray traced* a monitor of the first
+  two units is dark glass with a display that shines by itself. `0` (the
+  default) is off, `1` on. The text or the picture on a screen is as bright
+  in a dark room as in a bright one, and `r_bloom` gives it its halo; the
+  glass round it is nearly black, with a cool trace of the game's picture
+  left in it; the frame is lit by the room as before. Only the screens of a
+  list in the renderer have it (`docs/runbook/TASK449.md`), and only the
+  original game's picture of one, or one that `upscale_textures` made from
+  that: a mod's own picture of that name is drawn as it is. A screen that
+  the map draws see-through stays as it is too. The other looks read it as
+  `0`. It applies from the next frame and is not saved.
+
+* **r_material**: A trial: in the *Ray traced* look of the Metal renderer
+  each wall takes the lamps' light by what it is made of. Bare metal,
+  painted metal, pipes, grates and worn floors get highlights that move
+  with the view, wide on a rough surface and narrow on a smooth one; the
+  worn, lighter places of a wall shine more than its rust, its moss and
+  its dirt, and what shines is a little darker beside its highlight.
+  On bare metal, pipes and grates a highlight has the metal's own colour:
+  a light speck of the picture does not shine towards white.
+  Concrete hardly shines; rock, flesh, wood and a texture whose name is in
+  no family stay as they are. `0` (the default) is off, `1` is on, and a
+  value up to `2` makes it stronger. The class comes from the texture's
+  name, by a table of name families in `rm_material.c`; with
+  `developer 1` the log has a line `r_material: <texture>: <class>` for
+  each wall texture of a level, at the first view with the setting on. The
+  wall that `r_detail` gives detail of its own keeps that. `r_detail_shine`
+  scales the highlights. The shine fades between 600 and 1200 units from
+  the eye, and it sends no ray. The other looks read the setting as `0`.
+  It applies from the next frame and is not saved.
 
 The `r_metalfx*` cvars choose the MetalFX upscaler of the Metal
 renderer's 3D view (decision 0011), a development option for comparing
@@ -2267,6 +2306,26 @@ is.
   most `4`; a negative value or one that is not a finite number counts
   as `0`. The ray's noise moves each frame unless `r_rt_direct_seed`
   fixes it. Read each frame. Saved with the configuration.
+
+* **r_rt_dust**: Dust in the light in the air. With `r_rt_air 1`, small
+  specks drift slowly through the air and catch its light: they are seen
+  in a shaft of light and near a lamp, and hardly at all in the dark. The
+  air itself is a little thicker here and thinner there, in wide soft
+  clouds that move slowly. `0` (the default) is off, `1` on. It is a part
+  of `r_rt_air` and does nothing without it, so it is in the same looks
+  only: *Ray traced*, and *Enhanced* however it is written. A speck is at
+  most 1/360 of the picture's height wide (8 pixels at 5120x2880, 2 at
+  1280x720), none is drawn nearer to the eye than 14 units or further
+  than 440, and a view has at most 6144 of them. There are none in water
+  and none for an eye under water, and under the open sky the sun lights
+  none, where they would be stars before the sky (a lamp there still
+  does). They are the renderer's alone: the game, the network and a
+  savegame know nothing of them, and the same place and time show the
+  same specks. Like `r_rt_dust_strength` it applies from the next frame
+  and is not saved.
+
+* **r_rt_dust_strength**: With `r_rt_dust 1`, how bright the specks are,
+  `0` (none, and the air stays uneven) to `8`. The default is `1`.
 
 * **r_rt_flatlight**: A preview and debug setting of the Metal renderer
   (TASK173): with a level from `0` to `1`, every lightmap sample of the

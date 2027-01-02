@@ -92,6 +92,12 @@ mtl_iq_region(unsigned material, unsigned stencil)
 		return material;
 	}
 
+	/* TASK449: the glass of a screen is a part of its wall */
+	if (material == MTL_GB_MAT_GLASS)
+	{
+		return MTL_IQ_REGION_WORLD;
+	}
+
 	return MTL_IQ_REGION_NONE;
 }
 
