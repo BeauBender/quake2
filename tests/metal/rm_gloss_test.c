@@ -544,7 +544,7 @@ static const struct
 	{ 1, "float4 lit = float4(dull.rgb + gloss * min(1.0f, min(room.r, min(room.g, room.b))), dull.a);", "the light without the mirror is not the line it was" },
 	{ 1, "if ((gl.strength > 0.0f) && (v.show == 0u))\n\t\t\t{\n\t\t\t\tlit = rm_rtgloss_light(", "the mirror is not behind the one test of its strength, or shows in a development view" },
 	{ 1, "\t\t\tlight_out.write(lit, px);\n#else", "the kernel writes another light than the one it made" },
-	{ 1, "(v.bounce.z > 0.0f) ? v.bounce.z : 1.0f, 1.0f,\n\t\t\tstyles, ias, inst, tmat, ntris, self, tile, atlas, verts, idx, g, brec, hits, skins, lights, grid, dl, mir, relit);", "TASK432's mirror does not walk with the lightmap and the lamp as they are" },
+	{ 1, "(v.bounce.z > 0.0f) ? v.bounce.z : 1.0f, 1.0f,\n\t\t\tstyles, ias, inst, tmat, ntris, self, atlas, verts, idx, g, brec, hits, skins);", "TASK432's mirror does not walk with the lightmap and the lamp as they are" },
 	{ 1, "c += lit * atlas.sample(rm_rtdir_lmsmp, st, slice, level(0.0f)).rgb *", "the lightmap at a mirror ray's end is without its factor" },
 	{ 1, "float3 c = float3(lamp.r, lamp.g, lamp.b) * float3(styles[0]) * (MTL_RTDIR_UNIT * v.exposure) * glow;", "a lamp at a mirror ray's end is without its factor" },
 	{ 1, "acc = float4(acc.rgb + lit * seen.rgb, seen.a);", "a model in the mirror is without the head room" },
@@ -566,7 +566,7 @@ static const struct
 	{ 0, "return sum / float(MTL_GLOSS_RAYS);", "the room is not the mean of its rays" },
 	{ 0, "if (!mtl_gloss_sends(at.share))\n\t{\n\t\treturn was;", "a place without a share is not the picture it was" },
 	{ 0, "const float3 dull = was.rgb * mtl_gloss_keep(at.share, at.damp);", "a place that mirrors keeps all its dull light" },
-	{ 0, "verts, idx, g, brec, hits, skins, lights, grid, dl, mir) * at.share) * at.lift;", "the room is not by the share, or the mirror not lifted" },
+	{ 0, "verts, idx, g, brec, hits, skins) * at.share) * at.lift;", "the room is not by the share, or the mirror not lifted" },
 	{ 0, "return float4(dull + add * mtl_gloss_fit(max(add.r, max(add.g, add.b)),\n\t\t\tmtl_gloss_room(mtl_material_top(1, v.sun.w) * gl.top, max(dull.r, max(dull.g, dull.b)))), was.a);", "the mirror passes the top of a wall by its class, or is cut channel by channel" },
 };
 
@@ -623,7 +623,7 @@ test_shader(void)
 		{ 1, "float4 lit = float4(dull.rgb + gloss * min(1.0f, min(room.r, min(room.g, room.b))), dull.a);", "float4 lit = float4(dull.rgb * mtl_gloss_keep(gl.strength, 0.0f) + gloss * min(1.0f, min(room.r, min(room.g, room.b))), dull.a);", "the light without the mirror is not the line it was" },
 		{ 1, "\t\t\tlight_out.write(lit, px);\n#else", "\t\t\tlight_out.write(lit * (1.0f + gl.strength), px);\n#else", "the kernel writes another light than the one it made" },
 		{ 1, "const float3 room = max(float3(mtl_material_top(classed, v.sun.w)) - dull.rgb, 0.0f) / max(gloss, 0.0001f);", "const float3 room = max(float3(mtl_material_top(classed, v.sun.w)) - dull.rgb, 0.0f) / max(gloss, 0.0001f + gl.head * 0.0f);", "the kernel reads the mirror's setting outside its one test, or the mirror reads more of the G-buffer than the place's picture" },
-		{ 1, "(v.bounce.z > 0.0f) ? v.bounce.z : 1.0f, 1.0f,\n\t\t\tstyles, ias, inst, tmat, ntris, self, tile, atlas, verts, idx, g, brec, hits, skins, lights, grid, dl, mir, relit);", "(v.bounce.z > 0.0f) ? v.bounce.z : 1.0f, 0.0f,\n\t\t\tstyles, ias, inst, tmat, ntris, self, tile, atlas, verts, idx, g, brec, hits, skins, lights, grid, dl, mir, relit);", "TASK432's mirror does not walk with the lightmap and the lamp as they are" },
+		{ 1, "(v.bounce.z > 0.0f) ? v.bounce.z : 1.0f, 1.0f,\n\t\t\tstyles, ias, inst, tmat, ntris, self, atlas, verts, idx, g, brec, hits, skins);", "(v.bounce.z > 0.0f) ? v.bounce.z : 1.0f, 0.0f,\n\t\t\tstyles, ias, inst, tmat, ntris, self, atlas, verts, idx, g, brec, hits, skins);", "TASK432's mirror does not walk with the lightmap and the lamp as they are" },
 		{ 1, "c += lit * atlas", "c += atlas", "the lightmap at a mirror ray's end is without its factor" },
 		{ 1, "constant rm_gloss &gl [[buffer(20)]],", "constant rm_gloss &gl [[buffer(18)]],", "the kernel is not told the mirror at its index" },
 		{ 0, "if (!(tri < gl.ntris))", "if (!(tri < 0xffffffffu))", "a place outside the map's table has a share" },

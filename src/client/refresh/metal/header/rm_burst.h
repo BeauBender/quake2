@@ -209,9 +209,6 @@ _Static_assert(sizeof(rm_mirror_u_t) == 464, "rm_mirror_u's 464 bytes in rm_rtmi
 
 /* ---- rmb_rtdir.m ---- */
 
-/* the list for the trace of the view that comes next (metal and floors) */
-void rmb_rtdir_mirror(const rm_mirror_u_t *l);
-
 /*
  * The places of the frame's n instances where the light of a mirrored model is traced once a frame (rm_rtdir_relight,
  * common/mtl_rtdir_math.h's table): five floats each, the middle and the two reaches; NULL or 0: none.

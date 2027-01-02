@@ -761,20 +761,6 @@ rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *st)
 	view_set = 1;
 }
 
-/* TASK459: what the detail unit's mirrors are told besides the table of the models (R_BurstMirror); zeroes: nothing */
-static rm_mirror_u_t mirror_u;
-
-void
-rmb_rtdir_mirror(const rm_mirror_u_t *l)
-{
-	memset(&mirror_u, 0, sizeof(mirror_u));
-
-	if (l)
-	{
-		mirror_u = *l;
-	}
-}
-
 /*
  * TASK459: one light for each model of the frame (rm_rtdir_relight), for the water's pass, which has no lights to
  * trace: the scene's places, the table of each frame in flight in one buffer, and the kernel, made at the first frame
@@ -1437,7 +1423,6 @@ rmb_rtdir_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 			[ce setBytes:&shine length:sizeof(shine) atIndex:17];
 			[ce setBytes:&gloss_view length:sizeof(gloss_view) atIndex:20];   /* TASK430 */
 			[ce setBuffer:(gloss_map ? gloss_map : counts) offset:0 atIndex:21];
-			[ce setBytes:&mirror_u length:sizeof(mirror_u) atIndex:23];   /* TASK459; 22 is the glass's */
 		}
 		else
 		{

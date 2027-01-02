@@ -889,14 +889,21 @@ mtl_rtdir_mirror_relit(float stock, float traced, float top)
  * still pool of base1 (docs/runbook/TASK459.md): with three tenths a
  * soldier in a dark corner was 1.4 to 1.7 times as bright in the pool as
  * looked at, with a fifth 1.3 to 1.45 times; one under a lamp 0.9 to 1.1
- * and 0.8 to 0.9. The darker of the two was taken.
+ * and 0.8 to 0.9. The darker of the two was taken. The second round: lit
+ * is the largest number of the model's direct light; where that is under
+ * the floor of a tenth the room returns as much less, and nothing to a
+ * model that no lamp reaches, which then stands at the floor, as one
+ * that is looked at in the dark does. The stock light of a dark corner
+ * was too bright for its room, and the image a quarter to a half so.
  */
 #define MTL_RTDIR_MIRROR_ROOM 0.2f
 
 static inline float
-mtl_rtdir_mirror_room(float r, float g, float b)
+mtl_rtdir_mirror_room(float r, float g, float b, float lit)
 {
-	return MTL_RTDIR_MIRROR_ROOM * (0.3f * r + 0.59f * g + 0.11f * b);
+	const float part = (lit >= MTL_RTDIR_MIRROR_FLOOR) ? 1.0f : ((lit > 0.0f) ? lit / MTL_RTDIR_MIRROR_FLOOR : 0.0f);
+
+	return MTL_RTDIR_MIRROR_ROOM * (0.3f * r + 0.59f * g + 0.11f * b) * part;
 }
 
 /*

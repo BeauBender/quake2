@@ -1048,13 +1048,16 @@ rm_rtw_relit(device const uint *hits, device const uint *relit, constant rm_mirr
 		return float3(1.0f);
 	}
 
-	float3 l = float3(mtl_rtdir_mirror_room(row.r, row.g, row.b));
+	float3 l = float3(0.0f);
 
 	for (uint a = 0; a < MTL_RELIT_SIDES; a++)
 	{
 		l += mtl_relit_side(a, n.x, n.y, n.z) * float3(as_type<float>(relit[at + MTL_RELIT_LIGHT + 3u * a]),
 				as_type<float>(relit[at + MTL_RELIT_LIGHT + 3u * a + 1u]), as_type<float>(relit[at + MTL_RELIT_LIGHT + 3u * a + 2u]));
 	}
+
+	/* what the room returns, by how much direct light the model has */
+	l += mtl_rtdir_mirror_room(row.r, row.g, row.b, max(l.r, max(l.g, l.b)));
 
 	const float top = max(l.r, max(l.g, l.b));
 

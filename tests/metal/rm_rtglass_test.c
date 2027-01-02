@@ -245,8 +245,13 @@ test_relit(void)
 	CHECK(mtl_rtdir_mirror_relit(0.5f, -1.0f, 0.5f) == 1.0f);
 
 	/* the room's share for a model in the water: a fifth of the stock light's grey, less than the glass's */
-	CHECK(NEAR(mtl_rtdir_mirror_room(1.0f, 1.0f, 1.0f), MTL_RTDIR_MIRROR_ROOM, 1.0e-6f));
-	CHECK(NEAR(mtl_rtdir_mirror_room(0.0f, 1.0f, 0.0f), 0.59f * MTL_RTDIR_MIRROR_ROOM, 1.0e-6f));
+	CHECK(NEAR(mtl_rtdir_mirror_room(1.0f, 1.0f, 1.0f, 1.0f), MTL_RTDIR_MIRROR_ROOM, 1.0e-6f));
+	CHECK(NEAR(mtl_rtdir_mirror_room(0.0f, 1.0f, 0.0f, 1.0f), 0.59f * MTL_RTDIR_MIRROR_ROOM, 1.0e-6f));
+	/* the second round: a model that no lamp reaches gets nothing back from the room, one at half the floor half */
+	CHECK(mtl_rtdir_mirror_room(1.0f, 1.0f, 1.0f, 0.0f) == 0.0f);
+	CHECK(NEAR(mtl_rtdir_mirror_room(1.0f, 1.0f, 1.0f, 0.5f * MTL_RTDIR_MIRROR_FLOOR), 0.5f * MTL_RTDIR_MIRROR_ROOM, 1.0e-6f));
+	CHECK(NEAR(mtl_rtdir_mirror_room(1.0f, 1.0f, 1.0f, MTL_RTDIR_MIRROR_FLOOR), MTL_RTDIR_MIRROR_ROOM, 1.0e-6f));
+	CHECK(mtl_rtdir_mirror_room(1.0f, 1.0f, 1.0f, t_nan()) == 0.0f);
 	CHECK(MTL_RTDIR_MIRROR_ROOM < MTL_RTDIR_GLASS_ROOM);
 
 	/* the light of a model's six sides: all of the side a face looks along, none of the side behind, 1 together whatever the direction */
@@ -300,6 +305,89 @@ test_relit(void)
 	CHECK(mtl_rtw_figure(0.0f) == 0.0f);
 	CHECK(mtl_rtw_figure(-1.0f) == 0.0f);
 	CHECK(mtl_rtw_figure(t_nan()) == 0.0f);
+
+	/* TASK459, the second round: a burst's fire in moving water (mtl_rtw_fine's words) */
+	{
+		const mtl_rtw_v3_t up = mtl_rtw_v3(0.0f, 0.0f, 1.0f), fwd = mtl_rtw_v3(1.0f, 0.0f, 0.0f);
+		const mtl_rtw_axes_t ax = mtl_rtw_axes(up);
+		const mtl_rtw_v3_t plain = mtl_rtw_normal(up, ax, 0.3f, -0.6f, 0.08f);
+		const mtl_rtw_v3_t same = mtl_rtw_fire_normal(up, ax, 0.3f, -0.6f, 0.0f, 0.0f, fwd, 0.0f, 0.08f, MTL_RTW_FIRE_FINE, MTL_RTW_FIRE_SPREAD);
+		const mtl_rtw_v3_t lean = mtl_rtw_fire_normal(up, ax, 0.0f, 0.0f, 0.0f, 0.0f, fwd, 1.0f, 0.08f, MTL_RTW_FIRE_FINE, MTL_RTW_FIRE_SPREAD);
+		const mtl_rtw_v3_t fine = mtl_rtw_fire_normal(up, ax, 0.0f, 0.0f, 1.0f, 0.0f, fwd, 0.0f, 0.08f, MTL_RTW_FIRE_FINE, 0.0f);
+		const mtl_rtw_v3_t still = mtl_rtw_fire_normal(up, ax, 0.3f, -0.6f, 1.0f, 1.0f, fwd, 1.0f, 0.0f, MTL_RTW_FIRE_FINE, MTL_RTW_FIRE_SPREAD);
+		const mtl_rgba_t keep = mtl_rtw_carry(0.8f, 0.4f, 0.2f, 0.66f), more = mtl_rtw_carry(2.0f, 1.0f, 0.5f, 0.25f);
+		const mtl_rgba_t most = mtl_rtw_carry(4.0f, 2.0f, 1.0f, 0.5f), none = mtl_rtw_carry(4.0f, 2.0f, 1.0f, 0.0f);
+		float sum = 0.0f;
+		int k;
+
+		/* the finer ripple: three waves at the warp's clock, the tilt along t out of step, nothing for no number */
+		CHECK(NEAR(mtl_rtw_fine(0.0f, 0.0f, 1.0f).s, 0.4f * sinf(-1.7f) + 0.33f * sinf(2.16f) + 0.27f * sinf(-2.87f), 1.0e-5f));
+		CHECK(NEAR(mtl_rtw_fine(0.0f, 0.0f, 1.0f).t, 0.4f * sinf(-0.4f) + 0.33f * sinf(4.26f) + 0.27f * sinf(-2.17f), 1.0e-5f));
+		CHECK(NEAR(mtl_rtw_fine(10.0f, 0.0f, 0.0f).s, 0.4f * sinf(1.7f) + 0.33f * sinf(4.9f) + 0.27f * sinf(-6.1f), 1.0e-5f));
+		CHECK(NEAR(mtl_rtw_fine(0.0f, 10.0f, 0.0f).s, 0.4f * sinf(2.9f) + 0.33f * sinf(-3.1f) + 0.27f * sinf(8.3f), 1.0e-5f));
+		CHECK(mtl_rtw_fine(t_nan(), 0.0f, 0.0f).s == 0.0f);
+		CHECK(mtl_rtw_fine(0.0f, t_nan(), 0.0f).t == 0.0f);
+		CHECK(mtl_rtw_fine(0.0f, 0.0f, t_nan()).t == 0.0f);
+
+		/* the directions of a pixel: each part of the spread once, the grain within the part */
+		CHECK(NEAR(mtl_rtw_fire_tilt(0, 4, 0.0f), -1.0f, 1.0e-6f));
+		CHECK(NEAR(mtl_rtw_fire_tilt(1, 4, 0.5f), -0.25f, 1.0e-6f));
+		CHECK(NEAR(mtl_rtw_fire_tilt(3, 4, 1.0f), 1.0f, 1.0e-6f));
+		CHECK(mtl_rtw_fire_tilt(4, 4, 0.5f) == 0.0f);
+		CHECK(mtl_rtw_fire_tilt(-1, 4, 0.5f) == 0.0f);
+		CHECK(mtl_rtw_fire_tilt(0, 0, 0.5f) == 0.0f);
+		CHECK(mtl_rtw_fire_tilt(1, 4, t_nan()) == 0.0f);
+		CHECK(mtl_rtw_fire_tilt(1, 4, 1.5f) == 0.0f);
+
+		/* a streak ends softly: the ends count nothing, and the whole spread counts as one direction */
+		CHECK(NEAR(mtl_rtw_fire_soft(0.0f), 1.5f, 1.0e-6f));
+		CHECK(mtl_rtw_fire_soft(1.0f) == 0.0f);
+		CHECK(mtl_rtw_fire_soft(-1.0f) == 0.0f);
+		CHECK(mtl_rtw_fire_soft(3.0f) == 0.0f);
+		CHECK(mtl_rtw_fire_soft(t_nan()) == 0.0f);
+
+		for (k = 0; k < 64; k++)
+		{
+			sum += mtl_rtw_fire_soft(mtl_rtw_fire_tilt(k, 64, 0.5f)) / 64.0f;
+		}
+
+		CHECK(NEAR(sum, 1.0f, 1.0e-3f));
+
+		/* as bright as the ripple's angle makes it: 1 from above, the most along the surface */
+		CHECK(mtl_rtw_fire_share(1.0f) == 1.0f);
+		CHECK(mtl_rtw_fire_share(2.0f) == 1.0f);
+		CHECK(NEAR(mtl_rtw_fire_share(0.0f), MTL_RTW_FIRE_MOST, 1.0e-6f));
+		CHECK(NEAR(mtl_rtw_fire_share(0.5f), 1.0f + (MTL_RTW_FIRE_MOST - 1.0f) / 8.0f, 1.0e-6f));
+		CHECK(mtl_rtw_fire_share(0.2f) > mtl_rtw_fire_share(0.4f));
+		CHECK(mtl_rtw_fire_share(-0.5f) == MTL_RTW_FIRE_MOST);
+		CHECK(mtl_rtw_fire_share(t_nan()) == 1.0f);
+
+		/* the normal: the warp's own with no finer ripple and no spread, and each of the two tilts it */
+		CHECK(NEAR(same.x, plain.x, 1.0e-6f) && NEAR(same.y, plain.y, 1.0e-6f) && NEAR(same.z, plain.z, 1.0e-6f));
+		CHECK(NEAR(lean.x, 0.08f * MTL_RTW_FIRE_SPREAD / sqrtf(1.0f + 0.0064f * MTL_RTW_FIRE_SPREAD * MTL_RTW_FIRE_SPREAD), 1.0e-5f));
+		CHECK(NEAR(fine.x, 0.08f * MTL_RTW_FIRE_FINE / sqrtf(1.0f + 0.0064f * MTL_RTW_FIRE_FINE * MTL_RTW_FIRE_FINE), 1.0e-5f));
+		CHECK((still.x == 0.0f) && (still.y == 0.0f) && (still.z == 1.0f));
+		CHECK((MTL_RTW_FIRE_RAYS >= 2) && (MTL_RTW_FIRE_RAYS * MTL_RTW_FIRE_STEPS <= 2 * MTL_BURST_MIRROR_STEPS));
+
+		/* a frame with a burst in it stores its reflections at a part of themselves, and the class says so */
+		CHECK(mtl_rtw_stored(MTL_RTW_CLASS_WATER | MTL_RTW_LIT) == 1.0f);
+		CHECK(mtl_rtw_stored(MTL_RTW_CLASS_WATER | MTL_RTW_LIT | MTL_RTW_CLASS_FIRE) == MTL_RTW_FIRE_MOST);
+		CHECK(NEAR(mtl_rtw_store(0.5f) * mtl_rtw_stored(MTL_RTW_CLASS_FIRE), 1.0f, 1.0e-6f));
+		CHECK(NEAR(mtl_rtw_store(8.0f), 0.125f, 1.0e-7f));
+		CHECK(mtl_rtw_store(t_nan()) == 1.0f / MTL_RTW_FIRE_MOST);
+		CHECK(mtl_rtw_class(1, 1, MTL_RTW_LIT | MTL_RTW_CLASS_FIRE) == (MTL_RTW_CLASS_WATER | MTL_RTW_CLASS_TRANS | MTL_RTW_LIT | MTL_RTW_CLASS_FIRE));
+		CHECK(mtl_rtw_class(1, 0, MTL_RTW_LIT) == (MTL_RTW_CLASS_WATER | MTL_RTW_LIT));
+		CHECK(mtl_rtw_class(0, 0, MTL_RTW_LIT | MTL_RTW_CLASS_FIRE) == 0u);
+
+		/* the face's light that the blend can lay down: as it is where the alpha carries it, else the alpha rises, and the hue stays */
+		CHECK((keep.r == 0.8f) && (keep.g == 0.4f) && (keep.b == 0.2f) && (keep.a == 0.66f));
+		CHECK(NEAR(more.a, 0.5f, 1.0e-6f));
+		CHECK(NEAR(more.r * more.a, 2.0f * 0.25f, 1.0e-6f) && NEAR(more.g * more.a, 1.0f * 0.25f, 1.0e-6f));
+		CHECK(NEAR(most.a, 1.0f, 1.0e-6f) && NEAR(most.r, 1.0f, 1.0e-6f));
+		CHECK(NEAR(most.g, 0.5f, 1.0e-6f));
+		CHECK((none.r == 4.0f) && (none.a == 0.0f));
+		CHECK(mtl_rtw_carry(t_nan(), 0.5f, 0.5f, 0.5f).a == 0.5f);
+	}
 
 	/* a wall in the glass is drawn twice as bright as its file, and the light is traced a little before the model */
 	CHECK(MTL_RTDIR_GLASS_WALL == 2.0f);

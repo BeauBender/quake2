@@ -176,11 +176,9 @@ rm_rtgloss_room(constant rm_rtdir_view &v, constant rm_gloss &gl, uint2 px, floa
 		constant packed_float3 *styles, instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat,
 		uint ntris, device const uint *self, device const ushort *tile, texture2d_array<float> atlas, device const float4 *verts,
 		device const uint *idx, constant rm_rtdir_geom &g, device const uint *brec, device const uint *hits,
-		constant rm_rthit_skins &skins, device const rm_rtdir_light *lights, device const uint *grid,
-		constant rm_rtdir_dlight *dl, constant rm_mirror_u &mir)
+		constant rm_rthit_skins &skins)
 {
 	const float3 o = p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k), from = normalize(p - v.eye.xyz);
-	rm_rtdir_relit relit = { float3(0.0f), 0u };   /* TASK459: one new light a pixel, for all of its rays */
 	const float3 t0 = normalize(cross((abs(n.z) < 0.9f) ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f), n)), t1 = cross(n, t0);
 	const float u = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 2u)], v.frame, 2u);
 	float3 sum = float3(0.0f);
@@ -190,9 +188,8 @@ rm_rtgloss_room(constant rm_rtdir_view &v, constant rm_gloss &gl, uint2 px, floa
 		const float w = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x + 17u * k, px.y + 29u * k, 3u)], v.frame, 3u);
 		const float lean = mtl_gloss_lean(blur, w), turn = 6.2831853f * (u + float(k) / float(MTL_GLOSS_RAYS));
 		const float3 out = reflect(from, normalize(n + lean * (cos(turn) * t0 + sin(turn) * t1)));
-		const float3 c = rm_rtdir_mirror_seen(v, px, ray(o, normalize(out + n * max(0.02f - dot(out, n), 0.0f)), 0.0f, MTL_RTSUN_RANGE),
-				distance(p, v.eye.xyz), lean, gl.head, 0.0f, styles, ias, inst, tmat, ntris, self, tile, atlas, verts, idx, g, brec,
-				hits, skins, lights, grid, dl, mir, relit);
+		const float3 c = rm_rtdir_mirror_walk(v, ray(o, normalize(out + n * max(0.02f - dot(out, n), 0.0f)), 0.0f, MTL_RTSUN_RANGE),
+				distance(p, v.eye.xyz), lean, gl.head, 0.0f, styles, ias, inst, tmat, ntris, self, atlas, verts, idx, g, brec, hits, skins);
 
 		sum += c * mtl_gloss_hold(max(c.r, max(c.g, c.b)), gl.top);
 	}
@@ -213,8 +210,7 @@ rm_rtgloss_light(constant rm_rtdir_view &v, constant rm_gloss &gl, uint2 px, flo
 		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
 		device const rm_rtdir_light *lights, device const uint *grid, device const uint *self, device const ushort *tile,
 		texture2d_array<float> atlas, device const float4 *verts, device const uint *idx, constant rm_rtdir_geom &g,
-		device const uint *brec, device const uint *hits, constant rm_rthit_skins &skins, constant rm_rtdir_dlight *dl,
-		constant rm_mirror_u &mir)
+		device const uint *brec, device const uint *hits, constant rm_rthit_skins &skins)
 {
 	const rm_rtgloss_place at = rm_rtgloss_at(v, gl, p, n, albedo.read(px).rgb, ias, inst, gmap, brec);
 
@@ -227,7 +223,7 @@ rm_rtgloss_light(constant rm_rtdir_view &v, constant rm_gloss &gl, uint2 px, flo
 	const float3 add = (rm_rtgloss_lamps(v, p, n, at.blur, MTL_GLOSS_LAMP * at.share * (MTL_RTDIR_UNIT * v.exposure),
 			MTL_GLOSS_FAINT * gl.top, styles, ias, inst,
 			tmat, ntris, lights, grid) + rm_rtgloss_room(v, gl, px, p, n, at.blur, styles, ias, inst, tmat, ntris, self, tile, atlas,
-			verts, idx, g, brec, hits, skins, lights, grid, dl, mir) * at.share) * at.lift;
+			verts, idx, g, brec, hits, skins) * at.share) * at.lift;
 
 	return float4(dull + add * mtl_gloss_fit(max(add.r, max(add.g, add.b)),
 			mtl_gloss_room(mtl_material_top(1, v.sun.w) * gl.top, max(dull.r, max(dull.g, dull.b)))), was.a);

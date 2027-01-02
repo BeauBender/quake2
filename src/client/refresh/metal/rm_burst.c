@@ -59,6 +59,7 @@ static int b_order[RM_BURST_MAX];
 static int b_n;          /* how many wait */
 static int b_hold;       /* 1 from R_BurstView of a view with a burst until its last turn: R_BurstDraw keeps them */
 static int b_model;      /* 1 while a burst that could not be drawn is drawn as its model */
+static int b_cannot;     /* TASK459: 1 from a fire that could not be drawn until one is drawn (R_BurstTakes) */
 
 static int
 R_BurstOn(void)
@@ -66,13 +67,30 @@ R_BurstOn(void)
 	return r_burst && rm_burst_on(R_BloomLook(), RM_Effect(r_burst));
 }
 
-int
-R_BurstTakes(const entity_t *e)
+/* whether the fire stands for e where it can be drawn */
+static int
+R_BurstWants(const entity_t *e)
 {
 	const model_t *m = e->model;
 
 	return R_BurstOn() && m && (m->type == mod_alias) &&
 		rm_burst_takes(e->flags, e->skin != NULL, m->name, m->burst_own);
+}
+
+/*
+ * Whether the fire stands for e, for the passes that run before the fire's
+ * own is open and cannot ask it (the models' places in the passes, the
+ * rays' scene, the mirrors' list): not while the last fire that was asked
+ * for could not be drawn (b_cannot) and its model was drawn instead. Then
+ * the model is in the rays' scene and no fire is in the list, so a mirror
+ * shows what the room shows. The fire is asked for again each frame
+ * (R_BurstView and R_BurstDraw go by R_BurstWants), and once it is drawn
+ * this is as before.
+ */
+int
+R_BurstTakes(const entity_t *e)
+{
+	return !b_cannot && R_BurstWants(e);
 }
 
 /*
@@ -111,7 +129,7 @@ R_BurstView(const rm_view_t *view)
 
 	for (i = 0; i < n; i++)
 	{
-		if (R_BurstTakes(&r_newrefdef.entities[i]))
+		if (R_BurstWants(&r_newrefdef.entities[i]))
 		{
 			/* the copy of the level's depth, whatever r_particle_soft asked for this view */
 			rmb_gbuf_set_soft(1, view->proj[10], view->proj[14]);
@@ -212,7 +230,6 @@ R_BurstMirror(const refdef_t *fd, int models)
 		r_newrefdef = keep;
 	}
 
-	rmb_rtdir_mirror(&l);
 	rmb_rtw_mirror(&l);
 }
 
@@ -270,8 +287,11 @@ R_BurstPaint(const rm_burst_t *b, const entity_t *from, const rm_view_t *view, i
 	/* where the fire cannot be drawn the model is: never nothing */
 	if (!rmb_draw_alias(b_verts, (unsigned)nv, b_idx, (unsigned long)ni, &d, view->mvp, &view->vp))
 	{
+		b_cannot = 1;
 		return 0;
 	}
+
+	b_cannot = 0;
 
 	/* then the depth of its opaque part, so that a spark behind it is hidden as the model hid it; without it the fire stands */
 	d.blend = 0;
@@ -286,8 +306,14 @@ R_BurstDraw(const entity_t *currententity, const model_t *currentmodel, const rm
 {
 	rm_burst_t b;
 
-	if (b_model || !R_BurstTakes(currententity) || !rmb_burst_ready())
+	if (b_model || !R_BurstWants(currententity))
 	{
+		return 0;
+	}
+
+	if (!rmb_burst_ready())
+	{
+		b_cannot = 1;
 		return 0;
 	}
 
@@ -409,5 +435,6 @@ R_BurstFlush(const rm_view_t *view, int side)
 void
 R_BurstShutdown(void)
 {
+	b_cannot = 0;
 	rmb_burst_close();
 }
