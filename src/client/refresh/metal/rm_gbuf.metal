@@ -291,8 +291,14 @@ rm_vertex_alias_gb(uint vid [[vertex_id]],
  * pixel. For the forward pass with the motion (rm_fragment_mv), where
  * the weapon in the hand is drawn (rm_gb_entity_split), and for the
  * raster, where it is drawn when the models are traced
- * (rm_rtm_entity_split).
+ * (rm_rtm_entity_split). TASK460: a baked skin's two pictures (sk.k.y,
+ * rm_skinbake.c) are the finer colour and the height's slopes with the
+ * highlight's share, both read with their mips, so what is finer than a
+ * pixel fades and does not crawl; the slopes tilt the normal by the texel's
+ * own change from pixel to pixel, which is one for a whole triangle.
  */
+constexpr sampler rm_skin_baked_smp(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
+
 static float3
 rm_skin_texel(rm_varying_gb in, constant rm_skin_u &sk, texture2d<float> tex, texture2d<float> lo, texture2d<float> hi, sampler smp)
 {
@@ -300,6 +306,28 @@ rm_skin_texel(rm_varying_gb in, constant rm_skin_u &sk, texture2d<float> tex, te
 	const float texel = 1.0f / max(max(length(px), length(py)), 1.0e-4f);   /* a texel's width in pixels */
 	const float3 dx = dfdx(in.mpos), dy = dfdy(in.mpos);
 	const float nl = length(in.mnrm);
+
+	if (sk.k.y > 0.5f)
+	{
+		const float4 a = lo.sample(rm_skin_baked_smp, in.uv), b = hi.sample(rm_skin_baked_smp, in.uv);
+		float3 cb = a.rgb;
+
+		if (nl > 0.0f)
+		{
+			const float3 n = in.mnrm / nl, r1 = cross(dy, n), r2 = cross(n, dx);
+			const float det = dot(dx, r1);
+			const float unit = sqrt(abs(det) / max(abs(px.x * py.y - px.y * py.x), 1.0e-8f));
+			const float2 sl = float2(mtl_skin_slope(b.x), mtl_skin_slope(b.y)) * sk.k.x;
+			const float3 nb = normalize(abs(det) * n - sign(det) * unit * (dot(sl, px) * r1 + dot(sl, py) * r2));
+			const float3 v = normalize(sk.eye.xyz - in.mpos);
+
+			cb *= mtl_skin_ratio(dot(n, sk.light.xyz), dot(nb, sk.light.xyz)) *
+				(1.0f + mtl_skin_shine(dot(nb, normalize(sk.light.xyz + v)), b.z, sk.k.x));
+		}
+
+		return saturate(cb);
+	}
+
 	const float4 s = rm_skin_colour(rm_skin_smooth(tex, smp, in.uv).rgb, lo, hi, smp, in.uv, sk.k.x, 1.0f);
 	const float metal = mtl_skin_metal(s.r, s.g, s.b);
 	const float grain = mtl_skin_grain(p.x, p.y, metal, texel);
