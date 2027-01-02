@@ -56,6 +56,7 @@
 #define RM_MARK_WEAR 0.55f      /* two dents wear each other when their middles are nearer than this times both halves */
 #define RM_MARK_WALLS 8         /* the pictures with detail (r_detail) that one map's marks can lie on (TASK436) */
 #define RM_MARK_WORN 0.25f      /* what a dent keeps of its form for each 1 it is worn by */
+#define RM_MARK_WORN_MIN 1.0e-6f /* and at the least: no form that is seen, and never 0, which tells the fragment that it is no dent */
 #define RM_MARK_GRAZE 1.25f     /* a bullet's mark drawn out by this or more is a graze, with a picture of its own */
 #define RM_MARK_STRETCH 2.5f    /* the most a slanted shot's mark is drawn out */
 #define RM_MARK_COORD 65536.0f  /* no hit lies farther from the map's origin */
@@ -125,7 +126,7 @@ typedef struct
 	float view[3];
 	float glow;   /* 1 to 0 in a blaster burn's first RM_MARK_GLOW seconds, 0 for every other mark */
 	float lighter;   /* the brightest the mark makes what is under it, times that (rm_mark_lighter) */
-	float dent;      /* how much of a bullet's or a pellet's dent is left, 1 to 0 (rm_marks_wear); 0 for every other kind */
+	float dent;      /* how much of a bullet's or a pellet's dent is left, 1 to RM_MARK_WORN_MIN (rm_marks_wear); 0 for every other kind */
 	float metal[3];  /* the bare metal of the vertex's wall (the ring's metal), all 0 on a wall without detail */
 	float turn[2];   /* the first axis of a wall's packed tilt (mtl_detail_axis of the normal) along right and up */
 	float graze;     /* how far the mark is drawn out (the entry's stretch): a graze above 1 */

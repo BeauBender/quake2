@@ -24,6 +24,11 @@ Lighter piled up to white; when only the first mark of a place might lighten, th
   by 1 keeps a quarter of its form and burnt edge and all of its bare metal. A burst in one place is a few fresh dents
   in worn bare metal. The test's 30 hits within 0, 1, 4 and 9 units, on walls of albedo 0.12 and 0.6: no patch of two
   units by two is outside 0.64 to 1.62 of the wall, no point outside 0.25 to 2.35.
+- **However many.** Worn by about 75 a dent's rest was 0 to the computer, and 0 is how the fragment knows a mark that is
+  no dent: from about 100 bullets in one place the oldest were drawn as a blaster's burn, and the black spots were back.
+  The rest is now a millionth at the least (`RM_MARK_WORN_MIN`), which shows no form and stays a dent. The test's 200
+  hits within 0, 1 and 4 units keep the darkest limits of the 30 (`rm_marks_a_worn_out_dent_is_no_burn`), and
+  `tests/check-ref-metal.sh` holds that it refuses the rule without the floor.
 - **A slant.** The message of a hit carries no direction. The client takes a bullet's or a pellet's hit within 16
   degrees of the middle of the view for the player's own (`CL_MarkOwn`; the super shotgun's widest pellet is at 14.6)
   and gives the way from the eye to the hit as three more arguments of `r_mark`. A shot at less than 53 degrees to the
