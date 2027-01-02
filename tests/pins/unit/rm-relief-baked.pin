@@ -1,4 +1,4 @@
-# Pin "rm-relief-baked", produced by test rm_relief_every_wall_is_baked_to_the_same_bytes (tests/unit/test_rm_relief.c).
+# Pin "rm-relief-baked", produced by test rm_relief_every_wall_is_baked_to_the_same_bytes (tests/unit/test_rm_bake.c).
 # Generated from real engine output by `make test UPDATE_PINS=1`
 # (build/<release|debug>/test/yq2test --update-pins). Do not edit by
 # hand: a change to the body below is a behaviour change and its commit
