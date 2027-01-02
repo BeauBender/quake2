@@ -137,8 +137,8 @@ picture; the largest single values are gun flashes and fast turns, which blink w
 | *Enhanced*, MetalFX from half size | 3.08, 3.14 | 11.4, 10.8 | 2.55, 2.70 | 16.1, 16.0 |
 | *Ray traced*, no MetalFX | 3.50, 3.51 | 12.0, 10.8 | 2.76, 2.88 | 15.6, 15.6 |
 
-So the air adds at most 0.15 of a step to the mean. The four frames that it changes the most in each run were looked at
-with the two before and after them: no flicker, no bands and no trails from the air. A fine grid near lamps with
+So the air adds about 0.15 of a step to the mean at most. The four frames that it changes the most in each run were looked
+at with the frames beside them: no flicker, no bands and no trails from the air. A fine grid near lamps with
 MetalFX's denoiser was not the air's: it was there with `r_rt_air 0` too, and came from `r_rt_live` (TASK433).
 
 ## Not looked at, and open

@@ -163,7 +163,7 @@ picture; the largest single values are gun flashes and fast turns, which blink w
 
 The mean grows by about half to three quarters, and the picture's brightness grows too, by 24 to 27 steps in the
 mean difference; how much of the one comes from the other was not taken apart. The four frames that the switches change the
-most in each run were looked at with the two before and after them: no flicker and no trails from the brightness or the
+most in each run were looked at with the frames beside them: no flicker and no trails from the brightness or the
 live light.
 
 The grid of the smoothing above was found in these pictures. How strong a pattern of every fourth pixel is on the floor
@@ -175,9 +175,9 @@ beside the yellow lamp of demo1, frame 463, with MetalFX's denoiser from half si
 | 1280x720 | 0.08 | 0.02 |
 | 2560x1440 | 0.12 | 0.02 |
 
-With the live light off it was 0.02 at 640x360. In the other paths at that size (no MetalFX, MetalFX without its
-denoiser, either denoiser choice without the other half, *Enhanced*) no grid was seen; the strength there was 0.03 to 0.14, the
-largest in *Enhanced*, which has no live light. The blinking is the same with the old distances and the new ones, within
+With the live light off it was 0.02 at 640x360. In the other paths at that size the strength was 0.03 to 0.14,
+the largest in *Enhanced*, which has no live light: no MetalFX, MetalFX without its denoiser, `r_rt_denoiser 2` without
+MetalFX, and `r_metalfx 3` with `r_rt_denoiser 1`. The blinking is the same with the old distances and the new ones, within
 0.02 of a step in the mean, over both demos with MetalFX's denoiser and with no MetalFX.
 
 ## Not looked at, and open
