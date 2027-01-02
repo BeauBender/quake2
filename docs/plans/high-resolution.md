@@ -66,7 +66,7 @@ those numbers.
 | Default 2D scale: the integer `min(width / 640, height / 240)`, at least 1 | `SCR_GetDefaultScale` in [`cl_screen.c`](../../src/client/cl_screen.c) |
 | The console background is stretched to the window | [`cl_console.c`](../../src/client/cl_console.c) |
 | Only `conchars` and the crosshairs are unfiltered by default; other 2D pictures are bilinear | `r_nolerp_list` in [`rm_main.c`](../../src/client/refresh/metal/rm_main.c) |
-| `ref_metal` dropped `r_scale8bittextures` and refuses MSAA | [`ref-metal-native.md`](ref-metal-native.md) section 7; `scale2x`, `scale3x` in [`imgscale.c`](../../src/client/refresh/files/imgscale.c). The switch is back since TASK119 (P4) |
+| `ref_metal` dropped `r_scale8bittextures` and refused MSAA | [`ref-metal-native.md`](ref-metal-native.md) section 7; `scale2x`, `scale3x` in [`imgscale.c`](../../src/client/refresh/files/imgscale.c). The switch is back since TASK119 (P4), and MSAA came with TASK360 (P8) |
 | Anisotropy and trilinear filtering exist (defaults: `r_anisotropic 0`, `GL_LINEAR_MIPMAP_NEAREST`) | [`rmb_resource.m`](../../src/client/refresh/metal/rmb_resource.m), [`videomenu.c`](../../src/client/menu/videomenu.c) |
 | Lightmaps are 128x128 slices of an array texture, sampled bilinearly | [`ref-metal-native.md`](ref-metal-native.md) section 5 |
 | Particle size is scaled by `height / 480`, then clamped at 40 pixels | `R_DrawParticles` and what it calls in [`rm_effects.c`](../../src/client/refresh/metal/rm_effects.c), taken from gl1 |
@@ -269,21 +269,23 @@ are identical in every run: at 0 the layer already reads
 `kCGColorSpaceSRGB`, the system's own tag. The
 default stays 0.
 
-### P8. MSAA in `ref_metal` (parked)
+### P8. MSAA in `ref_metal`
 
-Parked by the owner. Until then the video menu's "multisampling" item
-([`videomenu.c`](../../src/client/menu/videomenu.c)) stays and is shown
-disabled under `vid_renderer metal`, with its reason, by TASK112 (#266);
-it is not hidden or removed.
+Was parked; the owner lifted that on 2027-01-01 (TASK360, #1471). The
+first slice is done: `r_msaa_samples` 2 and 4 in the look *Stock*, without
+a scaler or ray tracing ([runbook](../runbook/TASK360.md)). The second
+slice is the menu and the pins. The video menu's "multisampling" item,
+which TASK112 (#266) showed disabled under `vid_renderer metal`, is gone
+since TASK382, so that slice decides whether it comes back.
 
-If unparked: `r_msaa_samples` works with the Metal renderer, with
+The design: `r_msaa_samples` works with the Metal renderer, with
 memoryless multisample targets (stored 4x targets at 5K would take about
-530 MB), resolved at the end of the 3D pass; it excludes the temporal
-MetalFX modes. Where:
-[`rmb_resource.m`](../../src/client/refresh/metal/rmb_resource.m),
-[`rmb_encode.m`](../../src/client/refresh/metal/rmb_encode.m). One card,
-about 700 lines. After TASK111. Priority 8 when unparked: the only
-anti-aliasing with MetalFX off; matters most below 60 pixels per degree.
+530 MB), resolved at the end of the 3D pass; it excludes the MetalFX
+scalers, the spatial one and the temporal ones. Where:
+[`rmb_msaa.m`](../../src/client/refresh/metal/rmb_msaa.m) and
+[`rm_msaa.c`](../../src/client/refresh/metal/rm_msaa.c). It is the only
+anti-aliasing with MetalFX off, and matters most below 60 pixels per
+degree.
 
 ### P9. Sharp texels
 
@@ -435,7 +437,7 @@ The port queue finishes first: N9 (TASK92, #203), then N10 (TASK93, #204).
 | 4 | TASK111 (#265, after P1), TASK112 (#266), TASK114 (#268); beside them P4, P5, then P9 | P4, P5 yes |
 | 5 | TASK11 (#18, P2), then P6 (two cards) | yes |
 | 6 | P3 (three cards), the renderer card before TASK53 if possible | no |
-| 7 | P11 (after P4); P8 parked (the menu item is disabled under `metal` by TASK112) | no |
+| 7 | P11 (after P4); P8 (TASK360: the first slice is done, the menu and the pins are open) | no |
 | 8 | P10 with TASK22 and TASK23; P12 after FIX53 and TASK107 | no |
 | 9 | P14, P15, P16, P17; P18 parked | no |
 

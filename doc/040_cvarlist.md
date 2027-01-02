@@ -747,14 +747,24 @@ shows: "The picture beside the rows" in [`030_configuration.md`](030_configurati
   needs no `vid_restart`.
   In the menu it applies at once.
 
-* **r_msaa_samples**: Full scene anti aliasing samples. The number of
-  samples depends on the GPU driver, most drivers support at least `2`,
-  `4` and `8` samples. If an invalid value is set, the value is reverted
-  to the highest number of samples supported. Anti aliasing is expensive and can lead to a huge performance hit, so
-  try setting it to a lower value if the framerate is too low.
-  Only a renderer library of your own can use it, so it is not in the
-  menu. Read as the renderer starts, so a change needs `vid_restart`.
-  The Metal renderer does not use it.
+* **r_msaa_samples**: How many samples each pixel of the 3D view has,
+  which smooths the edges of walls, monsters, items and the weapon. `0`
+  (the default) is off, and so is `1`; `2` and `4` are the usual numbers.
+  A GPU without the number that is set uses the next lower one that it
+  has, and the console says so. More samples cost speed: try a lower
+  value, or `0`, if the framerate is too low. Read as the renderer starts,
+  so a change needs `vid_restart`. It is not in the menu.
+  The value is saved: a `2` or more that an older version saved, where
+  Metal did not read it, takes effect at the next start.
+  The Metal renderer uses it in the look *Stock*. The status bar, the
+  console, the menus and the player model in them are drawn as at `0`,
+  and so is a whole view that has any of these on: the look *Ray traced*
+  or *Retro* (`r_presentation` `3` or `2`), a ray-traced layer that runs
+  (`r_rt_shadows`, `r_rt_sun`, `r_rt_ao` or `r_rt_water`, which is how the
+  menu writes *Enhanced*), `r_metalfx`, `r_rt_motion`, `r_rt_gbuffer`,
+  `r_hdr`, or an `r_bloom` that draws. The console then says once why.
+  The inside of a texture, a picture with holes included, is not
+  smoothed.
 
 * **r_videos_unfiltered**: If set to `1`, don't use bilinear texture
   filtering on videos (defaults to `0`).

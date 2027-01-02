@@ -468,4 +468,40 @@ int RM_PresFirstView(const cvar_t *fx, rm_viewport_t *out, float *v);
 const char *RM_EffectString(const cvar_t *cv);
 int RM_EffectOverlaid(const cvar_t *cv);
 
+/* ---- rm_msaa.c ---- */
+
+/*
+ * Multisampling (r_msaa_samples, TASK360). What a view has that it does not
+ * go with, or that is missing for it: such a view is drawn as at 0.
+ */
+#define RM_MSAA_MENU    1u     /* the player model of a menu is part of the menu, which is as at 0 */
+#define RM_MSAA_FAILED  2u     /* its pipelines or its targets could not be made */
+#define RM_MSAA_TRACED  4u     /* the Ray traced look */
+#define RM_MSAA_RETRO   8u     /* the Retro look */
+#define RM_MSAA_RT      16u    /* a ray-traced layer is switched on, as the menu writes Enhanced */
+#define RM_MSAA_GBUFFER 32u    /* the view needs the G-buffer for anything else */
+#define RM_MSAA_MOTION  64u    /* the view needs the motion: a MetalFX scaler, r_rt_motion */
+#define RM_MSAA_BLOOM   128u   /* r_bloom draws in this look */
+#define RM_MSAA_HDR     256u   /* the float16 path of r_hdr */
+#define RM_MSAA_VIEW    511u   /* all of them */
+/* and the two reasons that are no property of a view, *why alone */
+#define RM_MSAA_LOWER   512u   /* the GPU lacks the count: the highest one it has below it */
+#define RM_MSAA_ABSENT  1024u  /* the GPU has no count from 2 up to the one asked for */
+
+/*
+ * The samples a pixel of the view gets, 0 for a view without them: asked is
+ * r_msaa_samples as it stands (any float), have the counts of the GPU (bit n
+ * for n samples), view the RM_MSAA_* above that hold for the view. *why is 0
+ * when it gets what was asked for, else the one reason to tell.
+ */
+int rm_msaa_samples(float asked, unsigned have, unsigned view, unsigned *why);
+
+/* the words of a reason; NULL for 0 and for the menu, of which nothing is said */
+const char *rm_msaa_why(unsigned why);
+
+/* the cvar, and the pipelines for its count: as the renderer starts, with the window there */
+void RM_MSAA_Init(void);
+/* the samples of the view fd on path (RM_GB_PATH_*), for rmb_msaa_next */
+int RM_MSAA_View(const refdef_t *fd, int path);
+
 #endif /* RM_LOCAL_H */
