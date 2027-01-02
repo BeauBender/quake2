@@ -30,3 +30,8 @@
 # the look (INFORM11).
 
 base1	60	135
+base1 22 250 low
+base2 22 250 low
+base3 22 250 low
+ware1 22 250 low
+ware2 22 250 low

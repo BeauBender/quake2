@@ -243,15 +243,61 @@ test_table(void)
 	CHECK((n == 0) && (nbad == 0) && (first == 0));
 }
 
+/* TASK447: a map's low row stands beside its other one, and neither look-up gives the other's */
+static void
+test_low(void)
+{
+	static const char text[] =
+		"base1 60 135\n"
+		"base1 22 250 low\n"
+		"BASE1 23 251 low\n"                  /* 3: the low row again */
+		"base2\t20  240.5\tlow  # a comment\r\n"
+		"low 10 20\n"                          /* a map of that name */
+		"low 11 21 low\n"
+		"base3 20 240low\n"                    /* 7: no blank before it */
+		"base3 20 240 Low\n"                   /* 8: another word */
+		"base3 20 low\n"                       /* 9: one number */
+		"base3 20 240 low low\n"               /* 10: the word twice */
+		"base3 20 240 5 low\n"                 /* 11: a third number */
+		"base4 low";                           /* 12: no number, the last line without a newline */
+	rm_rtsun_entry_t t[16];
+	const rm_rtsun_entry_t *e;
+	int n, nbad, first;
+
+	n = rm_rtsun_table_parse(text, t, 16, &nbad, &first);
+	CHECK(n == 5);
+	CHECK(nbad == 7);
+	CHECK(first == 3);
+	e = rm_rtsun_table_find(t, n, "base1");
+	CHECK(e && (e->pitch == 60.0f) && (e->yaw == 135.0f));
+	e = rm_rtsun_table_find_low(t, n, "Base1");
+	CHECK(e && (e->pitch == 22.0f) && (e->yaw == 250.0f));
+	CHECK(rm_rtsun_table_find(t, n, "base2") == NULL);
+	e = rm_rtsun_table_find_low(t, n, "base2");
+	CHECK(e && (e->pitch == 20.0f) && (e->yaw == 240.5f));
+	e = rm_rtsun_table_find(t, n, "low");
+	CHECK(e && (e->pitch == 10.0f));
+	e = rm_rtsun_table_find_low(t, n, "low");
+	CHECK(e && (e->pitch == 11.0f));
+	CHECK(rm_rtsun_table_find_low(t, n, "base3") == NULL);
+	CHECK(rm_rtsun_table_find_low(t, n, "") == NULL);
+	CHECK(rm_rtsun_table_find_low(t, n, NULL) == NULL);
+
+	/* the low row may come first */
+	n = rm_rtsun_table_parse("a 5 6 low\na 7 8\n", t, 16, &nbad, &first);
+	CHECK((n == 2) && (nbad == 0) && (rm_rtsun_table_find(t, n, "a") == &t[1]) && (rm_rtsun_table_find_low(t, n, "a") == &t[0]));
+}
+
 /* the committed table, read from the repository: every line good */
 static void
 test_committed_table(void)
 {
 	static char text[65536];
 	rm_rtsun_entry_t t[256];
+	static const char *const low[] = { "base1", "base2", "base3", "ware1", "ware2" };
 	FILE *f = fopen("scripts/rt/sun-angles.txt", "rb");
 	size_t len;
-	int n, nbad = -1, first = -1;
+	int i, n, nbad = -1, first = -1;
 
 	CHECK(f != NULL);
 
@@ -268,6 +314,16 @@ test_committed_table(void)
 	n = rm_rtsun_table_parse(text, t, 256, &nbad, &first);
 	CHECK(n >= 1);
 	CHECK((nbad == 0) && (first == 0));
+
+	/* TASK447: the outdoor maps of the first two units have a low sun, and base1 keeps the one it had */
+	for (i = 0; i < 5; i++)
+	{
+		const rm_rtsun_entry_t *e = rm_rtsun_table_find_low(t, n, low[i]);
+
+		CHECK(e && (e->pitch >= 10.0f) && (e->pitch <= 25.0f));
+		CHECK((rm_rtsun_table_find(t, n, low[i]) != NULL) == (i == 0));
+	}
+
 	printf("scripts/rt/sun-angles.txt: %d maps, %d bad lines\n", n, nbad);
 }
 
@@ -1179,6 +1235,7 @@ main(void)
 	test_angles();
 	test_dir();
 	test_table();
+	test_low();
 	test_committed_table();
 	test_map_key();
 	test_sky_area();

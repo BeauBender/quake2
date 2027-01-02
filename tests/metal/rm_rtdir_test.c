@@ -3268,7 +3268,7 @@ test_self(void)
 	"\n" \
 	"\t\tif (nl > 0.0f)\n" \
 	"\t\t{\n" \
-	"\t\t\tconst float vis = rm_rtdir_sky_hit(ray(o, v.sun_dir.xyz, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris);\n" \
+	"\t\t\tconst float vis = rm_rtdir_sky_hit(ray(o, rm_rtdir_sun_ray(v, px, tile), 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris);\n" \
 	"\n" \
 	"\t\t\tt.sun_rays++;\n" \
 	"\t\t\tt.sun_lit += (vis > 0.5f) ? 1u : 0u;\n" \
@@ -3278,6 +3278,23 @@ test_self(void)
 	"\t}\n" \
 	"\n" \
 	"\treturn sum;\n" \
+	"}"
+
+/* TASK447: a sun ray goes to the sun's middle where it has no width, else to a point of its disc by the pixel's two numbers */
+#define SUN_RAY_BODY \
+	"{\n" \
+	"\tconst uint h = MTL_RTAO_TILE / 2;\n" \
+	"\n" \
+	"\tif (!(v.sun_dir.w > 0.0f))\n" \
+	"\t{\n" \
+	"\t\treturn v.sun_dir.xyz;\n" \
+	"\t}\n" \
+	"\n" \
+	"\tconst float u = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x + h, px.y + h, 0u)], v.frame, 0u);\n" \
+	"\tconst float w = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x + h, px.y + h, 1u)], v.frame, 1u);\n" \
+	"\tconst mtl_rtao_v3_t d = mtl_rtdir_sun_dir(mtl_rtao_v3(v.sun_dir.x, v.sun_dir.y, v.sun_dir.z), v.sun_dir.w, u, w);\n" \
+	"\n" \
+	"\treturn float3(d.x, d.y, d.z);\n" \
 	"}"
 
 /* rm_rtdir_sky_hit's walk: RT2's rule at each face (mtl_rtsky_at), nothing met shadowed, at most MTL_RTSUN_LAYERS + 1 */
@@ -3349,7 +3366,7 @@ static const char *
 open_broken(const char *src)
 {
 	static char text[65536];
-	fn_t k, open, hit, out;
+	fn_t k, open, sun, hit, out;
 	int r;
 
 	strip_comments(src, text, sizeof(text));
@@ -3378,6 +3395,11 @@ open_broken(const char *src)
 		return PIN_WHY(r, "rm_rtdir_open is not one sky ray and one sun ray by their rules");
 	}
 
+	if (!find_fn(text, "static float3\nrm_rtdir_sun_ray(", &sun) || (pin_is(sun.body, sun.nbody, SUN_RAY_BODY) != PIN_OK))
+	{
+		return "rm_rtdir_sun_ray is not the sun's middle, or a point of its disc by the tile's numbers of the frame";
+	}
+
 	if ((r = pin_is(hit.body, hit.nbody, SKY_HIT_BODY)) != PIN_OK)
 	{
 		return PIN_WHY(r, "rm_rtdir_sky_hit is not RT2's sun rule at each face");
@@ -3391,9 +3413,9 @@ open_broken(const char *src)
 	}
 
 	/* the rays and the noise: the two calls of the walk, the tile read twice and named nowhere else */
-	/* slice 2: and the bounce's two numbers, read in rm_rtdir_bounce (bounce_broken) */
-	if ((count_in(text, strlen(text), "rm_rtdir_sky_hit(") != 3) || (count_in(text, strlen(text), "tile[") != 4) ||
-		(words_in(text, strlen(text), "tile") != 9) || (count_in(text, strlen(text), "mtl_rtsky_at(") != 1))
+	/* slice 2: and the bounce's two numbers, read in rm_rtdir_bounce (bounce_broken); TASK447: and the sun ray's two */
+	if ((count_in(text, strlen(text), "rm_rtdir_sky_hit(") != 3) || (count_in(text, strlen(text), "tile[") != 6) ||
+		(words_in(text, strlen(text), "tile") != 13) || (count_in(text, strlen(text), "mtl_rtsky_at(") != 1))
 	{
 		return "the sky's and the sun's rays are not rm_rtdir_open's two, on the tile's noise";
 	}
@@ -3485,12 +3507,15 @@ test_open_kernel(void)
 			"for (int layer = 0; layer <= 64; layer++)\n\t{\n\t\tintersection_result<triangle_data, instancing> hit = isect.intersect(r, ias, MTL_RTAO_MASK);\n\t\tuint b, m = 0xffu, at;" } } },
 		{ "sky-two-rays", { { "\t\tt.sky_rays++;\n",
 			"\t\tt.sky_rays++;\n\t\tsum += v.sky.rgb * rm_rtdir_sky_hit(ray(o, n, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris);\n" } } },
-		{ "sky-no-frame", { { "v.frame, 0u)", "0u, 0u)" } } },
+		{ "sky-no-frame", { { "const float w = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 1u)], v.frame, 1u);",
+			"const float w = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 1u)], 0u, 1u);" } } },
+		{ "sun-no-frame", { { "px.y + h, 0u)], v.frame, 0u)", "px.y + h, 0u)], 0u, 0u)" } } },
+		{ "sun-always-wide", { { "\tif (!(v.sun_dir.w > 0.0f))\n", "\tif (v.sun_dir.w < 0.0f)\n" } } },
 		{ "sky-ungated", { { "mtl_rtsky_traces(v.show, MTL_RTSKY_TERM_SKY, max(v.sky.r, max(v.sky.g, v.sky.b)))",
 			"(max(v.sky.r, max(v.sky.g, v.sky.b)) > 0.0f)" } } },
 		{ "open-dropped", { { "rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w)", "rm_rtdir_out(raw, v.exposure, v.sun.w), float3(0.0f), v.show, v.sun.w)" } } },
 		{ "sun-no-ndotl", { { "mtl_rtsky_term(v.sun.r, vis * nl)", "mtl_rtsky_term(v.sun.r, vis)" } } },
-		{ "sun-dir", { { "ray(o, v.sun_dir.xyz, 0.0f, MTL_RTSUN_RANGE)", "ray(o, n, 0.0f, MTL_RTSUN_RANGE)" } } },
+		{ "sun-dir", { { "ray(o, rm_rtdir_sun_ray(v, px, tile), 0.0f, MTL_RTSUN_RANGE)", "ray(o, n, 0.0f, MTL_RTSUN_RANGE)" } } },
 		{ "sun-backface", { { "\t\tif (nl > 0.0f)\n", "\t\tif (nl > -2.0f)\n" } } },
 		{ "open-reads-lm", { { "device const ushort *tile, thread rm_rtdir_tally &t)\n{",
 			"device const ushort *tile, thread rm_rtdir_tally &t, texture2d<float, access::read> lm)\n{" },
@@ -3774,6 +3799,111 @@ test_sky_sun(void)
 	CHECK(rm_pres_value(RM_PRES_RTPRIMARY, "r_rt_sun", 1) == 0 && rm_pres_value(RM_PRES_ENHANCED, "r_rt_sun", 0) == 1);
 	CHECK(rm_pres_value(RM_PRES_RTPRIMARY, "r_rt_sunscale", 0.5f) == 0.5f);
 	CHECK(rm_pres_value(RM_PRES_RTPRIMARY, "r_rt_direct_sky", 0.5f) == 0.5f);
+}
+
+/* ---- TASK447: the sun's width --------------------------------------------------------- */
+
+/* of n x n sun rays from a point, the share that passes a straight edge dist away which covers everything left of x */
+static double
+sun_passes(mtl_rtao_v3_t l, mtl_rtao_v3_t across, float spread, double dist, double x, int n)
+{
+	int i, j, lit = 0;
+
+	for (i = 0; i < n; i++)
+	{
+		for (j = 0; j < n; j++)
+		{
+			const mtl_rtao_v3_t d = mtl_rtdir_sun_dir(l, spread, ((float)i + 0.5f) / (float)n, ((float)j + 0.5f) / (float)n);
+			const double along = (double)d.x * l.x + (double)d.y * l.y + (double)d.z * l.z;
+			const double side = (double)d.x * across.x + (double)d.y * across.y + (double)d.z * across.z;
+
+			lit += (side / along * dist > x) ? 1 : 0;
+		}
+	}
+
+	return (double)lit / ((double)n * n);
+}
+
+static void
+test_sun_width(void)
+{
+	/* up, down, level on each side, the low suns, one just under the horizon; and one unit vector across each */
+	static const float suns[][6] = {
+		{ 0, 0, 1, 1, 0, 0 }, { 0, 0, -1, 1, 0, 0 }, { 1, 0, 0, 0, 0, 1 }, { 0, -1, 0, 1, 0, 0 },
+		{ -0.3171156f, -0.8712678f, 0.3746066f, 0.9396926f, -0.3420201f, 0 }, { 0.6f, 0, -0.8f, 0, 1, 0 },
+	};
+	const float spread = (float)tan(1.5 * M_PI / 180), vz[3] = { 1, 2, 3 };
+	rm_rtdir_view_t v;
+	size_t k;
+	int i, j;
+
+	for (k = 0; k < sizeof(suns) / sizeof(suns[0]); k++)
+	{
+		const mtl_rtao_v3_t l = mtl_rtao_v3(suns[k][0], suns[k][1], suns[k][2]);
+		const mtl_rtao_v3_t across = mtl_rtao_v3(suns[k][3], suns[k][4], suns[k][5]);
+		mtl_rtao_v3_t d = mtl_rtdir_sun_dir(l, 0.0f, 0.3f, 0.7f);
+		double mx = 0, my = 0, mz = 0, worst = 0, unit = 0, square = 0;
+
+		/* no width: the vector itself, every bit, so the picture is the one before */
+		CHECK(!memcmp(&d, &l, sizeof(l)));
+		d = mtl_rtdir_sun_dir(l, NAN, 0.3f, 0.7f);
+		CHECK(!memcmp(&d, &l, sizeof(l)));
+
+		/* a width: unit vectors, none past the disc's rim, spread evenly about the middle */
+		for (i = 0; i < 64; i++)
+		{
+			for (j = 0; j < 64; j++)
+			{
+				double along, t2, len;
+
+				d = mtl_rtdir_sun_dir(l, spread, ((float)i + 0.5f) / 64, ((float)j + 0.5f) / 64);
+				len = sqrt((double)d.x * d.x + (double)d.y * d.y + (double)d.z * d.z);
+				along = (double)d.x * l.x + (double)d.y * l.y + (double)d.z * l.z;
+				t2 = len * len / (along * along) - 1;
+				unit = fmax(unit, fabs(len - 1));
+				worst = fmax(worst, t2);
+				square += t2 / 4096;
+				mx += d.x / 4096.0;
+				my += d.y / 4096.0;
+				mz += d.z / 4096.0;
+			}
+		}
+
+		CHECK(unit < 1e-5);
+		CHECK(sqrt(worst) < spread * 1.01 && sqrt(worst) > spread * 0.97);
+		CHECK(fabs(mx - l.x) < 0.001 && fabs(my - l.y) < 0.001 && fabs(mz - l.z) < 0.001);
+		CHECK(fabs(square / (spread * spread) - 0.5) < 0.02);   /* evenly over the disc: the mean of the radius squared is half */
+
+		/*
+		 * a shadow's edge: half of the sun at the edge itself; its light comes in over 2 x spread x the distance,
+		 * so 8 units of distance make an edge under half a unit wide and 500 one of 26
+		 */
+		CHECK(fabs(sun_passes(l, across, spread, 500, 0, 64) - 0.5) < 0.03);
+		CHECK(sun_passes(l, across, spread, 8, -0.25, 64) == 1 && sun_passes(l, across, spread, 8, 0.25, 64) == 0);
+		CHECK(sun_passes(l, across, spread, 500, -14, 64) == 1 && sun_passes(l, across, spread, 500, 14, 64) == 0);
+		CHECK(fabs(sun_passes(l, across, spread, 500, -6.5, 64) - 0.805) < 0.03);
+		CHECK(fabs(sun_passes(l, across, spread, 500, 6.5, 64) - 0.195) < 0.03);
+		CHECK(sun_passes(l, across, 0.0f, 500, -0.01, 8) == 1 && sun_passes(l, across, 0.0f, 500, 0.01, 8) == 0);
+	}
+
+	/* r_rt_sun_soft into the view: the width across, so half of it; what is no width is none, and it ends at the most */
+	memset(&v, 0, sizeof(v));
+	rm_rtdir_view_open(&v, NULL, 0, vz, vz, 0);
+	CHECK(v.sun_dir[3] == 0);
+	rm_rtdir_view_soft(&v, 3);
+	CHECK(near(v.sun_dir[3], tan(1.5 * M_PI / 180), 1e-7) && v.sun_dir[0] == 1 && v.sun_dir[2] == 3);
+	rm_rtdir_view_soft(&v, 1000);
+	CHECK(near(v.sun_dir[3], tan(0.5 * MTL_RTDIR_SUN_WIDTH_MAX * M_PI / 180), 1e-7));
+	rm_rtdir_view_soft(&v, NAN);
+	CHECK(v.sun_dir[3] == 0);
+	rm_rtdir_view_soft(&v, 3);
+	rm_rtdir_view_soft(&v, -1);
+	CHECK(v.sun_dir[3] == 0);
+	rm_rtdir_view_soft(&v, INFINITY);
+	CHECK(v.sun_dir[3] == 0);
+	rm_rtdir_view_soft(&v, 3);
+	rm_rtdir_view_soft(&v, 0);
+	CHECK(v.sun_dir[3] == 0);
 }
 
 /* ---- TASK189, PM7 slice 2: the bounce ------------------------------------------------- */
@@ -5534,6 +5664,13 @@ main(int argc, char **argv)
 		return failures ? 1 : 0;
 	}
 
+	if ((argc > 1) && !strcmp(argv[1], "-sun"))
+	{
+		test_sun_width();
+		printf("rm_rtdir_test: %d checks, %d failed\n", checks, failures);
+		return failures ? 1 : 0;
+	}
+
 	test_on();
 	test_scale();
 	test_at();
@@ -5570,6 +5707,7 @@ main(int argc, char **argv)
 	test_self();
 	test_mode();
 	test_sky_sun();
+	test_sun_width();
 	test_bounce();
 	test_reload();
 	test_reload_glue();
