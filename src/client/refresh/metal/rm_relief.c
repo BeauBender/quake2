@@ -83,7 +83,7 @@ static const rm_relief_shape_t grate2_5[] = {
 
 /* floor3_1 and floor1_6: plates on a point, with a groove between them */
 static const rm_relief_shape_t diamonds[] = {
-	{ RM_RELIEF_NET, 8.4f, 0.4f, 1.5f, 0.0f, -0.8f, 0.0f, 0.5f, 1, 1, 16.0f, 16.0f },
+	{ RM_RELIEF_NET, 8.4f, 0.4f, 1.15f, 0.0f, -0.6f, 0.0f, 0.5f, 1, 1, 16.0f, 16.0f },
 };
 
 /* metal2_2 and metl5b_1: a large plate with eight bolts, which the table of rm_detail.c has */
@@ -182,7 +182,9 @@ relief_net(const rm_relief_shape_t *s, int w, int h, const float *warp, float *z
 		const float a = (u + v - s->x0) / s->dx, b = (u - v - s->y0) / s->dx, fa = a - floorf(a), fb = b - floorf(b);
 		/* from the nearest groove's middle, across it */
 		const float from = ((fabsf(fa - 0.5f) > fabsf(fb - 0.5f)) ? 0.5f - fabsf(fa - 0.5f) : 0.5f - fabsf(fb - 0.5f)) * s->dx * 0.7071f;
-		const float in = 1.0f - mtl_detail_step(0.5f * (s->x1 - s->soft), 0.5f * (s->x1 + s->soft), from);
+		/* trodden down and filled with dirt here, as deep as it was made there */
+		const float left = 0.65f + 0.35f * relief_noise(u, v, w, h, 8, 13u) + 0.15f * relief_noise(u, v, w, h, 2, 17u);
+		const float in = mtl_clamp01(left) * (1.0f - mtl_detail_step(0.5f * (s->x1 - s->soft), 0.5f * (s->x1 + s->soft), from));
 		/* the plate between four of them, by its middle: the same one over the wall's edges */
 		const float ca = s->x0 + (floorf(a) + 0.5f) * s->dx, cb = s->y0 + (floorf(b) + 0.5f) * s->dx;
 		const float mu = 0.5f * (ca + cb), mv = 0.5f * (ca - cb);
@@ -465,7 +467,7 @@ rm_relief_plain(const rm_relief_t *r, const rm_relief_wall_t *wall, const float 
 		round[i] = mean / (float)(k * k);
 		level *= 1.0f / (float)(k * k);
 		/* a hole's floor is not the wall's colour, and of a shape that the picture itself says all is */
-		level = (r->painted > 0.0f) ? 1.0f : level * mtl_clamp01(1.5f + round[i]);
+		level = (r->painted > 0.0f) ? 1.0f : level * mtl_clamp01(2.4f + round[i]);
 		own[i * 4 + 3] = 0.002f + 0.998f * level * (1.0f - relief_rivet(wall, ((float)(i % W) + 0.5f) * 0.5f, ((float)(i / W) + 0.5f) * 0.5f));
 
 		for (c = 0; c < 3; c++)

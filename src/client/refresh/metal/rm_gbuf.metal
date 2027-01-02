@@ -777,7 +777,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	const float2 dx2 = dfdx(uv), dy2 = dfdy(uv), fine = uv * flip + move.yx * 7.0f + (relief ? (own - in.uv) * float2(dt.tile_s, dt.tile_t) : float2(0.0f));
 	const float pixel = max(length(dfdx(in.uv * size)), length(dfdy(in.uv * size)));
 	/* from nearly clean to heavily rusted */
-	const float share = 0.3f - 0.55f * mtl_detail_rand(panel, 3);
+	const float share = (relief ? 0.17f : 0.3f) - (relief ? 0.45f : 0.55f) * mtl_detail_rand(panel, 3);
 
 	const float4 shape = shapes.sample(rm_gb_dsmp, own, gradient2d(uvx, uvy));
 	const float4 stock = plain.sample(rm_gb_dsmp, own, gradient2d(uvx, uvy));
