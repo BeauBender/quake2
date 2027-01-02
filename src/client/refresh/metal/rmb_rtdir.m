@@ -48,6 +48,7 @@
 #include "header/rm_rt.h"
 #include "header/rm_rtdir.h"
 #include "header/rm_rtao.h"
+#include "header/rm_rthit.h"   /* TASK442: rmb_rt_bind_hits */
 #include "header/rmb_internal.h"
 
 #if !__has_feature(objc_arc)
@@ -1183,7 +1184,8 @@ rmb_rtdir_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 			return nil;
 		}
 
-		if (rmb_gbuf_detail_packed() && rmb_rtdir_detail())
+		/* TASK442: the detail kernel's mirror reads the frame's table of its models and their skins, at 18 and 19 */
+		if (rmb_gbuf_detail_packed() && rmb_rtdir_detail() && rmb_rt_bind_hits(ce, fno, 18, 19))
 		{
 			[ce setComputePipelineState:detail_pipe];
 			const float shine = rmb_gbuf_detail_shine();

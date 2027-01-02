@@ -43,6 +43,7 @@
 #include "header/rm_rtdirscene.h"
 #include "header/rm_rtmodel.h"
 #include "header/rm_rttemporal.h"
+#include "header/rm_rthit.h"
 
 #define RT_MAX_AMODELS 512   /* rm_model.c's MAX_MOD_KNOWN */
 #define RT_TIMES 8192        /* the frames whose GPU times the summary spreads */
@@ -53,6 +54,7 @@ _Static_assert(offsetof(daliasframe_t, verts) == RM_MD2_FRAME_HEADER, "a frame's
 static cvar_t *r_rt_stats;
 static cvar_t *r_rt_gunshadow;
 static cvar_t *r_rt_stage;      /* 1 asks for the render stage (development; default 0), read by RM_RT_StageAsked alone (FIX364) */
+static cvar_t *r_rt_mirror_models;   /* TASK442: polished metal and water show the models a ray meets (RM_RT_Hits) */
 
 static int rt_device;           /* rmb_caps_t.raytracing */
 static int rt_opened;           /* rmb_rt_open succeeded */
@@ -135,6 +137,7 @@ RM_RT_Init(const rmb_caps_t *caps)
 	r_rt_stats = ri.Cvar_Get("r_rt_stats", "0", 0);
 	r_rt_gunshadow = ri.Cvar_Get("r_rt_gunshadow", "0", CVAR_ARCHIVE);
 	r_rt_stage = ri.Cvar_Get("r_rt_stage", "0", 0);
+	r_rt_mirror_models = ri.Cvar_Get("r_rt_mirror_models", "0", 0);
 	rt_device = caps->raytracing != 0;
 	rt_told = 0;
 	rt_refused = 0;
@@ -568,6 +571,122 @@ RM_RT_Carried(void)
 	return rt_carried;
 }
 
+/*
+ * TASK442, r_rt_mirror_models: what a ray of the mirror on metal or of the
+ * water finds at each alias instance of the frame, said to the back end
+ * before it builds the frame (rmb_rt_hits): its skin as R_DrawAliasModel
+ * picks it (the player's own, the model's by the entity's number, the
+ * detailed model's image), its light as that draw has it (R_LightPoint at
+ * its origin through rm_alias_shade and the tables of rm_alias_color, at a
+ * shade dot of 1: one light a model) and its alpha. The model's triangles
+ * go to the back end once, the first time an instance of it is here. The
+ * view weapon and the viewer's own model get nothing: no such ray meets
+ * them. lerps are the frame's, one an alias instance in inst's order, as
+ * RM_RT_Skin left them: skin at 0 or more is an instance of the detailed
+ * model. Off, or with no effect that reads it, the frame has no table.
+ */
+static void
+RM_RT_Hits(const refdef_t *fd, const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps)
+{
+	static rm_rthit_inst_t say[RM_RT_MAX_INSTANCES];
+	static unsigned st[MTL_RTHIT_TRI * (RM_ALIAS_MAX_INDICES / 3)];
+	const long cap = (long)(sizeof(st) / sizeof(st[0]));
+	refdef_t keep;
+	int i, k = 0;
+
+	if (!r_rt_mirror_models || !(RM_Effect(r_rt_mirror_models) > 0) || (!RM_RTW_Wanted() && !RM_RTDir_Wanted()))
+	{
+		rmb_rt_hits(NULL, 0);
+		return;
+	}
+
+	/* R_LightPoint reads the view's lights and styles, which the view's own setup takes from fd after this */
+	keep = r_newrefdef;
+	r_newrefdef = *fd;
+	memset(say, 0, (size_t)n * sizeof(say[0]));
+
+	for (i = 0; i < n; i++)
+	{
+		const rmb_rt_lerp_t *l;
+		const entity_t *e;
+		const model_t *mod;
+		const image_t *skin = NULL;
+		vec3_t point, shadelight;
+		float rgba[4];
+
+		if (inst[i].kind != RM_RT_INST_ALIAS)
+		{
+			continue;
+		}
+
+		l = &lerps[k++];
+		e = &fd->entities[inst[i].ent];
+		mod = e->model;
+
+		if ((inst[i].noao & 1u) || (l->mid <= 0))
+		{
+			continue;
+		}
+
+		if (l->skin >= 0)
+		{
+			const struct rm_md5_s *md5 = RM_MD5_Pick(e, mod, &skin);
+
+			if (!md5)
+			{
+				continue;
+			}
+
+			if (!rmb_rt_hit_model(l->mid, NULL, 0))
+			{
+				long nv, nt;
+				const unsigned short *idx = RM_MD5_Triangles(md5, &nv, &nt);
+
+				rmb_rt_hit_model(l->mid, st, rm_rthit_uv(RM_MD5_UVs(md5), nv, idx, nt, st, cap));
+			}
+		}
+		else
+		{
+			if (e->skin)
+			{
+				skin = e->skin;
+			}
+			else
+			{
+				const int si = rm_alias_skin(e->skinnum, (const void *const *)mod->skins);
+
+				skin = ((si >= 0) && (si < MAX_MD2SKINS)) ? mod->skins[si] : NULL;
+			}
+
+			if (!rmb_rt_hit_model(l->mid, NULL, 0))
+			{
+				rmb_rt_hit_model(l->mid, st, rm_rthit_md2((const unsigned char *)mod->extradata, mod->extradatasize, st, cap));
+			}
+		}
+
+		if (!skin || (skin->texnum <= 0))
+		{
+			skin = r_notexture;
+		}
+
+		VectorClear(point);
+
+		if (rm_alias_lit(e->flags))
+		{
+			R_LightPointAt(e->origin, point);
+		}
+
+		rm_alias_shade(e->flags, fd->rdflags, point, fd->time, gl1_overbrightbits->value, shadelight);
+		rm_alias_color(1.0f, shadelight, 0, R_Minlight(), gammatable, rm_alias_alpha(e->flags, e->alpha), rgba);
+		say[i].tid = skin->texnum;
+		VectorCopy(rgba, say[i].light);
+		say[i].alpha = rgba[3];
+	}
+
+	r_newrefdef = keep;
+	rmb_rt_hits(say, n);
+}
+
 void
 RM_RT_Frame(const refdef_t *fd)
 {
@@ -685,6 +804,8 @@ RM_RT_Frame(const refdef_t *fd)
 	memset(&fs, 0, sizeof(fs));
 	fs.excl = excl;
 	fs.alias_ms = fs.ias_ms = -1;
+
+	RM_RT_Hits(fd, inst, n, lerps);   /* TASK442 */
 
 	/* the frame's scene kept for the ray queries of RT3's shadows, RT4's sun, RT5's AO and RT6's reflections */
 	if (!rmb_rt_frame(inst, n, lerps, nl, rm_rtfx_wanted(), &fs))

@@ -72,6 +72,8 @@ using namespace metal::raytracing;
 #ifdef RM_RTDIR_DETAIL_TU
 #include "common/mtl_detail_math.h"
 #include "common/mtl_material_math.h"
+#include "common/mtl_rtw_math.h"     /* TASK442: MTL_RTW_MASK, what the water's rays meet */
+#include "common/mtl_rthit_math.h"   /* TASK442: rm_rthit_over, the colour where a ray meets a model */
 #define RM_RTDIR_BUMP(dir) * mtl_detail_ratio(dot(n, normalize(dir)), dot(t.bent, normalize(dir)))
 /*
  * TASK430: one light's highlight, added to the tally's sum (t.lamps or
@@ -877,14 +879,29 @@ rm_rtdir_add64(device atomic_uint *lo, device atomic_uint *hi, uint n)
  * from the eye's mirror direction about the bump, spread by the roughness on
  * the tile's numbers, and at its end the face as the bounce shades it (the
  * lightmap times the face's mean colour), a lamp's own light, or the sky.
+ *
+ * TASK442: a model on the way is what the frame's table says of it
+ * (rm_rthit_over: its skin's texel times its light), and the ray goes on
+ * behind a see-through one. Without a table (r_rt_mirror_models 0: no
+ * rows) every model is black and ends the ray, and the ray meets what it
+ * met before.
  */
+static float3
+rm_rtdir_under(float4 acc, float3 c)
+{
+	return (acc.a < 1.0f) ? acc.rgb + acc.a * c : c;
+}
+
 static float3
 rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constant packed_float3 *styles,
 		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
 		device const uint *self, device const ushort *tile, texture2d_array<float> atlas, device const float4 *verts,
-		device const uint *idx, constant rm_rtdir_geom &g, device const uint *brec, float3 bent, float polish)
+		device const uint *idx, constant rm_rtdir_geom &g, device const uint *brec, float3 bent, float polish,
+		device const uint *hits, constant rm_rthit_skins &skins)
 {
 	intersector<triangle_data, instancing> isect;
+	const uint mask = (hits[0] != 0u) ? MTL_RTW_MASK : MTL_RTAO_MASK;
+	float4 acc = float4(0.0f, 0.0f, 0.0f, 1.0f);
 	const float a = mtl_detail_rough(polish);
 	const float u = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 2u)], v.frame, 2u);
 	const float w = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 3u)], v.frame, 3u);
@@ -902,11 +919,28 @@ rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constan
 
 	for (int face = 0; face <= MTL_RTDIR_LAYERS; face++)
 	{
-		const intersection_result<triangle_data, instancing> hit = isect.intersect(way, ias, MTL_RTAO_MASK);
+		const intersection_result<triangle_data, instancing> hit = isect.intersect(way, ias, mask);
 
-		if ((hit.type == intersection_type::none) || (inst[2 * hit.instance_id] == 0xffffffffu))
+		if (hit.type == intersection_type::none)
 		{
-			return float3(0.0f);
+			return acc.rgb;
+		}
+
+		if (inst[2 * hit.instance_id] == 0xffffffffu)
+		{
+			if (rm_rthit_over(hits, skins, hit.instance_id, hit.primitive_id, hit.triangle_barycentric_coord,
+					(distance(p, v.eye.xyz) + hit.distance) * (2.0f / v.vp.w) + hit.distance * a * a, acc))
+			{
+				if (rm_rthit_done(acc))
+				{
+					return acc.rgb;
+				}
+
+				way.min_distance = hit.distance + 0.01f;
+				continue;
+			}
+
+			return acc.rgb;
 		}
 
 		const uint tri = inst[2 * hit.instance_id] + hit.primitive_id;
@@ -921,7 +955,7 @@ rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constan
 
 		if (mtl_rtsky_at(m, face) == MTL_RTSUN_AT_LIT)
 		{
-			return v.sky.rgb;
+			return rm_rtdir_under(acc, v.sky.rgb);
 		}
 
 		const mtl_rgba_t lamp = mtl_rtdir_self((tri < v.nself) ? self[tri] : 0u);
@@ -940,10 +974,10 @@ rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constan
 			}
 		}
 
-		return c;
+		return rm_rtdir_under(acc, c);
 	}
 
-	return float3(0.0f);
+	return acc.rgb;
 }
 #endif
 
@@ -975,6 +1009,8 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 #ifdef RM_RTDIR_DETAIL_TU
 		texture2d<float, access::read> albedo [[texture(8)]],
 		constant float &shine [[buffer(17)]],
+		device const uint *hits [[buffer(18)]],           /* TASK442: the frame's table of its models (rmb_rt_bind_hits) */
+		constant rm_rthit_skins &skins [[buffer(19)]],    /* and their skins */
 #endif
 		uint2 px [[thread_position_in_grid]])
 {
@@ -1056,7 +1092,7 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 				const float slant = 1.0f - mtl_clamp01(dot(n, normalize(v.eye.xyz - p)));
 
 				const float3 seen = rm_rtdir_mirror(v, px, p, n, styles, ias, inst, tmat, ntris, self, tile, atlas, verts, idx, g, brec,
-						t.bent, t.polish) * (t.gain * (1.0f + 2.0f * slant * slant * slant));
+						t.bent, t.polish, hits, skins) * (t.gain * (1.0f + 2.0f * slant * slant * slant));
 
 				/* rusty steel is no looking glass: the room in it stays a modest part */
 				gloss += seen * min(1.0f, 0.4f * shine / max(max(seen.r, max(seen.g, seen.b)), 0.0001f));
