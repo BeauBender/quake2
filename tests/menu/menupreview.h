@@ -44,18 +44,6 @@ static const struct { glass_t g; int kind; char panel; } preview_glass[] = {
 	{ { "insets left 84, top 18, right 30, bottom 34", 900, 500, 2, 84, 18, 30, 34 }, PAD, 'b' },
 };
 
-static qboolean
-Meet(menurect_t a, menurect_t b)
-{
-	return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-}
-
-static qboolean
-Within(menurect_t a, menurect_t b)
-{
-	return a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
-}
-
 /* the menu size that "auto" gives (SCR_GetDefaultScale) */
 static int
 AutoScale(void)

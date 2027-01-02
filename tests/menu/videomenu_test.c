@@ -279,6 +279,7 @@ qboolean R_EndWorldRenderpass(void) { return true; }
 static float test_scale = 1;
 float SCR_GetMenuScale(void) { return test_scale; }
 void Draw_GetPicSize(int *w, int *h, const char *n) { (void)n; *w = 232; *h = 32; }
+int GLimp_TopInset(void) { return 0; }
 int Sys_Milliseconds(void) { return 0; }
 /* every library is there: the list holds only what the menu offers (TASK335) */
 qboolean VID_HasRenderer(const char *r) { (void)r; return true; }
@@ -953,10 +954,10 @@ test_colorspace_item(void)
 }
 
 /*
- * No item is drawn over the banner. Both edges are computed the way the
- * menu draws them, in the menu's own units (pixels / scale): the banner
- * (M_Banner) from its picture's height, the first item from the menu's
- * y (Menu_Center) plus the item's y (Menu_Draw); and the last item,
+ * No item is drawn over the title. Both edges are computed the way the
+ * menu draws them, in the menu's own units (pixels / scale): the title's
+ * from its place (Menu_Fit), the first item from the menu's y plus the
+ * item's y (Menu_Draw); and the last item,
  * the apply action, ends inside the screen.
  */
 static void
@@ -970,21 +971,17 @@ test_the_banner_is_clear_of_the_items(void)
 
 	for (size_t i = 0; i < sizeof(screens) / sizeof(screens[0]); i++)
 	{
-		int bw, bh;
-
 		viddef.width = screens[i].w;
 		viddef.height = screens[i].h;
 		test_scale = screens[i].scale;
 		Reset();
 		Open("metal", "15");
 
-		Draw_GetPicSize(&bw, &bh, "m_banner_video");
-
 		for (int p = 0; p < 2; p++)
 		{
 			const menuframework_s *page = p ? sub_menu : main_menu;
 			const float vh = viddef.height / test_scale;
-			const float banner_bottom = vh / 2 - 110 + bh;
+			const float banner_bottom = page->title_y + page->title_high;
 			const menucommon_s *first = page->items[0];
 			const menucommon_s *last = page->items[page->nitems - 1];
 			const float first_top = page->y + first->y;
@@ -3314,7 +3311,8 @@ TurnKeep(turnkept_t *k, const menuframework_s *m)
 	memcpy(&k->m, m, sizeof(*m));
 	k->m.x = k->m.y = k->m.placed_width = k->m.placed_height = 0;
 	memset(&k->m.placed_frame, 0, sizeof(k->m.placed_frame));
-	k->m.placed_scale = 0;
+	k->m.placed_scale = k->m.title_y = 0;
+	k->m.placed_pic = k->m.title_pic = k->m.title_high = 0;
 	for (int i = 0; i < m->nitems; i++)
 	{
 		const menucommon_s *c = m->items[i];

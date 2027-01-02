@@ -1162,6 +1162,7 @@ seg 7.1 "; the sun's map ${sunsc:-host test}, $sunsc_mut mutants refused"
 rtdir=""
 rtdir_sky=0
 rtdir_bounce=0
+rtdir_detail=0
 # shellcheck disable=SC2086 # flags is a word list
 if ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"$rm_dir" \
 	-o "${tmp:?}/rm_rtdir_test" tests/metal/rm_rtdir_test.c "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtgate.c" \
@@ -1181,6 +1182,9 @@ else
 	# the bounce's mutants (TASK189 slice 2), likewise
 	rtdir_bounce=$(sed -n 's/^rm_rtdir_test: \([0-9][0-9]*\) bounce mutants refused$/\1/p' "${tmp:?}/out" | tail -n 1)
 	case $rtdir_bounce in [1-9]*) ;; *) bad "tests/metal/rm_rtdir_test.c printed no bounce mutant count"; rtdir_bounce=0;; esac
+	# the wall detail's mutants (TASK432), likewise
+	rtdir_detail=$(sed -n 's/^rm_rtdir_test: \([0-9][0-9]*\) detail mutants refused$/\1/p' "${tmp:?}/out" | tail -n 1)
+	case $rtdir_detail in [1-9]*) ;; *) bad "tests/metal/rm_rtdir_test.c printed no detail mutant count"; rtdir_detail=0;; esac
 fi
 seg 7.5 "; direct light ${rtdir:-host test}"
 # Scratch mutants of rm_rtdir.c the test must fail (TASK188 slice 3c): the exposure fit's line test with a
@@ -1243,7 +1247,89 @@ if [ -n "$rtdir" ]; then
 		rtdir_reload=1
 	fi
 fi
-seg 7.6 ", $rtdir_mutants fit mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
+# TASK432: the tilt of a bump packed on one pair of axes and read on another, by the round trip's own line:
+# the two swapped and one turned about, one turned about in the packing, the second left out, and the
+# trace's pair taken for another wall
+if [ -n "$rtdir" ] && [ "$mskip" != 1 ]; then
+	mkdir -p "${tmp:?}/dirm/inc/common"
+	for dm in axes-swapped axis-turned axis-dropped axes-apart; do
+		case $dm in
+			axes-swapped) sed 's/LEAN(n, mtl_detail_unpack(first), a, mtl_detail_unpack(second), b))/LEAN(n, mtl_detail_unpack(second), a, -mtl_detail_unpack(first), b))/' ;;
+			axis-turned) sed 's/a = second ? MTL_DETAIL_CROSS(n, first) : first;/a = second ? MTL_DETAIL_CROSS(first, n) : first;/' ;;
+			axis-dropped) sed 's/a, mtl_detail_unpack(second), b))/a, 0.0f * mtl_detail_unpack(second), b))/' ;;
+			axes-apart) sed 's/a = mtl_detail_axis(n), b = MTL_DETAIL_CROSS(n, a);/a = mtl_detail_axis(MTL_DETAIL_V3(-n.x, n.y, n.z)), b = MTL_DETAIL_CROSS(n, a);/' ;;
+		esac < "$rm_dir/common/mtl_detail_math.h" > "${tmp:?}/dirm/inc/common/mtl_detail_math.h"
+		if cmp -s "$rm_dir/common/mtl_detail_math.h" "${tmp:?}/dirm/inc/common/mtl_detail_math.h"; then
+			bad "the detail's tilt mutant ($dm) changed nothing"
+		# shellcheck disable=SC2086 # flags is a word list
+		elif ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"${tmp:?}/dirm/inc" -I"$rm_dir" \
+			-o "${tmp:?}/dirm/t" tests/metal/rm_rtdir_test.c "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtgate.c" \
+			"$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
+			"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/dirm.out" 2>&1; then
+			cat "${tmp:?}/dirm.out"
+			bad "the detail's tilt mutant ($dm) does not compile"
+		elif "${tmp:?}/dirm/t" > "${tmp:?}/dirm.out" 2>&1; then
+			bad "tests/metal/rm_rtdir_test.c passes the detail's tilt mutant ($dm)"
+		elif ! grep -qxF 'detail: a bump is not read back as it was packed' "${tmp:?}/dirm.out"; then
+			cat "${tmp:?}/dirm.out"
+			bad "tests/metal/rm_rtdir_test.c refuses the detail's tilt mutant ($dm) for another reason"
+		else
+			rtdir_detail=$((rtdir_detail + 1))
+		fi
+	done
+fi
+# TASK429: the rivets' arithmetic in the same header, each rule left out once and refused by the line of
+# test_detail_rivets that is its own: no rivet worn flat, all of a panel with one number, all of one size, the
+# outline a circle, the outline beyond its limits, the head ending at the circle and not at its outline, the
+# crown as steep as the foot, and a place that gives no number: the middle, a blur that is none, a place that
+# is none
+rtdir_rivets=0
+if [ -n "$rtdir" ] && [ "$mskip" != 1 ]; then
+	mkdir -p "${tmp:?}/dirm/inc/common"
+	for dm in states-no-flat rivets-one-number sizes-alike outline-circle outline-wide head-round crown-steep \
+		middle-unguarded blur-unheld place-unguarded; do
+		case $dm in
+			states-no-flat) dline="detail: the rivets' states are not in their shares"
+				sed 's/(s < MTL_DETAIL_RIVET_FLAT) ? MTL_DETAIL_RIVET_IS_FLAT/(s < MTL_DETAIL_RIVET_GONE) ? MTL_DETAIL_RIVET_IS_FLAT/' ;;
+			rivets-one-number) dline="detail: a rivet has not its own number"
+				sed 's/return mtl_detail_hash(panel ^ ((unsigned)i \* 0x27d4eb2du + 77u));/return mtl_detail_hash(panel ^ ((unsigned)i * 0u + 77u));/' ;;
+			sizes-alike) dline="detail: a rivet's shape is not its own"
+				sed 's/r\.size = 1\.38f + 0\.48f \* mtl_detail_rand(own, 4);/r.size = 1.38f + 0.48f * 0.5f;/' ;;
+			outline-circle) dline="detail: a rivet's outline is a circle"
+				sed 's/r\.oval = 0\.025f + 0\.04f \* mtl_detail_rand(own, 11);/r.oval = 0.0f * mtl_detail_rand(own, 11);/' ;;
+			outline-wide) dline="detail: a rivet's outline leaves its limits"
+				sed 's/r\.lobes = 0\.034f \* mtl_detail_rand(own, 12);/r.lobes = 0.34f * mtl_detail_rand(own, 12);/' ;;
+			head-round) dline="detail: a rivet's head does not end at its outline"
+				sed 's|rad = d / mtl_detail_rivet_edge(r, ux, uy);|rad = d;|' ;;
+			crown-steep) dline="detail: a rivet's head is no flattened dome"
+				sed 's|return r\.high \* (0\.2f \* mtl_clamp01(way / r\.crown) + t \* (0\.28f + 0\.52f \* t));|return r.high * (1.0f * mtl_clamp01(way / r.crown) + t * (0.28f + 0.52f * t));|' ;;
+			middle-unguarded) dline="detail: a rivet's head gives what is no number"
+				sed 's|k = (d > 1\.0e-6f) ? 1\.0f / d : 0\.0f;|k = 1.0f / d;|' ;;
+			blur-unheld) dline="detail: a rivet's head gives what is no number"
+				sed 's/const float e = (soft > 0\.02f) ? ((soft < 0\.5f) ? soft : 0\.5f) : 0\.02f;/const float e = soft;/' ;;
+			place-unguarded) dline="detail: a rivet's head gives what is no number"
+				sed 's/if (!(d2 < 64\.0f))/if (d2 >= 64.0f)/' ;;
+		esac < "$rm_dir/common/mtl_detail_math.h" > "${tmp:?}/dirm/inc/common/mtl_detail_math.h"
+		if cmp -s "$rm_dir/common/mtl_detail_math.h" "${tmp:?}/dirm/inc/common/mtl_detail_math.h"; then
+			bad "the rivets' mutant ($dm) changed nothing"
+		# shellcheck disable=SC2086 # flags is a word list
+		elif ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"${tmp:?}/dirm/inc" -I"$rm_dir" \
+			-o "${tmp:?}/dirm/t" tests/metal/rm_rtdir_test.c "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtgate.c" \
+			"$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
+			"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/dirm.out" 2>&1; then
+			cat "${tmp:?}/dirm.out"
+			bad "the rivets' mutant ($dm) does not compile"
+		elif "${tmp:?}/dirm/t" > "${tmp:?}/dirm.out" 2>&1; then
+			bad "tests/metal/rm_rtdir_test.c passes the rivets' mutant ($dm)"
+		elif ! grep -qxF "$dline" "${tmp:?}/dirm.out"; then
+			cat "${tmp:?}/dirm.out"
+			bad "tests/metal/rm_rtdir_test.c refuses the rivets' mutant ($dm) for another reason"
+		else
+			rtdir_rivets=$((rtdir_rivets + 1))
+		fi
+	done
+fi
+seg 7.6 ", $rtdir_detail detail mutants, $rtdir_rivets rivet mutants, $rtdir_mutants fit mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
 
 # TASK435: work that TASK414 and TASK419 leave out, counted on the host (test_counts of rm_rtdir_test.c, which ran with the
 # rest above; "-counts" runs it alone): the cells tried and the lights listed when a map loads, and the shadow rays of a
@@ -4154,8 +4240,8 @@ else
 				dup_pre="dup: a repeated function body: common/rm_fresh_unused.h:rm_rts_fresh_term = common/rm_rts_stages.h:rm_rts_px_term (" ;;
 			# a run after lights[k.i[j]]: the statements that follow it in rm_rtdir_direct, under another name
 			rtdirrun) { printf '\nstatic float\nrm_rtdir_fresh_run(float f)\n{\n'
-					awk '/lights\[k\.i\[j\]\];/ { b = 1; next } b && /^\t\traw \+= add;$/ { exit } b { print }' "$rm_dir/rm_rtdir.metal"
-					printf '\t\traw += add;\n}\n'; } >> "${tmp:?}/dup/$dm_f"
+					awk '/lights\[k\.i\[j\]\];/ { b = 1; next } b && /^\t\traw \+= add / { exit } b { print }' "$rm_dir/rm_rtdir.metal"
+					printf '\t\traw += add RM_RTDIR_BUMP(l.pos.xyz - p);\n}\n'; } >> "${tmp:?}/dup/$dm_f"
 				dup_pre="dup: a repeated run of 8 statements: rm_rtdir.metal:rm_rtdir_direct = rm_rtshadow_rs.metal:rm_rtdir_fresh_run (" ;;
 			# a pair on the list twice, with the cap raised to the lines it then holds
 			dupkey) { printf '\nstatic inline float3\n'; cat "${tmp:?}/dup-copy"; } >> "${tmp:?}/dup/$dm_f"
@@ -6686,7 +6772,7 @@ fi
 seg 21.5 "; HDR light ${hdrlight:-host test}, $hl_mutants mutants refused, $hl_pins limit pins, $hl_pmut mutants refused, $hlprobe"
 
 # a door on the host (TASK382): rm_surf.c and rm_warp.c whole, and a back end that counts the draws of a translucent
-# one and sees where gl_zfix is on; four scratch mutants of rm_surf.c must fail it
+# one and sees where gl_zfix is on and whose space a wall's detail has (TASK432); six scratch mutants of rm_surf.c must fail it
 door="" door_mut=0
 door_test() { # <rm_surf.c>: builds and runs it; 99 when it does not compile
 	# shellcheck disable=SC2086 # flags is a word list
@@ -6704,7 +6790,8 @@ else
 	case $door in *", 0 failed") ;; *) bad "tests/metal/rm_door_test.c printed no result line"; door="";; esac
 	if [ "$mskip" != 1 ]; then
 	for door_m in 's/!R_DrawTranslucentFace(w, /0 \&\& &/' 's/d.nowrite = !depth_write;/d.nowrite = depth_write * 0;/' \
-		's/rmb_depth_offset(gl_zfix->value != 0);/;/' 's/rmb_depth_offset(0);/;/'; do
+		's/rmb_depth_offset(gl_zfix->value != 0);/;/' 's/rmb_depth_offset(0);/;/' \
+		's/RM_Detail_Lights(currententity);/;/' 's/RM_Detail_Lights(NULL);/;/'; do
 		sed "$door_m" "$rm_dir/rm_surf.c" > "${tmp:?}/rm_surf_door.c"
 		rc=0
 		door_test "${tmp:?}/rm_surf_door.c" || rc=$?
@@ -7176,7 +7263,8 @@ safe_order() { # <src, or a directory with the same four files in it>
 	sof=$(grep -rlF 'SDL_GetWindowSafeArea(' "$1" | sed "s|^$1/||" | sort | tr '\n' ' ')
 	[ "$sof" = "client/refresh/metal/common/rm_safe_window.h " ] ||
 		echo "SDL_GetWindowSafeArea( is not in rm_safe_window.h alone, but in: $sof"
-	for so in client/refresh/metal/rm_sdl.c:RI_GetSafeInsets client/input/sdl3.c:IN_TouchSync client/vid/glimp_sdl3.c:MeasureScreen; do
+	for so in client/refresh/metal/rm_sdl.c:RI_GetSafeInsets client/input/sdl3.c:IN_TouchSync client/vid/glimp_sdl3.c:MeasureScreen \
+		client/vid/glimp_sdl3.c:GLimp_TopInset; do
 		hdr_flat "$1/${so%%:*}" "${so#*:}" | grep -qE '(&&rm_safe_window\(window|if\(!rm_safe_window\(win),&r\)' ||
 			echo "${so#*:} does not take the window's rectangle from rm_safe_window"
 	done
@@ -7194,7 +7282,7 @@ if [ -n "$sout" ]; then
 	bad "the readers of the safe area no longer agree as the runbook of FIX421 says"
 fi
 if [ "$mskip" != 1 ]; then
-for sm in direct insets touch measure nocall nogate inloop; do
+for sm in direct insets touch measure camera nocall nogate inloop; do
 	for so in client/refresh/metal/common/rm_safe_window.h client/refresh/metal/rm_sdl.c client/input/sdl3.c client/vid/glimp_sdl3.c; do
 		mkdir -p "${tmp:?}/safem/${so%/*}"
 		cp "src/$so" "${tmp:?}/safem/$so"
@@ -7204,6 +7292,7 @@ for sm in direct insets touch measure nocall nogate inloop; do
 		insets) sf=client/refresh/metal/rm_sdl.c se='/^RI_GetSafeInsets(/,/^}/s/rm_safe_window(/SDL_GetWindowRect(/'; want="RI_GetSafeInsets does not" ;;
 		touch) sf=client/input/sdl3.c se='/^IN_TouchSync(/,/^}/s/rm_safe_window(/SDL_GetWindowRect(/'; want="IN_TouchSync does not" ;;
 		measure) sf=client/vid/glimp_sdl3.c se='/^MeasureScreen(/,/^}/s/rm_safe_window(/SDL_GetWindowRect(/'; want="MeasureScreen does not" ;;
+		camera) sf=client/vid/glimp_sdl3.c se='/^GLimp_TopInset(/,/^}/s/rm_safe_window(/SDL_GetWindowRect(/'; want="GLimp_TopInset does not" ;;
 		nocall) sf=client/input/sdl3.c se='/^		GLimp_ScreenEvent();$/d'; want="IN_Update does not" ;;
 		nogate) sf=client/input/sdl3.c se='/^	if (IN_InputOpen())$/s/IN_InputOpen()/true/'; want="IN_Update does not" ;;
 		inloop) sf=client/input/sdl3.c se=''; want="IN_Update does not" ;;
@@ -9181,7 +9270,8 @@ seg 7.99 "; image-quality outputs ${iq:-host test}, $iq_mutants mutants refused 
 say_count() { # <dir>
 	(cd "$1" && grep -c PRINT_ALL ./*.c | sed -n 's|^\./\(.*\):\([1-9][0-9]*\)$|\1 \2|p')
 }
-say_want='rm_draw.c 5
+say_want='rm_detailscene.c 2
+rm_draw.c 5
 rm_fxscene.c 1
 rm_image.c 7
 rm_main.c 34

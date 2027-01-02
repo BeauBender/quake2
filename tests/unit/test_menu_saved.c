@@ -102,7 +102,7 @@ static const tm_page_t tm_pages[] = {
 	{"s_adv_menu", M_Menu_Video_f, {"advanced..."}, NULL, true},
 	{"s_rt_menu", M_Menu_Video_f, {"ray tracing..."}, NULL, true},
 	{"s_hdr_menu", M_Menu_Video_f, {"HDR..."}, NULL, true},	/* 11 */
-	{"s_mousekeys_menu", M_Menu_Options_f, {"mouse speed..."}},
+	{"s_mousekeys_menu", M_Menu_Options_f, {"mouse and keys..."}},
 	{"s_touch_menu", M_Menu_Options_f, {"touch controls..."}},
 	{"s_mfx_menu", M_Menu_Video_f, {"MetalFX..."}, NULL, true},	/* 14 */
 	{"s_tex_menu", M_Menu_Video_f, {"fine textures..."}, NULL, true},
@@ -658,6 +658,7 @@ tm_setup(void)
 
 	stub_pins_run = 0;
 	stub_real_menus = true;
+	cls.state = ca_disconnected;	/* "begin" would end an earlier test's connection, which has no network */
 	stub_client_cvars();
 	tm_audit();
 	tm_skins(true);
@@ -872,8 +873,8 @@ static const struct { const char *page, *items, *why; qboolean maybe; } tw_left[
 	{"options > key bindings...", "*", "bindings"},
 	{"options > gamepad... > buttons...", "*", "bindings"},
 	{"multiplayer >  chat and wave keys...", "*", "bindings"},
-	{"options > mouse speed...", "|classic Quake II|gamepad's own|undo the layout|", "bindings"},
-	{"options > mouse speed... > WASD and mouse", "*", "bindings"},
+	{"options > mouse and keys...", "|classic Quake II|gamepad's own|undo the layout|", "bindings"},
+	{"options > mouse and keys... > WASD and mouse", "*", "bindings"},
 	{"options > gamepad... > gyro...", "|calibrate|", "sdl3.c, a stub here"},
 	{"multiplayer >  join network server...", "|refresh server list|<no server>|", "the network"},
 	{"multiplayer >  start network server...", "|initial map|rules|time limit|frag limit|max players| begin|", "not saved (tm_unsaved)"},
@@ -1795,7 +1796,7 @@ TEST(menu_a_field_left_alone_keeps_its_owner)
 TEST(menu_over_the_running_games_values)
 {
 	static const struct { int page; const char *item, *cvar, *game; int key; const char *saved; int owner; } rows[] = {
-		{0, "mouse speed...", "sensitivity", "5", K_RIGHTARROW, "5.500000", TEXT_PLAYER},
+		{0, "mouse and keys...", "sensitivity", "5", K_RIGHTARROW, "5.500000", TEXT_PLAYER},
 		{3, "turn speed", "gyro_yawsensitivity", "-2", K_RIGHTARROW, "2.100000", TEXT_PLAYER},
 		{12, "invert look", "m_pitch", "5000", K_RIGHTARROW, "-1", TEXT_PLAYER},
 		{8, "vertical sync", "r_vsync", "1", K_LEFTARROW, "0", TEXT_PLAYER},
@@ -2202,9 +2203,9 @@ TEST(menu_a_key_mends_a_servers_number)
 {
 	static const struct { int page; const char *item, *cvar, *server; int key; const char *want; } rows[] = {
 		/* a slider goes to its minimum from what is no number */
-		{0, "mouse speed...", "sensitivity", "nan", K_RIGHTARROW, "0"},
-		{0, "mouse speed...", "sensitivity", "nan", K_LEFTARROW, "0"},
-		{0, "mouse speed...", "sensitivity", "inf", K_RIGHTARROW, "11"},
+		{0, "mouse and keys...", "sensitivity", "nan", K_RIGHTARROW, "0"},
+		{0, "mouse and keys...", "sensitivity", "nan", K_LEFTARROW, "0"},
+		{0, "mouse and keys...", "sensitivity", "inf", K_RIGHTARROW, "11"},
 		{0, "effects volume", "s_volume", "nan", K_RIGHTARROW, "0"},
 		{2, "pitch speed", "joy_pitchspeed", "nan", K_RIGHTARROW, "0"},
 		/* the size that the item does not show is the default's: 1 here */

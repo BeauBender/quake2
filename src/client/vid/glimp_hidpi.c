@@ -80,6 +80,21 @@ GLimp_DrawableInPixels(qboolean highdpi, int fullscreen, float r_mode)
 }
 
 /*
+ * The pixels of a picture drawable_h high that an inset at the top of its
+ * window covers, rounded up: points of the window's window_h (FIX578).
+ */
+int
+GLimp_InsetPixels(int points, int window_h, int drawable_h)
+{
+	if ((points <= 0) || (window_h <= 0) || (drawable_h <= 0))
+	{
+		return 0;
+	}
+
+	return (int)(((long long)points * drawable_h + window_h - 1) / window_h);
+}
+
+/*
  * True when the screen the window sits on is not the one the video was
  * made for (TASK147): an iOS window is always the whole screen, and what
  * can change under it is its pixel size and the safe rectangle in
