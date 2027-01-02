@@ -135,7 +135,7 @@ d_tube(doll_t *d, int sides, int rings, const float *radius, const float *z, con
 	mesh->tris = d->tris + t0;
 }
 
-static int d_folded = -1;       /* a joint whose part is folded into one point, as an md5scale of 0 does; -1: none */
+static int d_folded = -1;       /* a joint that has no size in the frame, as an md5scale of 0 gives it; -1: none */
 
 /* the frame's joints: the bind pose at frame 0, then each joint turned and moved on its own */
 static void
@@ -394,7 +394,8 @@ TEST(rm_md5round_no_gap_in_any_frame)
 
 	T_EQ_INT(d_open(s_tmp, r.idx, r.nindices), 0);
 
-	/* a frame that folds the head into one point, as the frames of a head shot off do: every vertex still with its point */
+	/* a frame that folds the head away (here, where each ring hangs on one joint, into one place), as the frames
+	   of a head shot off do: every vertex still with its point */
 	d_folded = J_HEAD;
 	d_skin(&s_doll, 5, s_in);
 	d_folded = -1;

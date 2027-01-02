@@ -80,16 +80,26 @@ errors. Nothing of that is seen, but for a shell: a shell stands four units alon
 ball of splinters. A player can meet it: a medic killed while it revives an infantry leaves its red shell on the body.
 
 So a frame is asked which vertices it folds away (`rm_md5_round_fold`): a vertex of the file when the joint that holds most of
-it has a scale of 0 in that frame, and a new vertex when an end of its side is folded. Those get the file's place and the file's
+it has a scale of at most 1/256 in that frame (`RM_MD5_ROUND_FOLD`; the game's file has 0 there, and a scale next to 0 gives
+the same splinters), and a new vertex when an end of its side is folded. Those get the file's place and the file's
 normal, a new one the middle of its side's two ends' places and normals (`rm_md5_round_folded`). The shell around a triangle
 that is all folded is then a piece of the shell around the file's triangle. A frame that folds nothing is made as before.
 
 The walk over the real model, with the shell on: the area of the shell around the triangles that have a folded corner is, in the
 frame where it is largest, 235.9 square units for the file's shape, 11,858.0 for the round shape before this, and 235.9 now; in
 no folded frame is the round shape's more than the file's, to four decimal places of their ratio. The other 219 frames fold
-nothing. The unit test `rm_md5round_folded_part_has_the_files_shell` holds the round shell to the file's and one part in a
+nothing, and what the cut gives is what it gave before the fix: one hash over the places of all 264 frames, the triangles, the
+texture coordinates and the points is the same from the sources of both commits. No picture of a shell around a dead
+infantry was taken: no console command puts a shell on a corpse. The unit test `rm_md5round_folded_part_has_the_files_shell` holds the round shell to the file's and one part in a
 hundred on a doll whose head hangs on two joints; the hundredth is for the triangles at the neck, which have corners that are
 not folded and stand where the round shape has them.
+
+## Whose infantry is made round
+
+The game's own alone: the MD2 is the game's, the MD5 is in the list of the re-release's files by size and checksum, and no
+image under a name of the MD2's skins or of the MD5's is somebody's own. A repainted skin was painted for the file's shape and
+is seen on it. The list tells the game's file from another and is no protection against a file made to match, so the cut is
+written for any model that the parser accepts; `rm_md5round_broken_shapes` gives it shapes that no model should have.
 
 ## What was measured
 

@@ -1575,7 +1575,8 @@ again on its way to the screen, and the line does not say so.
   part ends it meets what it met. Only the picture changes, in every look:
   the ray-traced effects see the same shape, and where a shot hits is the
   server's matter as before. Every other model, a mod's infantry and the
-  game's with a skin of somebody's own are drawn as before, and so is a
+  game's with a skin of somebody's own, under a name of the MD2's skins
+  or of the MD5's, are drawn as before, and so is a
   model that would pass one alias draw with its round parts. A value
   below `1`, or one that is no number, is off. Read when a model loads, as
   `r_md5` is: a change shows after `vid_restart` (or on the next map
