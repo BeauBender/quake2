@@ -1364,6 +1364,22 @@ every other line of the console is.
   default) has 8 of its texels for each of the wall's, `2` has 16. Above
   `4` it is `4`; `0` turns the detail off.
 
+* **r_particle_soft**: `0` (the default) is the picture as it was. `1`
+  makes the blended sprites of the Metal renderer (an explosion's) fade
+  where they meet a wall or a floor, in place of a hard line, and makes
+  the particles of smoke, dust and blood as bright as the light of the
+  place they are in; sparks, bolts, fire and every other particle that
+  glows stay as bright as they are. The grey glitter of a teleport has
+  the smoke's colours, cannot be told from it and takes the light too. The particles themselves, a few
+  pixels each, do not fade at a wall. Only in the looks *Ray traced*
+  (`r_presentation 3`) and *Enhanced*: that is `r_presentation 1`, and
+  also `0` with one or more of `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and
+  `r_rt_water` on, which is how the menu and the presets write it. `0`
+  with none of them, *Stock*, and *Retro* never have it, whatever is set.
+  No preset turns it on and no menu has it. The
+  count, size, colour and life of the particles are the same either way.
+  Saved with the configuration; applies from the next frame.
+
 The `r_metalfx*` cvars choose the MetalFX upscaler of the Metal
 renderer's 3D view (decision 0011), a development option for comparing
 the scalers. The 3D view is drawn at a smaller size and MetalFX scales it
