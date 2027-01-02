@@ -705,6 +705,7 @@ RM_RTDir_Adapt(void)
 static void
 RM_RTDir_Measure(float k, float traced)
 {
+	const float ms = R_MoodStrength();   /* TASK446 */
 	float mean, goal;
 
 	if (!rmb_rtdir_meter((k > 0) ? traced : 0, &mean))
@@ -713,7 +714,10 @@ RM_RTDir_Measure(float k, float traced)
 	}
 
 	/* TASK446: with the mood the numbers are its own, so that a dark room stays dark */
-	goal = R_MoodOn() ? mtl_rtexp_goal(mean, MTL_MOOD_ADAPT_GOAL, MTL_MOOD_ADAPT_AMOUNT, MTL_MOOD_ADAPT_MIN, MTL_MOOD_ADAPT_MAX) :
+	goal = (ms > 0.0f) ? mtl_rtexp_goal(mean, mtl_mood_mix(RM_Effect(r_rt_adapt_goal), MTL_MOOD_ADAPT_GOAL, ms),
+			mtl_mood_mix(RM_Effect(r_rt_adapt_amount), MTL_MOOD_ADAPT_AMOUNT, ms),
+			mtl_mood_mix(RM_Effect(r_rt_adapt_min), MTL_MOOD_ADAPT_MIN, ms),
+			mtl_mood_mix(RM_Effect(r_rt_adapt_max), MTL_MOOD_ADAPT_MAX, ms)) :
 		mtl_rtexp_goal(mean, RM_Effect(r_rt_adapt_goal), RM_Effect(r_rt_adapt_amount), RM_Effect(r_rt_adapt_min),
 			RM_Effect(r_rt_adapt_max));
 	dir_adapt_goal = (goal > 0) ? goal : dir_adapt_goal;
@@ -742,8 +746,9 @@ RM_RTDir_View(const rm_view_t *view)
 	float st[MAX_LIGHTSTYLES][3], exposure, adapt, plain_sun[3];
 	/* TASK433, for the Ray traced look alone: a view that is lent to the air (TASK426, Enhanced) is none of it */
 	const int live = !dir_lent && RM_Effect(r_rt_live);
-	const int mood = !dir_lent && R_MoodOn();   /* TASK446 */
-	const float contrast = !RM_Effect(r_rt_adapt) ? 1.0f : mood ? MTL_MOOD_ADAPT_CONTRAST : RM_Effect(r_rt_adapt_contrast);
+	const float mood = dir_lent ? 0.0f : R_MoodStrength();   /* TASK446: the mood's strength, 0 for none */
+	const float contrast = !RM_Effect(r_rt_adapt) ? 1.0f : (mood > 0.0f) ?
+		mtl_mood_mix(RM_Effect(r_rt_adapt_contrast), MTL_MOOD_ADAPT_CONTRAST, mood) : RM_Effect(r_rt_adapt_contrast);
 	rm_rtdir_view_t v;
 	int w, h, i, n = 0;
 
@@ -788,8 +793,9 @@ RM_RTDir_View(const rm_view_t *view)
 			{
 				/* TASK446: with the mood a moving light is weaker and reaches less far */
 				rm_rtdir_live_dlight(&dl[k],
-					mood ? 1.0f + (RM_Effect(r_rt_live_reach) - 1.0f) * MTL_MOOD_FLASH_REACH : RM_Effect(r_rt_live_reach),
-					RM_Effect(r_rt_live_dlights) * (mood ? MTL_MOOD_FLASH : 1.0f));
+					(mood > 0.0f) ? 1.0f + (RM_Effect(r_rt_live_reach) - 1.0f) * mtl_mood_mix(1.0f, MTL_MOOD_FLASH_REACH, mood) :
+						RM_Effect(r_rt_live_reach),
+					RM_Effect(r_rt_live_dlights) * ((mood > 0.0f) ? mtl_mood_share(MTL_MOOD_FLASH, mood) : 1.0f));
 			}
 
 			k++;
@@ -824,10 +830,10 @@ RM_RTDir_View(const rm_view_t *view)
 		has_sky = rm_rtl_sky_mean((const float (*)[3])means, have, 5, sky);
 		RM_RTSun_Primary(sun_dir, sun);
 
-		if (mood)
+		if (mood > 0.0f)
 		{
-			RM_RTDir_MoodLight(sky, MTL_MOOD_SKY);
-			RM_RTDir_MoodLight(sun, MTL_MOOD_SUN);
+			RM_RTDir_MoodLight(sky, MTL_MOOD_SKY * mood);
+			RM_RTDir_MoodLight(sun, MTL_MOOD_SUN * mood);
 		}
 
 		rm_rtdir_view_open(&v, has_sky ? sky : NULL, RM_Effect(r_rt_direct_sky), sun_dir, sun, frame);
@@ -856,13 +862,22 @@ RM_RTDir_View(const rm_view_t *view)
 		const float bounce = v.bounce[0], traced = rm_rtdir_view_head(&v, (adapt > 0) ? adapt : 1.0f);
 		mtl_rtlive_t k;
 
+		/*
+		 * TASK446: with the mood a traced model takes as little of its room's light as the walls give back. The
+		 * back end hands this scale to the models alone while the live light is on (the world's is rm_rtlive_trace's).
+		 */
+		if ((mood > 0.0f) && live)
+		{
+			v.bounce[0] *= mtl_mood_share(MTL_MOOD_MODEL_ROOM, mood);
+		}
+
 		rmb_rtdir_set_view(&v, dir_styles);
 		rmb_rtdir_set_tone(contrast, (unsigned long)w, (unsigned long)h);
 		RM_RTDir_Measure(adapt, traced);
 		memset(&k, 0, sizeof(k));
-		i = live && rm_rtdir_live(v.show, bounce, traced, RM_Effect(r_rt_live_scale) * (mood ? MTL_MOOD_LIVE : 1.0f),
+		i = live && rm_rtdir_live(v.show, bounce, traced, RM_Effect(r_rt_live_scale) * ((mood > 0.0f) ? mtl_mood_share(MTL_MOOD_LIVE, mood) : 1.0f),
 				RM_Effect(r_rt_live_lightmap), RM_Effect(r_rt_live_rays), RM_Effect(r_rt_live_smooth), &k);
-		k.cool = mood ? MTL_MOOD_BACK : 0.0f;
+		k.cool = MTL_MOOD_BACK * mood;
 		rmb_rtdir_set_live(i ? &k : NULL, (unsigned long)w, (unsigned long)h);
 	}
 	else

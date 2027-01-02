@@ -47,9 +47,13 @@
 #ifndef MTL_MOOD_MATH_H
 #define MTL_MOOD_MATH_H
 
+#ifndef __METAL_VERSION__
+#include <math.h>
+#endif
+
 /* how far a weakly coloured pixel goes to its grey where the view is bright, and where it is dark */
-#define MTL_MOOD_FADE_LIT 0.6f
-#define MTL_MOOD_FADE_DARK 0.85f
+#define MTL_MOOD_FADE_LIT 0.4f
+#define MTL_MOOD_FADE_DARK 0.6f
 
 /* (max - min) / max of a pixel: weakly coloured up to the first, keeping itself from the second on */
 #define MTL_MOOD_SAT_LO 0.45f
@@ -70,12 +74,12 @@
 #define MTL_MOOD_NIGHT 0.6f
 
 /* the colour of the dark's grey, blue-green, of about the brightness 1 */
-#define MTL_MOOD_COLD_R 0.74f
-#define MTL_MOOD_COLD_G 1.055f
-#define MTL_MOOD_COLD_B 1.06f
+#define MTL_MOOD_COLD_R 0.72f
+#define MTL_MOOD_COLD_G 1.064f
+#define MTL_MOOD_COLD_B 1.2f
 
 /* how much steeper than 1 the dark's brightness rises from black */
-#define MTL_MOOD_LIFT 1.0f
+#define MTL_MOOD_LIFT 2.5f
 
 /* the share of its warmth that the light loses: the sky's, the sun's, the sun's in the air, what walls give back, a model's */
 #define MTL_MOOD_SKY 0.8f
@@ -90,6 +94,12 @@
 
 /* of the strength of the light that walls give back (r_rt_live_scale), what is left */
 #define MTL_MOOD_LIVE 0.12f
+
+/* of the room's light that a traced model takes while r_rt_live is on (the stock bounce), what is left: as the walls' */
+#define MTL_MOOD_MODEL_ROOM 0.12f
+
+/* r_rt_mood_strength's default: three quarters of the mood */
+#define MTL_MOOD_STRENGTH 0.75f
 
 /*
  * A moving light under r_rt_live (an explosion, a muzzle flash): what is
@@ -207,26 +217,71 @@ mtl_mood_lift(float n)
 	return n + MTL_MOOD_LIFT * n * q * q;
 }
 
-/* the pixel (r, g, b) of the finished view, as it is encoded for the display, with the mood */
+/*
+ * The mood's strength from its two settings: 0 where the mood is off, and
+ * r_rt_mood_strength held to 0..1 where it is on. No number is 0.
+ */
+static inline float
+mtl_mood_strength(int on, float v)
+{
+	if (!on || !(v > 0.0f))
+	{
+		return 0.0f;
+	}
+
+	return (v < 1.0f) ? v : 1.0f;
+}
+
+/* a number of the picture without the mood, and with all of it, at the strength s */
+static inline float
+mtl_mood_mix(float without, float with, float s)
+{
+	return without + (with - without) * s;
+}
+
+#ifndef __METAL_VERSION__
+/*
+ * Of a light's strength, what is left at the mood's strength s, where
+ * `full` is left at 1: by stops, so that half the mood takes half the
+ * stops. The host's alone.
+ */
+static inline float
+mtl_mood_share(float full, float s)
+{
+	return (full > 0.0f) ? powf(full, s) : 0.0f;
+}
+#endif
+
+/*
+ * A pixel of the view with the mood at the strength s (0 gives the pixel
+ * back, 1 is all of it). What does not keep its colour (mtl_mood_keep)
+ * takes the brightness that the dark's weighing and the lift give it, with
+ * its own colour; loses a part of that colour, more in the dark; and is
+ * tinted cold in the dark, as a cold light would tint it.
+ */
 static inline mtl_mood_rgb_t
-mtl_mood_grade(float r, float g, float b)
+mtl_mood_grade(float r, float g, float b, float s)
 {
 	const float y = mtl_mood_luma(r, g, b);
 	const float dark = 1.0f - mtl_mood_step(0.0f, MTL_MOOD_DARK_END, y);
-	const float fade = (MTL_MOOD_FADE_LIT + (MTL_MOOD_FADE_DARK - MTL_MOOD_FADE_LIT) * dark) * (1.0f - mtl_mood_keep(r, g, b));
+	const float w = s * (1.0f - mtl_mood_keep(r, g, b));
+	const float fade = MTL_MOOD_FADE_LIT + (MTL_MOOD_FADE_DARK - MTL_MOOD_FADE_LIT) * dark;
 	const float n = mtl_mood_lift(y + (mtl_mood_night(r, g, b) - y) * MTL_MOOD_NIGHT * dark);
+	float up = (y > 0.0f) ? n / y : 0.0f;
 	mtl_mood_rgb_t o;
 
-	o.r = r + (n * (1.0f + (MTL_MOOD_COLD_R - 1.0f) * dark) - r) * fade;
-	o.g = g + (n * (1.0f + (MTL_MOOD_COLD_G - 1.0f) * dark) - g) * fade;
-	o.b = b + (n * (1.0f + (MTL_MOOD_COLD_B - 1.0f) * dark) - b) * fade;
+	/* never more than the lift gives a grey: a dark blue is not made a light */
+	if (!(up < 1.0f + MTL_MOOD_LIFT))
+	{
+		up = 1.0f + MTL_MOOD_LIFT;
+	}
+
+	o.r = r + ((r * up + (n - r * up) * fade) * (1.0f + (MTL_MOOD_COLD_R - 1.0f) * dark) - r) * w;
+	o.g = g + ((g * up + (n - g * up) * fade) * (1.0f + (MTL_MOOD_COLD_G - 1.0f) * dark) - g) * w;
+	o.b = b + ((b * up + (n - b * up) * fade) * (1.0f + (MTL_MOOD_COLD_B - 1.0f) * dark) - b) * w;
 	return o;
 }
 
-/*
- * A light's colour with the share k of its warmth taken out: toward a
- * cold white of the same brightness. k 0 gives the colour itself.
- */
 static inline mtl_mood_rgb_t
 mtl_mood_light(float r, float g, float b, float k)
 {
@@ -248,19 +303,20 @@ mtl_mood_light(float r, float g, float b, float k)
  * mood, and a monster before them is still seen as a shape.
  */
 static inline mtl_mood_rgb_t
-mtl_mood_model(float r, float g, float b)
+mtl_mood_model(float r, float g, float b, float s)
 {
-	mtl_mood_rgb_t o = mtl_mood_light(r, g, b, MTL_MOOD_MODEL);
+	mtl_mood_rgb_t o = mtl_mood_light(r, g, b, MTL_MOOD_MODEL * s);
+	const float gain = 1.0f + (MTL_MOOD_MODEL_GAIN - 1.0f) * s, least = MTL_MOOD_MODEL_FLOOR * s;
 	float y;
 
-	o.r *= MTL_MOOD_MODEL_GAIN;
-	o.g *= MTL_MOOD_MODEL_GAIN;
-	o.b *= MTL_MOOD_MODEL_GAIN;
+	o.r *= gain;
+	o.g *= gain;
+	o.b *= gain;
 	y = mtl_mood_luma(o.r, o.g, o.b);
 
-	if (!(y >= MTL_MOOD_MODEL_FLOOR))
+	if (!(y >= least))
 	{
-		const float add = MTL_MOOD_MODEL_FLOOR - ((y > 0.0f) ? y : 0.0f);
+		const float add = least - ((y > 0.0f) ? y : 0.0f);
 
 		o.r += add * 0.86f;
 		o.g += add * 1.0245f;

@@ -49,7 +49,7 @@ static int checks, failed;
 static mtl_mood_rgb_t
 grade(int r, int g, int b)
 {
-	return mtl_mood_grade((float)r / 255.0f, (float)g / 255.0f, (float)b / 255.0f);
+	return mtl_mood_grade((float)r / 255.0f, (float)g / 255.0f, (float)b / 255.0f, 1.0f);
 }
 
 static float
@@ -112,9 +112,12 @@ test_walls(void)
 	CHECK(keep(150, 200, 250) == 0.0f);    /* much difference of a bright pixel's channels is not yet a colour */
 	CHECK(keep(0, 0, 0) == 0.0f);
 
-	/* in the light it loses more than half of its colour and stays a little warm */
-	CHECK(chroma(lit) < 0.5f * (170.0f - 85.0f) / 255.0f);
+	/* in the light it loses a third of its colour and keeps more than half: rust is still rust beside grey steel */
+	CHECK(chroma(lit) < 0.67f * (170.0f - 85.0f) / 255.0f);
+	CHECK(chroma(lit) > 0.5f * (170.0f - 85.0f) / 255.0f);
 	CHECK(lit.r > lit.b);
+	/* a dark blue that half keeps its colour is not made a light by the lift */
+	CHECK(mtl_mood_grade(0.0f, 0.0f, 0.2f, 1.0f).b < 0.5f);
 
 	/* in the dark it is blue-green, not brown */
 	CHECK(dark.g > dark.r);
@@ -179,7 +182,7 @@ test_night(void)
 	const float y = mtl_mood_luma(red[0], red[1], red[2]);
 	/* a blue-green of the same brightness by day: g = b, r half of them */
 	const float c = y / (0.5f * 0.2126f + 0.7152f + 0.0722f);
-	const mtl_mood_rgb_t a = mtl_mood_grade(red[0], red[1], red[2]), b = mtl_mood_grade(0.5f * c, c, c);
+	const mtl_mood_rgb_t a = mtl_mood_grade(red[0], red[1], red[2], 1.0f), b = mtl_mood_grade(0.5f * c, c, c, 1.0f);
 
 	CHECK(fabsf(mtl_mood_luma(0.5f * c, c, c) - y) < 1e-6f);
 	CHECK(mtl_mood_keep(red[0], red[1], red[2]) < 0.2f);
@@ -217,8 +220,8 @@ test_light(void)
 static void
 test_model(void)
 {
-	const mtl_mood_rgb_t lit = mtl_mood_model(1.0f, 0.7f, 0.4f), dark = mtl_mood_model(0.05f, 0.03f, 0.02f),
-		none = mtl_mood_model(0.0f, 0.0f, 0.0f);
+	const mtl_mood_rgb_t lit = mtl_mood_model(1.0f, 0.7f, 0.4f, 1.0f), dark = mtl_mood_model(0.05f, 0.03f, 0.02f, 1.0f),
+		none = mtl_mood_model(0.0f, 0.0f, 0.0f, 1.0f);
 
 	/* in the light: the gain, and colder than it was */
 	CHECK(fabsf(luma(lit) - MTL_MOOD_MODEL_GAIN * mtl_mood_luma(1.0f, 0.7f, 0.4f)) < 1e-4f);
@@ -228,9 +231,55 @@ test_model(void)
 	CHECK(fabsf(luma(none) - MTL_MOOD_MODEL_FLOOR) < 1e-4f);
 	CHECK((dark.b > dark.r) && (none.b > none.r));
 	/* the order of two lights stays */
-	CHECK(luma(mtl_mood_model(0.6f, 0.6f, 0.6f)) > luma(mtl_mood_model(0.4f, 0.4f, 0.4f)));
+	CHECK(luma(mtl_mood_model(0.6f, 0.6f, 0.6f, 1.0f)) > luma(mtl_mood_model(0.4f, 0.4f, 0.4f, 1.0f)));
 	CHECK((MTL_MOOD_MODEL_GAIN >= 1.0f) && (MTL_MOOD_MODEL_GAIN <= 1.5f));
 	CHECK((MTL_MOOD_MODEL_FLOOR > 0.0f) && (MTL_MOOD_MODEL_FLOOR <= 0.3f));
+}
+
+/* the strength: none of the mood at 0, all at 1, and a straight way between; lights by stops */
+static void
+test_strength(void)
+{
+	int r, g, b;
+
+	for (r = 0; r < 256; r += 51)
+	{
+		for (g = 0; g < 256; g += 51)
+		{
+			for (b = 0; b < 256; b += 51)
+			{
+				const float c[3] = { (float)r / 255.0f, (float)g / 255.0f, (float)b / 255.0f };
+				const mtl_mood_rgb_t none = mtl_mood_grade(c[0], c[1], c[2], 0.0f), half = mtl_mood_grade(c[0], c[1], c[2], 0.5f),
+					all = mtl_mood_grade(c[0], c[1], c[2], 1.0f);
+
+				CHECK((none.r == c[0]) && (none.g == c[1]) && (none.b == c[2]));
+				CHECK(fabsf(half.r - 0.5f * (c[0] + all.r)) < 1e-6f);
+				CHECK(fabsf(half.g - 0.5f * (c[1] + all.g)) < 1e-6f);
+				CHECK(fabsf(half.b - 0.5f * (c[2] + all.b)) < 1e-6f);
+			}
+		}
+	}
+
+	CHECK(mtl_mood_strength(0, 0.75f) == 0.0f);
+	CHECK(mtl_mood_strength(1, 0.75f) == 0.75f);
+	CHECK(mtl_mood_strength(1, 7.0f) == 1.0f);
+	CHECK(mtl_mood_strength(1, -1.0f) == 0.0f);
+	CHECK(mtl_mood_strength(1, NAN) == 0.0f);
+	CHECK((MTL_MOOD_STRENGTH > 0.0f) && (MTL_MOOD_STRENGTH <= 1.0f));
+	CHECK(mtl_mood_mix(0.6f, 0.32f, 0.0f) == 0.6f);
+	CHECK(fabsf(mtl_mood_mix(0.6f, 0.32f, 1.0f) - 0.32f) < 1e-6f);
+	CHECK(fabsf(mtl_mood_mix(0.6f, 0.32f, 0.5f) - 0.46f) < 1e-6f);
+	CHECK(mtl_mood_share(0.12f, 0.0f) == 1.0f);
+	CHECK(fabsf(mtl_mood_share(0.12f, 1.0f) - 0.12f) < 1e-6f);
+	CHECK(fabsf(mtl_mood_share(0.12f, 0.5f) * mtl_mood_share(0.12f, 0.5f) - 0.12f) < 1e-5f);
+	CHECK(mtl_mood_share(0.0f, 0.5f) == 0.0f);
+	CHECK((MTL_MOOD_MODEL_ROOM > 0.0f) && (MTL_MOOD_MODEL_ROOM <= 0.5f));
+	{
+		const mtl_mood_rgb_t m0 = mtl_mood_model(0.5f, 0.3f, 0.1f, 0.0f), l0 = mtl_mood_light(0.5f, 0.3f, 0.1f, 0.0f);
+
+		CHECK((m0.r == 0.5f) && (m0.g == 0.3f) && (m0.b == 0.1f));
+		CHECK((l0.r == 0.5f) && (l0.g == 0.3f) && (l0.b == 0.1f));
+	}
 }
 
 /* the brightness that follows the view: a dark room is lifted by less than a stop, a bright one taken down by less than half of one */
@@ -265,7 +314,7 @@ test_nan(void)
 	CHECK(mtl_mood_keep(NAN, 0.5f, 0.5f) >= 0.0f);
 	CHECK(mtl_mood_brown(NAN, 0.5f, 0.2f) == 0.0f);
 	/* a pixel brighter than white, as the wide target holds them: as it was, since nothing of it is dark or weak */
-	CHECK(fabsf(mtl_mood_grade(4.0f, 1.0f, 0.0f).r - 4.0f) < 1e-5f);
+	CHECK(fabsf(mtl_mood_grade(4.0f, 1.0f, 0.0f, 1.0f).r - 4.0f) < 1e-5f);
 	CHECK(mtl_mood_lift(2.0f) == 2.0f);
 }
 
@@ -279,6 +328,7 @@ main(void)
 	test_night();
 	test_light();
 	test_model();
+	test_strength();
 	test_adapt();
 	test_nan();
 	printf("rm_mood_test: %d checks, %d failed\n", checks, failed);

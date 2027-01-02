@@ -86,7 +86,7 @@
 #     tests/metal/rm_mood_test.c, the mood of the Ray traced look: what keeps
 #     its colour, the dark that is cold and still read, the light that loses
 #     warmth and not brightness, and the limits of the brightness with it
-#     (common/mtl_mood_math.h, TASK446; twenty mutants of the header must
+#     (common/mtl_mood_math.h, TASK446; twenty-six mutants of the header must
 #     fail it),
 #     tests/metal/rm_rtptemporal_test.c, RT-primary's temporal accumulation
 #     (common/mtl_rtp_math.h, TASK190 slice 1), with five mutants of the
@@ -1482,14 +1482,14 @@ seg 7.2 "; brightness and returned light ${math_said:-host test}, $math_mut muta
 math_plain rm_mood_test
 math_mutants rm_mood_test mtl_mood_math.h <<'EOT'
 s/return 0.06f \* r + 0.58f \* g + 0.36f \* b;/return 0.2126f * r + 0.7152f * g + 0.0722f * b;/
-s/#define MTL_MOOD_LIFT 1.0f/#define MTL_MOOD_LIFT 0.0f/
-s/#define MTL_MOOD_COLD_R 0.74f/#define MTL_MOOD_COLD_R 1.2f/
+s/#define MTL_MOOD_LIFT 2.5f/#define MTL_MOOD_LIFT 0.0f/
+s/#define MTL_MOOD_COLD_R 0.72f/#define MTL_MOOD_COLD_R 1.2f/
 s/#define MTL_MOOD_BROWN_LO 0.55f/#define MTL_MOOD_BROWN_LO 0.12f/
 s/return mtl_mood_step(MTL_MOOD_SAT_LO, MTL_MOOD_SAT_HI, (mx - mn) \/ mx) \*/return/
 s/o.b = b + (y \* 1.17f - b) \* k;/o.b = b + (y * 0.5f - b) * k;/
 s/#define MTL_MOOD_ADAPT_MAX 1.6f/#define MTL_MOOD_ADAPT_MAX 4.0f/
 s/	if (!(v > lo))/	if (v < lo)/
-s/#define MTL_MOOD_FADE_DARK 0.85f/#define MTL_MOOD_FADE_DARK 0.0f/
+s/#define MTL_MOOD_FADE_DARK 0.6f/#define MTL_MOOD_FADE_DARK 0.0f/
 s/const float dark = 1.0f - mtl_mood_step(0.0f, MTL_MOOD_DARK_END, y);/const float dark = 1.0f;/
 s/return n + MTL_MOOD_LIFT \* n \* q \* q;/return n + 12.0f * MTL_MOOD_LIFT * n * q * q;/
 s/float q = 1.0f - ((n < 1.0f) ? n : 1.0f);/float q = 1.0f - n;/
@@ -1497,10 +1497,16 @@ s/ \* (1.0f - mtl_mood_step(0.78f, 0.96f, t));/;/
 s/#define MTL_MOOD_LIVE 0.12f/#define MTL_MOOD_LIVE 1.0f/
 s/#define MTL_MOOD_FLASH 0.5f/#define MTL_MOOD_FLASH 1.0f/
 s/#define MTL_MOOD_FLASH_REACH 0.3f/#define MTL_MOOD_FLASH_REACH 1.0f/
-s/	o.g \*= MTL_MOOD_MODEL_GAIN;/	o.g *= 1.0f;/
-s/	if (!(y >= MTL_MOOD_MODEL_FLOOR))/	if (y < 0.0f)/
+s/	o.g \*= gain;/	o.g *= 1.0f;/
+s/	if (!(y >= least))/	if (y < 0.0f)/
 s/		o.b += add \* 1.17f;/		o.b += add * 0.5f;/
 s/return mtl_mood_step(0.25f, 0.4f, t) \*/return mtl_mood_step(0.08f, 0.25f, t) */
+s/	if (!on || !(v > 0.0f))/	if (!on)/
+s/const float w = s \* (1.0f - mtl_mood_keep(r, g, b));/const float w = (0.5f + 0.5f * s) * (1.0f - mtl_mood_keep(r, g, b));/
+s/	if (!(up < 1.0f + MTL_MOOD_LIFT))/	if (up < 0.0f)/
+s/mtl_mood_light(r, g, b, MTL_MOOD_MODEL \* s);/mtl_mood_light(r, g, b, MTL_MOOD_MODEL);/
+s/return (full > 0.0f) ? powf(full, s) : 0.0f;/return (full > 0.0f) ? powf(full, 0.5f + 0.5f * s) : 0.0f;/
+s/return without + (with - without) \* s;/return without + (with - without) * s * s;/
 EOT
 seg 7.22 "; mood ${math_said:-host test}, $math_mut mutants refused"
 

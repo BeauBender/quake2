@@ -53,6 +53,7 @@
 #include "common/mtl_retro_math.h"
 #include "common/mtl_hdr_math.h"
 #include "common/mtl_bloom_math.h"
+#include "common/mtl_mood_math.h"   /* TASK446: the mood's strength */
 #include <time.h>
 
 refimport_t ri;
@@ -101,6 +102,7 @@ cvar_t *gl1_waterwarp;
 cvar_t *r_water_ripple;
 static cvar_t *r_bloom;   /* TASK425 */
 static cvar_t *r_rt_mood; /* TASK446 */
+static cvar_t *r_rt_mood_strength;
 cvar_t *r_modulate;
 cvar_t *gl1_minlight;
 cvar_t *gl3_colorlight;
@@ -503,6 +505,7 @@ R_Register(void)
 	r_water_ripple = ri.Cvar_Get("r_water_ripple", "1", CVAR_ARCHIVE);
 	r_bloom = ri.Cvar_Get("r_bloom", "0", CVAR_ARCHIVE);
 	r_rt_mood = ri.Cvar_Get("r_rt_mood", "0", CVAR_ARCHIVE);
+	r_rt_mood_strength = ri.Cvar_Get("r_rt_mood_strength", "0.75", CVAR_ARCHIVE);
 	r_lightlevel = ri.Cvar_Get("r_lightlevel", "0", 0);
 	gl1_overbrightbits = ri.Cvar_Get("gl1_overbrightbits", "0", CVAR_ARCHIVE);
 	r_modulate = ri.Cvar_Get("r_modulate", "1", CVAR_ARCHIVE);
@@ -1694,11 +1697,12 @@ R_Bloom(const refdef_t *fd)
 	rmb_bloom_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h, strength);
 }
 
-/* TASK446: whether the Ray traced look has its mood: in no other look, whatever r_rt_mood says */
-int
-R_MoodOn(void)
+/* TASK446: how much of its mood the Ray traced look has, 0 to 1: 0 in every other look, whatever r_rt_mood says */
+float
+R_MoodStrength(void)
 {
-	return (rm_presentation == RM_PRES_RTPRIMARY) && (RM_Effect(r_rt_mood) > 0.0f);
+	return mtl_mood_strength((rm_presentation == RM_PRES_RTPRIMARY) && (RM_Effect(r_rt_mood) > 0.0f),
+			RM_Effect(r_rt_mood_strength));
 }
 
 /*
@@ -1710,17 +1714,18 @@ R_MoodOn(void)
 static void
 R_Mood(const refdef_t *fd)
 {
+	const float s = R_MoodStrength();
 	rm_viewport_t vp;
 	int tw = 0, th = 0;
 
-	if (!R_MoodOn() || (fd->rdflags & RDF_NOWORLDMODEL) || rm_rtfx_show_asked() || RM_GB_Show())
+	if (!(s > 0.0f) || (fd->rdflags & RDF_NOWORLDMODEL) || rm_rtfx_show_asked() || RM_GB_Show())
 	{
 		return;
 	}
 
 	rmb_target_size(&tw, &th);
 	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, &rm_place, fd->rdflags, th, &vp);
-	rmb_mood_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h);
+	rmb_mood_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h, s);
 }
 
 /*

@@ -324,9 +324,9 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 	rm_alias_shade(e.flags, r_newrefdef.rdflags, point, r_newrefdef.time, gl1_overbrightbits->value, shadelight);
 
 	/* TASK446: with the mood a model's light loses warmth as the walls' does, and has a floor; a shell and what gives light keep theirs */
-	if (R_MoodOn() && rm_alias_lit(e.flags) && !(e.flags & RM_RF_SHELLS))
+	if ((R_MoodStrength() > 0.0f) && rm_alias_lit(e.flags) && !(e.flags & RM_RF_SHELLS))
 	{
-		const mtl_mood_rgb_t o = mtl_mood_model(shadelight[0], shadelight[1], shadelight[2]);
+		const mtl_mood_rgb_t o = mtl_mood_model(shadelight[0], shadelight[1], shadelight[2], R_MoodStrength());
 
 		shadelight[0] = o.r;
 		shadelight[1] = o.g;

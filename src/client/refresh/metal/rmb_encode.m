@@ -868,9 +868,9 @@ rmb_ripple_pass(int x, int y, int w, int h, float time)
 static int mood_said;
 
 int
-rmb_mood_pass(int x, int y, int w, int h)
+rmb_mood_pass(int x, int y, int w, int h, float strength)
 {
-	const float r[4] = { x, y, w, h };   /* the pass reads none of it: the seat hands a draw its bytes */
+	const float r[4] = { strength, 0, 0, 0 };
 	const int ok = rmb_post_pass(color, &retro_src, rmb_mood_pipe, x, y, w, h, r, sizeof(r));
 
 	if (ok && !mood_said)
