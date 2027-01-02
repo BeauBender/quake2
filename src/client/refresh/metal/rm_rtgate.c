@@ -514,6 +514,8 @@ static const char *const rtg_cvars[] = {
 	"r_rt_motion",
 	/* a check of the motion images, the raster path's */
 	"r_rt_motion_test",
+	/* TASK455: the strength of the light that the game's screens give the room, read only while the direct light runs */
+	"r_rt_screens",
 	/* RT3's dynamic-light shadows (TASK55): a ray each light and pixel */
 	"r_rt_shadows",
 	/* TASK126: the size the shadows trace at, a setting (its effect is off without ray tracing) */

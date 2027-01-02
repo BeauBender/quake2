@@ -2467,6 +2467,18 @@ is.
   `r_rt_gbuffer_show 4`). `0` (the default) uses the real last frame.
   Applies from the next frame.
 
+* **r_rt_screens**: With `r_screens 1`, how much light a monitor gives
+  what stands right before it, in the look *Ray traced*: its own frame,
+  the floor at its foot and whoever stands there get a weak light in the
+  colour of its display, and nothing more than 104 units away gets any.
+  `0` (the default) is none, `1` the light it is made for, up to `4`. A
+  monitor whose picture is dark gives none, a sign that blinks fades with
+  its picture, and one that the map itself marks as a light is left as it
+  is. The light is as bright as the display, whatever `r_rt_adapt` makes of
+  the room's, and is not in the light in the air (`r_rt_air`) or in the
+  returned light (`r_rt_live`). The other looks read it as `0`. It applies
+  from the next frame and is not saved.
+
 * **r_rt_shadows**: When set to `1`, the Metal renderer gives the dynamic
   lights (muzzle flashes, explosions, rockets in flight) ray-traced shadows
   on the world: instead of adding each light into the lightmaps, it adds

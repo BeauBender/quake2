@@ -344,6 +344,8 @@ int RM_Detail_Metal(const image_t *image, float *rgb);
 void RM_Screens_Its(const image_t *image, const unsigned *data, int width, int height);
 int RM_Screens_Glows(const image_t *image);
 int RM_Screens_Light(const image_t *image);
+int RM_Screens_On(void);   /* TASK455 */
+int RM_Screens_Glow(const image_t *image, float *glow);
 /* gl1's lightspot: where the last R_LightPoint met a node (the alias shadows) */
 const float *R_LightSpot(void);
 void R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color);

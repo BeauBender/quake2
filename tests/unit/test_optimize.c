@@ -655,6 +655,7 @@ static const char *const speed_free[][2] = {
 	{ "r_rt_dust r_rt_dust_strength", "TASK443: the dust in that air: nothing while r_rt_air is 0, as the look holds it" },
 	{ "r_rt_adapt r_rt_adapt_amount r_rt_adapt_goal r_rt_adapt_min r_rt_adapt_max r_rt_adapt_contrast", "Ray traced alone" },
 	{ "r_rt_live r_rt_live_scale r_rt_live_dlights r_rt_live_lightmap r_rt_live_rays r_rt_live_reach r_rt_live_sun r_rt_live_smooth", "Ray traced alone" },
+	{ "r_rt_screens", "Ray traced alone, and nothing while r_screens is 0, as the look holds it" },
 	{ "r_2D_unfiltered r_videos_unfiltered metal_2d_sharp metal_colorspace metal_hud", "the 2D and the window" },
 	{ "vid_gamma gl1_overbrightbits gl1_minlight r_modulate r_hdr_peak r_hdr_headroom", "colours, the same work" },
 	{ "r_lerpmodels r_farsee r_lightlevel r_rt_ao_seed", "the same picture's work: a blend, the far plane, a number, a seed" },

@@ -29,6 +29,7 @@
 #include "header/rm_material.h"
 #include "header/rm_md5.h"
 #include "header/rm_rtdirscene.h"
+#include "header/rm_screenlight.h"
 
 static cvar_t *r_detail, *r_detail_color, *r_detail_bump, *r_detail_shape, *r_detail_scale, *r_detail_shine;
 static int picture;     /* the texture of rust; 0 not made, -1 refused */
@@ -53,6 +54,7 @@ static int listed;      /* the level whose classes the log has */
 static cvar_t *r_screens, *gl1_intensity;
 static signed char screen_row[MAX_GLTEXTURES];   /* an image's row in the table and 1; 0 for what is no screen of the game's */
 static int screen_light[MAX_GLTEXTURES];        /* the texture of its own light, for the halo; 0 not made, -1 refused */
+static float screen_glow[MAX_GLTEXTURES][3];    /* TASK455: the mean light of its display (rm_screenlight_glow) */
 static int screens;                             /* how many images of the level are one */
 static int screen_stand;                        /* the picture of one texel; 0 not made, -1 refused */
 static int glass;                               /* this view's screens are glass: the texture that stands for the detail's pictures */
@@ -114,6 +116,7 @@ RM_Screens_Its(const image_t *image, const unsigned *data, int width, int height
 	if ((row >= 0) && rm_screen_same(row, (const unsigned char *)data, width, height, texels, d_8to24table))
 	{
 		screen_row[at] = (signed char)(row + 1);
+		rm_screenlight_glow(row, texels, d_8to24table, screen_glow[at]);   /* TASK455 */
 		screens++;
 	}
 	else
@@ -195,6 +198,32 @@ RM_Screens_Wall(const image_t *image, rm_detail_t *d)
 	{
 		rm_screen_glass(screen_row[at] - 1, d);
 	}
+}
+
+/* TASK455: whether this view's screens are glass, and so can light what stands before them */
+int
+RM_Screens_On(void)
+{
+	return glass != 0;
+}
+
+/* TASK455: the row of the screen that image is, with its display's mean light in glow (or NULL); -1 for no screen, whatever the view */
+int
+RM_Screens_Glow(const image_t *image, float *glow)
+{
+	const int at = RM_Screens_At(image);
+
+	if ((at < 0) || !screen_row[at])
+	{
+		return -1;
+	}
+
+	if (glow)
+	{
+		memcpy(glow, screen_glow[at], sizeof(screen_glow[at]));
+	}
+
+	return screen_row[at] - 1;
 }
 
 /* the halo's (rm_surf.c): the display of image gives light in this view */

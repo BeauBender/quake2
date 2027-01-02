@@ -26,6 +26,7 @@
 #     positions, or both the MD2), with eight text pins of their callers,
 #     tests/metal/rm_gbuf_test.c, the pure part of the G-buffer
 #     tests/unit/test_rm_screens.c, the rule of a screen's glass (TASK449), built alone with a small runner
+#     and so are test_rm_screenlight.c and test_rm_screenlightscene.c beside it, the light it gives (TASK455),
 #     (rm_gbuf.c and common/mtl_gbuf_math.h, RT2, TASK54),
 #     tests/metal/rm_rtshadow_test.c, the pure part of the dynamic-light
 #     shadows (rm_rtshadow.c and common/mtl_rts_math.h, RT3, TASK55),
@@ -811,6 +812,72 @@ if [ -n "$scr" ] && [ "$mskip" != 1 ]; then
 	done
 fi
 seg 3.1 "; screens ${scr:-host test}, $scr_mutants mutants refused"
+
+# TASK455: the light that a screen gives: rm_screenlight.c, which the first of the two tests calls, and
+# rm_screenlightscene.c, which the second includes whole (T_SCREENLIGHT_SCENE names the copy). `make test` runs both
+# with the suite; here they are built alone with the runner of the screens' test, and each mutant, a copy of one of
+# the two files, must fail them by the check that is its own.
+scl=""
+scl_mutants=0
+scl_dir=${tmp:?}/scl
+mkdir -p "$scl_dir"
+scl_build() { # <rm_screenlight.c> <rm_screenlightscene.c>: both tests built over them; the compiler's messages in cc.out
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' "-DT_SCREENLIGHT_SCENE=\"$2\"" -I"$rm_dir" -I"$scr_root" \
+		-o "$scl_dir/t" "$scr_root/run.c" tests/unit/test_rm_screenlight.c tests/unit/test_rm_screenlightscene.c \
+		"$1" "$rm_dir/rm_screens.c" "$rm_dir/rm_detail.c" -lm > "${tmp:?}/cc.out" 2>&1
+}
+scl_scene=$(cd "$rm_dir" && pwd -P)/rm_screenlightscene.c
+if ! scl_build "$rm_dir/rm_screenlight.c" "$scl_scene"; then
+	cat "${tmp:?}/cc.out"
+	bad "the tests of the screens' light do not compile alone"
+elif ! "$scl_dir/t" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "the tests of the screens' light failed"
+else
+	scl=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_screens: //')
+	case $scl in [1-9]*" tests, 0 failed") ;; *) bad "the tests of the screens' light printed no result line"; scl="";; esac
+fi
+# a line a mutant: its name ~ the file ~ what sed does ~ the check that refuses it
+if [ -n "$scl" ] && [ "$mskip" != 1 ]; then
+	while IFS='~' read -r sm sf sed_it sline; do
+		sed "$sed_it" "$rm_dir/$sf.c" > "$scl_dir/$sf.c"
+		scl_a=$rm_dir/rm_screenlight.c scl_b=$scl_scene
+		case $sf in
+			rm_screenlight) scl_a=$scl_dir/$sf.c ;;
+			rm_screenlightscene) scl_b=$scl_dir/$sf.c ;;
+		esac
+		if cmp -s "$rm_dir/$sf.c" "$scl_dir/$sf.c"; then
+			bad "the mutant of the screens' light ($sm) changed nothing"
+		elif ! scl_build "$scl_a" "$scl_b"; then
+			cat "${tmp:?}/cc.out"
+			bad "the mutant of the screens' light ($sm) does not compile"
+		elif "$scl_dir/t" > "${tmp:?}/out" 2>&1; then
+			bad "the tests of the screens' light pass a mutant ($sm)"
+		elif ! grep -qF -- "$sline" "${tmp:?}/out"; then
+			cat "${tmp:?}/out"
+			bad "the tests of the screens' light refuse a mutant ($sm) for another reason"
+		else
+			scl_mutants=$((scl_mutants + 1))
+		fi
+	done <<'EOF'
+dark-glass-glows~rm_screenlight~s/sum\[0\] += t\.r \* lit;/sum[0] += t.r;/~check failed: !rm_screenlight_glow(row, t_pic, (const unsigned *)t_pal, c)
+no-frame-light~rm_screenlight~s/{ 32\.0f, 6\.0f, 44\.0f, 4\.0f },/{ 32.0f, 6.0f, 44.0f, 0.1f },/~check failed: (frame > 0.2f) && (frame < 0.6f)
+no-floor-light~rm_screenlight~s/{ 96\.0f, 12\.0f, 104\.0f, 2\.3f },/{ 96.0f, 12.0f, 104.0f, 0.1f },/~check failed: (floor > 0.03f) && (floor < 0.3f)
+room-aglow~rm_screenlight~s/{ 96\.0f, 12\.0f, 104\.0f, 2\.3f },/{ 96.0f, 12.0f, 300.0f, 2.3f },/~t_lit(n, 32, -130, 40, 0, 1, 0) == 0.0f
+behind-the-glass~rm_screenlight~s/mid\[k\] + n\[k\] \* kind->front/mid[k] - n[k] * kind->front/~check failed: (t_l[i].pos[1] < -3.0f) && (t_l[i].pos[1] > -16.0f)
+large-is-a-lamp~rm_screenlight~s/area \/ sqrtf(whole)/area \/ SL_SIZE + 0.0f * whole/~check failed: (large > small) && (large < 2.5f * small)
+pane-not-cut~rm_screenlight~s/(y + 1) \/ (float)v, -1\.0f, b)/(y + 9) \/ (float)v, -1.0f, b)/~check failed: (fabsf(across - 32.0f) < 0.01f) && (fabsf(up - (64.0f - 31.5f)) < 0.01f)
+past-the-room~rm_screenlight~s/if (n >= cap)/if (n > cap)/~n == RM_SCREENLIGHT_MAX: got 513, want 512
+style-of-a-light~rm_screenlight~s/l\[i\]\.color\[3\] != (float)s/l[i].color[3] != (float)-s/~s == 253: got 255, want 253
+blink-jumps~rm_screenlight~s/part = (part < 1\.0f) ? .*/part = 1.0f;/~check failed: (was < 0.0f) || (fabsf(c[0] - was) < 0.25f * 0.4f)
+counted-twice~rm_screenlightscene~s/(SURF_LIGHT | SURF_SKY/(SURF_SKY/~RM_ScreenLight_Gather(&t_model, t_l, 0, RM_RTDIR_MAX_UPLOAD) > 0 == faces[i].lit: got 1, want 0
+dark-one-lights~rm_screenlightscene~s/style = lit ? /style = (lit | 1) ? /~RM_ScreenLight_Gather(&t_model, t_l, 0, RM_RTDIR_MAX_UPLOAD) > 0 == faces[i].lit: got 1, want 0
+with-the-exposure~rm_screenlightscene~s/SCREENLIGHT_MOST) \/ exposure/SCREENLIGHT_MOST)/~check failed: fabsf(styles[3 * s] - (want ? 4.0f * want[0] : 1.0f)) < 1e-5f
+off-is-on~rm_screenlightscene~s/SCREENLIGHT_MOST) > 0\.0f/SCREENLIGHT_MOST) > -2.0f/~check failed: !RM_ScreenLight_On()
+EOF
+fi
+seg 3.2 "; the screens' light ${scl:-host test}, $scl_mutants mutants refused"
 
 # the pure part of the dynamic-light shadows (RT3, TASK55): rm_rtshadow.c and common/mtl_rts_math.h,
 # held to gl1's falloff and lightmap store (rm_pure.c), with rm_rt.c for the material ids
@@ -9871,7 +9938,7 @@ rm_model.c 6
 rm_rtairscene.c 1
 rm_rtaoscene.c 3
 rm_rtdata.c 1
-rm_rtdirscene.c 11
+rm_rtdirscene.c 13
 rm_rtmodelscene.c 2
 rm_rtscene.c 8
 rm_rtshadowscene.c 4

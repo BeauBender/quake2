@@ -666,6 +666,13 @@ void rmb_rtdir_close(void);
 /* the map's lights (copied into a buffer the frames read); 1, or 0 when it cannot be made (n 0 keeps none) */
 int rmb_rtdir_set_lights(const rm_rtdir_light_t *l, long n);
 
+/*
+ * TASK455: of the lights, the first n are the room's own (the map's), and the
+ * light in the air and the live returned light read only those. All of them
+ * until it is called, and again after rmb_rtdir_set_lights.
+ */
+void rmb_rtdir_set_room(unsigned long n);
+
 /* TASK188 slice 3b: the map's per-triangle table (rm_rtdir_self_table); 1, or 0 when it cannot be made (n 0 keeps none) */
 int rmb_rtdir_set_self(const unsigned *t, unsigned long n);
 
