@@ -1729,7 +1729,7 @@ smooth_grid(int way)
 	static float in[GRID_SIDE * GRID_SIDE * 4], none[GRID_SIDE * GRID_SIDE * 4];
 	static unsigned char out[GRID_SIDE * GRID_SIDE * 8];
 	rm_rtdir_view_t v = { .vp = { 0, 0, GRID_SIDE, GRID_SIDE }, .eye = { 0, 0, 100, 0 }, .exposure = 1, .sun = { 0, 0, 0, 4 } };
-	const mtl_rtlive_t k = { 1, 0, 1, 1 };
+	const mtl_rtlive_t k = { 1, 0, 1, 1, 0, 0, 0, 0 };   /* TASK446: no mood */
 	MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float
 			width:GRID_SIDE height:GRID_SIDE mipmapped:NO];
 	id<MTLFunction> f = [rmb_library() newFunctionWithName:@"rm_rtlive_add"];
