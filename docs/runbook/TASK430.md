@@ -105,9 +105,8 @@ With `developer 1` the console lists the places when the table is made.
 ## What the mirror shows, and what it cannot
 
 - A monster or a thing is a dark shape in the blurred room, as in TASK432's
-  mirror. The walk has one place where a model is hit
-  (`inst[2 * hit.instance_id] == 0xffffffffu`); TASK442's colour at a hit
-  goes there.
+  mirror. With `r_rt_mirror_models 1` (TASK442) it has its own colour and
+  light there, blurred as the room is.
 - The sun and a shot's flash draw no streak: the streaks are of the lamps in
   the light grid.
 - Water and glass are not its part (`r_rt_water`, `r_refract`).
