@@ -249,12 +249,15 @@ before.
   shown within 60 frames (the display off or asleep, the window hidden)
   it says so and reads nothing. It changes nothing.
 
-* **r_mark <kind> <x> <y> <z> <nx> <ny> <nz> <size>**: The Metal renderer
+* **r_mark <kind> <x> <y> <z> <nx> <ny> <nz> <size> [<wx> <wy> <wz>]**: The Metal renderer
   only, and not meant to be typed: the game runs it for each shot that hits
   the level while `r_marks` is `1` (see there). It leaves a mark of `kind`
   (`0` a bullet, `1` a shotgun pellet, `2` a blaster bolt, `3` the railgun,
   `4` a rocket, `5` a grenade) on the faces of the level at `x y z` that
-  face along `nx ny nz`, `size` (0.25 to 1) of the kind's own size. Where
+  face along `nx ny nz`, `size` (0.25 to 1) of the kind's own size. `wx wy
+  wz` is the way the shot flew, which the game gives for the player's own
+  bullets and pellets: at a slant to the wall the mark is drawn out along
+  it. Where
   there is no such face it does nothing; with other arguments it prints
   its usage line. A server's text can run it, as a server can send the hit
   itself.

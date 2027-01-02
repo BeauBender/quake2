@@ -51,6 +51,8 @@
 #include "../common/mtl_rtdir_math.h"
 #include "../common/mtl_rtsun_math.h"
 #include "../common/mtl_rtsky_math.h"
+#include "../common/mtl_rtexp_math.h"
+#include "../common/mtl_rtlive_math.h"
 
 /* ---- rm_rtdir.c: no SDL, no Metal ----------------------------------------------------- */
 
@@ -343,7 +345,7 @@ typedef struct
 	float sun_dir[4];   /* TASK189: the unit direction toward the sun, 0; 0 from rm_rtdir_view */
 	float sun[4];       /* TASK189: sky_color x r_rt_sunscale a channel; 0 from rm_rtdir_view (no sun ray); the light's limit, the back end's (HD6) */
 	float sky[4];       /* TASK189: the sky's mean colour x r_rt_direct_sky a channel, 0; 0 from rm_rtdir_view (no sky ray) */
-	float bounce[4];    /* slice 2: r_rt_direct_bounce (rm_rtdir_bounce_scale), 0, 0, 0; 0 from rm_rtdir_view (no bounce ray) */
+	float bounce[4];    /* slice 2: r_rt_direct_bounce (rm_rtdir_bounce_scale), 0 from rm_rtdir_view (no bounce ray); TASK433: the exposure the light is shown at, 0 where it is exposure, and what a stored or fixed level is traced at, 0 for 1 (rm_rtdir_view_head); 0 */
 } rm_rtdir_view_t;
 
 /*
@@ -372,6 +374,52 @@ void rm_rtdir_view_open(rm_rtdir_view_t *v, const float *sky, float sky_scale, c
 
 /* TASK189 slice 2: the bounce's scale (rm_rtdir_bounce_scale of r_rt_direct_bounce) into a view made by rm_rtdir_view */
 void rm_rtdir_view_bounce(rm_rtdir_view_t *v, float scale);
+
+/*
+ * TASK433: the whole light of a view made by rm_rtdir_view, rm_rtdir_view_open
+ * and rm_rtdir_view_bounce times k (above 0, at most MTL_RTEXP_HEAD): the
+ * exposure, the sky's and the sun's colours and the bounce's scale. At
+ * exactly 1, or for no such k, the view is left as it is, bit for bit.
+ */
+void rm_rtdir_view_adapt(rm_rtdir_view_t *v, float k);
+
+/*
+ * TASK433: a view whose light is shown at brightness k (1 for a k outside
+ * the limits) and traced with MTL_RTEXP_HEAD of head room: rm_rtdir_view_adapt
+ * by k / MTL_RTEXP_HEAD, which it returns, and in bounce[1] the exposure the
+ * light is shown at. TASK419's rule of what the picture cannot show goes by
+ * that one: by the traced exposure it would leave out 16 times as much.
+ * In bounce[2] the returned factor again, for the light that the kernel
+ * takes from elsewhere than this view: the mirror's lightmap and its cap.
+ */
+float rm_rtdir_view_head(rm_rtdir_view_t *v, float k);
+
+/*
+ * TASK433: the live returned light's parameters for a view with the bounce
+ * scale bounce (rm_rtdir_bounce_scale's) whose light is traced at k times
+ * its size, from r_rt_live_scale, r_rt_live_lightmap, r_rt_live_rays and r_rt_live_smooth,
+ * each held to its range. 0, out untouched, when show traces no bounce or
+ * nothing would be added.
+ */
+int rm_rtdir_live(unsigned show, float bounce, float k, float scale, float lightmap, float rays, float smooth, mtl_rtlive_t *out);
+
+/*
+ * TASK433: a moving light of the frame as r_rt_live gives it out: its
+ * reach times reach (1 to MTL_RTLIVE_REACH_MAX) for one as large as an
+ * explosion's and less for a smaller one (a rocket's), its colour times strength
+ * (0 to MTL_RTLIVE_SCALE_MAX), and a red to yellow one (an explosion's, a
+ * muzzle flash's) turned toward orange. A light of any other colour, or of
+ * a negative one, keeps its hue.
+ */
+void rm_rtdir_live_dlight(rm_rtdir_dlight_t *d, float reach, float strength);
+
+/*
+ * TASK433: the sun's colour (r_rt_sunscale's, sun[3]) as r_rt_live gives it
+ * out: strength (0 to MTL_RTLIVE_SCALE_MAX) in its strongest channel, in a
+ * hue half the sky's and half a warm white. Untouched where the map has no
+ * sun, or for a strength not above 0.
+ */
+void rm_rtdir_live_sun(float *sun, float strength);
 
 /* TASK189 slice 2: r_rt_direct_bounce as the pass takes it: 0 to MTL_RTSKY_BOUNCE_MAX, 0 for a value that is not finite */
 float rm_rtdir_bounce_scale(float v);
@@ -650,8 +698,45 @@ void rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *styles);
  */
 int rmb_rtdir_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h);
 
+/*
+ * TASK433: the live returned light of this view (rm_rtlive.metal) with the
+ * parameters k, in the place of the world's bounce, or none for NULL. After
+ * rmb_rtdir_set_view. 0 when it cannot be made: the view keeps its bounce.
+ */
+int rmb_rtdir_set_live(const mtl_rtlive_t *k, unsigned long w, unsigned long h);
+
+/*
+ * TASK433: while r_rt_adapt or r_rt_live is on, contrast above 0: the
+ * view's light is traced with MTL_RTEXP_HEAD of head room and brought back
+ * by rm_rtexp_tone after the accumulation. After rmb_rtdir_set_view. 0 when
+ * it cannot be made; the view is then to be handed over without head room.
+ */
+int rmb_rtdir_set_tone(float contrast, unsigned long w, unsigned long h);
+
+/*
+ * TASK433: what the light in the air (TASK426) takes in the view's place,
+ * so that it is the same in Ray traced as in Enhanced: the exposure and
+ * the sun (three channels) that r_rt_adapt and r_rt_live did not change,
+ * and bright, the view's brightness. After the last rmb_rtdir_set_view,
+ * without which the air takes the view's own.
+ */
+void rmb_rtdir_set_plain(float exposure, const float *sun, float bright);
+
+/*
+ * TASK433: the mean log light of the views traced (rm_rtexp.metal), for
+ * r_rt_adapt. After rmb_rtdir_set_view: k above 0 measures this view, whose
+ * light is drawn at brightness k; else nothing is made or run, and the
+ * measures not read yet are dropped, as rmb_rtdir_set_lights drops them. Returns 1
+ * with the newest completed view's mean in *mean (mtl_rtexp_mean, k taken
+ * out), 0 when none completed since the last call.
+ */
+int rmb_rtdir_meter(float k, float *mean);
+
 /* the stats of the frames whose pass completed since the last call, at most cap, in slot order; their number */
 int rmb_rtdir_stats(rm_rtdir_stats_t *s, int cap);
+
+/* TASK426: the view just set is not traced: it is there for the air to read alone (rmb_rtdir_frame), to the next set_view */
+void rmb_rtdir_lend(void);
 
 /* TASK179: the effect table's backend rows (rm_rtfx.c): the trace, its light in io's place, and the view */
 void rmb_rtdir_fx_trace(rmb_rtfx_io_t *io);
@@ -671,6 +756,8 @@ void rmb_rtdir_fx_show(rmb_rtfx_io_t *io);
 typedef struct
 {
 	rm_rtdir_view_t view;
+	rm_rtdir_view_t plain;                      /* TASK433: the view as the air takes it (rmb_rtdir_set_plain) */
+	float bright;                               /* and how bright the view is drawn, 1 where nothing follows */
 	const float *styles;                        /* 3 x RM_RTL_STYLES */
 	const rm_rtdir_dlight_t *dlights;           /* MTL_RTDIR_MAX_DLIGHTS, all of them bound */
 	__unsafe_unretained id<MTLTexture> vis;     /* the trace's visibility (RGBA8Unorm) */
@@ -686,7 +773,14 @@ typedef struct
 	rm_rtt_view_t tview;
 } rmb_rtdir_frame_t;
 
-/* 1 with f filled when this frame's trace was encoded (rmb_rtdir_fx_trace), until the show; else 0 */
+/*
+ * TASK433: the air's light as the frame kept it and the strength it is
+ * drawn with, for the next frame's measure; nil for none. Kept for one
+ * trace, and only while the view is measured.
+ */
+void rmb_rtdir_set_air(id<MTLTexture> air, float strength);
+
+/* 1 with f filled when this frame's trace was encoded (rmb_rtdir_fx_trace), until the show, or its view was lent; else 0 */
 int rmb_rtdir_frame(rmb_rtdir_frame_t *f);
 #endif
 

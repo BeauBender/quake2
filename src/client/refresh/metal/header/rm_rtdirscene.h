@@ -41,8 +41,24 @@ int RM_RTDir_Wanted(void);
 int RM_RTDir_Will(const refdef_t *fd);   /* TASK191 slice 3: Frame traces fd once its scene is built (Frame's own test) */
 void RM_RTDir_Frame(const refdef_t *fd, int scene_ready);
 int RM_RTDir_Active(void);
+
+/*
+ * TASK426: after Frame, on a frame it does not trace (Enhanced): 1 when its
+ * lights, styles and sun are there for the air to read (rmb_rtdir_frame). The
+ * view then hands them over and nothing of the direct light is traced.
+ */
+int RM_RTDir_Lend(void);
 int RM_RTDir_ShowOnly(void);
 int RM_RTDir_ShowAsked(void);   /* TASK190 slice 3: Wanted and the _show cvar on, known before Frame and View (rm_rtfx_show_asked) */
 void RM_RTDir_View(const rm_view_t *view);
+
+/*
+ * TASK433: what the light of the view that RM_RTDir_View handed over this
+ * frame is multiplied by while r_rt_adapt follows it (1 until something is
+ * measured), for what is drawn over it in the stock light: the particles
+ * of TASK428. 0 where nothing is followed: r_rt_adapt off or refused, a view
+ * lent to the air, a frame that does not trace, and before this frame's view.
+ */
+float RM_RTDir_Bright(void);
 
 #endif /* RM_RTDIRSCENE_H */

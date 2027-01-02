@@ -20,8 +20,8 @@
  *
  * Offscreen GPU probe of the ray-traced light's path (TASK196, HD6): the
  * real back ends (rmb_gbuf.m, included here for its attachments, with
- * rmb_rt.m, rmb_rtsun.m, rmb_rtao.m, rmb_rtdir.m, rmb_rtshadow.m and
- * rmb_rtwater.m linked) over the renderer's shader library, on an 8 x 8 view of a floor
+ * rmb_rt.m, rmb_rtsun.m, rmb_rtao.m, rmb_rtdir.m, rmb_rtshadow.m,
+ * rmb_rtwater.m and rmb_rtair.m linked) over the renderer's shader library, on an 8 x 8 view of a floor
  * under a sky triangle, with no window and no layer. Each case traces, resolves through
  * rmb_gbuf_resolve into a target of the path's format and reads one sunlit
  * pixel back: above 1 under r_hdr 1 (the value the arithmetic gives), at
@@ -44,6 +44,20 @@
  * change and a shadow edge on and off the tiles' borders, from the library
  * and from a second one, the same shaders with the tiles' skips taken out
  * of common/mtl_rtd_math.h: every byte of every view's light is the same.
+ *
+ * Then the light in the air (air, TASK426): a lamp, and then the sun, over
+ * a view with a roof above its right half: light in the air on the left and
+ * none on the right, and what a view keeps of the one before it; a view
+ * of the sky alone, where the air's light is not added to a sky brighter
+ * than itself and the albedo is made what the picture is; and the gather
+ * alone over a picture that stands still, whose edge and whose thin shaft
+ * stay where a view with nothing kept has them.
+ *
+ * Then the Ray traced look's brightness and its returned light (rooms,
+ * TASK433): the small map of the counts traced with the head room and
+ * brought back is the picture traced without it, the light is measured
+ * before its brightness, and a floor under a lit ceiling gets light back
+ * from it while its lamp is on and none when it is off.
  *
  * Then the work that is left out (counts, TASK435), which no picture can
  * show: counted in the numbers the kernels write, in the threads each
@@ -70,6 +84,7 @@
 #include "header/rm_rtshadow.h"
 #include "header/rm_rtsun.h"
 #include "header/rm_rtwater.h"
+#include "header/rm_rtair.h"
 #include "common/mtl_shader_math.h"
 
 /* a probe built where the Metal compiler is not installed names another source of the library here */
@@ -272,7 +287,8 @@ rmb_static_buffer(int bid)
 }
 
 void rmb_upload_flush(void) {}
-id<MTLTexture> rmb_texture_for_draw(int tid) { (void)tid; return nil; }
+static id<MTLTexture> room_atlas;   /* the small room's lightmap (TASK433) */
+id<MTLTexture> rmb_texture_for_draw(int tid) { return (tid == 9) ? room_atlas : nil; }
 id<MTLRenderPipelineState> rmb_pipe3d(int i) { (void)i; return nil; }
 int rmb_retro_pass_view(id<MTLTexture> t, int x, int y, int w, int h, int board, float expo)
 { (void)t; (void)x; (void)y; (void)w; (void)h; (void)board; (void)expo; return 0; }
@@ -359,6 +375,10 @@ rm_rtfx_trace(rmb_rtfx_io_t *io)
 
 /* ---- the view -------------------------------------------------------------------------- */
 
+static double tilt_a = 1, tilt_l = 1;   /* the two alphas that hold a pixel's tilt and polish (TASK430), 1 for none */
+static double sky_at = -1;   /* 0 and more: the view shows nothing but the sky, at a depth of 0.9, this bright in the picture (TASK426) */
+static int no_view;   /* the pixels are outside a view smaller than the picture: no material (TASK426) */
+
 /* the G-buffer of a floor facing +z, the world's or opaque water: depth 0.5, light v, albedo a, no motion, in the raster's order; its pass is left open for the marks */
 static void
 gbuffer(double v, double al)
@@ -369,11 +389,11 @@ gbuffer(double v, double al)
 		id<MTLTexture> t;
 		MTLClearColor c;
 	} a[5] = {
-		{ t_albedo, MTLClearColorMake(al, al, al, 1) },
+		{ t_albedo, MTLClearColorMake(al, al, al, tilt_a) },
 		{ t_normal, MTLClearColorMake(0.5, 0.5, 1, 1) },
-		{ t_material, MTLClearColorMake((ceiling == 2) ? MTL_GB_MAT_WATER : MTL_GB_MAT_WORLD, 0, 0, 0) },
+		{ t_material, MTLClearColorMake(no_view ? MTL_GB_MAT_NONE : (sky_at >= 0) ? MTL_GB_MAT_SKY : (ceiling == 2) ? MTL_GB_MAT_WATER : MTL_GB_MAT_WORLD, 0, 0, 0) },
 		{ t_motion, MTLClearColorMake(0, 0, 0, 0) },
-		{ t_light, MTLClearColorMake(v, v, v, 1) }
+		{ t_light, MTLClearColorMake(v, v, v, tilt_l) }
 	};
 	int i;
 
@@ -387,7 +407,7 @@ gbuffer(double v, double al)
 
 	rp.depthAttachment.texture = t_depth;
 	rp.depthAttachment.loadAction = MTLLoadActionClear;
-	rp.depthAttachment.clearDepth = 0.5;
+	rp.depthAttachment.clearDepth = (sky_at >= 0) ? 0.9 : 0.5;
 	rp.depthAttachment.storeAction = MTLStoreActionStore;
 	raster_enc = pass_enc = [cmdbuf renderCommandEncoderWithDescriptor:rp];
 }
@@ -1363,6 +1383,318 @@ counts_threads(void)
 			blur[2], blur[3], blur[4], lo[0], lo[1], lo[2]);
 }
 
+/* ---- the light in the air (TASK426) ---------------------------------------------------- */
+
+static float air_albedo[2];   /* the albedo after a view of the sky, as mean[] of air_view */
+
+/* the pass over the lit picture, black here or the sky's own: what the air adds is what is read */
+static int
+air_open(rmb_rtfx_io_t *io)
+{
+	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+	const double sky = (sky_at > 0) ? sky_at : 0;
+
+	rp.colorAttachments[0].texture = io->target;
+	rp.colorAttachments[0].loadAction = MTLLoadActionClear;
+	rp.colorAttachments[0].clearColor = MTLClearColorMake(sky, sky, sky, 1);
+	rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+	rmb_frame_close_pass();
+	io->enc = pass_enc = [cmdbuf renderCommandEncoderWithDescriptor:rp];
+	return io->enc != nil;
+}
+
+/* the pass over the albedo, as the G-buffer has it after the raster */
+static int
+air_open_albedo(rmb_rtfx_io_t *io)
+{
+	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+
+	rp.colorAttachments[0].texture = t_albedo;
+	rp.colorAttachments[0].loadAction = MTLLoadActionLoad;
+	rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+	rmb_frame_close_pass();
+	io->enc = pass_enc = [cmdbuf renderCommandEncoderWithDescriptor:rp];
+	return io->enc != nil;
+}
+
+/*
+ * A view from 2 units over the floor, 200 units wide, with the roof over
+ * all of its right half; a lamp over the middle, above the roof. mean[0] is
+ * the air's light over the left half, mean[1] over the right. lamp: how
+ * bright it is; sun: the sun's colour, straight above; x: the eye's place as
+ * the history is told of it; show: r_rt_direct_show.
+ */
+static void
+air_view(float lamp, float sun, float x, unsigned show, float mean[2])
+{
+	static const float inv[16] = { 100, 0, 0, 0, 0, 100, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 };
+	static const float mvp[16] = { 0.01f, 0, 0, 0, 0, 0.01f, 0, 0, 0, 0, 0.125f, 0, 0, 0, 0, 1 };
+	static const float vp[4] = { 0, 0, SIDE, SIDE };
+	static unsigned seq;
+	const float eye[3] = { x, 0, 2 }, style[3] = { lamp, lamp, lamp };
+	float styles[3 * STYLES] = { 0 };
+	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
+	rm_rtdir_view_t v = { .vp = { 0, 0, SIDE, SIDE }, .eye = { 0, 0, 2, 0 }, .exposure = 1, .nlights = 1, .show = show,
+		.frame = seq++, .sun_dir = { 0, 0, 1, 0 }, .sun = { sun, sun, sun, 0 } };
+	const mtl_rta_view_t a = { .sigma = mtl_rta_sigma(1), .strength = 1, .reach = 1024 };
+	static unsigned char out[SIDE * SIDE * 8];
+	rm_rt_frame_stats_t fs = { 0 };
+	rmb_rtfx_io_t io = { 0 };
+	int i;
+
+	frame_no++;
+	ring_at = 0;
+	cmdbuf = [rmb_queue commandBuffer];
+	CHECK(rmb_rt_frame(&world, 1, NULL, 0, 1, &fs) == 1);
+	memcpy(v.inv, inv, sizeof(inv));
+	memcpy(styles, style, sizeof(style));
+	rmb_rtdir_set_dlights(NULL, 0);
+	rmb_rtdir_set_view(&v, styles);
+	rmb_rtdir_lend();
+	rmb_rtair_set_view(&a, mvp, vp, eye);
+	gbuffer(0.5, (sky_at >= 0) ? sky_at : 0.5);
+	rmb_frame_close_pass();
+	io.depth = t_depth;
+	io.material = t_material;
+	io.target = target;
+	io.open = air_open;
+	io.open_albedo = air_open_albedo;
+	rmb_rtair_fx_trace(&io);
+	rmb_rtair_fx_post(&io);
+
+	if (!io.enc)
+	{
+		(void)air_open(&io);   /* nothing was drawn: black */
+	}
+
+	rmb_frame_close_pass();
+	air_albedo[0] = air_albedo[1] = 0;
+
+	if (sky_at >= 0)
+	{
+		id<MTLBuffer> buf = [rmb_device newBufferWithLength:SIDE * SIDE * 4 options:MTLResourceStorageModeShared];
+		id<MTLBlitCommandEncoder> be = [cmdbuf blitCommandEncoder];
+
+		[be copyFromTexture:t_albedo sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
+				sourceSize:MTLSizeMake(SIDE, SIDE, 1) toBuffer:buf destinationOffset:0 destinationBytesPerRow:SIDE * 4
+				destinationBytesPerImage:SIDE * SIDE * 4];
+		[be endEncoding];
+		light_read(target, SIDE, out);
+
+		for (i = 0; i < SIDE * SIDE; i++)
+		{
+			if (((i % SIDE) < SIDE / 2 - 1) || ((i % SIDE) > SIDE / 2))
+			{
+				air_albedo[(i % SIDE) >= SIDE / 2] += (float)((const unsigned char *)buf.contents)[4 * i] / (255.0f * SIDE * (SIDE / 2 - 1));
+			}
+		}
+	}
+	else
+	{
+		light_read(target, SIDE, out);
+	}
+
+	mean[0] = mean[1] = 0;
+
+	for (i = 0; i < SIDE * SIDE; i++)
+	{
+		/* not the two columns in the middle, where the roof's edge is */
+		if (((i % SIDE) < SIDE / 2 - 1) || ((i % SIDE) > SIDE / 2))
+		{
+			mean[(i % SIDE) >= SIDE / 2] += (float)((const __fp16 *)out)[4 * i] / (SIDE * (SIDE / 2 - 1));
+		}
+	}
+}
+
+/*
+ * The air's picture kept from view to view (rm_rta_gather alone), over a
+ * traced picture of KEPT x KEPT that is the same in every view, of a wall
+ * 200 units away that stands still: shaft 0 an edge in the middle, 1 a
+ * shaft three traced pixels wide there. at[0]: where the light is half of
+ * its most (the edge) or has its middle (the shaft), in traced pixels;
+ * at[1]: its most.
+ */
+#define KEPT 32
+
+static void
+air_kept(int shaft, float keep, float at[2])
+{
+	static __fp16 px[KEPT * KEPT][4];
+	static unsigned char out[KEPT * KEPT * 8];
+	const float n = 4, f = 4096, z = 200, p = -(f + n) / (f - n), r = -2 * f * n / (f - n);
+	const float mvp[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, p, -1, 0, 0, r, 0 };
+	rm_rtdir_view_t v = { .vp = { 0, 0, 2 * KEPT, 2 * KEPT } };
+	mtl_rta_view_t a = { .vp = { 0, 0, 2 * KEPT, 2 * KEPT }, .sigma = mtl_rta_sigma(1), .strength = 1, .reach = 1024 };
+	MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float width:2 * KEPT
+		height:2 * KEPT mipmapped:NO];
+	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+	id<MTLFunction> fn = [lib newFunctionWithName:@"rm_rta_gather"];
+	id<MTLComputePipelineState> pipe = fn ? [rmb_device newComputePipelineStateWithFunction:fn error:nil] : nil;
+	id<MTLTexture> depth, now, kept[2];
+	float sum = 0, mid = 0;
+	int i, x;
+
+	at[0] = at[1] = 0;
+	CHECK(pipe != nil);
+
+	if (!pipe)
+	{
+		return;
+	}
+
+	v.inv[0] = v.inv[5] = 1;
+	v.inv[11] = 1 / r;
+	v.inv[14] = -1;
+	v.inv[15] = p / r;
+	memcpy(a.prev, mvp, sizeof(mvp));
+
+	for (i = 0; i < KEPT * KEPT; i++)
+	{
+		const float d = (float)(i % KEPT - KEPT / 2);
+		const float l = 0.05f + 0.5f * (shaft ? expf(-0.5f * d * d / 9) : (float)(d >= 0));
+
+		px[i][0] = px[i][1] = px[i][2] = (__fp16)l;
+		px[i][3] = (__fp16)z;
+	}
+
+	td.storageMode = MTLStorageModePrivate;
+	td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+	depth = [rmb_device newTextureWithDescriptor:td];
+	td.pixelFormat = MTLPixelFormatRGBA16Float;
+	td.width = td.height = KEPT;
+	td.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+	kept[0] = [rmb_device newTextureWithDescriptor:td];
+	kept[1] = [rmb_device newTextureWithDescriptor:td];
+	now = tiles_texture(MTLPixelFormatRGBA16Float, KEPT, px, 8);
+	rp.depthAttachment.texture = depth;
+	rp.depthAttachment.loadAction = MTLLoadActionClear;
+	rp.depthAttachment.clearDepth = 0.5 * (p * -z + r) / z + 0.5;
+	rp.depthAttachment.storeAction = MTLStoreActionStore;
+	cmdbuf = [rmb_queue commandBuffer];
+	[[cmdbuf renderCommandEncoderWithDescriptor:rp] endEncoding];
+
+	/* the first view has nothing kept; 60 more are enough for what is kept to settle */
+	for (i = 0; i <= 60; i++)
+	{
+		id<MTLComputeCommandEncoder> ce = [cmdbuf computeCommandEncoder];
+
+		a.keep = i ? keep : 0;
+		[ce setComputePipelineState:pipe];
+		[ce setTexture:depth atIndex:0];
+		[ce setTexture:now atIndex:1];
+		[ce setTexture:kept[i & 1] atIndex:2];
+		[ce setTexture:kept[1 - (i & 1)] atIndex:3];
+		[ce setBytes:&v length:sizeof(v) atIndex:0];
+		[ce setBytes:&a length:sizeof(a) atIndex:11];
+		[ce dispatchThreads:MTLSizeMake(KEPT, KEPT, 1) threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
+		[ce endEncoding];
+	}
+
+	light_read(kept[0], KEPT, out);
+
+	/* the row in the middle */
+	for (x = 0; x < KEPT; x++)
+	{
+		const float l = (float)((const __fp16 *)out)[4 * (KEPT * (KEPT / 2) + x)] - 0.05f;
+		const float was = x ? (float)((const __fp16 *)out)[4 * (KEPT * (KEPT / 2) + x - 1)] - 0.05f : 0;
+
+		at[1] = (at[1] < l) ? l : at[1];
+		sum += l;
+		mid += l * (float)x;
+
+		if (!shaft && (was < 0.25f) && (l >= 0.25f))
+		{
+			at[0] = (float)(x - 1) + (0.25f - was) / (l - was);
+		}
+	}
+
+	if (shaft)
+	{
+		at[0] = mid / sum;
+	}
+}
+
+static void
+air(void)
+{
+	static const rm_rtdir_light_t lamp = { { 0, 0, 30, 6000 }, { 1, 1, 1, 0 }, { 0, 0, 0, MTL_RTDIR_NOSPOT } };
+	MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:SIDE
+		height:SIDE mipmapped:NO];
+	float lit[2], dark[2], after[2], jumped[2], sun[2], near[2], shown[2], haze[2], sky[2], edge[2][2], shaft[2][2], guide;
+	char err[256] = "";
+
+	what = "the light in the air";
+	step = 0;
+	hdr = 1;
+	td.storageMode = MTLStorageModePrivate;
+	td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+	target = [rmb_device newTextureWithDescriptor:td];
+	rmb_rtdir_close();
+	CHECK(reopen(NULL, 2, err, sizeof(err)) && rmb_rtdir_open(err, sizeof(err)) && rmb_rtdir_set_lights(&lamp, 1) &&
+			rmb_rtair_open(err, sizeof(err)) && rmb_gbuf_textures(RM_GB_PATH_GBUFFER, SIDE, SIDE, 0, 0, 0));
+
+	/* in the dark none; of a lamp, where nothing is between; of the sun too, and the roof is over the right half */
+	air_view(0, 0, 0, 0, dark);
+	CHECK((dark[0] == 0) && (dark[1] == 0));
+	air_view(1, 0, 0, 0, lit);
+	CHECK((lit[0] > 0.002f) && (lit[1] < 0.25f * lit[0]));   /* the smoothing brings a little under the roof */
+	air_view(1, 0, 0, 2, shown);
+	CHECK((shown[0] == 0) && (shown[1] == 0));   /* a view of the direct light is shown as it is */
+	air_view(1, 0, 0, 0, lit);
+
+	/* the lamp goes out: a trace of the view before is left, and none once the player was moved */
+	air_view(0, 0, 0, 0, after);
+	CHECK((after[0] > 0.0005f) && (after[0] < 0.5f * lit[0]));
+	air_view(1, 0, 0, 0, lit);
+	air_view(0, 0, 500, 0, jumped);
+	CHECK((jumped[0] == 0) && (jumped[1] == 0));
+
+	/* the air within 100 units of the eye, sunlit: next to none of a sun of 1, and its roof's edge by a very bright one */
+	air_view(0, 1, 0, 0, near);
+	CHECK((near[0] > 0) && (near[0] < 0.005f));
+	air_view(0, 400, 0, 0, sun);
+	CHECK((sun[0] > 0.01f) && (sun[1] < 0.25f * sun[0]));
+	printf("rmb_light_probe: the light in the air: a lamp %.4f, behind the roof %.4f, gone out %.4f, after a jump %.4f; the sun %.4f and %.4f, a sun of 1 %.5f\n",
+			lit[0], lit[1], after[0], jumped[0], sun[0], sun[1], near[0]);
+
+	/* outside the view the air adds nothing, neither as over a wall nor as before the sky */
+	no_view = 1;
+	air_view(4, 0, 2000, 0, haze);
+	CHECK((haze[0] == 0) && (haze[1] == 0));
+	no_view = 0;
+
+	/*
+	 * The sky behind the air: before a black sky the air's light is what is seen, and the
+	 * albedo is made the same as the picture; a sky brighter than the air's light stays as it is, in both.
+	 */
+	sky_at = 0;
+	air_view(4, 0, 1000, 0, haze);
+	CHECK((haze[0] > 0.02f) && (haze[0] < 0.6f) && (fabsf(air_albedo[0] - haze[0]) < 0.005f) && (fabsf(air_albedo[1] - haze[1]) < 0.005f));
+	guide = air_albedo[0];
+	sky_at = 0.75;
+	air_view(4, 0, 1000, 0, sky);
+	CHECK((fabsf(sky[0] - 0.75f) < 0.002f) && (fabsf(sky[1] - 0.75f) < 0.002f) && (fabsf(air_albedo[0] - 0.75f) < 0.005f) &&
+			(fabsf(air_albedo[1] - 0.75f) < 0.005f));
+	sky_at = -1;
+	printf("rmb_light_probe: the sky behind the air: the air's light %.4f before a black sky, its albedo then %.4f; a sky of 0.75 is %.4f, its albedo %.4f\n",
+			haze[0], guide, sky[0], air_albedo[0]);
+
+	/* what is kept of a still view lies where the view itself has it: an edge, and a thin shaft that keeps its light */
+	air_kept(0, 0, edge[0]);
+	air_kept(0, 0.93f, edge[1]);
+	air_kept(1, 0, shaft[0]);
+	air_kept(1, 0.93f, shaft[1]);
+	CHECK((edge[0][0] > 14) && (edge[0][0] < 17) && (fabsf(edge[1][0] - edge[0][0]) < 0.1f));
+	CHECK((shaft[0][1] > 0.3f) && (fabsf(shaft[1][0] - shaft[0][0]) < 0.1f) && (shaft[1][1] > 0.97f * shaft[0][1]));
+	printf("rmb_light_probe: the air's picture kept: an edge at %.2f with nothing kept and at %.2f in a still view; a shaft at %.2f and %.2f, its most %.3f and %.3f\n",
+			edge[0][0], edge[1][0], shaft[0][0], shaft[1][0], shaft[0][1], shaft[1][1]);
+	rmb_rtair_close();
+	rmb_rtdir_close();
+	target = nil;
+	hdr = 0;
+	CHECK(rmb_rtdir_open(err, sizeof(err)));
+}
+
 #define LIGHTS 48
 #define LIGHTS_READ 480ull          /* the lights that the 64 pixels read from their cells' lists, at most: 462 on an M6, of 3072 */
 #define LIGHTS_RAYS 64ull           /* their shadow rays, at most: 58 on an M6, of 360 lights in range */
@@ -1370,10 +1702,12 @@ counts_threads(void)
 /*
  * The small map: a floor of 1024 units, lights 30 units above it, 12
  * bright and 36 too dim to show beside them, points, spots and emissive
- * faces among both. One view from library l, its light in out.
+ * faces among both. One view from library l, its light in out: as it is
+ * traced for head 0, else at brightness head with the head room, and brought
+ * back (TASK433), in half floats.
  */
 static void
-lights_view(id<MTLLibrary> l, unsigned show, unsigned char *out, rm_rtdir_stats_t *s)
+lights_view(id<MTLLibrary> l, unsigned show, float head, unsigned char *out, rm_rtdir_stats_t *s)
 {
 	static const float inv[16] = { 512, 0, 0, 0, 0, 512, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 };
 	static const float styles[3 * STYLES] = { 1, 1, 1 };
@@ -1410,7 +1744,14 @@ lights_view(id<MTLLibrary> l, unsigned show, unsigned char *out, rm_rtdir_stats_
 	memcpy(v.inv, inv, sizeof(inv));
 	CHECK(rmb_rtdir_prepare(SIDE, SIDE));
 	rmb_rtdir_set_dlights(NULL, 0);
+
+	if (head > 0)
+	{
+		(void)rm_rtdir_view_head(&v, head);
+	}
+
 	rmb_rtdir_set_view(&v, styles);
+	CHECK(rmb_rtdir_set_tone((head > 0) ? 1.0f : 0.0f, SIDE, SIDE) == (head > 0));
 	(void)rmb_rtdir_temporal(NULL, SIDE, SIDE);
 	gbuffer(0.5, 0.5);
 	io.depth = t_depth;
@@ -1436,8 +1777,8 @@ counts_lights(id<MTLLibrary> with, id<MTLLibrary> without, id<MTLLibrary> counti
 	{
 		what = "the lights of a cell";
 		step = (int)show;
-		lights_view(with, show, cell[show], &sc[show]);
-		lights_view(without, show, all[show], &sa[show]);
+		lights_view(with, show, 0, cell[show], &sc[show]);
+		lights_view(without, show, 0, all[show], &sa[show]);
 		CHECK(!memcmp(cell[show], all[show], sizeof(cell[show])));
 		CHECK((sc[show].inrange == sa[show].inrange) && (sc[show].rays == sa[show].rays));
 	}
@@ -1450,7 +1791,7 @@ counts_lights(id<MTLLibrary> with, id<MTLLibrary> without, id<MTLLibrary> counti
 	CHECK(lit > SIDE * SIDE / 2);
 	step = 0;
 	what = "the lights a pixel reads";
-	lights_view(counting, 0, out, &read);
+	lights_view(counting, 0, 0, out, &read);
 	CHECK(read.inrange >= sc[0].inrange);
 	CHECK(read.inrange <= LIGHTS_READ);
 	what = "the shadow rays of light that cannot show";
@@ -1459,6 +1800,516 @@ counts_lights(id<MTLLibrary> with, id<MTLLibrary> without, id<MTLLibrary> counti
 	printf("rmb_light_probe: counts: %d lights, %d pixels, %u of them lit: %llu lights read, %llu in range, %llu shadow rays, "
 			"%llu with every light whole; the light is that of a walk over all lights\n", LIGHTS, SIDE * SIDE, lit, read.inrange,
 			sc[0].inrange, read.rays, sc[2].rays);
+}
+
+/* ---- the Ray traced look's brightness and returned light (TASK433) --------------------- */
+
+/*
+ * A floor 200 units wide with a ceiling 4 units over its right half and a
+ * lamp of style lamp between them, by the returned light alone
+ * (r_rt_direct_show 7): mean[0] over the left half, mean[1] over the right.
+ * live 0: the stock bounce, which reads the lightmap.
+ * k: the brightness the view is measured at, 0 not at all; *measured the
+ * newest measure, 0 for none. Without room_smooth the returned light is not
+ * smoothed, so it lies where its rays met the ceiling.
+ */
+static int room_smooth;
+static float room_air;   /* the strength of the air before the view, 0 for none; its sun is 400, as the floor is near the eye */
+
+static void
+room_view(float lamp, int live, float lightmap, unsigned show, float k, float mean[2], float *measured)
+{
+	static const float inv[16] = { 100, 0, 0, 0, 0, 100, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 };
+	const float style[3] = { lamp, lamp, lamp };
+	float styles[3 * STYLES] = { 0 };
+	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
+	rm_rtdir_view_t v = { .vp = { 0, 0, SIDE, SIDE }, .eye = { 0, 0, 100, 0 }, .exposure = 1, .nlights = 1, .show = show,
+		.bounce = { 1, 0, 0, 0 }, .sun_dir = { 0, 0, 1, 0 } };
+	static const float mvp[16] = { 0.01f, 0, 0, 0, 0, 0.01f, 0, 0, 0, 0, 0.125f, 0, 0, 0, 0, 1 }, sky[3] = { 400, 400, 400 };
+	const mtl_rta_view_t a = { .sigma = mtl_rta_sigma(1), .strength = room_air, .reach = 1024 };
+	static unsigned char out[SIDE * SIDE * 8];
+	rm_rt_frame_stats_t fs = { 0 };
+	rmb_rtfx_io_t io = { 0 };
+	rmb_rtdir_frame_t f;
+	mtl_rtlive_t p;
+	float traced;
+	int i;
+
+	frame_no++;
+	ring_at = 0;
+	cmdbuf = [rmb_queue commandBuffer];
+	CHECK(rmb_rt_frame(&world, 1, NULL, 0, 1, &fs) == 1);
+	memcpy(v.inv, inv, sizeof(inv));
+	memcpy(styles, style, sizeof(style));
+	CHECK(rmb_rtdir_prepare(SIDE, SIDE));
+	rmb_rtdir_set_dlights(NULL, 0);
+	traced = rm_rtdir_view_head(&v, (k > 0) ? k : 1);
+	rmb_rtdir_set_view(&v, styles);
+	CHECK(rmb_rtdir_set_tone(1, SIDE, SIDE));
+	*measured = 0;
+	(void)rmb_rtdir_meter((k > 0) ? traced : 0, measured);
+	CHECK(rm_rtdir_live(show, 1, traced, 4, lightmap, 8, room_smooth, &p));
+	CHECK(rmb_rtdir_set_live(live ? &p : NULL, SIDE, SIDE) == live);
+	(void)rmb_rtdir_temporal(NULL, SIDE, SIDE);
+	rmb_rtdir_set_plain(1, sky, (k > 0) ? k : 1);
+	rmb_rtair_set_view((room_air > 0) ? &a : NULL, mvp, v.vp, v.eye);
+	gbuffer(0.5, 0.5);
+	io.depth = t_depth;
+	io.normal = t_normal;
+	io.material = t_material;
+	io.lightmap = io.light = t_light;
+	rmb_rtdir_fx_trace(&io);
+
+	/* the models take the view as it is shown, with their own bounce; the resolve lets the light past 1 */
+	CHECK(rmb_rtdir_frame(&f) && (f.view.exposure == ((k > 0) ? k : 1)) && (f.view.bounce[0] == ((k > 0) ? k : 1)));
+	CHECK(io.light_max == MTL_RTEXP_WHITE);
+
+	if (room_air > 0)
+	{
+		io.target = target;
+		io.open = air_open;
+		rmb_rtair_fx_trace(&io);
+		rmb_rtair_fx_post(&io);
+		CHECK(io.enc != nil);
+		rmb_frame_close_pass();
+	}
+
+	light_read(io.light, SIDE, out);
+	mean[0] = mean[1] = 0;
+
+	for (i = 0; i < SIDE * SIDE; i++)
+	{
+		/* not the two columns in the middle, where the ceiling ends */
+		if (((i % SIDE) < SIDE / 2 - 1) || ((i % SIDE) > SIDE / 2))
+		{
+			mean[(i % SIDE) >= SIDE / 2] += (float)((const __fp16 *)out)[4 * i] / (SIDE * (SIDE / 2 - 1));
+		}
+	}
+}
+
+/* the air's light in the picture of a view drawn at brightness k */
+static float
+room_air_read(float k)
+{
+	static unsigned char out[SIDE * SIDE * 8];
+	float scrap[2], m, sum = 0;
+	int i;
+
+	room_view(1, 1, 0, 0, k, scrap, &m);
+	cmdbuf = [rmb_queue commandBuffer];
+	light_read(target, SIDE, out);
+
+	for (i = 0; i < SIDE * SIDE; i++)
+	{
+		sum += (float)((const __fp16 *)out)[4 * i] / (SIDE * SIDE);
+	}
+
+	return sum;
+}
+
+#define GRID_SIDE 48
+
+/*
+ * The returned light's smoothing (rm_rtlive_add) alone, over a floor whose
+ * returned light is a regular pattern of every second row (1), column (2) or
+ * both (3), between 0 and 1: near the middle what is left is its mean. With
+ * taps that are all an even number of pixels away the whole pattern is left.
+ * The most that a pixel is off the mean, of 0.5.
+ */
+static float
+smooth_grid(int way)
+{
+	static const float inv[16] = { 100, 0, 0, 0, 0, 100, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 };
+	static float in[GRID_SIDE * GRID_SIDE * 4], none[GRID_SIDE * GRID_SIDE * 4];
+	static unsigned char out[GRID_SIDE * GRID_SIDE * 8];
+	rm_rtdir_view_t v = { .vp = { 0, 0, GRID_SIDE, GRID_SIDE }, .eye = { 0, 0, 100, 0 }, .exposure = 1, .sun = { 0, 0, 0, 4 } };
+	const mtl_rtlive_t k = { 1, 0, 1, 1 };
+	MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float
+			width:GRID_SIDE height:GRID_SIDE mipmapped:NO];
+	id<MTLFunction> f = [rmb_library() newFunctionWithName:@"rm_rtlive_add"];
+	id<MTLComputePipelineState> pipe = f ? [rmb_device newComputePipelineStateWithFunction:f error:nil] : nil;
+	id<MTLComputeCommandEncoder> ce;
+	id<MTLTexture> done;
+	float most = 0;
+	int i, x, y;
+
+	CHECK(pipe && rmb_gbuf_textures(RM_GB_PATH_GBUFFER, GRID_SIDE, GRID_SIDE, 0, 0, 0));
+
+	if (!pipe)
+	{
+		return 1;
+	}
+
+	memcpy(v.inv, inv, sizeof(inv));
+
+	for (i = 0; i < GRID_SIDE * GRID_SIDE; i++)
+	{
+		in[4 * i] = in[4 * i + 1] = in[4 * i + 2] =
+			(float)(((way & 1) * (i / GRID_SIDE) + (way >> 1) * (i % GRID_SIDE)) & 1);
+		in[4 * i + 3] = none[4 * i + 3] = 1;
+	}
+
+	td.storageMode = MTLStorageModePrivate;
+	td.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+	done = [rmb_device newTextureWithDescriptor:td];
+	cmdbuf = [rmb_queue commandBuffer];
+	gbuffer(0, 0);
+	[raster_enc endEncoding];
+	raster_enc = pass_enc = nil;
+	ce = [cmdbuf computeCommandEncoder];
+	[ce setComputePipelineState:pipe];
+	[ce setTexture:t_depth atIndex:0];
+	[ce setTexture:t_normal atIndex:1];
+	[ce setTexture:tiles_texture(MTLPixelFormatRGBA32Float, GRID_SIDE, none, 16) atIndex:3];
+	[ce setTexture:tiles_texture(MTLPixelFormatRGBA32Float, GRID_SIDE, in, 16) atIndex:4];
+	[ce setTexture:done atIndex:5];
+	[ce setBytes:&v length:sizeof(v) atIndex:0];
+	[ce setBytes:&k length:sizeof(k) atIndex:6];
+	[ce dispatchThreads:MTLSizeMake(GRID_SIDE, GRID_SIDE, 1) threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
+	[ce endEncoding];
+	light_read(done, GRID_SIDE, out);
+
+	/* the pixels whose taps are all in the view */
+	for (y = 8; y < GRID_SIDE - 8; y++)
+	{
+		for (x = 8; x < GRID_SIDE - 8; x++)
+		{
+			most = fmaxf(most, fabsf((float)((const __fp16 *)out)[4 * (y * GRID_SIDE + x)] - 0.5f));
+		}
+	}
+
+	return most;
+}
+
+static void
+rooms(void)
+{
+	static unsigned char plain[SIDE * SIDE * 8], back[SIDE * SIDE * 8];
+	static const unsigned short black[4] = { 0, 0, 0, 65535 }, grey[4] = { 32768, 32768, 32768, 65535 };
+	const rm_rtdir_light_t lamp = { { 50, 0, 2, 300 }, { 1, 1, 1, 0 }, { 0, 0, 0, MTL_RTDIR_NOSPOT } };
+	/* the sky, and a white ceiling with slice 0 of the lightmap */
+	const unsigned rec[2] = { mtl_rtsky_brec_pack(0, 0, 0, MTL_RTSKY_NOLM), mtl_rtsky_brec_pack(255, 255, 255, 0) };
+	const unsigned own[2] = { 0, mtl_rtdir_self_pack(60, 60, 60) };
+	MTLTextureDescriptor *td = [MTLTextureDescriptor new];
+	float on[2], even[2], off[2], stock[2], share[2], glow[2], dark[2], scrap[2], m[3], air_at[3];
+	rm_rtdir_stats_t s;
+	float most = 0, tone = 0, grid = 0;
+	char err[256] = "";
+	int i, n = 0;
+
+	hdr = 0;
+	what = "the head room";
+	step = 0;
+	lights_view(lib, 0, 0, plain, &s);
+	lights_view(lib, 0, 1, back, &s);
+
+	for (i = 0; i < SIDE * SIDE; i++)
+	{
+		const float a = ((const unsigned short *)plain)[4 * i] / 65535.0f, b = (float)((const __fp16 *)back)[4 * i];
+
+		if (a < MTL_RTEXP_KNEE - 0.01f)
+		{
+			most = fmaxf(most, fabsf(a - b));
+			n++;
+		}
+		else
+		{
+			tone = fmaxf(tone, b);
+		}
+	}
+
+	/* the same light up to the knee, and past white where the other ends at 1 */
+	CHECK((n > SIDE * SIDE / 2) && (most < 0.5f / 255));
+	CHECK((tone == 0) || (tone <= MTL_RTEXP_WHITE + 0.01f));
+
+	/* the smoothing leaves no regular pattern, where MetalFX's denoiser takes the light with no filter after it */
+	what = "the returned light's smoothing";
+
+	for (i = 1; i < 4; i++)
+	{
+		const float left = smooth_grid(i);
+
+		CHECK(left < 0.125f);
+		grid = fmaxf(grid, 2 * left);
+	}
+
+	CHECK(rmb_gbuf_textures(RM_GB_PATH_GBUFFER, SIDE, SIDE, 0, 0, 0));
+	td.textureType = MTLTextureType2DArray;
+	td.pixelFormat = MTLPixelFormatRGBA16Unorm;
+	td.width = td.height = td.arrayLength = 1;
+	td.storageMode = MTLStorageModeShared;
+	td.usage = MTLTextureUsageShaderRead;
+	room_atlas = [rmb_device newTextureWithDescriptor:td];
+	[room_atlas replaceRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0 slice:0 withBytes:black bytesPerRow:8 bytesPerImage:8];
+	rmb_rtdir_close();
+	what = "the returned light";
+	CHECK(reopen(NULL, 2, err, sizeof(err)) && rmb_rtdir_open(err, sizeof(err)) && rmb_rtdir_set_lights(&lamp, 1) &&
+			rmb_rtdir_set_bounce(rec, 2, 9) && rmb_rtdir_set_self(NULL, 0) && rmb_gbuf_textures(RM_GB_PATH_GBUFFER, SIDE, SIDE, 0, 0, 0));
+	room_view(1, 1, 0, 7, 0, on, m);
+	room_smooth = 1;
+	room_view(1, 1, 0, 7, 0, even, m);
+	room_smooth = 0;
+	room_view(0, 1, 0, 7, 0, off, m);
+	room_view(1, 0, 0, 7, 0, stock, m);
+	CHECK((on[1] > 0.02f) && (on[1] < MTL_RTEXP_WHITE) && (on[0] < 0.2f * on[1]));
+	/* the smoothing, over most of this small view, moves it to the left half and adds none */
+	CHECK((even[0] > 0.2f * even[1]) && (fabsf(even[0] + even[1] - on[0] - on[1]) < 0.3f * (on[0] + on[1])));
+	CHECK((off[0] == 0) && (off[1] == 0));       /* the lamp is off, and so is its light on the ceiling */
+	CHECK((stock[0] == 0) && (stock[1] == 0));   /* the stock bounce reads the lightmap, which is black */
+
+	/* a face that glows of itself goes out with its style too */
+	CHECK(rmb_rtdir_set_self(own, 2));
+	room_view(1, 1, 0, 7, 0, glow, m);
+	room_view(0, 1, 0, 7, 0, dark, m);
+	CHECK((glow[1] > on[1] * 1.1f) && (dark[1] == 0));
+	CHECK(rmb_rtdir_set_self(NULL, 0));
+
+	/* the share of the lightmap, for the light's later turns: a quarter of a half, four times strong */
+	[room_atlas replaceRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0 slice:0 withBytes:grey bytesPerRow:8 bytesPerImage:8];
+	room_view(0, 1, 0.05f, 7, 0, share, m);
+	CHECK((share[1] > 0.07f) && (share[1] < 0.101f));
+
+	/* the measure: the same of a view drawn twice as bright */
+	what = "the light measured";
+	room_view(1, 1, 0, 0, 1, scrap, &m[0]);
+	room_view(1, 1, 0, 0, 2, scrap, &m[1]);
+	room_view(1, 1, 0, 0, 1, scrap, &m[2]);
+	CHECK((m[0] == 0) && (m[1] > 0.1f) && (m[1] < 2) && (fabsf(m[2] - m[1]) < 0.1f * m[1]));
+	printf("rmb_light_probe: the head room: %d pixels within %.5f, the brightest past the knee %.3f; the returned light %.4f beside %.4f, smoothed %.4f beside %.4f, %.3f of a grid left by that, "
+			"lamp off %.4f, the stock bounce %.4f, a glowing ceiling %.4f, the lightmap's share %.4f; measured %.4f and %.4f\n", n,
+			most, tone, on[1], on[0], even[1], even[0], grid, off[1], stock[1], glow[1], share[1], m[1], m[2]);
+
+	/*
+	 * the light in the air before the view: counted in the measure a frame later, which the frame after reads; the
+	 * same in the picture at brightness 1 and 4, and less at a half
+	 */
+	what = "the air measured";
+	td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:SIDE height:SIDE mipmapped:NO];
+	td.storageMode = MTLStorageModePrivate;
+	td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+	target = [rmb_device newTextureWithDescriptor:td];
+	hdr = 1;
+	CHECK(rmb_rtair_open(err, sizeof(err)));
+	room_air = 4;
+
+	for (i = 0; i < 4; i++)
+	{
+		room_view(1, 1, 0, 0, 1, scrap, &m[2]);
+	}
+
+	air_at[0] = room_air_read(1);
+	air_at[1] = room_air_read(4);
+	air_at[2] = room_air_read(0.5f);
+	CHECK((m[2] > 1.2f * m[1]) && (air_at[0] > 0.01f) && (fabsf(air_at[1] - air_at[0]) < 0.1f * air_at[0]) &&
+			(air_at[2] < 0.8f * air_at[0]) && (air_at[2] > 0.4f * air_at[0]));
+	printf("rmb_light_probe: the air measured: %.4f with it and %.4f without; its light in the picture %.4f, %.4f at brightness 4, %.4f at a half\n",
+			m[2], m[1], air_at[0], air_at[1], air_at[2]);
+	room_air = 0;
+	rmb_rtair_close();
+	target = nil;
+	hdr = 0;
+	rmb_rtdir_close();
+	room_atlas = nil;
+	CHECK(rmb_rtdir_open(err, sizeof(err)));
+}
+
+/*
+ * The mean light of the small map's lamp, accumulated, one more view of it. head 0: as it is; else shown at brightness
+ * head with the head room (TASK433). *measured: the newest measure, -1 for none; asked for with the head room alone.
+ */
+static float
+seam_view(float head, float *measured)
+{
+	static const float inv[16] = { 512, 0, 0, 0, 0, 512, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 };
+	static const float styles[3 * STYLES] = { 1, 1, 1 };
+	static unsigned seq = 1000;
+	static unsigned char out[SIDE * SIDE * 8];
+	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
+	rm_rt_frame_stats_t fs = { 0 };
+	rmb_rtfx_io_t io = { 0 };
+	rm_rtt_view_t tv;
+	rm_rtdir_view_t v = { .vp = { 0, 0, SIDE, SIDE }, .exposure = 1, .nlights = 1 };
+	float traced = 0, sum = 0;
+	int i;
+
+	memset(&tv, 0, sizeof(tv));
+	tv.seq = ++seq;
+	tv.alpha = 0.9f;
+	rmb_rtt_set_denoise(0);
+	frame_no++;
+	ring_at = 0;
+	cmdbuf = [rmb_queue commandBuffer];
+	CHECK(rmb_rt_frame(&world, 1, NULL, 0, 1, &fs) == 1);
+	memcpy(v.inv, inv, sizeof(inv));
+	CHECK(rmb_rtdir_prepare(SIDE, SIDE));
+	rmb_rtdir_set_dlights(NULL, 0);
+
+	if (head > 0)
+	{
+		traced = rm_rtdir_view_head(&v, head);
+	}
+
+	rmb_rtdir_set_view(&v, styles);
+	CHECK(rmb_rtdir_set_tone((head > 0) ? 1 : 0, SIDE, SIDE) == (head > 0));
+	*measured = -1;
+	(void)rmb_rtdir_meter(traced, measured);
+	CHECK(rmb_rtdir_temporal(&tv, SIDE, SIDE));
+	gbuffer(0.5, 0.5);
+	io.depth = t_depth;
+	io.normal = t_normal;
+	io.material = t_material;
+	io.lightmap = io.light = t_light;
+	rmb_rtdir_fx_trace(&io);
+	light_read(io.light, SIDE, out);
+
+	for (i = 0; i < SIDE * SIDE; i++)
+	{
+		sum += (head > 0) ? (float)((const __fp16 *)out)[4 * i] : ((const unsigned short *)out)[4 * i] / 65535.0f;
+	}
+
+	return sum / (SIDE * SIDE);
+}
+
+/* the floor of a wall with detail and a polish of a third, under a ceiling of lightmap lm, no lamp lit: what it mirrors, the right half's mean */
+static float
+mirror_view(float lm, float head)
+{
+	static const float inv[16] = { 100, 0, 0, 0, 0, 100, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 }, styles[3 * STYLES] = { 0 };
+	static unsigned char out[SIDE * SIDE * 8];
+	const unsigned short g = (unsigned short)(lm * 65535), px[4] = { g, g, g, 65535 };
+	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
+	rm_rtdir_view_t v = { .vp = { 0, 0, SIDE, SIDE }, .eye = { 50, 0, 100, 0 }, .exposure = 1, .nlights = 1 };
+	rm_rt_frame_stats_t fs = { 0 };
+	rmb_rtfx_io_t io = { 0 };
+	float sum = 0;
+	int i;
+
+	[room_atlas replaceRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0 slice:0 withBytes:px bytesPerRow:8 bytesPerImage:8];
+	frame_no++;
+	ring_at = 0;
+	cmdbuf = [rmb_queue commandBuffer];
+	CHECK(rmb_rt_frame(&world, 1, NULL, 0, 1, &fs) == 1);
+	memcpy(v.inv, inv, sizeof(inv));
+	CHECK(rmb_rtdir_prepare(SIDE, SIDE));
+	rmb_rtdir_set_dlights(NULL, 0);
+
+	if (head > 0)
+	{
+		(void)rm_rtdir_view_head(&v, head);
+	}
+
+	rmb_rtdir_set_view(&v, styles);
+	CHECK(rmb_rtdir_set_tone((head > 0) ? 1 : 0, SIDE, SIDE) == (head > 0));
+	(void)rmb_rtdir_temporal(NULL, SIDE, SIDE);
+	view_detail = detail_pack = 1;
+	detail_shine = 1;
+	CHECK(rmb_gbuf_detail_packed());
+	tilt_a = 129.0 / 255;
+	tilt_l = 128.0 / 255;
+	gbuffer(0.5, 0.5);
+	tilt_a = tilt_l = 1;
+	io.depth = t_depth;
+	io.normal = t_normal;
+	io.material = t_material;
+	io.albedo = t_albedo;
+	io.lightmap = io.light = t_light;
+	rmb_rtdir_fx_trace(&io);
+	light_read(io.light, SIDE, out);
+	view_detail = detail_pack = 0;
+
+	for (i = 0; i < SIDE * SIDE; i++)
+	{
+		if ((i % SIDE) >= SIDE / 2)
+		{
+			sum += ((head > 0) ? (float)((const __fp16 *)out)[4 * i] : ((const unsigned short *)out)[4 * i] / 65535.0f) / (SIDE * SIDE / 2);
+		}
+	}
+
+	return sum;
+}
+
+/* TASK433: the head room where it meets what was there before: a history and a measure of another view, and a stored light */
+static void
+seams(void)
+{
+	rm_rtdir_light_t a = { { 0, 0, 60, 900 }, { 0.1f, 0.1f, 0.1f, 0 }, { 0, 0, 0, MTL_RTDIR_NOSPOT } }, b = a;
+	const unsigned rec[2] = { mtl_rtsky_brec_pack(0, 0, 0, MTL_RTSKY_NOLM), mtl_rtsky_brec_pack(255, 255, 255, 0) };
+	MTLTextureDescriptor *td = [MTLTextureDescriptor new];
+	char err[256] = "";
+	float m = 0, old, first, off, on, back, lit[3], at[3][2];
+	int i;
+
+	what = "the switches in the middle of a map";
+	hdr = 0;
+	step = 0;
+	rmb_rtdir_close();
+	CHECK(reopen(NULL, 1, err, sizeof(err)) && rmb_rtdir_open(err, sizeof(err)) && rmb_rtdir_set_lights(&a, 1));
+	CHECK(rmb_gbuf_textures(RM_GB_PATH_GBUFFER, SIDE, SIDE, 0, 0, 0));
+
+	for (i = 0, off = 0; i < 8; i++)
+	{
+		off = seam_view(0, &m);
+	}
+
+	/* the first view on, and the first off again, are as bright as the last before */
+	on = seam_view(1, &m);
+
+	for (i = 0; i < 8; i++)
+	{
+		(void)seam_view(1, &m);
+	}
+
+	back = seam_view(0, &m);
+	CHECK((off > 0.02f) && (fabsf(on - off) < 0.05f * off) && (fabsf(back - off) < 0.05f * off));
+
+	/* a measure of before is none after the switch was off, nor in a new map */
+	what = "a measure of before";
+	(void)seam_view(1, &m);
+	(void)seam_view(1, &m);
+	old = m;
+	(void)seam_view(0, &m);
+	(void)seam_view(1, &first);
+	CHECK((old > 0) && (first == -1));
+	(void)seam_view(1, &m);
+	CHECK(fabsf(m - old) < 0.05f * old);
+	rmb_rtdir_set_view(NULL, NULL);
+	b.color[0] = b.color[1] = b.color[2] = 0.005f;
+	CHECK(rmb_rtdir_set_lights(&b, 1));
+	(void)seam_view(1, &first);
+	CHECK(first == -1);
+	(void)seam_view(1, &m);
+	CHECK((m > 0) && (m < 0.2f * old));
+
+	/* polished metal mirrors the same with the head room: a dark lightmap, and one that the cap holds; twice at brightness 2 */
+	what = "the mirrored lightmap";
+	td.textureType = MTLTextureType2DArray;
+	td.pixelFormat = MTLPixelFormatRGBA16Unorm;
+	td.width = td.height = td.arrayLength = 1;
+	td.storageMode = MTLStorageModeShared;
+	td.usage = MTLTextureUsageShaderRead;
+	room_atlas = [rmb_device newTextureWithDescriptor:td];
+	rmb_rtdir_close();
+	CHECK(reopen(NULL, 2, err, sizeof(err)) && rmb_rtdir_open(err, sizeof(err)) && rmb_rtdir_set_lights(&a, 1) &&
+			rmb_rtdir_set_bounce(rec, 2, 9) && rmb_rtdir_set_self(NULL, 0));
+
+	for (i = 0; i < 3; i++)
+	{
+		static const float lm[3] = { 0.02f, 0.1f, 1 };
+
+		lit[i] = mirror_view(lm[i], 0);
+		at[i][0] = mirror_view(lm[i], 1);
+		at[i][1] = mirror_view(lm[i], 2);
+		CHECK((lit[i] > 0.01f) && (fabsf(at[i][0] - lit[i]) < 0.03f * lit[i]));
+		CHECK((2 * lit[i] > MTL_RTEXP_KNEE) || (fabsf(at[i][1] - 2 * lit[i]) < 0.06f * lit[i]));
+	}
+
+	CHECK((fabsf(lit[1] - 5 * lit[0]) < 0.1f * lit[1]) && (lit[2] < 8 * lit[1]));
+	printf("rmb_light_probe: the head room's seams: off %.4f, the first view on %.4f, the first off %.4f; measured %.4f, in a darker map %.4f; "
+			"a mirrored lightmap %.4f, %.4f, %.4f, with the head room %.4f, %.4f, %.4f, at brightness 2 %.4f, %.4f, %.4f\n", off, on, back,
+			old, m, lit[0], lit[1], lit[2], at[0][0], at[1][0], at[2][0], at[0][1], at[1][1], at[2][1]);
+	rmb_rtdir_close();
+	room_atlas = nil;
+	CHECK(rmb_rtdir_open(err, sizeof(err)));
 }
 
 static void
@@ -1581,6 +2432,10 @@ main(int argc, char **argv)
 				printf("rmb_light_probe: the render stage skipped, with its fallback for the shadows, the AO, the sun and the water: "
 						"no supportsRaytracingFromRender\n");
 			}
+
+			air();
+			rooms();
+			seams();
 
 			/* the check holds that the counts ran; it leaves them out for the mutants that the views above refuse */
 			if ((argc > 3) && argv[3][0])

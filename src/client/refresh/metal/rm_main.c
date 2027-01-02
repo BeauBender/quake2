@@ -17,8 +17,7 @@
  * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA
  * 02111-1307, USA.
  *
- * =======================================================================
- *
+ * ================================================================ *
  * ref_metal: GetRefAPI, the cvars, Init and Shutdown, and the frame
  * (docs/plans/ref-metal-native.md). The frame is cleared and presented
  * and the 3D and 2D passes are opened (N1); the view is set up and the
@@ -29,8 +28,7 @@
  * valid no-ops that count their calls. R_SetMode and SetMode_impl are
  * from gl1_main.c, without the MSAA retry (ref_metal has no MSAA).
  *
- * =======================================================================
- */
+ * ================================================================ */
 
 #include <TargetConditionals.h>
 
@@ -46,6 +44,7 @@
 #include "header/rm_rtmodel.h"
 #include "header/rm_rtmodelscene.h"
 #include "header/rm_md5draw.h"
+#include "header/rm_skin.h"
 #include "common/mtl_matrix.h"
 #include "common/mtl_iq_math.h"   /* TASK110 slice 3a: the region view's forward codes */
 #include "common/mtl_rate.h"
@@ -125,6 +124,7 @@ cvar_t *gl1_particle_square;
 cvar_t *metal_particle_cap;
 cvar_t *gl1_pointparameters;
 cvar_t *r_particle_fade;
+cvar_t *r_particle_soft;
 
 unsigned long rm_noop_calls;
 
@@ -514,6 +514,7 @@ R_Register(void)
 	r_md5 = ri.Cvar_Get("r_md5", "0", CVAR_ARCHIVE);   /* read at model load (TASK270) */
 	r_md5_glow = ri.Cvar_Get("r_md5_glow", "0", CVAR_ARCHIVE);   /* off; the pictures at a registration, the draw each frame (TASK424) */
 	r_md5_round = ri.Cvar_Get("r_md5_round", "0", CVAR_ARCHIVE);   /* read at model load (TASK438) */
+	r_skin_detail = ri.Cvar_Get("r_skin_detail", "0", CVAR_ARCHIVE);   /* off; the pictures at a skin's load, the strength each frame (TASK437) */
 	gl_lefthand = ri.Cvar_Get("hand", "0", CVAR_USERINFO | CVAR_ARCHIVE);
 	r_gunfov = ri.Cvar_Get("r_gunfov", "80", CVAR_ARCHIVE);
 	gl_shadows = ri.Cvar_Get("r_shadows", "0", CVAR_ARCHIVE);
@@ -528,6 +529,7 @@ R_Register(void)
 	metal_particle_cap = ri.Cvar_Get("metal_particle_cap", "0", CVAR_ARCHIVE);
 	gl1_pointparameters = ri.Cvar_Get("gl1_pointparameters", "1", CVAR_ARCHIVE);
 	r_particle_fade = ri.Cvar_Get("r_particle_fade", "1.2", CVAR_ARCHIVE);
+	r_particle_soft = ri.Cvar_Get("r_particle_soft", "0", CVAR_ARCHIVE);
 
 	ri.Cmd_AddCommand("screenshot", R_ScreenShot);
 	ri.Cmd_AddCommand("imagelist", R_ImageList_f);
@@ -1587,6 +1589,7 @@ R_RenderViewGB(refdef_t *fd, int stencil)
 	R_DrawWorld(&r_view);
 	R_DrawEntitiesSplit(1);
 	RM_Marks_Draw(&r_view, fd);   /* TASK427: the shot marks, into the albedo before it is lit */
+	R_SoftView(&r_view);   /* TASK428 */
 	RM_GB_Resolve();
 	rm_rtfx_drawn();        /* the effects' passes are encoded: what drew is known (FIX362) */
 	r_dlight_term = true;   /* nothing after the resolve is resolved: a lightmap built from here keeps gl1's term */

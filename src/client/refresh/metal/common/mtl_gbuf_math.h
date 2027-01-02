@@ -143,4 +143,16 @@ mtl_gb_resolve(mtl_rgba_t albedo, mtl_rgba_t light, unsigned material, int env, 
 	return albedo;
 }
 
+/*
+ * TASK433: a resolved pixel c as the picture takes it. Where the light may
+ * go past the picture's most (lim above top: the Ray traced look's soft
+ * end), a world pixel that did is held to top with its colour kept
+ * (mtl_light_hold); any other is as it was.
+ */
+static inline mtl_rgba_t
+mtl_gb_held(mtl_rgba_t c, unsigned material, float lim, float top)
+{
+	return ((material == MTL_GB_MAT_WORLD) && (lim > top)) ? mtl_light_hold(c, top) : c;
+}
+
 #endif

@@ -58,7 +58,7 @@ static void
 test_order(void)
 {
 	static const int want[RM_RTFX_COUNT] = {
-		RM_RTFX_DIRECT, RM_RTFX_MODELS, RM_RTFX_SHADOWS, RM_RTFX_AO, RM_RTFX_SUN, RM_RTFX_WATER
+		RM_RTFX_DIRECT, RM_RTFX_MODELS, RM_RTFX_SHADOWS, RM_RTFX_AO, RM_RTFX_SUN, RM_RTFX_WATER, RM_RTFX_AIR
 	};
 	int seen[RM_RTFX_COUNT];
 	int k;
@@ -86,9 +86,9 @@ test_order(void)
 static void
 test_rows(void)
 {
-	static const char *const name[RM_RTFX_COUNT] = { "shadows", "ao", "sun", "water", "direct", "models" };
+	static const char *const name[RM_RTFX_COUNT] = { "shadows", "ao", "sun", "water", "direct", "models", "air" };
 	static const char *const sw[RM_RTFX_COUNT] = {
-		"r_rt_shadows", "r_rt_ao", "r_rt_sun", "r_rt_water", "r_rt_direct", "r_rt_direct"
+		"r_rt_shadows", "r_rt_ao", "r_rt_sun", "r_rt_water", "r_rt_direct", "r_rt_direct", "r_rt_air"
 	};
 	int id;
 
@@ -240,7 +240,7 @@ called(int line, const char *want)
 static void
 asks(const char *entry, int (*walk)(void))
 {
-	static const char *const name[RM_RTFX_COUNT] = { "direct", "models", "shadows", "ao", "sun", "water" };
+	static const char *const name[RM_RTFX_COUNT] = { "direct", "models", "shadows", "ao", "sun", "water", "air" };
 	char want[256], yes[96];
 	int k, i;
 
@@ -260,8 +260,8 @@ asks(const char *entry, int (*walk)(void))
 	}
 
 	/* every row says yes: the first only */
-	snprintf(yes, sizeof(yes), "direct:%s models:%s shadows:%s ao:%s sun:%s water:%s", entry, entry, entry, entry, entry,
-			entry);
+	snprintf(yes, sizeof(yes), "direct:%s models:%s shadows:%s ao:%s sun:%s water:%s air:%s", entry, entry, entry, entry,
+			entry, entry, entry);
 	snprintf(want, sizeof(want), "direct:%s", entry);
 	said(yes);
 	CHECK(walk() == 1);
@@ -270,7 +270,7 @@ asks(const char *entry, int (*walk)(void))
 
 /*
  * Every walk calls the rows' entries in the order (direct, models, shadows, AO, sun,
- * water) and never one the table leaves NULL: the log holds exactly the
+ * water, air) and never one the table leaves NULL: the log holds exactly the
  * entries the table names. resolve and forward stop at the first entry
  * that draws; when none does they say no, and the caller takes the stock
  * resolve or the motion pipeline.
@@ -278,6 +278,8 @@ asks(const char *entry, int (*walk)(void))
 static void
 test_walks(void)
 {
+	int i;
+
 	/* the backend's */
 	said("");
 	rm_rtfx_mark(NULL);
@@ -285,7 +287,7 @@ test_walks(void)
 
 	said("");
 	rm_rtfx_trace(NULL);
-	CALLED("direct:trace models:trace shadows:trace ao:trace sun:trace");
+	CALLED("direct:trace models:trace shadows:trace ao:trace sun:trace air:trace");
 
 	said("");
 	CHECK(rm_rtfx_resolve(NULL) == 0);
@@ -307,7 +309,7 @@ test_walks(void)
 
 	said("");
 	rm_rtfx_post(NULL);
-	CALLED("water:post");
+	CALLED("water:post air:post");
 
 	said("");
 	CHECK(rm_rtfx_forward(NULL) == 0);
@@ -328,19 +330,19 @@ test_walks(void)
 	/* the scene's */
 	said("");
 	rm_rtfx_init(NULL);
-	CALLED("direct:init models:init shadows:init ao:init sun:init water:init");
+	CALLED("direct:init models:init shadows:init ao:init sun:init water:init air:init");
 
 	said("");
 	rm_rtfx_shutdown();
-	CALLED("direct:shutdown models:shutdown shadows:shutdown ao:shutdown sun:shutdown water:shutdown");
+	CALLED("direct:shutdown models:shutdown shadows:shutdown ao:shutdown sun:shutdown water:shutdown air:shutdown");
 
 	said("");
 	rm_rtfx_frame(NULL, 0);
-	CALLED("direct:frame models:frame shadows:frame ao:frame sun:frame water:frame");
+	CALLED("direct:frame models:frame shadows:frame ao:frame sun:frame water:frame air:frame");
 
 	said("");
 	rm_rtfx_view(NULL);
-	CALLED("direct:view models:view shadows:view ao:view sun:view water:view");
+	CALLED("direct:view models:view shadows:view ao:view sun:view water:view air:view");
 
 	/* FIX362: after the resolve, the four effects with a stage line */
 	said("");
@@ -350,12 +352,28 @@ test_walks(void)
 	/* FIX519: before any frame, every row but the models' until one says yes */
 	said("");
 	CHECK(rm_rtfx_will(NULL) == 0);
-	CALLED("direct:will shadows:will ao:will sun:will water:will");
+	CALLED("direct:will shadows:will ao:will sun:will water:will air:will");
 	said("shadows:will water:will");
 	CHECK(rm_rtfx_will(NULL) == 1);
 	CALLED("direct:will shadows:will");
 
 	asks("wanted", rm_rtfx_wanted);
+
+	/* TASK426: whether another effect is: every row but that one is asked, and its own yes does not count */
+	for (i = 0; i < RM_RTFX_COUNT; i++)
+	{
+		char yes[32];
+		int j;
+
+		for (j = 0; j < RM_RTFX_COUNT; j++)
+		{
+			snprintf(yes, sizeof(yes), "%s:wanted", rm_rtfx_name(j));
+			said(yes);
+			CHECK(rm_rtfx_wanted_but(i) == (i != j));
+			CHECK((strstr(rm_rtfx_host_log, yes) != NULL) == (i != j));
+		}
+	}
+
 	asks("active", rm_rtfx_active);
 	asks("show_only", rm_rtfx_show_only);
 	asks("show_asked", rm_rtfx_show_asked);

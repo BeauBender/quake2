@@ -37,6 +37,7 @@
 #include <strings.h>
 
 #include "header/rmb.h"
+#include "common/rm_pres_table.h"
 #include "common/mtl_matrix.h"
 #include "common/mtl_shader_math.h"
 #include "common/mtl_hdr_math.h"
@@ -4677,6 +4678,96 @@ rm_point_fade(rm_avert_t *v, long q, float fade)
 			v[i].pad[1] = RM_POINT_SOFT + fade;
 		}
 	}
+}
+
+/* ---- r_particle_soft (TASK428) ---- */
+
+int
+rm_soft_on(int look, float value)
+{
+	/* 0 is off, and so is no number */
+	return look && (value != 0.0f) && (value == value);
+}
+
+int
+rm_particle_lit(int color)
+{
+	return ((color >= 0) && (color <= 15)) || ((color >= 232) && (color <= 239));
+}
+
+void
+rm_particle_light(float *rgba, const float *light)
+{
+	int i;
+
+	for (i = 0; i < 3; i++)
+	{
+		const float l = light[i];
+
+		/* no number fails both comparisons: 0 */
+		rgba[i] *= (l >= 1.0f) ? 1.0f : ((l > 0.0f) ? l : 0.0f);
+	}
+}
+
+void
+rm_plight_begin(rm_plight_t *c)
+{
+	if (++c->stamp == 0)
+	{
+		memset(c, 0, sizeof(*c));
+		c->stamp = 1;
+	}
+
+	c->fresh = 0;
+	c->last = 0;
+}
+
+float *
+rm_plight_cell(rm_plight_t *c, const float *origin, int *fresh)
+{
+	rm_plight_cell_t *at;
+	int key[3], i;
+	unsigned h;
+
+	for (i = 0; i < 3; i++)
+	{
+		/* within RM_PARTICLE_BOUND (rm_particle_ok), so the quotient is far inside an int */
+		key[i] = (int)floorf(origin[i] / RM_PLIGHT_CELL);
+	}
+
+	h = ((unsigned)key[0] * 73856093u) ^ ((unsigned)key[1] * 19349663u) ^ ((unsigned)key[2] * 83492791u);
+	h &= RM_PLIGHT_CELLS - 1;
+	at = &c->cell[h];
+
+	if ((at->stamp == c->stamp) && (at->key[0] == key[0]) && (at->key[1] == key[1]) && (at->key[2] == key[2]))
+	{
+		*fresh = 0;
+		return at->rgb;
+	}
+
+	if (c->fresh >= RM_PLIGHT_MAX)
+	{
+		*fresh = 0;
+		return c->cell[c->last].rgb;
+	}
+
+	memcpy(at->key, key, sizeof(key));
+	at->stamp = c->stamp;
+	at->rgb[0] = at->rgb[1] = at->rgb[2] = 1.0f;
+	c->fresh++;
+	c->last = (int)h;
+	*fresh = 1;
+	return at->rgb;
+}
+
+float
+rm_sprite_soft(float width, float height)
+{
+	const float side = (width < height) ? width : height;
+	const float r = 0.25f * side;
+
+	/* no number fails the first comparison: 2 */
+	return (r > 2.0f) ? ((r < RM_SOFT_SPRITE_MAX) ? r : RM_SOFT_SPRITE_MAX) : 2.0f;
 }
 
 /* from gl1_main.c, R_DrawParticles and R_DrawParticles2: gammatable[colour byte] and p->alpha * 255 as bytes, read as the shim reads them */

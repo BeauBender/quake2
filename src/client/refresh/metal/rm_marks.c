@@ -26,6 +26,8 @@
 #include <string.h>
 
 #include "header/rm_marks.h"
+#include "common/mtl_shader_math.h"
+#include "common/mtl_detail_math.h"   /* mtl_detail_axis: the axes of a wall's packed tilt (TASK436) */
 
 #define MARK_PI 3.14159265358979f
 #define MARK_FACE_COS 0.98f     /* a face within about 11 degrees of the hit's normal */
@@ -62,15 +64,15 @@ int
 rm_mark_parse(int argc, const char *const *argv, rm_mark_hit_t *hit)
 {
 	rm_mark_hit_t h;
-	float v[RM_MARK_ARGS], len;
+	float v[RM_MARK_ARGS_WAY], len;
 	int i;
 
-	if ((argc != RM_MARK_ARGS) || !argv || !hit)
+	if (((argc != RM_MARK_ARGS) && (argc != RM_MARK_ARGS_WAY)) || !argv || !hit)
 	{
 		return 0;
 	}
 
-	for (i = 0; i < RM_MARK_ARGS; i++)
+	for (i = 0; i < argc; i++)
 	{
 		if (!mark_float(argv[i], &v[i]))
 		{
@@ -107,6 +109,15 @@ rm_mark_parse(int argc, const char *const *argv, rm_mark_hit_t *hit)
 	}
 
 	h.scale = (v[7] < RM_MARK_MIN_SCALE) ? RM_MARK_MIN_SCALE : (v[7] > RM_MARK_MAX_SCALE) ? RM_MARK_MAX_SCALE : v[7];
+	len = (argc == RM_MARK_ARGS_WAY) ? sqrtf(v[8] * v[8] + v[9] * v[9] + v[10] * v[10]) : 0.0f;
+
+	for (i = 0; i < 3; i++)
+	{
+		h.way[i] = ((len >= 0.5f) && (len <= 2.0f)) ? v[8 + i] / len : 0.0f;
+	}
+
+	h.wall = 0;
+
 	*hit = h;
 	return 1;
 }
@@ -188,6 +199,31 @@ rm_mark_basis(const float *normal, float angle, float *right, float *up)
 	}
 }
 
+float
+rm_mark_slant(const rm_mark_hit_t *hit, float *angle)
+{
+	const float in = -(hit->way[0] * hit->normal[0] + hit->way[1] * hit->normal[1] + hit->way[2] * hit->normal[2]);
+	float r[3], u[3], along[3], x, y;
+	int i;
+
+	/* into the wall by the sine of its angle to it, 1 when straight; a mark drawn out by less than RM_MARK_GRAZE is round */
+	if (((hit->kind != RM_MARK_BULLET) && (hit->kind != RM_MARK_SHELL)) || !(in > 0.0f) || !(in * RM_MARK_GRAZE < 1.0f))
+	{
+		return 1.0f;
+	}
+
+	for (i = 0; i < 3; i++)
+	{
+		along[i] = hit->way[i] + in * hit->normal[i];
+	}
+
+	rm_mark_basis(hit->normal, 0.0f, r, u);
+	x = along[0] * r[0] + along[1] * r[1] + along[2] * r[2];
+	y = along[0] * u[0] + along[1] * u[1] + along[2] * u[2];
+	*angle = atan2f(y, x);
+	return (in * RM_MARK_STRETCH > 1.0f) ? 1.0f / in : RM_MARK_STRETCH;
+}
+
 int
 rm_mark_face_ok(const rm_mark_hit_t *hit, const float *fnormal, float fdist)
 {
@@ -209,6 +245,15 @@ rm_mark_tile(int kind, const float *origin)
 	}
 
 	return ((kind > RM_MARK_SHELL) && (kind < RM_MARK_KINDS)) ? 2 * RM_MARK_VARIANTS + kind - 2 : -1;
+}
+
+int
+rm_mark_graze_tile(int kind, const float *origin)
+{
+	const int t = rm_mark_tile(kind, origin);
+
+	return ((kind == RM_MARK_BULLET) || (kind == RM_MARK_SHELL)) ?
+		RM_MARK_TILES - 2 * RM_MARK_GRAZES + kind * RM_MARK_GRAZES + t % RM_MARK_GRAZES : t;
 }
 
 void
@@ -309,7 +354,7 @@ rm_mark_clip(const rm_mark_hit_t *hit, float angle, const float *poly, int strid
 		rm_mark_t *m, int parts)
 {
 	mark_pt_t a[MARK_CUT], b[MARK_CUT];
-	float right[3], up[3], radius;
+	float right[3], up[3], radius, stretch;
 	int i, k, c, nv, tile, room;
 
 	if (!hit || !poly || !fnormal || !m || (n < 3) || (n > MARK_POLY) || (stride < 3))
@@ -324,8 +369,9 @@ rm_mark_clip(const rm_mark_hit_t *hit, float angle, const float *poly, int strid
 		return 0;
 	}
 
+	stretch = rm_mark_slant(hit, &angle);
 	rm_mark_basis(hit->normal, angle, right, up);
-	tile = rm_mark_tile(hit->kind, hit->origin);
+	tile = (stretch > 1.0f) ? rm_mark_graze_tile(hit->kind, hit->origin) : rm_mark_tile(hit->kind, hit->origin);
 
 	for (i = 0; i < n; i++)
 	{
@@ -338,7 +384,7 @@ rm_mark_clip(const rm_mark_hit_t *hit, float angle, const float *poly, int strid
 			d[k] = p[k] - hit->origin[k];
 		}
 
-		a[i].st[0] = (d[0] * right[0] + d[1] * right[1] + d[2] * right[2]) / radius;
+		a[i].st[0] = (d[0] * right[0] + d[1] * right[1] + d[2] * right[2]) / (radius * stretch);
 		a[i].st[1] = (d[0] * up[0] + d[1] * up[1] + d[2] * up[2]) / radius;
 	}
 
@@ -387,6 +433,8 @@ rm_mark_clip(const rm_mark_hit_t *hit, float angle, const float *poly, int strid
 			m->normal[k] = hit->normal[k];
 		}
 
+		m->stretch = stretch;
+
 		for (j = 0; j < 3; j++)
 		{
 			for (k = 0; k < 3; k++)
@@ -395,6 +443,7 @@ rm_mark_clip(const rm_mark_hit_t *hit, float angle, const float *poly, int strid
 			}
 
 			rm_mark_uv(tile, tri[j]->st[0], tri[j]->st[1], m->uv[m->nv]);
+			m->wall[m->nv] = (unsigned char)(((hit->wall >= 1) && (hit->wall <= RM_MARK_WALLS)) ? hit->wall : 0);
 			m->nv++;
 		}
 	}
@@ -450,6 +499,37 @@ rm_marks_under(const rm_marks_t *r, const rm_mark_hit_t *hit, float half)
 	}
 
 	return n;
+}
+
+void
+rm_marks_wear(rm_marks_t *r, const rm_mark_hit_t *hit, float half)
+{
+	float w = 0.0f;
+	int i, j;
+
+	for (i = 0; (i < r->count) && (hit->kind <= RM_MARK_SHELL); i++)
+	{
+		rm_mark_t *m = &r->m[(r->first + i) % RM_MARK_MAX];
+		const float reach = (m->half + half) * RM_MARK_WEAR;
+		float way = 0.0f, off = 0.0f, same = 0.0f;
+
+		/* a mark's entries are worn as its first */
+		if (!m->part)
+		{
+			for (j = 0; j < 3; j++)
+			{
+				const float d = hit->origin[j] - m->origin[j];
+
+				way += d * d;
+				off += d * m->normal[j];
+				same += hit->normal[j] * m->normal[j];
+			}
+
+			w = ((way < reach * reach) && (fabsf(off) <= 1.5f) && (same > 0.98f)) ? 1.0f - sqrtf(way) / reach : 0.0f;
+		}
+
+		m->worn += w;
+	}
 }
 
 float
@@ -542,7 +622,17 @@ rm_marks_emit(const rm_marks_t *r, float now, const float *eye, rm_mark_vert_t *
 		const rm_mark_t *m = &r->m[(r->first + i) % RM_MARK_MAX];
 		const float f = rm_marks_fade(r, i, now);
 		const float lx = RM_MARK_LIGHT_X, ly = RM_MARK_LIGHT_Y, lz = RM_MARK_LIGHT_Z;
+		/* TASK436: the first axis along which Ray traced packs this wall's tilt, in the picture's axes */
+		const mtl_detail_v3 axis = mtl_detail_axis(MTL_DETAIL_V3(m->normal[0], m->normal[1], m->normal[2]));
+		float turn[2] = { m->right[0] * axis.x + m->right[1] * axis.y + m->right[2] * axis.z,
+			m->up[0] * axis.x + m->up[1] * axis.y + m->up[2] * axis.z };
 		float glow = 0.0f;
+
+		if (!(turn[0] * turn[0] + turn[1] * turn[1] > 0.25f))
+		{
+			turn[0] = 1.0f;   /* no normal: any axis */
+			turn[1] = 0.0f;
+		}
 
 		if (m->kind == RM_MARK_BLASTER)
 		{
@@ -562,16 +652,26 @@ rm_marks_emit(const rm_marks_t *r, float now, const float *eye, rm_mark_vert_t *
 
 		for (j = 0; j < m->nv; j++, n++)
 		{
+			const int wall = ((m->wall[j] >= 1) && (m->wall[j] <= RM_MARK_WALLS)) ? m->wall[j] : 0;
+
+			out[n].metal[0] = wall ? r->metal[wall - 1][0] : 0.0f;
+			out[n].metal[1] = wall ? r->metal[wall - 1][1] : 0.0f;
+			out[n].metal[2] = wall ? r->metal[wall - 1][2] : 0.0f;
+			out[n].turn[0] = turn[0];
+			out[n].turn[1] = turn[1];
+			out[n].graze = m->stretch;
 			out[n].pos[0] = m->xyz[j][0];
 			out[n].pos[1] = m->xyz[j][1];
 			out[n].pos[2] = m->xyz[j][2];
 			out[n].uv[0] = m->uv[j][0];
 			out[n].uv[1] = m->uv[j][1];
 			out[n].fade = f;
-			out[n].light[0] = lx * m->right[0] + ly * m->right[1] + lz * m->right[2];
+			/* a mark that is drawn out is as much flatter along its length */
+			out[n].light[0] = (lx * m->right[0] + ly * m->right[1] + lz * m->right[2]) / ((m->stretch > 1.0f) ? m->stretch : 1.0f);
 			out[n].light[1] = lx * m->up[0] + ly * m->up[1] + lz * m->up[2];
 			out[n].glow = glow;
 			out[n].lighter = rm_mark_lighter(m->under);
+			out[n].dent = (m->kind <= RM_MARK_SHELL) ? fmaxf(powf(RM_MARK_WORN, m->worn), RM_MARK_WORN_MIN) : 0.0f;
 
 			if (eye)
 			{
@@ -743,11 +843,54 @@ mark_crater(float u, float v, unsigned seed, float r0, float rough, int corners,
 	}
 }
 
-/* one texel of a tile at u, v (-1 to 1): its colour and alpha in c, its depth (0 to 1) and how much a burn glows */
+/*
+ * TASK436: a bullet's (shell: a pellet's) dent in armour plate at u, v.
+ * A shallow bowl of bare metal whose rim is neither round nor even and
+ * whose deepest place is off its middle; a raised lip round it, higher
+ * on some sides; a thin burnt edge between the two; paint that flaked off
+ * beside it, and a grey splash of the bullet's own metal. No place of it
+ * is dark by its colour: c is grey, as bright as bare steel, *h the depth
+ * (the lip's height is below 0) and *burnt the burnt edge. A graze (the
+ * shot flew along +u) is a groove that starts thin and shallow and ends
+ * wide and deep, with the lip piled up ahead of it and the splash thrown
+ * on.
+ */
+static void
+mark_dent(unsigned seed, int shell, int graze, float u, float v, float grit, float blot, float *c, float *h, float *burnt)
+{
+	const float run = mark_clamp01(u + 0.7f);   /* along a graze */
+	const float x = graze ? ((u > 0.3f) ? u - 0.3f : (u < -0.7f) ? u + 0.7f : 0.0f) : u - (mark_rand(seed ^ 0x101u, 0) - 0.5f) * 0.16f;
+	const float y = graze ? v : v - (mark_rand(seed ^ 0x101u, 1) - 0.5f) * 0.16f;
+	const float d = sqrtf(x * x + y * y), dx = (d > 0.0f) ? x / d : 1.0f, dy = (d > 0.0f) ? y / d : 0.0f;
+	const float rim = mark_noise(dx * 1.7f + 9.0f, dy * 1.7f + 9.0f, seed ^ 0x202u);
+	const float high = mark_clamp01(mark_noise(dx * 2.3f + 4.0f, dy * 2.3f + 4.0f, seed ^ 0x303u) * 2.4f - 0.5f);
+	const float ray = mark_clamp01(mark_noise(dx * 6.0f + 16.0f, dy * 6.0f + 16.0f, seed) * 3.0f - 1.6f);
+	const float r = graze ? (0.08f + 0.17f * run) * (0.85f + 0.3f * mark_noise(u * 3.0f + 7.0f, 1.5f, seed ^ 0x202u)) :
+		(shell ? 0.36f : 0.4f) * (0.78f + 0.44f * rim);
+	const float deep = (shell ? 0.3f : 0.34f) * (graze ? 0.25f + 0.75f * run * run : 1.0f);
+	const float lip = graze ? 0.3f + 1.1f * mark_clamp01(dx) : high, ahead = graze ? mark_clamp01(dx * 1.5f) : 1.0f;
+	const float q = d / r, out = (q > 1.0f) ? mark_clamp01(1.0f - (q - 1.0f) / 1.5f) : 0.0f;
+	const float g = 255.0f * (0.34f + 0.08f * grit);
+	/* bare metal and splash end before the tile's outer eighth, which the fragment does not show (mtl_mark_inside) */
+	const float in = mark_clamp01((0.74f - sqrtf(u * u + v * v)) * 8.0f);
+
+	c[0] = c[1] = c[2] = 100.0f;   /* what no layer covers is grey too, so that a coarser level has no dark border */
+	/* the splash in rays; the paint gone as far as it flaked, farther on some sides; the bowl and the lip's inside */
+	mark_over(c, 106.0f, 106.0f, 108.0f, 0.75f * out * ray * ahead * in);
+	mark_over(c, g, g, g + 2.0f, 0.97f * mark_clamp01((1.15f + 0.9f * blot * ahead - q) / 0.2f) * ((q > 1.0f) ? in : 1.0f));
+	*h = (q < 1.0f) ? deep * (1.0f - q * q) * (0.96f + 0.08f * grit) :
+		(q < 1.6f) ? -0.13f * lip * (q - 1.0f) * (1.6f - q) / 0.09f : 0.0f;
+	*burnt = mark_clamp01(1.0f - fabsf(q - 1.05f) / 0.13f) * (0.4f + 0.6f * (1.0f - high)) * (graze ? 0.3f + 0.7f * run : 1.0f);
+}
+
+/* one texel of a tile at u, v (-1 to 1): its colour and alpha in c, its depth (0 to 1; a dent's lip is below 0) and
+   how much a burn glows or a dent's edge is burnt */
 static void
 mark_texel(int tile, float u, float v, float *c, float *depth, float *glow)
 {
-	const int kind = (tile < 2 * RM_MARK_VARIANTS) ? tile / RM_MARK_VARIANTS : tile - 2 * RM_MARK_VARIANTS + 2;
+	const int graze = (tile >= RM_MARK_TILES - 2 * RM_MARK_GRAZES);
+	const int kind = graze ? (tile - (RM_MARK_TILES - 2 * RM_MARK_GRAZES)) / RM_MARK_GRAZES :
+		(tile < 2 * RM_MARK_VARIANTS) ? tile / RM_MARK_VARIANTS : tile - 2 * RM_MARK_VARIANTS + 2;
 	const int var = (tile < 2 * RM_MARK_VARIANTS) ? tile % RM_MARK_VARIANTS : 0;
 	const float d = sqrtf(u * u + v * v);
 	const float dx = (d > 0.0f) ? u / d : 1.0f, dy = (d > 0.0f) ? v / d : 0.0f;
@@ -768,25 +911,8 @@ mark_texel(int tile, float u, float v, float *c, float *depth, float *glow)
 	{
 		case RM_MARK_BULLET:
 		case RM_MARK_SHELL:
-		{
-			const int shell = (kind == RM_MARK_SHELL);
-			const float fresh = 0.76f + 0.24f * grit;
-
-			mark_crater(u, v, seed, (shell ? 0.4f : 0.44f) + 0.12f * mark_rand(seed, 40), 0.3f, 5 + (var + shell) % 3,
-					shell ? 0.17f : 0.15f, shell ? 1 + var % 2 : 2 + var % 3, shell ? 0.22f : 0.36f, 3 + var % 3, &k);
-			dish = mark_clamp01((1.0f - k.q) * 3.0f);
-			/* soot round it; the broken dish of fresh, lighter material; cracks, chips; the dark, deep middle */
-			a = mark_clamp01(1.0f - d / 0.95f);
-			mark_over(c, 24.0f, 21.0f, 19.0f, 0.3f * a * a * (0.5f + 0.5f * blot));
-			mark_over(c, 34.0f, 30.0f, 27.0f, 0.85f * k.crack);
-			mark_over(c, 172.0f * fresh, 162.0f * fresh, 146.0f * fresh, 0.8f * k.chip);
-			mark_over(c, 172.0f * fresh, 162.0f * fresh, 146.0f * fresh, 0.92f * mark_clamp01((1.0f - k.q) * 9.0f));
-			mark_over(c, 12.0f, 11.0f, 10.0f, 0.97f * k.core);
-			h = fmaxf(0.24f * k.crack, 0.18f * k.chip);
-			h = fmaxf(h, 0.38f * dish * (0.7f + 0.3f * facet));
-			h += (1.0f - h) * k.core;
+			mark_dent(seed + (unsigned)var, kind == RM_MARK_SHELL, graze, u, v, grit, blot, c, &h, glow);
 			break;
-		}
 		case RM_MARK_BLASTER:
 			mark_crater(u, v, seed, 0.4f, 0.3f, 11, 0.13f, 0, 0.0f, 0, &k);
 			/* the metal ran: the burn's border is wavy, and ridges of slag stand in it round the small, deep middle */
@@ -866,7 +992,7 @@ mark_texel(int tile, float u, float v, float *c, float *depth, float *glow)
 	/* nothing reaches the tile's edge */
 	edge = mark_clamp01((1.0f - d) * 8.0f);
 	c[3] *= edge;
-	*depth = mark_clamp01(h) * edge;
+	*depth = ((h < 1.0f) ? h : 1.0f) * edge;
 	*glow *= edge;
 }
 

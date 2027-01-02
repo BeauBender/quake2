@@ -1509,6 +1509,63 @@ int rm_particle_ok(const float *origin, int color, float alpha);
 void rm_point_fade(rm_avert_t *v, long q, float fade);
 
 /*
+ * r_particle_soft (TASK428, docs/runbook/TASK428.md), 0 by default: blended
+ * sprites fade where they meet the level, and smoke, dust and blood take
+ * the light of their place. On with a value other than 0 where look is
+ * set: R_BloomLook's answer, which is Ray traced, and Enhanced whether it is
+ * written as r_presentation 1 or, as the menu and the presets do, as 0 with
+ * a ray-traced layer on. Stock without one and Retro never have it.
+ */
+int rm_soft_on(int look, float value);
+
+/*
+ * Whether a particle of palette index color takes the light of its place:
+ * the greys (0 to 15: smoke, the dust of a shot, bubbles, flies) and the
+ * blood reds (232 to 239). Every other index glows by itself (sparks and
+ * the blaster's 0xe0, fire's 0xdc, the BFG's 0xd0, the railgun's 0x74)
+ * and is drawn as it comes. The client hands over nothing but the index.
+ */
+int rm_particle_lit(int color);
+
+/* rgba's colour times light (R_LightPoint's, each part held to 0..1, no number as 0); the alpha stays */
+void rm_particle_light(float *rgba, const float *light);
+
+/*
+ * The light of the lit particles' places, looked up once for each cell of
+ * RM_PLIGHT_CELL units a view and at most RM_PLIGHT_MAX times a view,
+ * which bounds what 4,096 particles cost. rm_plight_begin starts a view.
+ * rm_plight_cell gives the three floats of the cell of origin (a particle
+ * rm_particle_ok accepts): with *fresh 1 the caller writes the light there;
+ * with 0 they hold it, the last one found once the view's lookups are used
+ * up. Two cells that share a slot replace each other (a lookup each time).
+ */
+#define RM_PLIGHT_CELL 32.0f
+#define RM_PLIGHT_CELLS 1024   /* a power of two */
+#define RM_PLIGHT_MAX 256
+
+typedef struct
+{
+	int key[3];
+	unsigned stamp;   /* the view that filled it, 0: never */
+	float rgb[3];
+} rm_plight_cell_t;
+
+typedef struct
+{
+	rm_plight_cell_t cell[RM_PLIGHT_CELLS];
+	unsigned stamp;
+	int fresh;        /* this view's lookups */
+	int last;         /* the cell of the last one */
+} rm_plight_t;
+
+void rm_plight_begin(rm_plight_t *c);
+float *rm_plight_cell(rm_plight_t *c, const float *origin, int *fresh);
+
+/* the range a blended sprite of width x height fades over: a quarter of its smaller side, 2 to RM_SOFT_SPRITE_MAX units */
+#define RM_SOFT_SPRITE_MAX 16.0f
+float rm_sprite_soft(float width, float height);
+
+/*
  * gl1's colour of a particle (R_DrawParticles, R_DrawParticles2):
  * gammatable of the palette entry's bytes and p->alpha * 255 as a byte,
  * each as the shim reads a colour byte (b / 255.0f). The particle is one
@@ -2449,7 +2506,16 @@ typedef struct
 	int stencil;            /* depth writes and gl1's stencil shadow test (RMB_DS_STENCIL_SHADOW, N8) */
 	int point;              /* untextured: the quads of gl1's GL_POINTS (rm_point_quads), blended, the particle pipeline (N9) */
 	int glow;               /* textured: added to what is there by the texel's alpha, no depth writes, drawn a little nearer (TASK424) */
+	float soft;             /* r_particle_soft (TASK428), blended and textured (a sprite): above 0 the range in units over which it
+	                           fades where it meets the level; only where the view has the level's depth (rmb_gbuf_set_soft),
+	                           else and with 0 the stock draw */
+	/* TASK437: a skin with detail (rm_skin.c), 0 for none: the textures of its darkest and lightest colours, and rm_skin_u */
+	int skin_lo, skin_hi;
+	float skin[12];         /* to the light and to the eye from the model's origin, in its own space; the strength, three unused */
 } rmb_alias_draw_t;
+
+/* TASK437: the alias draw that comes next, for the pipelines of a skin with detail (rmb_gbuf.m) */
+void rmb_gbuf_set_skin(const rmb_alias_draw_t *d);
 
 /*
  * Draws one alias entity (or, from N8, one sprite, beam, null model,
