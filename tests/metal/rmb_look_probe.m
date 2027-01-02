@@ -13,8 +13,10 @@
  *
  * And a wall with r_detail in the raster look, and a model's glow (FIX582).
  *
- * Usage: rmb_look_probe <the directory of ref_metal.metallib> [soft|detail]:
- * with soft the fading sprite alone (TASK428), with detail the last two. Run by tests/check-ref-metal.sh.
+ * And what lies over the surfaces of a view that MetalFX's denoiser scales: the screen's blend and the water (FIX584).
+ *
+ * Usage: rmb_look_probe <the directory of ref_metal.metallib> [soft|detail|late]:
+ * with soft the fading sprite alone (TASK428), with detail the two after it, with late the last. Run by tests/check-ref-metal.sh.
  *
  * =======================================================================
  */
@@ -29,6 +31,7 @@
 #include "header/rmb_internal.h"
 #include "header/rm_gbuf.h"
 #include "header/rm_detail.h"
+#include "header/rm_metalfx.h"
 #include "common/mtl_gbuf_math.h"
 #include "common/mtl_matrix.h"
 #include "common/mtl_shader_math.h"
@@ -200,8 +203,10 @@ ripple(float time)
 }
 
 /* r_bloom (TASK425): the quad of corners v, of one colour and at one depth, against the depth, blended or not and writing it or not */
+static int quad_tex;   /* 0 for none; the G-buffer's own pass takes no model without one */
+
 static void
-quad_at(const float *v, float z, const float *rgba, int blend, int write)
+quad_on(const float *v, float z, const float *rgba, int blend, int write, const rm_viewport_t *vp)
 {
 	static const unsigned short idx[6] = { 0, 1, 2, 0, 2, 3 };
 	rmb_alias_draw_t d;
@@ -220,11 +225,18 @@ quad_at(const float *v, float z, const float *rgba, int blend, int write)
 	}
 
 	memset(&d, 0, sizeof(d));
+	d.tex = quad_tex;
 	d.blend = blend;
 	d.depth_write = write;
 	d.cull = RMB_CULL_NONE;
 	d.zfar = 1;
-	CHECK(rmb_draw_alias(a, 4, idx, 6, &d, ident, &view));
+	CHECK(rmb_draw_alias(a, 4, idx, 6, &d, ident, vp));
+}
+
+static void
+quad_at(const float *v, float z, const float *rgba, int blend, int write)
+{
+	quad_on(v, z, rgba, blend, write, &view);
 }
 
 /* as the opaque models are */
@@ -1252,6 +1264,147 @@ walls_and_glow(void)
 	model_glow(RM_GB_PATH_GBUFFER);
 }
 
+/*
+ * FIX584: a view of 32 by 32 pixels that a MetalFX scaler enlarges into a rectangle of 44 by 40 of the frame, mode the
+ * scaler: a wall of two colours, its left half with next to no blue, and over it, with water, a see-through face.
+ * hand: the screen's blend that the view hands on, or NULL. unfit: the scaler is prepared for another size, so it gives
+ * nothing and the view is stretched. gone: a view before this one handed a blend on and never ended. The answer is whether
+ * the blend was taken. Each view starts without a history, so two with the same draws are the same picture but for a step.
+ */
+static const rm_viewport_t late_in = { .w = 32, .h = 32, .zfar = 1 }, late_out = { .x = 12, .y = 8, .w = 44, .h = 40, .zfar = 1 };
+
+static int
+late_view(int mode, int water, const float *hand, int unfit, int gone)
+{
+	static const float halves[2][12] = { { -1, -1, 0, 0, -1, 0, 0, 1, 0, -1, 1, 0 }, { 0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0 } };
+	static const float all[12] = { -1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0 };
+	static const float white[4] = { 1, 1, 1, 1 }, face[4] = { 0.1f, 0.1f, 0.2f, 0.6f };
+	static const float black[4] = { 0, 0, 0, 1 };
+	const rm_fx_size_t s = { unfit ? 40 : (int)late_in.w, (int)late_in.h, (int)late_out.w, (int)late_out.h, (int)late_out.x, (int)late_out.y };
+	rm_gb_uniforms_t u;
+	rm_gb_resolve_t r;
+	int took = 0, i;
+
+	memset(&u, 0, sizeof(u));
+	mtl_mat_identity(u.cur);
+	mtl_mat_identity(u.prev);
+	mtl_mat_identity(u.nrm);
+	u.material = MTL_GB_MAT_ALIAS;
+	memset(&r, 0, sizeof(r));
+	r.scale = 1;
+	begin();
+	CHECK(rmb_fx_prepare(mode, &s, 0, 0, 1));
+
+	if (gone)
+	{
+		CHECK(rmb_fx_blend_late(face));
+		rmb_fx_unready();
+		CHECK(rmb_fx_prepare(mode, &s, 0, 0, 1));
+	}
+
+	rmb_fx_set_camera(ident, ident);
+	CHECK(rmb_gbuf_view_begin(RM_GB_PATH_GBUFFER, (int)late_in.w, (int)late_in.h, 0, black));
+	rmb_gbuf_set_motion(&u);
+
+	for (i = 0; i < 2; i++)
+	{
+		quad_tex = plain_tex(150, 150, i ? 150 : 2, 255);
+		quad_on(halves[i], 0.5f, white, 0, 1, &late_in);
+		rmb_texture_free(quad_tex);
+	}
+
+	quad_tex = 0;
+
+	CHECK(rmb_gbuf_resolve(&r));
+	rmb_gbuf_set_motion(&u);
+
+	if (water)
+	{
+		quad_on(all, 0.4f, face, 1, 0, &late_in);
+	}
+
+	if (hand)
+	{
+		took = rmb_fx_blend_late(hand);
+	}
+
+	rmb_gbuf_view_end(&late_in, &late_out);
+	end();
+	return took;
+}
+
+/* the frame is was with c over the view's rectangle alone */
+static int
+late_over(const unsigned char *was, const float *c)
+{
+	int x, y, k, n = 0;
+
+	for (y = 0; y < SIDE; y++)
+	{
+		for (x = 0; x < SIDE; x++)
+		{
+			const int in = (x >= late_out.x) && (x < late_out.x + late_out.w) && (y >= late_out.y) && (y < late_out.y + late_out.h);
+
+			for (k = 0; k < 3; k++)
+			{
+				const int o = was[(y * SIDE + x) * 4 + 2 - k];
+				const float want = in ? (1 - c[3]) * o + c[3] * 255 * c[k] : o;
+
+				n += fabsf(at(x, y, k) - want) > 1.01f;
+			}
+		}
+	}
+
+	return n == 0;
+}
+
+static void
+late(void)
+{
+	static const float flash[4] = { 1, 0.5f, 0.25f, 0.4f };
+	static unsigned char was[sizeof(px)];
+	const unsigned has = rmb_fx_support();
+	int x, most = -255;
+
+	if (!(has & RM_FX_HAS(RM_FX_DENOISED)) || !(has & RM_FX_HAS(RM_FX_TEMPORAL)))
+	{
+		printf("rmb_look_probe: after the denoiser: skipped: no denoised scaler on this GPU\n");
+		return;
+	}
+
+	CHECK(!late_view(RM_FX_DENOISED, 0, NULL, 0, 0));
+	memcpy(was, px, sizeof(was));
+	CHECK((at(20, 24, 0) > 60) && (at(4, 24, 0) == 0));    /* the view is in its rectangle */
+	CHECK(late_view(RM_FX_DENOISED, 0, flash, 0, 0));
+	CHECK(late_over(was, flash));                          /* in the same frame, over the whole view, with its own colour */
+	CHECK(!late_view(RM_FX_DENOISED, 0, NULL, 0, 0));
+	CHECK(differ(was) == 0);                               /* and nothing of it in the next */
+	CHECK(!late_view(RM_FX_DENOISED, 0, NULL, 0, 1));
+	CHECK(differ(was) == 0);                               /* nor of one whose view never ended */
+	CHECK(!late_view(RM_FX_DENOISED, 0, NULL, 1, 0));
+	memcpy(was, px, sizeof(was));
+	CHECK(rmb_fx_prepare(RM_FX_OFF, NULL, 0, 0, 0) == 0);  /* the refusal of the unfit view forgotten */
+	CHECK(late_view(RM_FX_DENOISED, 0, flash, 1, 0));
+	CHECK(late_over(was, flash));                          /* the scaler gave nothing: over the stretched view */
+	CHECK(rmb_fx_prepare(RM_FX_OFF, NULL, 0, 0, 0) == 0);
+	CHECK(!late_view(RM_FX_TEMPORAL, 0, flash, 0, 0));     /* any other scaler: the caller draws it in the view */
+	rmb_fx_unready();
+	CHECK(!rmb_fx_blend_late(flash));                      /* and no scaler */
+
+	/* a face of 0.1, 0.1, 0.2 at 0.6 over the two halves: no pixel has more blue than the right one's, 150 * 0.4 + 51 * 0.6 */
+	CHECK(!late_view(RM_FX_DENOISED, 1, NULL, 0, 0));
+
+	for (x = (int)late_out.x; x < late_out.x + late_out.w; x++)
+	{
+		most = (at(x, 28, 2) > most) ? at(x, 28, 2) : most;
+	}
+
+	printf("rmb_look_probe: after the denoiser: the water's bluest pixel %d, left %d,%d,%d right %d,%d,%d\n", most, at(20, 28, 0), at(20, 28, 1), at(20, 28, 2),
+			at(48, 28, 0), at(48, 28, 1), at(48, 28, 2));
+	CHECK((most > 80) && (most < 100));
+	rmb_fx_prepare(RM_FX_OFF, NULL, 0, 0, 0);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1263,7 +1416,7 @@ main(int argc, char **argv)
 		rmb_stats_t stats;
 		rm_ledger_t ledger;
 
-		if ((argc != 2) && ((argc != 3) || (strcmp(argv[2], "soft") && strcmp(argv[2], "detail"))))
+		if ((argc != 2) && ((argc != 3) || (strcmp(argv[2], "soft") && strcmp(argv[2], "detail") && strcmp(argv[2], "late"))))
 		{
 			return 2;
 		}
@@ -1291,6 +1444,11 @@ main(int argc, char **argv)
 		if ((argc == 2) || !strcmp(argv[2], "soft"))
 		{
 			soft_sprite();
+		}
+
+		if ((argc == 2) || !strcmp(argv[2], "late"))
+		{
+			late();
 		}
 
 		if (argc == 3)

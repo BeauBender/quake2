@@ -1358,6 +1358,11 @@ rm_fragment_show_gbuf(rm_fs_varying in [[stage_in]],
  * attachment's texel), the roughness (1: the world, the alias models and
  * the water are diffuse surfaces) and the specular albedo (0: no specular
  * term). The decode is mtl_gb_unnormal's (common/mtl_gbuf_math.h).
+ * FIX584: where something see-through lies over the surface
+ * (mtl_gb_blended) the albedo is the view's own pixel (color), as for
+ * TASK450's glass below: the attachment holds what lies under the water,
+ * and its texels with next to no blue made a blue light of many times the
+ * white one out of the water's colour, which the scaler spread.
  */
 kernel void
 rm_fx_dn_inputs(texture2d<float, access::read> nrm [[texture(0)]],
@@ -1366,6 +1371,7 @@ rm_fx_dn_inputs(texture2d<float, access::read> nrm [[texture(0)]],
 		texture2d<float, access::write> o_alb [[texture(3)]],
 		texture2d<float, access::write> o_rough [[texture(4)]],
 		texture2d<float, access::write> o_spec [[texture(5)]],
+		texture2d<float, access::read> color [[texture(7)]],
 		uint2 gid [[thread_position_in_grid]])
 {
 	if ((gid.x >= o_nrm.get_width()) || (gid.y >= o_nrm.get_height()))
@@ -1375,9 +1381,10 @@ rm_fx_dn_inputs(texture2d<float, access::read> nrm [[texture(0)]],
 
 	const float4 n = nrm.read(gid);
 	const mtl_rgba_t u = mtl_gb_unnormal(n.r, n.g, n.b, n.a);
+	const float4 c = color.read(gid);
 
 	o_nrm.write(float4(u.r, u.g, u.b, 0.0f), gid);
-	o_alb.write(float4(alb.read(gid).rgb, 1.0f), gid);
+	o_alb.write(float4(mtl_gb_blended(c.a) ? saturate(c.rgb) : alb.read(gid).rgb, 1.0f), gid);
 	o_rough.write(float4(1.0f, 0.0f, 0.0f, 0.0f), gid);
 	o_spec.write(float4(0.0f), gid);
 }
@@ -1410,11 +1417,12 @@ rm_fx_dn_inputs_glass(texture2d<float, access::read> nrm [[texture(0)]],
 
 	const float4 n = nrm.read(gid);
 	const mtl_rgba_t u = mtl_gb_unnormal(n.r, n.g, n.b, n.a);
+	const float4 c = color.read(gid);
 	const bool glass = (gid.x < mat.get_width()) && (gid.y < mat.get_height()) && (gid.x < color.get_width()) &&
 		(gid.y < color.get_height()) && (mat.read(gid).r == MTL_GB_MAT_GLASS);
 
 	o_nrm.write(float4(u.r, u.g, u.b, 0.0f), gid);
-	o_alb.write(float4(glass ? saturate(color.read(gid).rgb) : alb.read(gid).rgb, 1.0f), gid);
+	o_alb.write(float4((glass || mtl_gb_blended(c.a)) ? saturate(c.rgb) : alb.read(gid).rgb, 1.0f), gid);
 	o_rough.write(float4(1.0f, 0.0f, 0.0f, 0.0f), gid);
 	o_spec.write(float4(0.0f), gid);
 }

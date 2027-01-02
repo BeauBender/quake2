@@ -403,6 +403,28 @@ test_unnormal(void)
 	CHECK(c.r == 0.0f && c.g == 0.0f && c.b == 1.0f);
 }
 
+/* FIX584: what a see-through draw leaves in the view's alpha, and what an opaque one does */
+static void
+test_blended(void)
+{
+	int i, missed = 0, steps = 0;
+
+	CHECK(!mtl_gb_blended(1.0f));
+	CHECK(mtl_gb_blended(0.33f * 0.33f + 1.0f - 0.33f) && mtl_gb_blended(0.66f * 0.66f + 1.0f - 0.66f));   /* the water's and the glass's */
+
+	/* every alpha of 8 bits, as an 8-bit view stores it: each that leaves less than 1 there is seen, and only these */
+	for (i = 0; i < 256; i++)
+	{
+		const float a = i / 255.0f;
+		const float stored = floorf((a * a + 1.0f - a) * 255.0f + 0.5f) / 255.0f;
+
+		steps += stored < 1.0f;
+		missed += mtl_gb_blended(stored) != (stored < 1.0f);
+	}
+
+	CHECK((missed == 0) && (steps > 250));
+}
+
 /* on values an rgba8 attachment holds exactly, the resolve is the stock fragment's product to the bit */
 static void
 test_resolve(void)
@@ -751,6 +773,7 @@ main(void)
 	test_motion_camera();
 	test_normal();
 	test_unnormal();
+	test_blended();
 	test_resolve();
 	test_match();
 	test_hist();

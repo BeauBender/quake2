@@ -729,7 +729,7 @@ rmb_fx_dn_glass(const rm_fx_size_t *s, id<MTLTexture> color)
 	return fx_dn_glass_pipe;
 }
 
-/* the kernel: the G-buffer's normal and albedo into the scaler's four inputs, with the constant roughness and specular albedo */
+/* the kernel: the G-buffer's normal and albedo, and the view's colour where something see-through lies over them, into the scaler's four inputs, with the constant roughness and specular albedo */
 static void
 rmb_fx_dn_encode(id<MTLCommandBuffer> cmd, const rm_fx_size_t *s, id<MTLTexture> color)
 {
@@ -744,8 +744,9 @@ rmb_fx_dn_encode(id<MTLCommandBuffer> cmd, const rm_fx_size_t *s, id<MTLTexture>
 	if (glass)
 	{
 		[ce setTexture:fx_gb_glass atIndex:6];
-		[ce setTexture:color atIndex:7];
 	}
+
+	[ce setTexture:color atIndex:7];
 
 	fx_gb_glass = nil;
 	[ce setTexture:fx_gb_normal atIndex:0];
@@ -834,7 +835,7 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 
 		if (fx_denoised)
 		{
-			rmb_fx_dn_encode(cmd, s, color);   /* TASK450: the frame, for the glass's pixels */
+			rmb_fx_dn_encode(cmd, s, color);   /* the view: FIX584, and TASK450 for the glass's pixels */
 		}
 
 		if (fx_spatial)

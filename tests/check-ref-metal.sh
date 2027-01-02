@@ -835,7 +835,7 @@ refresh/metal/rmb_rtdir.m~1~rmb_rtdir_glass(ce, fno, w, h, material);   /* TASK4
 refresh/metal/rmb_rtdir.m~1~if (!(glass_part[0] > 0.0f))
 refresh/metal/rmb_rtdir.m~1~[ce setBytes:glass_part length:sizeof(glass_part) atIndex:22];
 refresh/metal/rm_rtdirscene.c~1~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);
-refresh/metal/rm_gbuf.metal~1~o_alb.write(float4(glass ? saturate(color.read(gid).rgb) : alb.read(gid).rgb, 1.0f), gid);
+refresh/metal/rm_gbuf.metal~1~o_alb.write(float4((glass || mtl_gb_blended(c.a)) ? saturate(c.rgb) : alb.read(gid).rgb, 1.0f), gid);
 refresh/metal/rm_marks.metal~1~broken = mtl_gb_glass_broken(dead, crack);
 refresh/metal/rm_marks.metal~1~out.light = float4(second.rgb, (mat == MTL_GB_MAT_GLASS) ? mtl_gb_glass_whole(second.a, broken, c.a) : second.a);
 refresh/metal/rm_marks.metal~1~if ((mat == MTL_GB_MAT_GLASS) || !(in.dent > 0.0f) ||
@@ -981,7 +981,30 @@ else
 	gb=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_gbuf_test: //')
 	case $gb in *", 0 failed") ;; *) bad "tests/metal/rm_gbuf_test.c printed no result line"; gb="";; esac
 fi
-seg 3 "; G-buffer ${gb:-host test}"
+# FIX584: what tells a pixel under water or glass from an opaque one: a bound that an opaque pixel fails, and one that
+# the faintest see-through draw passes unseen; each is refused by test_blended
+gb_mut=0
+if [ "$mskip" != 1 ]; then
+	mkdir -p "${tmp:?}/gbm/common"
+	while read -r gb_m; do
+		sed "$gb_m" "$rm_dir/common/mtl_gbuf_math.h" > "${tmp:?}/gbm/common/mtl_gbuf_math.h"
+		# shellcheck disable=SC2086 # flags is a word list
+		if cmp -s "$rm_dir/common/mtl_gbuf_math.h" "${tmp:?}/gbm/common/mtl_gbuf_math.h" ||
+			! cco -I"${tmp:?}/gbm" -I"$rm_dir/common" $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rm_gbuf_mutant" tests/metal/rm_gbuf_test.c \
+			"$rm_dir/rm_gbuf.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/out" 2>&1; then
+			bad "the G-buffer's mutant ($gb_m) changes nothing or does not compile"
+		elif "${tmp:?}/rm_gbuf_mutant" > "${tmp:?}/out" 2>&1 || ! grep -q 'missed == 0' "${tmp:?}/out"; then
+			bad "tests/metal/rm_gbuf_test.c passes a mutant ($gb_m), or fails for another reason"
+		else
+			gb_mut=$((gb_mut + 1))
+		fi
+	done <<'EOF'
+s/return a < 0.998f;/return a <= 1.0f;/
+s/return a < 0.998f;/return a < 0.9f;/
+EOF
+	[ "$gb_mut" = 2 ] || bad "the G-buffer's test refused $gb_mut of its 2 mutants"
+fi
+seg 3 "; G-buffer ${gb:-host test}, $gb_mut mutants refused"
 
 # TASK449: the rule of a screen's glass: mtl_gb_screen, mtl_gb_screen_lit and mtl_gb_screen_in of
 # common/mtl_gbuf_math.h, the glass's region in common/mtl_iq_math.h, and rm_screens.c with its table.
@@ -3121,6 +3144,9 @@ rmb_metalfx.m|[ce setTexture:fx_gb_normal atIndex:0];
 rm_gbuf.metal|rm_fx_dn_inputs(
 rm_gbuf.metal|mtl_gb_unnormal(n.r, n.g, n.b, n.a)
 rm_gbuf.metal|o_rough.write(float4(1.0f, 0.0f, 0.0f, 0.0f), gid);
+rm_gbuf.metal|o_alb.write(float4(mtl_gb_blended(c.a) ? saturate(c.rgb) : alb.read(gid).rgb, 1.0f), gid);
+rmb_metalfx.m|[ce setTexture:color atIndex:7];
+rm_main.c|gl_polyblend->value, rgba) || !rmb_fx_blend_late(rgba))
 rm_gbuf.metal|o_spec.write(float4(0.0f), gid);
 rmb_gbuf.m|rmb_fx_set_gbuffer(t_normal, t_albedo);
 rm_gbufscene.c|rmb_fx_set_camera(view->world, proj_u);
@@ -3141,7 +3167,7 @@ dn_menu_ok() { # <dir>: the ray tracing page's row writes r_rt_denoiser, MetalFX
 dnw=0
 dn_needles > "${tmp:?}/needles.txt"
 mkdir "${tmp:?}/dnw"
-for f in rm_fxscene.c rm_rtsunscene.c rmb_metalfx.m rm_gbuf.metal rmb_gbuf.m rm_gbufscene.c; do cp "$rm_dir/$f" "${tmp:?}/dnw/$f"; done
+for f in rm_fxscene.c rm_rtsunscene.c rmb_metalfx.m rm_gbuf.metal rmb_gbuf.m rm_gbufscene.c rm_main.c; do cp "$rm_dir/$f" "${tmp:?}/dnw/$f"; done
 cp src/client/menu/videomenu.c src/client/menu/vidrules.c "${tmp:?}/dnw/"
 if ! dn_wiring_ok "${tmp:?}/dnw" 2> "${tmp:?}/dnw.out"; then
 	cat "${tmp:?}/dnw.out"
@@ -8698,6 +8724,17 @@ awk '/copyFromTexture:fx_out/ { c = NR } /if \(fx_denoised\)/ { if (c) { f = NR 
 	/rmb_dust_fx_late\(frame, depth, rect, fx_jx, fx_jy\);/ { a = NR } /rmb_burst_fx_late\(frame, depth, rect, fx_jx, fx_jy\);/ { b = NR }
 	END { exit !(c && f && a && b && (c < f) && (f < a) && (a < b)) }' "$rm_dir/rmb_metalfx.m" ||
 	bad "rmb_metalfx.m does not draw the bursts that waited once the scaler's output is in the frame, under the denoiser, over the specks"
+# FIX584: the screen's blend lies between the two at both places, over the specks as in the view and under the fire, whose
+# colour holds it (rm_burst.c)
+blend_order() { # <rmb_metalfx.m>
+	[ "$(sed -n -e 's/^		*rmb_dust_fx_late(.*/d/p' -e 's/^		*rmb_fx_blend_draw(.*/b/p' -e 's/^		*rmb_burst_fx_late(.*/f/p' "$1" | tr -d '\n')" = dbfdbf ]
+}
+blend_order "$rm_dir/rmb_metalfx.m" || bad "rmb_metalfx.m does not draw the screen's blend over the specks and under the fire, after the scaler and where it gives nothing"
+if [ "$mskip" != 1 ]; then
+	sed -e '/^			rmb_fx_blend_draw(frame, rect);$/d' -e 's/^			rmb_burst_fx_late(frame, depth, rect, fx_jx, fx_jy);$/&\
+			rmb_fx_blend_draw(frame, rect);/' "$rm_dir/rmb_metalfx.m" > "${tmp:?}/late.src"
+	if blend_order "${tmp:?}/late.src"; then bad "the source check passes the screen's blend over the fire, which has it twice"; else burst_mut=$((burst_mut + 1)); fi
+fi
 grep -q 'return rm_burst_walk(in.from, in.position.xy, u, float4(wall), float4(1.0f, 0.0f, 0.0f, 0.0f), 1);' "$rm_dir/rm_burst.metal" &&
 	grep -q 'out = rm_burst_walk(in.from, in.position.xy, u, walls, shares, 4);' "$rm_dir/rm_burst.metal" ||
 	bad "rm_burst.metal: the fire in the view reads one place of the depth, and the fire after the scaler the four around its pixel"
@@ -8792,12 +8829,22 @@ else
 	[ "$(grep -c '^rmb_look_probe: the detailed wall: ' "${tmp:?}/probe.out")$(grep -c '^rmb_look_probe: the glow, path [012]: ' "${tmp:?}/probe.out")" = 13 ] ||
 		bad "the look probe did not draw the wall with detail and the glow of a model in its three views (FIX582)"
 	wall_look="drawn"
+	# FIX584: what a view hands on to MetalFX's denoiser, and the water under it, on a GPU that has that scaler
+	late_look="not drawn: no denoised scaler"
+	grep -q '^rmb_look_probe: after the denoiser: skipped: ' "${tmp:?}/probe.out" || late_look="drawn"
+	[ "$late_look" != drawn ] || grep -q "^rmb_look_probe: after the denoiser: the water's bluest pixel " "${tmp:?}/probe.out" ||
+		bad "the look probe says nothing of a view after MetalFX's denoiser (FIX584)"
 	# TASK428: a back end that hears of no fading sprite, and one that reads the depth wrong. FIX582: the shapes and the plain
 	# picture of a wall with detail exchanged, and a glow that replaces the model's light, in the view with the motion and in
-	# the stock one. Each in a program of its own: <file>~<the probe's case>~<what fails>~<sed>
+	# the stock one. FIX584: the screen's blend not drawn after the denoiser; not where the scaler gives nothing; taken under
+	# any scaler; kept from a view that never ended, and after its draw; over the whole frame; and the denoiser told what lies
+	# under the water. Each in a program of its own: <file>~<the probe's case>~<what fails>~<sed>
 	if [ "$mskip" != 1 ]; then
 	mkdir "${tmp:?}/lookm"
+	look_want=0
 	while IFS='~' read -r look_f look_c look_w look_m; do
+		[ "$look_c" != late ] || [ "$late_look" = drawn ] || continue
+		look_want=$((look_want + 1))
 		sed "$look_m" "$rm_dir/$look_f" > "${tmp:?}/lookm/$look_f"
 		if cmp -s "$rm_dir/$look_f" "${tmp:?}/lookm/$look_f" || ! look_build "${tmp:?}/lookm/$look_f" "${tmp:?}/rmb_look_mutant"; then
 			bad "the look probe's mutant ($look_m) changes nothing or does not compile"
@@ -8814,11 +8861,18 @@ rmb_gbuf.m~soft~soft_at~s/soft_u.b = b;/soft_u.b = 2.0f * b;/
 rmb_gbuf.m~detail~red > SIDE~s/setFragmentTexture:st atIndex:3/setFragmentTexture:st atIndex:5/; s/setFragmentTexture:wt atIndex:5/setFragmentTexture:wt atIndex:3/
 rmb_gbuf.m~detail~darker == 0~/which == RM_PIPE_ALIAS_GLOW)$/,/^	}/s/destinationRGBBlendFactor = MTLBlendFactorOne;/destinationRGBBlendFactor = MTLBlendFactorZero;/
 rmb_resource.m~detail~darker == 0~/which == RM_PIPE_ALIAS_GLOW)$/,/^	}/s/destinationRGBBlendFactor = MTLBlendFactorOne;/destinationRGBBlendFactor = MTLBlendFactorZero;/
+rmb_metalfx.m~late~late_over(was, flash)~/^			rmb_fx_blend_draw(frame, rect);$/d
+rmb_metalfx.m~late~late_over(was, flash)~/^		rmb_fx_blend_draw(frame, rect);   /d
+rmb_metalfx.m~late~late_view(RM_FX_TEMPORAL, 0, flash~s/if (!fx_ready || (fx_mode != RM_FX_DENOISED) || /if (!fx_ready || /
+rmb_metalfx.m~late~differ(was) == 0~/fx_blend_waits = 0;   /d
+rmb_metalfx.m~late~differ(was) == 0~/^	fx_blend_waits = 0;$/d
+rmb_metalfx.m~late~late_over(was, flash)~/^		\[enc setViewport:(MTLViewport){ rect\[0\], rect\[1\], rect\[2\], rect\[3\], 0.0, 1.0 }\];$/d
+rmb_metalfx.m~late~most < 100~s/setTexture:color atIndex:7/setTexture:fx_gb_albedo atIndex:7/
 EOF
-	[ "$look_mut" = 5 ] || bad "the look probe refused $look_mut of its 5 mutants"
+	[ "$look_mut" -ge 5 ] && [ "$look_mut" = "$look_want" ] || bad "the look probe refused $look_mut of its $look_want mutants"
 	fi
 fi
-seg 21.6 "; look probe $look, $look_mut mutants refused; a wall with detail: the raster look and the glow $wall_look, the traced look $wall_rt"
+seg 21.6 "; look probe $look, $look_mut mutants refused; a wall with detail: the raster look and the glow $wall_look, the traced look $wall_rt; after the denoiser ${late_look:-not drawn}"
 
 # multisampling (r_msaa_samples, TASK360): tests/metal/rm_msaa_test.c, the whole rule and the renderer's rm_msaa.c on the
 # host; where rm_main.c asks it; and tests/metal/rmb_msaa_probe.m, the real back ends on the GPU under Metal's

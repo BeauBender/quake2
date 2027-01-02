@@ -54,6 +54,9 @@ rmb_frame_compute(unsigned long *frame)
 }
 
 int rmb_frame_cut(void) { return 0; }
+/* the pass of the screen's blend after the denoiser (FIX584), which no case here hands on: tests/metal/rmb_look_probe.m draws it */
+id<MTLRenderCommandEncoder> rmb_frame_open_pass(MTLRenderPassDescriptor *rp, int with_depth, int stencil, int keep) { (void)rp; (void)with_depth; (void)stencil; (void)keep; return nil; }
+void rmb_frame_close_pass(void) {}
 void rmb_dust_fx_late(id<MTLTexture> frame, id<MTLTexture> depth, const float *rect, float jx, float jy) { (void)frame; (void)depth; (void)rect; (void)jx; (void)jy; }
 void rmb_burst_fx_late(id<MTLTexture> frame, id<MTLTexture> depth, const float *rect, float jx, float jy) { (void)frame; (void)depth; (void)rect; (void)jx; (void)jy; }
 

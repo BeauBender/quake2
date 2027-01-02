@@ -117,6 +117,20 @@ mtl_gb_unnormal(float r, float g, float b, float a)
 }
 
 /*
+ * FIX584: whether something see-through (water, glass, a spark) was laid
+ * over a pixel of the view after the resolve, told by the alpha of its
+ * colour. What is opaque leaves 1 there, and the blend of every
+ * see-through draw (source alpha, one minus source alpha, for the alpha
+ * too) leaves a * a + 1 - a, which is below 1 for any a between 0 and 1.
+ * The bound is between the two highest steps of an 8-bit alpha.
+ */
+static inline int
+mtl_gb_blended(float a)
+{
+	return a < 0.998f;
+}
+
+/*
  * The lighting resolve with every ray-traced effect at 0 (design section
  * 3, step 5: albedo x (lightmap x AO + dlight x vis + sun x vis) with AO 1
  * and no dlight or sun term): the stock product of the albedo and the
