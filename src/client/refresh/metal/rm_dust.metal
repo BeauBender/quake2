@@ -120,7 +120,7 @@ rm_vertex_dust(uint vid [[vertex_id]],
 	const float3 pale = mix(air * (held / max(top, 1.0e-6f)), float3(held), MTL_DUST_PALE);
 	/* and of that the speck's own share: its size, its turn, how far it is, and how much out of focus */
 	const float3 light = min(pale * (d.strength * mtl_dust_fade(dist, mtl_dust_far((unsigned)level)) * mtl_dust_dim(dist) *
-			mtl_dust_energy(mtl_dust_sharp(r, dist, d.focal), wide) * mtl_dust_spread(wide, d.scale, width) * mtl_dust_catch(seed) *
+			mtl_dust_energy(mtl_dust_sharp(r, dist, d.focal), wide, mtl_dust_fine(d.height)) * mtl_dust_spread(wide, d.scale, width) * mtl_dust_catch(seed) *
 			mtl_dust_glint(seed, d.time)), float3(1.0f));
 	const float most = max(light.r, max(light.g, light.b));
 	const float2 corner = float2(float(vid & 1u), float(vid >> 1u)) * 2.0f - 1.0f;

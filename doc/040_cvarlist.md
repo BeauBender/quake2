@@ -2296,9 +2296,9 @@ is.
   air itself is a little thicker here and thinner there, in wide soft
   clouds that move slowly. `0` (the default) is off, `1` on. It is a part
   of `r_rt_air` and does nothing without it, so it is in the same looks
-  only: *Ray traced*, and *Enhanced* however it is written. A speck is at
-  most 1/360 of the picture's height wide (8 pixels at 5120x2880, 2 at
-  1280x720), none is drawn nearer to the eye than 14 units or further
+  only: *Ray traced*, and *Enhanced* however it is written. A speck is
+  between 1/480 and 1/360 of the picture's height wide (6 to 8 pixels at
+  5120x2880, 1.5 to 2 at 1280x720), none is drawn nearer to the eye than 14 units or further
   than 440, and a view has at most 6144 of them. There are none in water
   and none for an eye under water, and under the open sky the sun lights
   none, where they would be stars before the sky (a lamp there still

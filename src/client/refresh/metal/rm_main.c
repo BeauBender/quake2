@@ -1738,6 +1738,13 @@ R_ViewSize(const rm_viewport_t *in, const rm_viewport_t *out)
 	}
 }
 
+/* TASK443: the rows of the world view's rectangle in the frame, in pixels, whatever size a scaler draws it at */
+int
+RM_ViewOutRows(void)
+{
+	return (int)r_view_out.h;
+}
+
 _Static_assert(RM_HOLD_SETTLE == RM_FX_JITTER_PHASES, "a still view waits for one round of the scaler's jitter");
 
 /* what a view of the world with the client's marks does, a RM_HOLD_*; the kept picture is in the frame after RM_HOLD_SHOW */

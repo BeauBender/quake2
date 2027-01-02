@@ -90,6 +90,8 @@
 /* the least width a speck is drawn with, in pixels, and the most, as a share of the picture's height (8 at 2880) */
 #define MTL_DUST_FINE 1.5f
 #define MTL_DUST_WIDE (1.0f / 360.0f)
+/* the least width of a speck as a share of the picture's height: 1.5 pixels of 720 rows, 3 of 1440, 6 of 2880 */
+#define MTL_DUST_THIN (1.0f / 480.0f)
 
 /* nearer than this a speck is out of focus, and by how much for its nearness */
 #define MTL_DUST_FOCUS 90.0f
@@ -198,6 +200,21 @@ mtl_dust_wander(unsigned h, unsigned axis, float time)
 		MTL_DUST_A2 * MTL_SIN(w2 * time + 6.2831853f * mtl_dust_unit(h, 12u + axis));
 }
 
+/*
+ * The least width a speck is drawn with in a picture of this height, in
+ * its pixels: its share of the picture, and never under MTL_DUST_FINE. A
+ * least width in pixels alone makes the specks of a large picture too
+ * fine to see: at 1440 rows a speck of 1.5 pixels has a quarter of the
+ * light that it has at 720.
+ */
+static inline float
+mtl_dust_fine(float height)
+{
+	const float f = MTL_DUST_THIN * height;
+
+	return (f > MTL_DUST_FINE) ? f : MTL_DUST_FINE;
+}
+
 /* the side of a cell of a grid, and how far from the eye its specks are drawn */
 static inline float
 mtl_dust_side(unsigned level)
@@ -285,16 +302,16 @@ mtl_dust_blur(float dist, float focal)
 
 /*
  * The width in pixels a speck is drawn with in a picture of this height:
- * never under MTL_DUST_FINE, and never over MTL_DUST_WIDE of the height,
+ * never under mtl_dust_fine, and never over MTL_DUST_WIDE of the height,
  * so that none is taken for a shot, a spark or an item.
  */
 static inline float
 mtl_dust_width(float r, float dist, float focal, float height)
 {
 	const float d = mtl_dust_sharp(r, dist, focal) + mtl_dust_blur(dist, focal);
-	const float wide = MTL_DUST_WIDE * height;
-	const float most = (wide > MTL_DUST_FINE) ? wide : MTL_DUST_FINE;
-	const float e = (d > MTL_DUST_FINE) ? d : MTL_DUST_FINE;
+	const float wide = MTL_DUST_WIDE * height, fine = mtl_dust_fine(height);
+	const float most = (wide > fine) ? wide : fine;
+	const float e = (d > fine) ? d : fine;
 
 	return (e > most) ? most : e;
 }
@@ -305,17 +322,23 @@ mtl_dust_width(float r, float dist, float focal, float height)
  * spread over the width it is drawn with, so a near one is wide and faint.
  */
 static inline float
-mtl_dust_energy(float sharp, float width)
+mtl_dust_energy(float sharp, float width, float fine)
 {
-	const float k = mtl_dust_01(((sharp > MTL_DUST_FINE) ? sharp : MTL_DUST_FINE) / width);
+	const float k = mtl_dust_01(((sharp > fine) ? sharp : fine) / width);
 
 	return k * MTL_SQRT(k);
 }
 
 /*
  * What a speck shows of the air's light at its place (its brightest
- * channel, in the lightmap's units), 0 to 1: a half at MTL_DUST_KNEE, next
- * to nothing well below it, so a dark room has no specks, and never past 1.
+ * channel, in the lightmap's units), 0 to 1: a half at MTL_DUST_KNEE and
+ * never past 1. From the knee up it is the curve of a beam and of a lamp's
+ * glow, which show their specks. Below the knee it falls with the eighth
+ * power of the light: the faint light that fills a room shows next to no
+ * speck (a hundred-and-sixtieth of the knee's at half its light), or the
+ * specks before a dark wall read as stars. Measured in base1: the dim air
+ * of its hall has 0.25 to 0.5 at a speck, the beam of its window room 0.5
+ * to 2, a dark room less than 0.25.
  * It is held before the speck's own share is taken, so that in the
  * brightest shaft they still differ and are no field of equal stars.
  */
@@ -323,8 +346,10 @@ static inline float
 mtl_dust_tone(float v)
 {
 	const float q = (!(v > 0.0f) ? 0.0f : ((v < 1.0e6f) ? v : 1.0e6f)) / MTL_DUST_KNEE;
+	const float q2 = q * q;
+	const float g = (q2 < 1.0f) ? q2 : 1.0f;
 
-	return q * q / (1.0f + q * q);
+	return q2 / (1.0f + q2) * (g * g * g);
 }
 
 /* what a speck's size gives it of light, from its number: a large one catches more */

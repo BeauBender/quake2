@@ -43,10 +43,13 @@ nothing. Its two settings are in `doc/040_cvarlist.md`.
 
 ## The rules, and where each is held
 
-- **Fine.** A speck is at least 1.5 pixels wide and at most 1/360 of the
-  picture's height: 8 pixels at 5120x2880, 4 at 2560x1440, 2 at 1280x720
-  (`mtl_dust_width`). So at 1280x720 the near ones are no wider than the far
-  ones; out of focus shows from about 1440 rows up.
+- **Fine.** A speck is between 1/480 and 1/360 of the picture's height wide
+  and never under 1.5 pixels: 1.5 to 2 pixels at 1280x720, 3 to 4 at 2560x1440,
+  6 to 8 at 5120x2880 (`mtl_dust_fine`, `mtl_dust_width`). It keeps its share of
+  the picture at every size. A first version had a least width in pixels alone,
+  and at 2560x1440 the specks of a beam could hardly be seen: a speck of 1.5
+  pixels there has a quarter of the light it has at 1280x720. The near ones are
+  a third wider than the far ones and no more.
 - **Not before the eye.** None nearer than 14 units, and it comes in softly to
   28 (`mtl_dust_fade`). Nearer than 90 units a speck is out of focus: wider,
   and each pixel of it fainter, its light spread over its width.
@@ -57,7 +60,11 @@ nothing. Its two settings are in `doc/040_cvarlist.md`.
   (`mtl_dust_tone`), or every speck in a bright shaft would be equally white: a
   field of stars.
 - **Hardly at all in the dark.** Below a knee (`MTL_DUST_KNEE`) a speck fades
-  with the square of the air's light. The faint light that fills most rooms of
+  with the eighth power of the air's light; from the knee up the curve is the
+  gentler one, and a beam's specks are what they were before that was added.
+  The levels were looked at with a throwaway build that coloured each speck by
+  the air's light at its place: in base1 the hall's dim air has 0.25 to 0.5,
+  the window room's beam 0.5 to 2, a dark room less than 0.25; the knee is 0.5. The faint light that fills most rooms of
   the game, from light entities with no lamp, shows next to no specks; a shaft
   and the air about a lamp show all of them.
 - **Pale.** A speck's colour is a little more than half way from its light's to
@@ -121,9 +128,9 @@ nothing. Its two settings are in `doc/040_cvarlist.md`.
   cannot be drawn finer than the view's pixels has its light spread
   (`mtl_dust_spread`): at half the size a fine speck is 3 pixels of the picture
   wide with a quarter of the light in each. A first version did not, and a
-  scaled view showed fat white specks, like snow. The picture's size is taken
-  from the refdef's height; where that is in points and the view in pixels the
-  scale reads 1 and a scaled view's specks are too bright.
+  scaled view showed fat white specks, like snow. The picture's size is the
+  view's rectangle in the frame, in pixels (`RM_ViewOutRows`, what
+  `metal_view_size` shows as the second size); the refdef's is in points.
 - The scaler has no motion of theirs, so with the temporal scaler a speck takes
   the motion of the wall behind it while the view turns.
 - A speck behind glass or the water's face is drawn before that face and so is

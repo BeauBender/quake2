@@ -362,10 +362,10 @@ a_few_pixels_wide(void)
 		for (d = MTL_DUST_NEAR; d < MTL_DUST_FAR; d += 1.0f)
 		{
 			const float w = mtl_dust_width(r, d, focal, 2880.0f);
-			const float e = mtl_dust_energy(mtl_dust_sharp(r, d, focal), w);
+			const float e = mtl_dust_energy(mtl_dust_sharp(r, d, focal), w, mtl_dust_fine(2880.0f));
 
 			CHECK(w <= MTL_DUST_WIDE * 2880.0f);
-			CHECK(w >= MTL_DUST_FINE);
+			CHECK(w >= mtl_dust_fine(2880.0f));
 			CHECK((e > 0.0f) && (e <= 1.0f));
 		}
 
@@ -384,10 +384,37 @@ a_few_pixels_wide(void)
 	CHECK(mtl_dust_blur(40.0f, focal) > 0.0f);
 	CHECK(mtl_dust_width(0.05f, 30.0f, 500.0f, 1000.0f) > mtl_dust_sharp(0.05f, 30.0f, 500.0f) + 0.5f);
 	/* in focus a glint, whatever its size; out of focus its light is spread: four times as wide, an eighth in each pixel */
-	CHECK(mtl_dust_energy(2.0f, 8.0f) == 0.125f);
-	CHECK(mtl_dust_energy(3.0f, 2.0f) == 1.0f);
-	CHECK(mtl_dust_energy(0.1f, MTL_DUST_FINE) == 1.0f);
-	CHECK(mtl_dust_energy(0.1f, 4.0f * MTL_DUST_FINE) == 0.125f);
+	CHECK(mtl_dust_energy(2.0f, 8.0f, MTL_DUST_FINE) == 0.125f);
+	CHECK(mtl_dust_energy(3.0f, 2.0f, MTL_DUST_FINE) == 1.0f);
+	CHECK(mtl_dust_energy(0.1f, MTL_DUST_FINE, MTL_DUST_FINE) == 1.0f);
+	CHECK(mtl_dust_energy(0.1f, 4.0f * MTL_DUST_FINE, MTL_DUST_FINE) == 0.125f);
+	/* in a large picture the least width is larger, and a speck drawn at it has all of its light */
+	CHECK(mtl_dust_energy(0.1f, 6.0f, 6.0f) == 1.0f);
+	CHECK(mtl_dust_energy(0.1f, 24.0f, 6.0f) == 0.125f);
+
+	/* the least width is a share of the picture: 1.5 pixels of 720 rows, 3 of 1440, 6 of 2880, and never under 1.5 */
+	CHECK(mtl_dust_fine(240.0f) == MTL_DUST_FINE);
+	CHECK(mtl_dust_fine(NAN) == MTL_DUST_FINE);
+	CHECK(fabsf(mtl_dust_fine(720.0f) - 1.5f) < 1.0e-5f);
+	CHECK(fabsf(mtl_dust_fine(1440.0f) - 3.0f) < 1.0e-5f);
+	CHECK(fabsf(mtl_dust_fine(2880.0f) - 6.0f) < 1.0e-5f);
+	CHECK(mtl_dust_fine(2880.0f) < MTL_DUST_WIDE * 2880.0f);
+	/* so a speck has the same share of the picture at 720, 1440 and 2880 rows, whatever its size and distance */
+	{
+		int a, b;
+
+		for (a = 0; a < 8; a++)
+		{
+			for (b = 0; b < 40; b++)
+			{
+				const float r = mtl_dust_radius((float)a / 8.0f), dist = MTL_DUST_NEAR + 11.0f * (float)b, focal = 636.0f;
+				const float w1 = mtl_dust_width(r, dist, focal, 720.0f);
+
+				CHECK(fabsf(mtl_dust_width(r, dist, 2.0f * focal, 1440.0f) - 2.0f * w1) < 1.0e-3f);
+				CHECK(fabsf(mtl_dust_width(r, dist, 4.0f * focal, 2880.0f) - 4.0f * w1) < 2.0e-3f);
+			}
+		}
+	}
 
 	/* the air's light in a speck: half at the knee, next to nothing in a dark room, never past white, nothing for no light */
 	CHECK(mtl_dust_tone(0.0f) == 0.0f);
@@ -397,6 +424,15 @@ a_few_pixels_wide(void)
 	CHECK(mtl_dust_tone(0.1f * MTL_DUST_KNEE) < 0.011f);
 	CHECK(mtl_dust_tone(0.2f * MTL_DUST_KNEE) < 0.25f * mtl_dust_tone(0.5f * MTL_DUST_KNEE));
 	CHECK(mtl_dust_tone(8.0f * MTL_DUST_KNEE) > 0.98f);
+	/* from the knee up the curve of a beam: twice the knee's light shows four fifths, three times nine tenths */
+	CHECK(mtl_dust_tone(2.0f * MTL_DUST_KNEE) == 0.8f);
+	CHECK(mtl_dust_tone(3.0f * MTL_DUST_KNEE) == 0.9f);
+	/* below it with the eighth power: at half the knee's light a hundred-and-sixtieth of the knee's speck, at four fifths a fifth */
+	CHECK(fabsf(mtl_dust_tone(0.5f * MTL_DUST_KNEE) - 0.003125f) < 1.0e-7f);
+	CHECK(mtl_dust_tone(MTL_DUST_KNEE / 3.0f) < 0.0002f);
+	CHECK((mtl_dust_tone(0.8f * MTL_DUST_KNEE) > 0.09f) && (mtl_dust_tone(0.8f * MTL_DUST_KNEE) < 0.11f));
+	/* and without a step at the knee */
+	CHECK(mtl_dust_tone(0.999f * MTL_DUST_KNEE) > 0.49f);
 	CHECK((mtl_dust_tone(1.0e30f) <= 1.0f) && (mtl_dust_tone(1.0e30f) > 0.99f));
 	CHECK((mtl_dust_tone(INFINITY) <= 1.0f) && (mtl_dust_tone(INFINITY) > 0.99f));
 

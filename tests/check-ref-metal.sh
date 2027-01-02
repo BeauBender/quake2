@@ -1314,7 +1314,9 @@ s/const unsigned h = mtl_dust_hash(mtl_dust_cell(cx, cy, cz) + level \* 0x68bc21
 s/const float a = mtl_dust_01((dist - MTL_DUST_NEAR) \/ MTL_DUST_NEAR);/const float a = (dist > MTL_DUST_NEAR) ? 1.0f : 0.0f;/
 s/const float b = mtl_dust_01((far - dist) \/ (0.3f \* far));/const float b = (dist < far) ? 1.0f : 0.0f;/
 s/return (e > most) ? most : e;/return (e > 4.0f * most) ? most : e;/
-s/const float e = (d > MTL_DUST_FINE) ? d : MTL_DUST_FINE;/const float e = d;/
+s/const float e = (d > fine) ? d : fine;/const float e = d;/
+s/const float f = MTL_DUST_THIN \* height;/const float f = 0.0f * height;/
+s/const float k = mtl_dust_01(((sharp > fine) ? sharp : fine) \/ width);/const float k = mtl_dust_01(((sharp > fine) ? sharp : 0.25f * fine) \/ width);/
 s/#define MTL_DUST_WIDE (1.0f \/ 360.0f)/#define MTL_DUST_WIDE (1.0f \/ 90.0f)/
 s/return (k > 0.0f) ? MTL_DUST_LENS \* focal \* k : 0.0f;/return MTL_DUST_LENS * focal * k;/
 s/return k \* MTL_SQRT(k);/return 1.0f + 0.0f * k;/
@@ -1327,7 +1329,10 @@ s/return 1.0f + amount \* (1.3f \* (a - 0.5f) + 0.7f \* (b - 0.5f));/return 1.1f
 s/const float fz = z - MTL_DUST_FLOW \* MTL_DUST_WIND_Z \* time;/const float fz = z - 40.0f * MTL_DUST_FLOW * time;/
 s/#define MTL_DUST_WISP 61.0f/#define MTL_DUST_WISP 3.0f/
 s/return !(v > 0.0f) ? 0.0f : ((v < MTL_DUST_STRENGTH_MAX) ? v : MTL_DUST_STRENGTH_MAX);/return (v < 0.0f) ? 0.0f : ((v < MTL_DUST_STRENGTH_MAX) ? v : MTL_DUST_STRENGTH_MAX);/
-s/return q \* q \/ (1.0f + q \* q);/return q \/ (1.0f + q);/
+s/const float g = (q2 < 1.0f) ? q2 : 1.0f;/const float g = 1.0f;/
+s/return q2 \/ (1.0f + q2) \* (g \* g \* g);/return q2 \/ (1.0f + q2) * g;/
+s/const float g = (q2 < 1.0f) ? q2 : 1.0f;/const float g = q2;/
+s/const float q2 = q \* q;/const float q2 = q;/
 s/const float q = (!(v > 0.0f) ? 0.0f : ((v < 1.0e6f) ? v : 1.0e6f)) \/ MTL_DUST_KNEE;/const float q = v \/ MTL_DUST_KNEE;/
 EOT
 seg 7.06 "; dust ${math_said:-host test}, $math_mut mutants refused"
@@ -1372,7 +1377,7 @@ s/if ((strength > 0.0f) \&\&/if ((strength >= 0.0f) \&\&/
 s/a->time = r_newrefdef.time;/a->time = 0.0f;/
 s/d.count = n;/d.count = n + 1u;/
 s/d.scale = (float)view->vp.h \/ d.height;/d.scale = 1.0f;/
-s/(r_newrefdef.height > view->vp.h) ? r_newrefdef.height : view->vp.h/view->vp.h/
+s/const int rows = RM_ViewOutRows();/const int rows = 0;/
 s/r_rt_dust = ri.Cvar_Get("r_rt_dust", "0", 0);/r_rt_dust = ri.Cvar_Get("r_rt_dust", "1", 0);/
 EOT
 	rm -rf "${tmp:?}/dustsc"
