@@ -44,6 +44,7 @@
 #include "header/rm_rtwater.h"
 #include "header/rm_rtdir.h"
 #include "header/rm_rtmodelscene.h"
+#include "header/rm_rtair.h"
 
 #ifdef RM_RTFX_HOST
 #include "rm_rtfx_host.h"
@@ -119,10 +120,18 @@ static const rm_rtfx_t rm_rtfx[RM_RTFX_COUNT] = {
 		FX(RM_RTModel_Active), FX(RM_RTModel_ShowOnly), FX(RM_RTModel_ShowAsked), FX(RM_RTModel_View), NULL,
 		NULL, FX(rmb_rtmodel_fx_trace), NULL, NULL, NULL, NULL, NULL, NULL
 	},
+	/* TASK426: its lights are the direct light's, so it traces after it; its light goes over the picture last */
+	[RM_RTFX_AIR] = {
+		"air", "r_rt_air",
+		FX(RM_RTAir_Init), FX(RM_RTAir_Shutdown), FX(RM_RTAir_Wanted), FX(RM_RTAir_Will), FX(RM_RTAir_Frame),
+		FX(RM_RTAir_Active), FX(RM_RTAir_ShowOnly), FX(RM_RTAir_ShowAsked), FX(RM_RTAir_View), NULL,
+		NULL, FX(rmb_rtair_fx_trace), NULL, NULL, FX(rmb_rtair_fx_post), NULL, NULL, NULL
+	},
 };
 
 const int rm_rtfx_order[RM_RTFX_COUNT] = {
-	RM_RTFX_DIRECT, RM_RTFX_MODELS, RM_RTFX_SHADOWS, RM_RTFX_AO, RM_RTFX_SUN, RM_RTFX_WATER
+	RM_RTFX_DIRECT, RM_RTFX_MODELS, RM_RTFX_SHADOWS, RM_RTFX_AO, RM_RTFX_SUN, RM_RTFX_WATER,
+	RM_RTFX_AIR
 };
 
 /* the k-th row of the order */
@@ -339,6 +348,22 @@ rm_rtfx_wanted(void)
 	for (k = 0; k < RM_RTFX_COUNT; k++)
 	{
 		if (ROW(k)->wanted && ROW(k)->wanted())
+		{
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
+int
+rm_rtfx_wanted_but(int id)
+{
+	int k;
+
+	for (k = 0; k < RM_RTFX_COUNT; k++)
+	{
+		if ((rm_rtfx_order[k] != id) && ROW(k)->wanted && ROW(k)->wanted())
 		{
 			return 1;
 		}

@@ -926,6 +926,111 @@ rm_rtdir_open_format(const rm_rtdir_stats_t *s, char *buf, size_t len)
 			buf, len);
 }
 
+void
+rm_rtdir_view_adapt(rm_rtdir_view_t *v, float k)
+{
+	int i;
+
+	if (!v || !mtl_rtexp_in(k, 1e-6f, MTL_RTEXP_HEAD) || (k == 1.0f))
+	{
+		return;
+	}
+
+	v->exposure *= k;
+	v->bounce[0] *= k;
+
+	for (i = 0; i < 3; i++)
+	{
+		v->sky[i] *= k;
+		v->sun[i] *= k;
+	}
+}
+
+float
+rm_rtdir_view_head(rm_rtdir_view_t *v, float k)
+{
+	k = (mtl_rtexp_in(k, MTL_RTEXP_MIN, MTL_RTEXP_MAX) ? k : 1.0f) / MTL_RTEXP_HEAD;
+	rm_rtdir_view_adapt(v, k);
+	v->bounce[1] = v->exposure * MTL_RTEXP_HEAD;
+	v->bounce[2] = k;
+	return k;
+}
+
+/* v held to lo and hi, lo for a value that is not a number */
+static float
+rm_rtdir_hold(float v, float lo, float hi)
+{
+	return (v > lo) ? ((v < hi) ? v : hi) : lo;
+}
+
+int
+rm_rtdir_live(unsigned show, float bounce, float k, float scale, float lightmap, float rays, float smooth, mtl_rtlive_t *out)
+{
+	scale = rm_rtdir_hold(bounce * scale, 0.0f, MTL_RTLIVE_SCALE_MAX);
+
+	if (!out || !mtl_rtsky_bounces(show, scale))
+	{
+		return 0;
+	}
+
+	out->scale = scale;
+	out->lightmap = rm_rtdir_hold(lightmap, 0.0f, 1.0f) * k;
+	out->rays = (unsigned)rm_rtdir_hold(rays, 1.0f, (float)MTL_RTLIVE_RAYS);
+	out->smooth = (smooth > 0.0f) ? 1u : 0u;
+	return 1;
+}
+
+/* an explosion's light (cl_tempentities.c): it takes the whole of r_rt_live_reach, a smaller one less */
+#define RM_RTDIR_LIVE_BLAST 350.0f
+
+void
+rm_rtdir_live_dlight(rm_rtdir_dlight_t *d, float reach, float strength)
+{
+	const float s = rm_rtdir_hold(strength, 0.0f, MTL_RTLIVE_SCALE_MAX);
+
+	const float size = (d->pos[3] < RM_RTDIR_LIVE_BLAST) ? d->pos[3] / RM_RTDIR_LIVE_BLAST : 1.0f;
+	const float red = d->color[0];
+
+	d->pos[3] *= 1.0f + (rm_rtdir_hold(reach, 1.0f, MTL_RTLIVE_REACH_MAX) - 1.0f) * size * size;
+
+	if ((d->color[0] >= d->color[1]) && (d->color[1] >= d->color[2]) && (d->color[0] > d->color[2]) && (d->color[2] >= 0.0f))
+	{
+		d->color[1] = 0.5f * d->color[1] + 0.21f * red;
+		d->color[2] = 0.2f * d->color[2] + 0.04f * red;
+	}
+
+	d->color[0] *= s;
+	d->color[1] *= s;
+	d->color[2] *= s;
+}
+
+void
+rm_rtdir_live_sun(float *sun, float strength)
+{
+	static const float warm[3] = { 1.0f, 0.88f, 0.66f };
+	const float m = (sun[0] > sun[1]) ? ((sun[0] > sun[2]) ? sun[0] : sun[2]) : ((sun[1] > sun[2]) ? sun[1] : sun[2]);
+	float h[3], top = 0.0f;
+	int i;
+
+	strength = rm_rtdir_hold(strength, 0.0f, MTL_RTLIVE_SCALE_MAX);
+
+	if (!(m > 0.0f) || !(strength > 0.0f))
+	{
+		return;
+	}
+
+	for (i = 0; i < 3; i++)
+	{
+		h[i] = 0.5f * sun[i] / m + 0.5f * warm[i];
+		top = (h[i] > top) ? h[i] : top;
+	}
+
+	for (i = 0; i < 3; i++)
+	{
+		sun[i] = strength * h[i] / top;
+	}
+}
+
 float
 rm_rtdir_bounce_scale(float v)
 {

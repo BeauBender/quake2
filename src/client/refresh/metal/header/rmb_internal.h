@@ -93,6 +93,29 @@ id<MTLCommandBuffer> rmb_frame_cmd(void);
 /* __strong is part of the type: a caller's "__strong id<MTLBuffer> buf" passes &buf as is */
 void *rmb_frame_ring_take(size_t n, __strong id<MTLBuffer> *buf, size_t *ofs);
 
+/* ---- rmb_msaa.m (TASK360): the 3D pass of a multisampled view ---- */
+
+/*
+ * For rmb_pass: rp, the view's pass over the frame's targets, over the
+ * multisampled ones, resolved into the frame's colour; cmd has no encoder
+ * open. cleared: the frame holds this colour alone; NULL: something was drawn
+ * into it. 1 when it is so, until rmb_msaa_ended; 0, rp as it was, for a pass
+ * without samples. rmb_msaa_begun: the encoder of such a pass is open.
+ */
+int rmb_msaa_attach(MTLRenderPassDescriptor *rp, id<MTLCommandBuffer> cmd, const MTLClearColor *cleared);
+void rmb_msaa_begun(id<MTLRenderCommandEncoder> enc);
+void rmb_msaa_ended(void);
+/* the samples of the open pass, 0 for every other one */
+int rmb_msaa_pass(void);
+/* the 3D pipeline i for it */
+id<MTLRenderPipelineState> rmb_msaa_pipe(int i);
+/* rmb_resource.m: the pipeline ps, made by rmb_new_render_pipe, again for a pass of so many samples; nil with *e */
+id<MTLRenderPipelineState> rmb_pipe_samples(id<MTLRenderPipelineState> ps, int samples, NSError **e);
+/* a test seam (tests/metal/rmb_msaa_probe.m): no target in the tiles alone, or none at all */
+#define RMB_MSAA_REFUSE_TILES 1
+#define RMB_MSAA_REFUSE_ALL   2
+extern int rmb_msaa_refuse;
+
 /* ---- rmb_gbuf.m (TASK54, TASK162): the passes of a MOTION or GBUFFER view, their draws' pipelines and bindings ---- */
 
 void rmb_gbuf_raster_formats(MTLRenderPipelineDescriptor *d, int surf);
@@ -103,6 +126,8 @@ id<MTLRenderPipelineState> rmb_gbuf_pipe3d(int pipe);
 void rmb_gbuf_bind_motion(id<MTLRenderCommandEncoder> enc, const float *mvp, const rm_viewport_t *vp);
 int rmb_gbuf_bind_world(id<MTLRenderCommandEncoder> enc, int dynamic, unsigned nv);
 int rmb_gbuf_bind_alias(id<MTLRenderCommandEncoder> enc, int pipe, const rm_avert_t *v, unsigned nv);
+/* TASK428: after the stock state of a draw with soft above 0: its fading pipeline and the level's depth; 0 and nothing bound where the view has none */
+int rmb_gbuf_soft_bind(id<MTLRenderCommandEncoder> enc, int pipe, float range);
 void rmb_gbuf_frame_reset(void);
 void rmb_gbuf_release(void);
 
@@ -119,11 +144,13 @@ struct rmb_rtfx_io_s
 	id<MTLTexture> surface;               /* trace: the surface attachment, nil without one */
 	id<MTLTexture> lightmap;              /* the raster's light attachment */
 	id<MTLTexture> light;                 /* the light the resolve reads: lightmap, or a trace's in its place */
+	float light_max;                      /* trace: what that light goes up to, where it is more than the path's limit (TASK433); 0: the path's */
 	id<MTLTexture> target;                /* post: the view's colour target, the resolve's lit result in it */
 	id<MTLRenderCommandEncoder> enc;      /* resolve, show: the resolve's pass; bind: the forward pass; post: open's */
 	const void *resolve;                  /* resolve: the stock resolve's uniforms */
 	size_t resolve_len;
 	int (*open)(rmb_rtfx_io_t *io);       /* post: a pass over target into enc; 0 when none opened */
+	int (*open_albedo)(rmb_rtfx_io_t *io);   /* post: a pass over the albedo into enc, for what is drawn into both (TASK426); 0 when none opened */
 	id<MTLRenderPipelineState> pipe;      /* forward: the pipeline put there */
 };
 

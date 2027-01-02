@@ -10,7 +10,8 @@
  * and rmb_metalfx.m (TASK196 HD4: the MetalFX scalers on r_hdr's float16
  * path, with its test seam fx_refuse), and defines the symbols those files
  * call elsewhere (rmb_encode_abandon, rmb_encode_release, rmb_encode_split,
- * rmb_frame_serial; rmb_frame_cut, and rmb_frame_compute, which hands out
+ * rmb_frame_serial; rmb_msaa.m's three, for a pass without samples;
+ * rmb_frame_cut, and rmb_frame_compute, which hands out
  * one real command buffer and counts its calls) as stubs; rm_pure.c
  * supplies the ledger and rm_metalfx.c the MetalFX helpers (and both
  * are linked with what the other host tests link them with). A
@@ -57,6 +58,9 @@ int rmb_frame_cut(void) { return 0; }
 void rmb_encode_abandon(void) {}
 void rmb_encode_release(void) {}
 void rmb_encode_split(void) {}
+void rmb_msaa_close(void) {}
+int rmb_msaa_pass(void) { return 0; }   /* no pass here has samples (TASK360) */
+id<MTLRenderPipelineState> rmb_msaa_pipe(int i) { (void)i; return nil; }
 unsigned long rmb_frame_serial;
 void Com_Printf(const char *fmt, ...) { (void)fmt; }   /* shared.c's, for the files linked with it */
 

@@ -93,6 +93,10 @@ static int color_defined;        /* a pass has written color since it was made *
 static int frame_open, frame_skipped, frame_passes, frame_depth;
 static int frame_stencil;   /* the open pass has a stencil attachment (every stock pass with depth has) */
 static int frame_keep;      /* its depth is stored whether or not a split reopens it (rmb_gbuf.m's passes) */
+/* the last clear of the frame's colour: how, and the passes and draws of the frame by then (rmb_pass, TASK360) */
+static MTLClearColor clear_color;
+static int clear_passes;
+static unsigned long clear_draws;
 static id<MTLBuffer> frame_ring;
 static id<MTLCommandBuffer> frame_cmd;
 static id<MTLRenderCommandEncoder> frame_enc;
@@ -150,6 +154,8 @@ rmb_end_encoder_keep(int keep)
 		[frame_enc endEncoding];
 		frame_enc = nil;
 	}
+
+	rmb_msaa_ended();
 }
 
 static void
@@ -347,6 +353,7 @@ rmb_pass(const float *clear_rgba, int with_depth)
 	@autoreleasepool
 	{
 		MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+		int ms;
 
 		rmb_end_encoder();
 
@@ -385,11 +392,26 @@ rmb_pass(const float *clear_rgba, int with_depth)
 			rp.stencilAttachment.storeAction = MTLStoreActionUnknown;
 		}
 
+		if (rp.colorAttachments[0].loadAction == MTLLoadActionClear)
+		{
+			clear_color = rp.colorAttachments[0].clearColor;
+			clear_passes = frame_passes + 1;
+			clear_draws = rmb_counts.draws;
+		}
+
+		/* the view's pass: with r_msaa_samples in the multisampled targets, resolved into the frame's (TASK360) */
+		ms = (with_depth == 1) && rmb_msaa_attach(rp, frame_cmd,
+				((clear_passes == frame_passes) && (clear_draws == rmb_counts.draws)) ? &clear_color : NULL);
 		frame_enc = [frame_cmd renderCommandEncoderWithDescriptor:rp];
 
 		if (!frame_enc)
 		{
 			return 0;
+		}
+
+		if (ms)
+		{
+			rmb_msaa_begun(frame_enc);
 		}
 
 		frame_passes++;
@@ -1979,6 +2001,7 @@ rmb_encode_release(void)
 		rmb_set_texture(&hdr_read, nil);
 		rmb_bloom_release();
 		rmb_keep_drop();
+		rmb_msaa_drop();
 
 		/* MTL_RETRO_TIME's, asked again on the next device */
 		if (retro_samples)
@@ -2641,10 +2664,14 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 	{
 		id<MTLTexture> t = d->tex ? rmb_texture_for_draw(d->tex) : nil;
 		id<MTLSamplerState> ss = d->tex ? rmb_sampler(d->smp) : nil;
+		int ready;
 
-		if ((d->tex && (!t || !ss)) ||
-			!rmb_draw_3d_state(pipe, ds, mvp, white, &dvp, d->cull) ||
-			!rmb_gbuf_bind_alias(frame_enc, pipe, v, nv))
+		rmb_gbuf_set_skin(d);   /* TASK437: before the pipeline is chosen */
+		ready = (!d->tex || (t && ss)) && rmb_draw_3d_state(pipe, ds, mvp, white, &dvp, d->cull) &&
+			rmb_gbuf_bind_alias(frame_enc, pipe, v, nv);
+		rmb_gbuf_set_skin(NULL);   /* d is the caller's: no pointer to it is kept past its draw */
+
+		if (!ready)
 		{
 			rmb_counts.draw_skips++;
 			return 0;
@@ -2653,6 +2680,12 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 		if (d->stencil)
 		{
 			[frame_enc setStencilReferenceValue:RM_SHADOW_STENCIL_REF];   /* glStencilFunc(GL_EQUAL, 1, 2) */
+		}
+
+		/* TASK428: a blended draw that fades where it meets the level, where the view has its depth; else the stock pipeline stays */
+		if (d->soft > 0.0f)
+		{
+			(void)rmb_gbuf_soft_bind(frame_enc, pipe, d->soft);
 		}
 
 		if (!rm_alias_region(&ring, (long)nv, (long)ni, &r))

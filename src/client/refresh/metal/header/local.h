@@ -136,6 +136,7 @@ extern cvar_t *metal_particle_cap;
 extern cvar_t *gl1_particle_square;
 extern cvar_t *gl1_pointparameters;
 extern cvar_t *r_particle_fade;  /* a soft edge, as the OpenGL 3.2 renderer had (TASK382) */
+extern cvar_t *r_particle_soft;  /* TASK428, 0 by default: sprites fade at the level, smoke and blood take its light, in Enhanced and Ray traced */
 
 /* from gl1's header/local.h, without the GL fields; a scrap image has no texture of its own (texnum RM_TEXNUM_SCRAP) */
 #define MAX_GLTEXTURES 1024
@@ -160,6 +161,7 @@ typedef struct image_s
 	int detail_plain;                   /* and its picture without rivets and seams */
 	float detail_tone[6];               /* rm_detail_wall_t's tone */
 	float mean[3];                      /* TASK56: a sky image's mean colour as uploaded, 0 to 1 a channel (rm_rtsun_mean); 0 for the rest */
+	struct image_s *skin_detail[2];     /* TASK437: a skin with detail: its darkest and lightest colours (rm_skin.c); NULL for the rest */
 } image_t;
 
 /* the lightmap block of gl1 (BLOCK_WIDTH, BLOCK_HEIGHT), which the lightmap coordinates are relative to */
@@ -258,7 +260,7 @@ void R_GlowKeep(void);
 void R_DrawGlow(const rm_view_t *view);
 /* rm_main.c's, for them */
 float R_BloomStrength(const refdef_t *fd);
-/* whether the look is one that has the bloom and the models' glow (mtl_bloom_look) */
+/* whether the look is one that has the bloom, the models' glow and the light of smoke and blood (mtl_bloom_look) */
 int R_BloomLook(void);
 void R_DrawEntity(const entity_t *currententity, int *depth_write);
 void R_PolyBlend(void);
@@ -333,9 +335,12 @@ void RM_Detail_Wall(const image_t *image);
 int RM_Detail_Its(const image_t *image, const unsigned *data, int width, int height);
 void RM_Detail_Keep(image_t *image, const unsigned *data, int width, int height);
 void RM_Detail_Free(image_t *image);
+/* TASK436: 1, with the plate's colour in rgb[3], for a wall that the view being drawn shows with detail; else 0 */
+int RM_Detail_Metal(const image_t *image, float *rgb);
 /* gl1's lightspot: where the last R_LightPoint met a node (the alias shadows) */
 const float *R_LightSpot(void);
 void R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color);
+void R_LightPointAt(const vec3_t p, vec3_t color);   /* TASK428: a particle's, the shadows' light point kept */
 void R_SetLightLevel(void);
 const byte *R_Minlight(void);
 
@@ -385,6 +390,8 @@ void R_ParticleSquare(void);
 int R_DrawParticles(const rm_view_t *view);
 int R_GlowParticles(const rm_view_t *view);   /* TASK425: drawn again, those that give no light black */
 int R_GlowParticlesAny(void);
+/* TASK428: before the resolve of a GBUFFER view, tells the back end whether the forward pass has draws that fade at the level */
+void R_SoftView(const rm_view_t *view);
 void RM_ParticleSkips(rmb_stats_t *s);
 
 /* rm_misc.c */
@@ -430,5 +437,41 @@ void RM_Marks_Draw(const rm_view_t *view, const refdef_t *fd);
 int RM_PresFirstView(const cvar_t *fx, rm_viewport_t *out, float *v);
 const char *RM_EffectString(const cvar_t *cv);
 int RM_EffectOverlaid(const cvar_t *cv);
+
+/* ---- rm_msaa.c ---- */
+
+/*
+ * Multisampling (r_msaa_samples, TASK360). What a view has that it does not
+ * go with, or that is missing for it: such a view is drawn as at 0.
+ */
+#define RM_MSAA_MENU    1u     /* the player model of a menu is part of the menu, which is as at 0 */
+#define RM_MSAA_FAILED  2u     /* its pipelines or its targets could not be made */
+#define RM_MSAA_TRACED  4u     /* the Ray traced look */
+#define RM_MSAA_RETRO   8u     /* the Retro look */
+#define RM_MSAA_RT      16u    /* a ray-traced layer is switched on, as the menu writes Enhanced */
+#define RM_MSAA_GBUFFER 32u    /* the view needs the G-buffer for anything else */
+#define RM_MSAA_MOTION  64u    /* the view needs the motion: a MetalFX scaler, r_rt_motion */
+#define RM_MSAA_BLOOM   128u   /* r_bloom draws in this look */
+#define RM_MSAA_HDR     256u   /* the float16 path of r_hdr */
+#define RM_MSAA_VIEW    511u   /* all of them */
+/* and the two reasons that are no property of a view, *why alone */
+#define RM_MSAA_LOWER   512u   /* the GPU lacks the count: the highest one it has below it */
+#define RM_MSAA_ABSENT  1024u  /* the GPU has no count from 2 up to the one asked for */
+
+/*
+ * The samples a pixel of the view gets, 0 for a view without them: asked is
+ * r_msaa_samples as it stands (any float), have the counts of the GPU (bit n
+ * for n samples), view the RM_MSAA_* above that hold for the view. *why is 0
+ * when it gets what was asked for, else the one reason to tell.
+ */
+int rm_msaa_samples(float asked, unsigned have, unsigned view, unsigned *why);
+
+/* the words of a reason; NULL for 0 and for the menu, of which nothing is said */
+const char *rm_msaa_why(unsigned why);
+
+/* the cvar, and the pipelines for its count: as the renderer starts, with the window there */
+void RM_MSAA_Init(void);
+/* the samples of the view fd on path (RM_GB_PATH_*), for rmb_msaa_next */
+int RM_MSAA_View(const refdef_t *fd, int path);
 
 #endif /* RM_LOCAL_H */

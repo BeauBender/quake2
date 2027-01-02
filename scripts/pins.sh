@@ -699,6 +699,9 @@ r_presentation|no direct light
 r_presentation|the lights cannot be uploaded
 r_rt_direct_exposure|line tests passed
 r_rt_direct_models|models stay stock-lit
+r_rt_live|no live returned light
+r_rt_adapt r_rt_live|no tone pass
+r_rt_adapt|light cannot be measured
 r_rt_ao r_rt_ao_scale|no ambient occlusion
 r_rt_shadows r_rt_shadows_scale|the dynamic lights stay in the lightmaps
 r_rt_shadows|base axes only
@@ -712,6 +715,9 @@ r_rt_water_hits|r_rt_water_hits 1 refused
 r_water_ripple|r_water_ripple is off: its pipeline was not built
 r_bloom|r_bloom is off: its pipeline
 r_detail|r_detail is off
+r_particle_soft|r_particle_soft is off
+r_rt_air|; no light in the air
+r_skin_detail|r_skin_detail is off: its pipelines were not built
 r_rt_temporal|no reflection blur pipeline
 r_rt_temporal|cannot make the reflection blur
 r_rt_temporal|rt temporal: no
@@ -723,6 +729,10 @@ r_rt_stage|the compute dispatch runs
 r_hdr|r_hdr is off
 r_hdr|hdr: off: Retro
 r_marks|so none is drawn
+r_msaa_samples|r_msaa_samples is off for this view
+r_msaa_samples|the GPU lacks that count
+r_msaa_samples|the GPU has no such count
+r_msaa_samples|samples was not built
 r_md5|no room in the frame ring: drawn from its MD2'
 # said_fallback <log> <text>: the first row of fallback_lines whose text <log>
 # holds, outside <text>, the lines the scenario or the caller names (empty for
@@ -3328,6 +3338,9 @@ fallback_said='3 ref_metal: the MetalFX temporal scaler from 320x240 to 640x480 
 1 ref_metal: rt direct: maps/base1.bsp: the lights cannot be uploaded; none
 1 ref_metal: rt direct: maps/base1.bsp: the exposure fit'"'"'s line tests passed 9 node visits; exposure 1
 1 ref_metal: rt models: no pipeline; models stay stock-lit
+1 ref_metal: rt direct: no live returned light; the bounce stays
+1 ref_metal: rt direct: no tone pass; r_rt_adapt and r_rt_live do nothing
+1 ref_metal: rt direct: the view'"'"'s light cannot be measured; r_rt_adapt keeps its head room and its contrast, at a brightness of 1
 1 ref_metal: rt ao: no pipeline; no ambient occlusion
 2 ref_metal: rt shadows: no pipeline; the dynamic lights stay in the lightmaps
 1 ref_metal: rt shadows: the surfaces do not map the index buffer; base axes only
@@ -3341,6 +3354,9 @@ fallback_said='3 ref_metal: the MetalFX temporal scaler from 320x240 to 640x480 
 1 ref_metal: r_water_ripple is off: its pipeline was not built
 1 ref_metal: r_bloom is off: its pipeline rm_fragment_bloom_first was not built
 4 ref_metal: r_detail is off for textures/e1u1/metal2_1.wal: no memory
+1 ref_metal: r_particle_soft is off: its pipeline was not built
+2 ref_metal: rt air: cannot build its pipelines; no light in the air
+1 ref_metal: r_skin_detail is off: its pipelines were not built: a function is missing
 1 ref_metal: rt water: no reflection blur pipeline
 1 ref_metal: rt water: cannot make the reflection blur'"'"'s 640x480 output
 7 ref_metal: rt temporal: no sun denoise pipeline
@@ -3352,6 +3368,10 @@ fallback_said='3 ref_metal: the MetalFX temporal scaler from 320x240 to 640x480 
 2 ref_metal: hdr: the rm_fragment_tone pipeline was not built; r_hdr is off
 1 ref_metal: hdr: off: Retro is a 16-bit SDR look
 1 ref_metal: cannot build the shot marks'"'"' pipelines, so none is drawn: a function is missing
+1 ref_metal: r_msaa_samples is off for this view: r_hdr is on
+1 ref_metal: r_msaa_samples 8: the GPU lacks that count, the 3D view has 4
+1 ref_metal: r_msaa_samples 4: the GPU has no such count, the 3D view has 0
+1 ref_metal: a pipeline of 4 samples was not built: a function is missing
 1 r_md5: models/a/tris.md2: no room in the frame ring: drawn from its MD2, as every model without room on this map'
 fallback_free='ref_metal: MetalFX supportsDevice: spatial yes, temporal no, temporal denoised no, frame interpolator no (r_metalfx_modes 3)
 ref_metal: ray tracing: none (apple5: no supportsRaytracing); the ray-tracing effects read 0

@@ -931,7 +931,8 @@ a channel at 1. So a capped channel is white whenever `styles[0] x exposure x 10
 `styles[0] x exposure >= 0.2493`. At the default `r_modulate 1` and style 0 at 1 that is the fit's floor
 of 0.25; a server that sets lightstyle 0 below 1, an `r_modulate` under 1, or a fixed
 `r_rt_direct_exposure` under 0.25 can make a channel brighter than 1023 read dimmer than it would
-uncapped.
+uncapped. Since [TASK433](TASK433.md) `mtl_rtdir_self_pack` scales the three channels together when the strongest is
+past 1023, so a capped lamp keeps its colour and is no longer white.
 
 ### Tests
 

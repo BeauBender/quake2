@@ -36,12 +36,54 @@
 
 #include "header/local.h"
 #include "header/rm_gbufscene.h"
+#include "header/rm_rtdirscene.h"
 #include "common/mtl_matrix.h"
 #include "common/mtl_bloom_math.h"
+#include "common/mtl_shader_math.h"
 
 /* one draw's vertices and indices: the beam is the largest (a strip of RM_BEAM_VERTS) */
 static rm_avert_t e_verts[RM_BEAM_VERTS];
 static unsigned short e_idx[3 * (RM_BEAM_VERTS - 2)];
+
+/*
+ * r_particle_soft (TASK428, docs/runbook/TASK428.md), 0 by default: in
+ * the looks Enhanced and Ray traced, blended sprites (an explosion's)
+ * fade where they meet the level, and the particles of smoke, dust and
+ * blood take the light of their place (rm_particle_lit's rule). The
+ * point-sized particles themselves do not fade at the level. Read through
+ * RM_Effect, so the tuning harness's B side can set it. Off, and in Stock
+ * and Retro, nothing below runs and every draw is the stock one.
+ */
+static rm_plight_t p_light;
+
+static int
+R_SoftOn(void)
+{
+	return r_particle_soft && rm_soft_on(R_BloomLook(), RM_Effect(r_particle_soft));
+}
+
+void
+R_SoftView(const rm_view_t *view)
+{
+	int want = 0, i, n;
+
+	if (!R_SoftOn())
+	{
+		return;   /* the back end's view began with none wanted */
+	}
+
+	/* the depth is copied only for a view that has something to fade: a blended sprite */
+	n = r_drawentities->value ? rm_entity_count(r_newrefdef.num_entities) : 0;
+
+	for (i = 0; !want && (i < n); i++)
+	{
+		const entity_t *e = &r_newrefdef.entities[i];
+
+		want = (e->flags & RF_TRANSLUCENT) && e->model && (((const model_t *)e->model)->type == mod_sprite);
+	}
+
+	rmb_gbuf_set_soft(want, view->proj[10], view->proj[14]);
+}
 
 /* gl1's GL_CULL_FACE with glCullFace(GL_FRONT) when r_cull is set (R_SetupGL) */
 static int
@@ -119,6 +161,8 @@ R_DrawSpriteModel(const entity_t *currententity, const model_t *currentmodel, co
 	d.smp = skin->sampler;
 	d.blend = blend;
 	d.atest = atest;
+	/* TASK428: a blended sprite (an explosion's, the BFG's) fades where it meets the level */
+	d.soft = (blend && R_SoftOn()) ? rm_sprite_soft((float)frame->width, (float)frame->height) : 0.0f;
 	d.depth_write = depth_write;
 	d.cull = R_EffectCull(view);
 	d.zfar = 1;
@@ -405,6 +449,33 @@ R_DrawParticles2(const rm_view_t *view, int n)
 }
 
 /*
+ * TASK428: the light of a particle's place. In the Ray traced look the world
+ * and the models are lifted or lowered by the view's brightness (TASK433,
+ * RM_RTDir_Bright), and so is this light, held as theirs is: by its
+ * strongest channel, its colour kept. bright 0, every other view, is the
+ * stock light as it comes.
+ */
+static void
+R_ParticleLight(const vec3_t origin, float bright, float *light)
+{
+	mtl_rgba_t c;
+
+	R_LightPointAt(origin, light);
+
+	if (bright > 0)
+	{
+		c.r = light[0] * bright;
+		c.g = light[1] * bright;
+		c.b = light[2] * bright;
+		c.a = 1.0f;
+		c = mtl_light_hold(c, 1.0f);
+		light[0] = c.r;
+		light[1] = c.g;
+		light[2] = c.b;
+	}
+}
+
+/*
  * from gl1_main.c: each particle the client sends is read once, into a
  * copy that is checked (rm_particle_ok) and drawn; one past the ring or
  * with a field out of its bound is counted and not drawn
@@ -415,6 +486,9 @@ R_DrawParticlesOf(const rm_view_t *view, int glow)
 	const particle_t *in = r_newrefdef.particles;
 	long refused;
 	int n, i, k = 0;
+	/* TASK428: smoke, dust and blood take the light of their place; not without a world's light (as R_LightPoint) or under r_fullbright */
+	const int lit = R_SoftOn() && !r_fullbright->value && r_worldmodel && !(r_newrefdef.rdflags & RDF_NOWORLDMODEL);
+	const float bright = lit ? RM_RTDir_Bright() : 0.0f;   /* this frame's: the view is handed over before its raster, and this is drawn after */
 
 	n = rm_particle_count(r_newrefdef.num_particles, &refused);
 	particle_skips = (unsigned long)refused;
@@ -428,6 +502,11 @@ R_DrawParticlesOf(const rm_view_t *view, int glow)
 	{
 		particle_skips += n;
 		return 0;
+	}
+
+	if (lit)
+	{
+		rm_plight_begin(&p_light);
 	}
 
 	/* n is 0 to the ring (rm_particle_count): the bound is restated for the arrays */
@@ -451,6 +530,18 @@ R_DrawParticlesOf(const rm_view_t *view, int glow)
 		{
 			p_in[k].color[0] = p_in[k].color[1] = p_in[k].color[2] = 0.0f;
 			p_in[k].color[3] = mtl_bloom_cover(p_in[k].color[3]);
+		}
+		else if (lit && rm_particle_lit(p.color))
+		{
+			int fresh = 0;
+			float *light = rm_plight_cell(&p_light, p.origin, &fresh);
+
+			if (fresh)
+			{
+				R_ParticleLight(p.origin, bright, light);
+			}
+
+			rm_particle_light(p_in[k].color, light);
 		}
 
 		k++;
