@@ -1,8 +1,11 @@
-# TASK460: every weapon in the hand has fine detail, as the railgun has (`r_skin_detail`, off by default)
+# TASK460: every weapon in the hand has a finer skin, baked from its painting and its model (`r_skin_detail`, off by default)
 
-[TASK437](TASK437.md) gave the railgun in the hand its detail up close. This page is the other ten weapons: which
-pictures they are drawn from, what the railgun's rule gets wrong on them, the rule that replaces it, and what was
-looked at. Two pictures were left out: the rocket launcher's skin of 1997 and the shotgun's glow picture (below).
+[TASK437](TASK437.md) gave the railgun in the hand its detail up close, from its painting alone. A first round of this
+ticket did the same for the other ten weapons, with shares of grain and highlight in each row. Beside the game's
+picture it was hard to tell from it, and where it differed the weapon had often lost something: fine dark specks were
+gone, rust had run into blots, and dotted lines of one pixel ran along the seams. This page is the second round,
+which replaces the first: for the ten weapons a finer pair of pictures is baked when the model loads, from the
+painting and from the model's own triangles. The railgun keeps TASK437's way, and its three rows.
 
 ## The pictures
 
@@ -28,173 +31,163 @@ picture of the skin's size (and the railgun's, which makes eight). The skins of 
 In the data of the picture runs each `skin.pcx` also has a copy four times as large that `upscale_textures` made
 (1184x656 for the blaster, say). It has another size, so it gets nothing, as TASK437 found.
 
-## What the railgun's rule lacks on them
 
-The railgun's rule reads the material off a texel's colour: grey and light is bare metal (a fine grain, a highlight),
-anything coloured or dark is paint or grip (a coarser grain, no highlight). The railgun has no hand and no wood. Looked
-at texel by texel, with a grid over each picture, the other ten have:
+## What the model adds
 
-- **Hands and arms**, bare skin, in every picture but the chaingun's and the rocket launcher's: islands of their own,
-  light brown, the largest things in the picture (a third of the hand grenade's). The rule would give them the paint's
-  coarse grain, which reads as sandstone on skin, and the slopes of hard metal. The hand grenade also has a sleeve
-  of olive cloth beside the skin.
-- **Browns that are no skin**, of the same colours as the skin in its shade: the wood of both shotguns, the brass
-  drum of the HyperBlaster, the railgun's and the grenade launcher's brown and red paint. So the colour cannot say
-  what is skin: a row must.
-- **Lit parts painted into the skin**: the blaster's orange window, the machinegun's and the shotgun's muzzle flame
-  (an island of its own, drawn when it fires), the red signs of the rocket launcher, the HyperBlaster and the hand
-  grenade, the BFG's blue. With the models of 1997, and for the three of the re-release's weapons with no glow
-  picture, nothing else draws them: a grain or a slope over them dims a light.
-- **Dark steel**: most of the chaingun, the super shotgun's barrels, the machinegun. Under the rule what is dark is
-  grip, so the grain is the coarse one and there is no highlight; in a dark colour neither shows much.
+The painting says what colour a texel is. The model's triangles say what the painting cannot:
 
-## The rule
+- **Which texels belong together.** A piece is the triangles that share a side whose two ends are at one place of
+  the model and at one place of the painting. All that follows is done inside a piece, and no texel of another piece
+  is read: that is what ends the dotted lines along the seams.
+- **Where the metal has an edge.** Two faces that meet at an angle are an edge from 0.55 radians, fully at 1.2; a
+  fold of a sheet with two sides (over 2.9) is none. The sign says which kind: an edge that stands out, which wears,
+  or a corner, which gathers dirt. Outside is where the enclosed volume says it is, so the way a model's triangles
+  are wound does not matter.
+- **Which way a piece runs** (its long axis, from its triangles' places) and how round it is (a barrel).
+- **How large a texel is on the model**, so the grain is of one size on every piece of a skin.
 
-A row of `rm_skin_rows` (`rm_skinpure.c`) still names a picture by its name, its size and the sum of its texels. Two
-things are new in it, and both are there so that a monster's skin can take them later (TASK423).
+The re-release's model is read in its rest pose (the MD5's weights), the model of 1997 from its first frame (the
+MD2's triangles, whose indices are checked against the file's counts before they are followed).
 
-1. **Where the skin is.** A row has a list of boxes in the picture's own texels (`rm_skin_box_t`), each with what lies
-   in it: `RM_SKIN_SOFT` (skin, cloth), `RM_SKIN_DULL` (leather, rubber: the grain of paint, never a highlight) or
-   `RM_SKIN_BARE` (the colour decides, as outside every box). A box marked `RM_SKIN_WARM` counts only its texels of
-   skin's colours (red at least green at least blue, red at least 40, blue between 44 and 80 hundredths of red), so a
-   hand's box may hold the steel it grips: wood and brass have less blue than skin, steel more. When the skin loads,
-   `rm_skin_make` writes that into the alpha of the darkest-neighbour picture, which held 255 everywhere: a texel has
-   the least of its nine neighbours, and the atlas's ground the least beside it, so a hand has no rim of metal. It
-   costs no memory.
-2. **A row's own numbers**, passed with the strength (`rm_skin_u.k`, and the share of the relief in `light.w`):
-   - its share of the grain. The railgun's is 1; the ten have 0.35, the chaingun 0.2 and the skins of 1997 0.2, since
-     their texels are larger on the screen and the railgun's grain read as bark or sand on them;
-   - `even`: the grain fades where a texel is drawn out on the screen (from 2 to 1 up to about 4 to 1), where it was
-     streaks, and the steeper borders and the relief fade where a triangle is seen from the side, by the triangle's
-     own normal: a rim whose smoothed normal still faces the eye has its texels on edge, and showed stairs and
-     hairlines;
-   - its share of the highlight: 0.25 for the ten, since the super shotgun's flat face of bare metal, as large as a
-     hand, became one bright sheet at 1;
-   - its share of the slopes of the painting's relief: 1, or 0 for a skin of 1997.
+## The bake
 
-In the shader (`rm_skin_texel`, `rm_skin_colour`) skin is read smoothed like everything else, so no texel shows as a
-square, and has a fifth of the row's grain, no steeper borders, no relief and no highlight. The railgun's three rows
-have the numbers 1, 0, 1, 1 and no box: its picture is computed as before.
+`rm_skin_bake` (`rm_skinbake.c`, plain C with no renderer in it, so the test runs it on the host) takes the painting,
+the triangles with their places in the painting and the row's boxes, and writes two pictures of four times the
+painting's size (`RM_SKIN_FINE`):
 
-## Which pictures have it, and which have none
+- **The colour.** The painting read with a cubic within its piece: its specks, stains, letters and colours are all
+  there, none smoother than drawn between four texels. Then, by what a texel is:
+  - along an edge that stands out the coat is chipped to the metal below, with a ragged border, and bare metal is
+    rubbed lighter. Wear comes in patches, not as a line along every edge (the first try was such a line, and read as
+    a cartoon's outline);
+  - in a corner it is darker;
+  - bare metal has a brushed grain and a few fine scratches along the piece, rings round a round one; a coat has a
+    cast grain and a rare pit.
 
-With the detail: the ten skins of the re-release, six of their seven glow pictures, and nine skins of 1997 (25 rows
-beside the railgun's three).
+  Where the wear, the grain and the scratches fall is decided by a noise read at the texel's place on the model, in
+  texels of the painting, not at its place in the painting: so nothing repeats, and two pieces that meet on the
+  model agree. Last, each piece is given back its mean colour: what its changed texels gained together, they give
+  back, in four passes, since a texel that is black already has nothing to give.
+- **The slopes.** Heights (a chip's depth, the painting's own specks against the mean about them, the grain) are
+  turned into slopes along the painting's two directions, in red and green (128 is flat, 255 a slope of 1.5,
+  `RM_SKIN_SLOPE`, the shader's `MTL_SKIN_SLOPE`); blue is the highlight's share: high on bare steel
+  and brass, low on a coat, none on skin.
 
-None, and why:
+A piece is carried eight fine texels past its border in both pictures, so neither a filter nor a small mipmap reads
+the ground beside it.
 
-- **The rocket launcher's skin of 1997** (252x194). Its top face has so few texels that the rust's dots, a texel
-  each, ran into blots and the grain read as ripples: worse than drawn as it is. Left out; the re-release's has it.
-- **The shotgun's glow picture.** Its display is stripes of one texel; read smoothed they lost a quarter of their
-  light (the brightest tenth of the display 172 of 255 as it is, 130 with a row, 168 without). Left out: the
-  shotgun's lit parts are drawn as they are, on a skin that has the detail.
-- **Glow pictures of the super shotgun, the machinegun and the chaingun**: the re-release has none for them.
-- **Every other picture under these names**: a mod's repaint, a copy that `upscale_textures` made (seen in the runs:
-  `v_shotg2/skin.pcx` at 1184x776, "not the size of the game's picture: drawn as it is"), the picture under another
-  palette. The size and the sum must both match, as for the railgun.
+**What a texel is** comes from the colour about it within its piece: steel (grey), brass (warm, the green near the
+red), a dull warm (rust, wood, leather) and a coat (the rest). The rows add what colour cannot say:
 
-With the models of 1997 the detail is the smaller half of the rule: the smooth reading, the steeper borders and a
-weak grain. The slopes of the painting and the highlight are off for them (below).
+- A **hand's box** (`HAND`): skin's colours in it are skin. Skin is the painting alone, flat, with no highlight. A
+  piece most of whose texels are skin is skin all over, the dark between two fingers too.
+- A **cloth's box** (`CLOTH`): every colour in it stays as painted. The sleeves of the hand grenade and of the
+  BFG10K's arm have one; without it an olive sleeve was taken for brass and a blue one for paint.
+
+So the code holds nothing about a weapon: names, sizes, sums and rectangles are in the rows of `rm_skinpure.c`.
+
+## How it is drawn
+
+The two pictures are loaded as `<skin>#lo` (the colour) and `<skin>#hi` (the slopes), with mipmaps; the slopes skip
+the light scale that colours get (`R_Upload32`). For the weapon in the hand, in the Enhanced and Ray traced looks,
+`rm_skin_texel` (`rm_gbuf.metal`) reads both with a linear filter, between mipmaps, and up to eight samples along the
+slant; it tilts the face's own direction by the slopes, times the cvar's value, and adds the highlight. The mipmaps
+are the answer in motion: a texel smaller than a pixel is read from a picture in which its slopes and chips are
+already averaged. Stock and Retro never draw it, and with `0` the game's picture is drawn, to the byte.
+
+## Which pictures have it
+
+Twenty rows are baked: the ten skins of the re-release and the ten of 1997 (the rocket launcher's of 1997, which the
+first round left out, is back: its rust dots stay dots). The railgun's three rows are TASK437's.
+
+- **A glow picture of a baked skin** has no row: it is drawn as it is, over the baked skin.
+- **With the re-release's models**, the skin of 1997 under the same weapon is not baked: it waits for a model, none
+  takes it, and it is freed. A frame the re-release's model has no room for is drawn from the model of 1997 with
+  the game's picture.
+- **Every other picture under these names**: a mod's repaint, a copy that `upscale_textures` made, the picture under
+  another palette. Size and sum must both match; the console says "drawn as it is" with `developer 1`.
 
 ## Tried and dropped
 
-- The railgun's grain at full share: bark on the chaingun, streaks on the machinegun's long faces. Hence the share
-  and `even`.
-- `even` on the relief as well: dotted lines on slivers. The relief fades by the side a triangle is seen from.
-- That side taken from the smoothed normal: hairlines of single bright pixels along rims (HyperBlaster's drum, the
-  grenade launcher's drum, the chaingun). Taken from the triangle itself.
-- With the models of 1997, lines of single dark pixels along the borders of the faces, on all ten, at every
-  strength but near nothing. A test for needle triangles and slopes laid in the triangle's own plane did not remove
-  them and drew dotted lines on the re-release's models, so both were taken back. They went when the slopes of the
-  painting's relief and the highlight were off for those rows.
-- Skin with steeper borders and half the relief: dotted dark lines across the BFG10K's arm, whose pieces lie side
-  by side in the picture, so that a pixel on the edge of one took the colour of the next. Skin has neither now.
-- A layer of wear of its own (scratches, rust, oil in the corners) was not added: the paintings hold their wear,
-  and the borders and the relief bring it out. Lit parts painted into a skin have no rule of their own either.
+- **The first round**: the painting alone, with a rule for each row. See the top of this page.
+- **A bright line along every edge**, and scratches that curled: a cartoon. Wear is patchy now, and a scratch is
+  the crest of a noise drawn out 45 times along the piece.
+- **Many pits**: they read as a pattern of dots. They are rare now, and only where the patch noise is high.
+- **Slopes of 5 and 3.5 fine texels** for the painting's specks: the shotgun looked melted. They are 2.
+- **A strong highlight**: flat faces went white under a white light. The shares are 0.4 for steel and 0.5 for brass.
+- **One box over the whole hand grenade's skin**: its olive body counted as skin and got nothing.
 
 ## What was looked at
 
-Each weapon in the hand, paused, `r_skin_detail 0` and then `1` of the same pose, in a window of 2560x1440 points
-(5120x2880 pixels), cut at 1:1: in Enhanced and in Ray traced, at the start of `power1` (light) and of `mine2`
-(dark), with the re-release's models and with those of 1997. 160 pictures; the owner's sheets are the Enhanced ones
-in the light place. From game data, so none is in the repository.
+Pictures were taken in a window of 2560x1440 points (5120x2880 pixels), in Enhanced as the menu writes it, in two
+places: the start of `ware1`, whose light is white (found by looking at the starts of fourteen maps), and the start of
+`power1`, whose light is orange. Each weapon was cut out at 1:1, with the detail off and on.
 
-| Weapon | With the re-release's model: what differs | What still looks wrong |
-|---|---|---|
-| Blaster | plates and slots crisp, a fine grain on the yellow body, the lit window as bright with its stripes | nothing seen |
-| Shotgun | zigzag, ovals and pump crisp; its lit parts as off (its glow picture has no row) | nothing seen |
-| Super shotgun | lines crisp, a weak grain on the barrels | a faint dotted line along a barrel |
-| Machinegun | bevels crisp and lit | nothing seen |
-| Chaingun | nearly as off, a little crisper | little gained |
-| Grenade launcher | the red paint has a grain, its chips are crisp, worn patches on the drum | the small red lamp is rounder and dimmer at its core |
-| Rocket launcher | rust spots with sharp outlines, lit bevels | the spots read larger than off; a faint dotted line at the left edge |
-| HyperBlaster | edges crisp | a few dark pixels at one corner of the block, a faint line on the drum |
-| BFG10K | the arm as off without squares; the blue parts smoother and as bright, also while it fires | the arm's painted veins are a little flatter |
-| Hand grenade | the hand is skin, the grenade's body crisper | nothing seen |
-
-The faint dotted lines are borders between two pieces of a skin that lie side by side in the picture: a pixel on the
-edge of one piece reads the next piece's colour, and the steeper border makes a dot of what is a soft crease with the
-detail off. They are a pixel wide and show at 1:1.
-
-With the models of 1997: crisper borders on all nine, a weak grain on the super shotgun's barrels and the
-machinegun; hands and arms as off; the hand grenade's dark patch has a hard outline. In the dark place the two
-pictures differ little: borders, and the grenade launcher's grain. In Ray traced the whole picture is softer (the
-look draws smaller and scales), the detail shows as crisper borders and hardly any grain, and nothing wrong was seen.
-
-**Hands.** In every pair the hand or arm has no grain that shows, no highlight and no hard border.
-
-**Lit parts.** In the dark place, the lit pixels of a weapon that change at all (160 of 255 and more with the detail
-off) are as bright with it to within a hundredth on the blaster, the rocket launcher, the HyperBlaster, the BFG10K
-(also while it fires) and the hand grenade. The grenade launcher's small lamp is rounder and 4.5 % dimmer (197 to
-188).
-
-**In motion.** The glow ticket's recording (`mine2`: the BFG10K, the railgun and the HyperBlaster in the hand, turns
-and shots, 506 frames, the same motion in every run) was played in Enhanced at 1280x720 with every frame kept, and
-the part of the picture that holds the weapon (480x270) compared from each frame to the next: the mean change of
-255, and the part of it that goes back and forth.
+- **The ten weapons with the re-release's models.** Off and on are told apart at once on nine: chipped edges on
+  the blaster, the shotgun, the super shotgun's brace, the machinegun, the HyperBlaster and the BFG10K; a cast grain on the grenade launcher's red
+  paint, with the painting's chips kept; the rocket launcher's specks and rust kept and drawn sharper; worn ridges
+  on the hand grenade. The chaingun gains the least, and the shotgun's flat faces look a little wet.
+- **With the models of 1997**, the same ten at 1:1: the wear is coarser, since a texel of these skins is larger on
+  the model; the HyperBlaster's dark tube has highlights that are too bright.
+- **The hands and the sleeves** are as the game draws them in every picture.
+- **Each piece's mean colour**, measured on the ten skins of the re-release and six of 1997 (blaster, shotgun,
+  super shotgun, machinegun, chaingun, hand grenade), over the fine texels its triangles hold: 359 pieces of 64
+  fine texels and more. The worst is 0.7 of 255 from the painting's, but for one piece of 224 fine texels in the
+  super shotgun's skin of 1997, which is 6 off. The other four skins of 1997 were not measured.
+- **In motion.** The glow ticket's recording (`mine2`: the BFG10K, the railgun and the HyperBlaster in the hand,
+  turns and shots, 506 frames, the same motion in every run) was played in Enhanced at 1280x720 with every frame
+  kept, and the lower right part of the picture that holds the weapon (480x270) compared from each frame to the
+  next: the mean change of 255, and the part of it that goes back and forth.
 
 | | `r_skin_detail 0` | `1` |
 |---|---|---|
-| no scaler | 2.501, back and forth 1.930 | 2.471, 1.902 |
-| `r_metalfx 2`, `r_metalfx_scale 0.5` | 2.464, 1.877 | 2.440, 1.854 |
+| no scaler | 2.404, back and forth 1.860 | 2.470, 1.911 |
+| `r_metalfx 2`, `r_metalfx_scale 0.5` | 2.383, 1.825 | 2.439, 1.864 |
 
-So no more change with the detail than without, with and without the scaler, for those three. The other eight were
-not measured this way: a scripted turn with the machinegun and the super shotgun (the film) is not the same motion
-twice, and its numbers said nothing either way.
+So a little more change with the detail: 3 % of it over the whole recording, with and without the scaler. In the
+hundred frames that move least (the HyperBlaster held nearly still) the part that goes back and forth rises from 0.48
+to 0.61 of 255. With the detail off every frame of the recording is the same bytes as before this ticket.
 
 ## Cost
 
-- Memory, as for the railgun: two RGBA pictures with mipmaps for a picture with a row. With the re-release's models
-  and `r_md5_glow`, when every one of the ten is loaded: 16 pictures, 2 x 1,245,184 texels x 4 x 4/3 = 13,281,963
-  bytes. With the models of 1997: nine pictures, 2 x 462,700 x 4 x 4/3 = 4,935,467 bytes. The map of what is skin
-  is in an alpha that was there.
-- At level load, for a picture under a listed name: its sum, then the railgun's steps for each texel and, in a row
-  with boxes, a test of each texel against a handful of boxes. 1,245,184 texels for the re-release's sixteen,
-  462,700 for the nine of 1997. The time was not measured in this work, which took no timing. Nothing when
-  `r_skin_detail` is 0 or the name has no row.
-- A frame: the same reads as the railgun's. Not measured (TASK431).
+- **Memory.** Two RGBA pictures of sixteen times the painting's texels, with mipmaps: 11,184,811 bytes for a skin of
+  256x256 and 22,369,621 for one of 256x512. All ten of the re-release, which a level loads together: 134,217,730
+  bytes (128 MiB). The ten of 1997 (511,588 texels): 87,311,019 bytes. While one skin is baked, 40 bytes for each
+  fine texel more (42 MB at 256x256), freed when it is done. Nothing with `0`, in Stock or in Retro.
+- **Time, at level load.** The bake runs its rows on all cores. Read once with a timer line that is not in the code
+  any more, on a machine with twelve cores: 23 to 47 ms a skin, 385 ms for the ten of the re-release together. That
+  was read before the pass that keeps a piece's mean was made four; a driver that bakes one skin alone on the host
+  says 28 ms for a skin of 256x256 and 52 ms for one of 256x512 with it, and 87 and 147 ms on one core. So a skin
+  is baked when its model loads, not when the weapon is first held.
+- **A frame.** One read of each of the two pictures, with up to eight samples along the slant; not timed (TASK431).
+
+Four times the size is what these numbers buy. At 1:1 on a screen of 5120x2880 a fine texel of the weapon close to
+the eye is still wider than a pixel and reads as soft; eight times the size would cost four times the memory.
 
 ## Checks and pictures
 
-- `tests/metal/rm_skin_test.c` (in `tests/check-ref-metal.sh`): the boxes (a hand with its hole and the ground
-  beside it is skin, steel and wood inside its box are not), the shared arithmetic (`mtl_skin_soft`, `_bare`,
-  `_even`, `_facing`), and the table: every box inside its picture, no box on a glow picture, 28 rows, the
-  railgun's numbers, a skin of 1997 without slopes and highlight, no row for the rocket launcher's of 1997 nor for the shotgun's glow picture. Eleven
-  mutants of its own.
-- Every 30th frame of `demo1` as bytes, 1280x720, in the four looks: the commit this started from against
+- `tests/metal/rm_skin_test.c` (in `tests/check-ref-metal.sh`): the table (23 rows, 20 of them baked, every box in
+  its picture) and the bake on a block made there, with a quarter cut out: a hand and a dark patch of its piece stay
+  the painting, flat; a piece is carried past its border; a dark coat keeps out the brass that touches it in the
+  painting; two parts that are flat together have no edge between them; the edges that stand out are lighter and
+  the corner is darker; each piece keeps its mean colour; a black speck of one texel stays darker than drawn
+  between four; the rows in any order give the same bytes; the block wound the other way round gives the same
+  picture. Fourteen mutants of the bake beside the fifteen of TASK437's.
+- Every 30th frame of `demo1` as bytes, 1280x720, in the four looks: the commit this round started from against
   `r_skin_detail 0` (23 frames, none differs, in each look), and `0` against `1` (none differs in Stock and Retro;
   22 of 23 differ in Enhanced and in Ray traced).
 
 ## Open, and what a monster's row needs
 
-- **Borders between pieces of a skin.** The darkest and lightest neighbours are taken across the whole picture, so
-  a piece's last texel sees the next piece. On the weapons this is the faint lines above and the reason a skin of
-  1997, which has a seam at every face, has no slopes. The cure is to take the neighbours within a piece, from the
-  model's own triangles, when the skin loads. A monster's skin is made of many small pieces and needs this first.
-- **A monster's row** is a row like these: boxes for its skin and cloth, `RM_SKIN_DULL` for leather, `even` at 1, a
-  small share of the grain, and no slopes while its model is one of 1997. What is drawn is today the weapon in the
-  hand alone.
-- The rocket launcher's skin of 1997, the lit parts painted into a skin, and the shotgun's glow picture: lit
-  features of one texel need a reading that keeps them.
-- The hand grenade's sleeve of cloth is in the hand's box, which counts only skin's colours: where its olive is not
-  one of them it is treated as paint. It was not judged on its own.
+- **Covered places.** Dirt gathers where two faces of one part meet in a corner. Where two separate parts touch
+  (a barrel in its clamp) nothing says so yet: that needs rays between the parts when the skin is baked.
+- **An open edge** of a sheet (a side with one triangle) gets no wear.
+- **Lamps painted into a skin** are treated as paint about them; a glow picture covers most of them.
+- **The chaingun** gains little, the **shotgun's** flat faces are a little wet, and the skins of 1997 are coarse.
+- **One piece** of the super shotgun's skin of 1997 is 6 of 255 from its mean, and four skins of 1997 were not
+  measured for it.
+- **A sleeve** is known by a box in its row. A rule from the model (cloth is the part joined to the skin) would
+  need no box.
+- **A monster's row** is a name, a size and a sum, with `baked` set, and boxes for its skin and cloth; the bake
+  takes any model's triangles. What is drawn with the detail is today the weapon in the hand alone, and a monster
+  far away needs the fade that the mipmaps give here to be looked at again.
