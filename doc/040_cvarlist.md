@@ -2142,8 +2142,9 @@ is.
   is part of the world that mirrors and lamps see. With `1` mirrors show
   it: the water of `r_rt_water` shows the soldier with the skin and the
   weapon that other players see, where the player stands and as they
-  turn, and polished metal (`r_detail 1`) shows its shape, dark, as it
-  shows every model. With `2` the lamps, the sun and the light of other
+  turn, and polished metal (`r_detail 1` or `r_rt_gloss`) and a
+  monitor's glass (`r_rt_glass`) show it in its skin. With `2` the
+  lamps, the sun and the light of other
   shots throw its shadow as well. The eye never sees the body itself,
   the weapon in the hand takes no shadow from it, and the flash of the
   player's own shot does not throw it. `0` (the default) is the picture
@@ -2600,7 +2601,8 @@ is.
   monsters, the items, the rockets and the explosions too, also those
   outside the view: each in its
   own skin and in the light of the place where it stands. The weapon in
-  the hand and the player's own body are not mirrored, and a see-through
+  the hand is not mirrored, the player's own body is `r_rt_body`'s, and a
+  see-through
   model is see-through in the mirror. On worn metal a monster is a dark,
   coloured shape, as the room is there. `0`, the default, is the picture
   without it: metal mirrors a model as black, and water mirrors only the
