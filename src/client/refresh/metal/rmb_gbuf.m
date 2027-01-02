@@ -45,6 +45,7 @@
 #include "common/mtl_iq_math.h"    /* TASK110 slice 3a: the forward marks of the region view */
 #include "header/rm_metalfx.h"
 #include "header/rmb_internal.h"
+#include "header/rm_burst.h"
 
 #if !__has_feature(objc_arc)
 #error "rmb_gbuf.m is written for ARC: compile it with -fobjc-arc"
@@ -1534,6 +1535,13 @@ rmb_gbuf_soft_bind(id<MTLRenderCommandEncoder> enc, int pipe, float range)
 	return 1;
 }
 
+/* r_burst: TASK428's copy of the level's depth while the forward pass of a G-buffer view that made it is open, else nil */
+id<MTLTexture>
+rmb_gbuf_soft_depth(void)
+{
+	return (soft_made && (pass_kind == RMB_GB_PASS_MOTION) && (view_path == RM_GB_PATH_GBUFFER)) ? t_sdepth : nil;
+}
+
 void
 rmb_gbuf_set_forward(unsigned code)
 {
@@ -1866,6 +1874,7 @@ rmb_gbuf_release(void)
 	{
 		rmb_gbuf_free_textures();
 		rmb_gbuf_free_pipes();
+		rmb_burst_close();   /* r_burst */
 		pipes_state = 0;
 	}
 

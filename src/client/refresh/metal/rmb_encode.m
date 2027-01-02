@@ -49,6 +49,7 @@
 #include "header/rm_gbuf.h"
 #include "header/rm_metalfx.h"
 #include "header/rmb_internal.h"
+#include "header/rm_burst.h"
 #include "common/mtl_ring.h"
 #include "common/mtl_retro_math.h"
 #include "common/mtl_bloom_math.h"
@@ -2661,6 +2662,13 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 		if (d->soft > 0.0f)
 		{
 			(void)rmb_gbuf_soft_bind(frame_enc, pipe, d->soft);
+		}
+
+		/* r_burst: the burst's own pipeline over the stock state; where it cannot be bound nothing is drawn */
+		if (d->burst && !rmb_burst_bind(frame_enc))
+		{
+			rmb_counts.draw_skips++;
+			return 0;
 		}
 
 		if (!rm_alias_region(&ring, (long)nv, (long)ni, &r))

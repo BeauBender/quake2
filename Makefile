@@ -939,6 +939,7 @@ REFMETAL_AIRS_ := \
 	src/client/refresh/metal/rm_rt.air \
 	src/client/refresh/metal/rm_gbuf.air \
 	src/client/refresh/metal/rm_marks.air \
+	src/client/refresh/metal/rm_burst.air \
 	src/client/refresh/metal/rm_rtshadow.air \
 	src/client/refresh/metal/rm_rtshadow_temporal.air \
 	src/client/refresh/metal/rm_rtshadow_lo.air \
@@ -1259,6 +1260,8 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_main.o \
 	src/client/refresh/metal/rm_marks.o \
 	src/client/refresh/metal/rm_marksscene.o \
+	src/client/refresh/metal/rm_burst.o \
+	src/client/refresh/metal/rm_burstpure.o \
 	src/client/refresh/metal/rm_metalfx.o \
 	src/client/refresh/metal/rm_fxscene.o \
 	src/client/refresh/metal/rm_md5.o \
@@ -1298,6 +1301,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rmb_encode.o \
 	src/client/refresh/metal/rmb_gbuf.o \
 	src/client/refresh/metal/rmb_marks.o \
+	src/client/refresh/metal/rmb_burst.o \
 	src/client/refresh/metal/rmb_metalfx.o \
 	src/client/refresh/metal/rmb_resource.o \
 	src/client/refresh/metal/rmb_rt.o \
