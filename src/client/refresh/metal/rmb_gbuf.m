@@ -1727,8 +1727,13 @@ rmb_gbuf_refract_bind(id<MTLRenderCommandEncoder> enc, int pipe, int kind)
 
 	io.pipe = nil;
 
+	if (!ps)
+	{
+		return 0;
+	}
+
 	/* a float16 variant that was not built: the stock pipeline stays bound, and the draw is the stock one */
-	if (!ps || !rmb_fmt_bind(enc, ps))
+	if (!rmb_fmt_bind(enc, ps))
 	{
 		return 0;
 	}
