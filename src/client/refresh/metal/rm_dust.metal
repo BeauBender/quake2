@@ -80,7 +80,8 @@ rm_dust_light(constant rm_rtdir_view &v [[buffer(0)]],
 		sum += rm_rta_at(v, p, dir, fract(m.seed * 91.7f + (float(k) + 0.5f) / float(MTL_DUST_ASKS)),
 				fract(float2(m.seed * 37.3f, m.seed * 53.9f) + float(k) * float2(0.7548777f, 0.5698403f)), sunlit, styles, ias, inst, tmat,
 				ntris, lights, grid);
-		shaft += sunlit.x * sunlit.y;
+		/* the sun's light only within walls and a roof: under the open sky a speck before the sky would be a star */
+		shaft += sunlit.x * max(sunlit.y - MTL_RTA_YARD, 0.0f) / (1.0f - MTL_RTA_YARD);
 	}
 
 	lit[i] = float4((sum + MTL_DUST_SUN * shaft * sun) / float(MTL_DUST_ASKS), 1.0f);
@@ -109,10 +110,16 @@ rm_vertex_dust(uint vid [[vertex_id]],
 			float4(d.mvp[8], d.mvp[9], d.mvp[10], d.mvp[11]), float4(d.mvp[12], d.mvp[13], d.mvp[14], d.mvp[15]));
 	const float4 h = mvp * float4(p, 1.0f);
 	const float dist = length(p - v.eye.xyz);
-	const float r = mtl_dust_radius(m.seed);
+	const float level = floor(m.seed), seed = m.seed - level;
+	const float r = mtl_dust_radius(seed);
 	const float width = mtl_dust_width(r, dist, d.focal, d.height);
-	const float3 light = lit[iid].rgb * (d.strength * MTL_DUST_GAIN * mtl_dust_fade(dist) *
-			mtl_dust_energy(mtl_dust_sharp(r, dist, d.focal), width) * mtl_dust_glint(m.seed, d.time));
+	/* the air's light at its place, held below white, and paler than the lamp it comes from */
+	const float3 air = lit[iid].rgb * MTL_DUST_GAIN;
+	const float top = max(air.r, max(air.g, air.b)), held = mtl_dust_tone(top);
+	const float3 pale = mix(air * (held / max(top, 1.0e-6f)), float3(held), MTL_DUST_PALE);
+	/* and of that the speck's own share: its size, its turn, how far it is, and how much out of focus */
+	const float3 light = min(pale * (d.strength * MTL_DUST_SHOW * mtl_dust_fade(dist, mtl_dust_far((unsigned)level)) * mtl_dust_dim(dist) *
+			mtl_dust_energy(mtl_dust_sharp(r, dist, d.focal), width) * mtl_dust_catch(seed) * mtl_dust_glint(seed, d.time)), float3(1.0f));
 	const float most = max(light.r, max(light.g, light.b));
 	const float2 corner = float2(float(vid & 1u), float(vid >> 1u)) * 2.0f - 1.0f;
 	const float reach = 0.5f * width + 1.0f;
@@ -121,10 +128,10 @@ rm_vertex_dust(uint vid [[vertex_id]],
 	o.at = corner * reach;
 	o.half_width = 0.5f * width;
 	o.dist = dist;
-	o.color = light * (mtl_rta_tone(most) / max(most, 1.0e-6f));
+	o.color = light;
 
 	/* one that shows nothing, or is not before the eye, is no triangle at all */
-	if (!(h.w > 0.0f) || !(most > 1.0f / 1024.0f))
+	if (!(h.w > 0.0f) || !(most > 1.0f / 512.0f))
 	{
 		o.position = float4(2.0f, 2.0f, 2.0f, 1.0f);
 	}

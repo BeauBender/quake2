@@ -40,18 +40,28 @@
 
 #include "mtl_shader_math.h"   /* MTL_SQRT, MTL_FLOOR, MTL_SIN */
 
-/* the side of a cell of the grid, with one speck in it */
-#define MTL_DUST_CELL 20.0f
+/*
+ * The side of a cell of the grid, with one speck in it. There are two
+ * grids, one within the other: a fine one about the eye, and a coarse one
+ * that reaches across a room, so that a shaft at its far side has specks
+ * too, fewer of them.
+ */
+#define MTL_DUST_CELL 16.0f
+#define MTL_DUST_CELL_FAR 40.0f
+#define MTL_DUST_LEVELS 2u
 
 /* the cells looked at on each side of the eye's, on each axis */
 #define MTL_DUST_HALF 12
 
 /* the most specks of one view, whatever the view */
-#define MTL_DUST_MAX 4096u
+#define MTL_DUST_MAX 6144u
 
-/* no speck is drawn nearer to the eye than this, and none further than that */
+/* no speck is drawn nearer to the eye than this, and none further than that (the coarse grid's end: mtl_dust_far) */
 #define MTL_DUST_NEAR 14.0f
-#define MTL_DUST_FAR 220.0f
+#define MTL_DUST_FAR 440.0f
+
+/* at this distance a speck has half of its light: the far ones are a shimmer, the near ones are seen one by one */
+#define MTL_DUST_DIM 260.0f
 
 /* an eye further than this from the world's middle has no dust: no map reaches there */
 #define MTL_DUST_WORLD 65536.0f
@@ -97,13 +107,19 @@
 #define MTL_DUST_ASKS 4u
 
 /* what a speck shows of the air's light at its place, and of the sun's in a shaft */
-#define MTL_DUST_GAIN 1.0f
-#define MTL_DUST_SUN 0.05f
+#define MTL_DUST_GAIN 3.0f
+#define MTL_DUST_SUN 0.1f
+
+/* how far a speck's colour goes from its light's toward grey: dust is pale, and an orange one would be a spark */
+#define MTL_DUST_PALE 0.55f
+
+/* what the brightest speck shows of that light before r_rt_dust_strength: more than all of it, so that the common small one is seen */
+#define MTL_DUST_SHOW 1.6f
 
 /* r_rt_dust_strength's end */
 #define MTL_DUST_STRENGTH_MAX 8.0f
 
-/* a speck: where it is, and a number of its own in [0, 1) that its size and its glint come from */
+/* a speck: where it is; seed is its grid (0 the fine one, 1 the coarse) and after the point a number of its own, which its size and its glint come from */
 typedef struct
 {
 	float x, y, z, seed;
@@ -181,32 +197,56 @@ mtl_dust_wander(unsigned h, unsigned axis, float time)
 		MTL_DUST_A2 * MTL_SIN(w2 * time + 6.2831853f * mtl_dust_unit(h, 12u + axis));
 }
 
-/* the speck of a cell of the drifting grid at a time, in the world */
-static inline mtl_dust_mote_t
-mtl_dust_at(int cx, int cy, int cz, float time)
+/* the side of a cell of a grid, and how far from the eye its specks are drawn */
+static inline float
+mtl_dust_side(unsigned level)
 {
-	const unsigned h = mtl_dust_cell(cx, cy, cz);
+	return level ? MTL_DUST_CELL_FAR : MTL_DUST_CELL;
+}
+
+static inline float
+mtl_dust_far(unsigned level)
+{
+	return mtl_dust_side(level) * (float)(MTL_DUST_HALF - 1);
+}
+
+/* the speck of a cell of a drifting grid at a time, in the world */
+static inline mtl_dust_mote_t
+mtl_dust_at(unsigned level, int cx, int cy, int cz, float time)
+{
+	const unsigned h = mtl_dust_hash(mtl_dust_cell(cx, cy, cz) + level * 0x68bc21ebu);
+	const float side = mtl_dust_side(level);
 	mtl_dust_mote_t m;
 
-	m.x = ((float)cx + mtl_dust_unit(h, 0u)) * MTL_DUST_CELL + MTL_DUST_WIND_X * time + mtl_dust_wander(h, 0u, time);
-	m.y = ((float)cy + mtl_dust_unit(h, 1u)) * MTL_DUST_CELL + MTL_DUST_WIND_Y * time + mtl_dust_wander(h, 1u, time);
-	m.z = ((float)cz + mtl_dust_unit(h, 2u)) * MTL_DUST_CELL + MTL_DUST_WIND_Z * time + mtl_dust_wander(h, 2u, time);
-	m.seed = mtl_dust_unit(h, 15u);
+	m.x = ((float)cx + mtl_dust_unit(h, 0u)) * side + MTL_DUST_WIND_X * time + mtl_dust_wander(h, 0u, time);
+	m.y = ((float)cy + mtl_dust_unit(h, 1u)) * side + MTL_DUST_WIND_Y * time + mtl_dust_wander(h, 1u, time);
+	m.z = ((float)cz + mtl_dust_unit(h, 2u)) * side + MTL_DUST_WIND_Z * time + mtl_dust_wander(h, 2u, time);
+	m.seed = (float)level + 0.999f * mtl_dust_unit(h, 15u);
 	return m;
 }
 
 /*
- * How much of a speck at dist from the eye is drawn: none up to
- * MTL_DUST_NEAR and from MTL_DUST_FAR on, all of it between, and no step
- * anywhere, so that one that comes nearer, or leaves the grid, does not pop.
+ * How much of a speck at dist from the eye is drawn, far its grid's end
+ * (mtl_dust_far): none up to MTL_DUST_NEAR and from far on, all of it
+ * between, and no step anywhere, so that one that comes nearer, or leaves
+ * the grid, does not pop.
  */
 static inline float
-mtl_dust_fade(float dist)
+mtl_dust_fade(float dist, float far)
 {
 	const float a = mtl_dust_01((dist - MTL_DUST_NEAR) / MTL_DUST_NEAR);
-	const float b = mtl_dust_01((MTL_DUST_FAR - dist) / (0.3f * MTL_DUST_FAR));
+	const float b = mtl_dust_01((far - dist) / (0.3f * far));
 
 	return a * a * (3.0f - 2.0f * a) * b * b * (3.0f - 2.0f * b);
+}
+
+/* the share of its light a speck at dist has left: all of it before the eye, half at MTL_DUST_DIM */
+static inline float
+mtl_dust_dim(float dist)
+{
+	const float k = dist / MTL_DUST_DIM;
+
+	return 1.0f / (1.0f + k * k);
 }
 
 /* a speck's radius in the world from its number: most are small, a few large */
@@ -250,13 +290,39 @@ mtl_dust_width(float r, float dist, float focal, float height)
 	return (e > most) ? most : e;
 }
 
-/* the share of its light that each pixel of a speck has, its light spread over the width it is drawn with */
+/*
+ * The share of its light that each pixel of a speck has. In focus it is a
+ * glint, as bright as it is however small; out of focus its light is
+ * spread over the width it is drawn with, so a near one is wide and faint.
+ */
 static inline float
 mtl_dust_energy(float sharp, float width)
 {
-	const float k = mtl_dust_01(sharp / width);
+	const float k = mtl_dust_01(((sharp > MTL_DUST_FINE) ? sharp : MTL_DUST_FINE) / width);
 
-	return k * k;
+	return k * MTL_SQRT(k);
+}
+
+/*
+ * The light of a speck in one channel, from the air's light at its place
+ * (in the lightmap's units, after MTL_DUST_GAIN): as it is while faint, and
+ * never past 1. It is held before the speck's own share is taken, so that
+ * in the brightest shaft they still differ and are no field of equal stars.
+ */
+static inline float
+mtl_dust_tone(float v)
+{
+	v = !(v > 0.0f) ? 0.0f : ((v < 1.0e6f) ? v : 1.0e6f);
+	return v / (1.0f + v);
+}
+
+/* what a speck's size gives it of light, from its number: a large one catches more */
+static inline float
+mtl_dust_catch(float seed)
+{
+	const float s = mtl_dust_01(seed);
+
+	return 0.25f + 0.75f * s * s;
 }
 
 /* x without its whole part */
@@ -332,10 +398,8 @@ static inline unsigned
 mtl_dust_list(const float *eye, const float *fwd, float cosang, float time, mtl_dust_solid_t solid, void *ctx,
 		mtl_dust_mote_t *out, unsigned max)
 {
-	/* a cell's middle is no further from its speck than this: half of its diagonal, and the wander */
-	const float slack = 0.87f * MTL_DUST_CELL + 1.74f * (MTL_DUST_A1 + MTL_DUST_A2);
 	float wind[3];
-	unsigned n = 0;
+	unsigned n = 0, level;
 	int c[3], x, y, z, i;
 
 	if (!(time >= 0.0f) || !(time < MTL_DUST_TIME_MAX))
@@ -353,54 +417,65 @@ mtl_dust_list(const float *eye, const float *fwd, float cosang, float time, mtl_
 		{
 			return 0;
 		}
-
-		c[i] = (int)MTL_FLOOR((eye[i] - wind[i]) / MTL_DUST_CELL);
 	}
 
-	for (z = c[2] - MTL_DUST_HALF; z <= c[2] + MTL_DUST_HALF; z++)
+	/* the fine grid first: should the limit cut, it cuts the far specks */
+	for (level = 0; level < MTL_DUST_LEVELS; level++)
 	{
-		for (y = c[1] - MTL_DUST_HALF; y <= c[1] + MTL_DUST_HALF; y++)
+		const float side = mtl_dust_side(level), far = mtl_dust_far(level);
+		/* a cell's middle is no further from its speck than this: half of its diagonal, and the wander */
+		const float slack = 0.87f * side + 1.74f * (MTL_DUST_A1 + MTL_DUST_A2);
+
+		for (i = 0; i < 3; i++)
 		{
-			for (x = c[0] - MTL_DUST_HALF; x <= c[0] + MTL_DUST_HALF; x++)
+			c[i] = (int)MTL_FLOOR((eye[i] - wind[i]) / side);
+		}
+
+		for (z = c[2] - MTL_DUST_HALF; z <= c[2] + MTL_DUST_HALF; z++)
+		{
+			for (y = c[1] - MTL_DUST_HALF; y <= c[1] + MTL_DUST_HALF; y++)
 			{
-				/* the cell's middle first: most cells are behind the eye or too far, and need no more */
-				const float mx = ((float)x + 0.5f) * MTL_DUST_CELL + wind[0] - eye[0];
-				const float my = ((float)y + 0.5f) * MTL_DUST_CELL + wind[1] - eye[1];
-				const float mz = ((float)z + 0.5f) * MTL_DUST_CELL + wind[2] - eye[2];
-				const float ml = MTL_SQRT(mx * mx + my * my + mz * mz);
-				mtl_dust_mote_t m;
-				float p[3], d[3], dist;
-
-				if ((ml > MTL_DUST_FAR + slack) || (mx * fwd[0] + my * fwd[1] + mz * fwd[2] < cosang * ml - 2.0f * slack))
+				for (x = c[0] - MTL_DUST_HALF; x <= c[0] + MTL_DUST_HALF; x++)
 				{
-					continue;
+					/* the cell's middle first: most cells are behind the eye or too far, and need no more */
+					const float mx = ((float)x + 0.5f) * side + wind[0] - eye[0];
+					const float my = ((float)y + 0.5f) * side + wind[1] - eye[1];
+					const float mz = ((float)z + 0.5f) * side + wind[2] - eye[2];
+					const float ml = MTL_SQRT(mx * mx + my * my + mz * mz);
+					mtl_dust_mote_t m;
+					float p[3], d[3], dist;
+
+					if ((ml > far + slack) || (mx * fwd[0] + my * fwd[1] + mz * fwd[2] < cosang * ml - 2.0f * slack))
+					{
+						continue;
+					}
+
+					if (n >= max)
+					{
+						return n;
+					}
+
+					m = mtl_dust_at(level, x, y, z, time);
+					p[0] = m.x;
+					p[1] = m.y;
+					p[2] = m.z;
+					d[0] = p[0] - eye[0];
+					d[1] = p[1] - eye[1];
+					d[2] = p[2] - eye[2];
+					dist = MTL_SQRT(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+
+					if (!(dist > MTL_DUST_NEAR) || !(dist < far) || (d[0] * fwd[0] + d[1] * fwd[1] + d[2] * fwd[2] < cosang * dist))
+					{
+						continue;
+					}
+
+					if (solid && solid(p, ctx))
+					{
+						continue;
+					}
+
+					out[n++] = m;
 				}
-
-				if (n >= max)
-				{
-					return n;
-				}
-
-				m = mtl_dust_at(x, y, z, time);
-				p[0] = m.x;
-				p[1] = m.y;
-				p[2] = m.z;
-				d[0] = p[0] - eye[0];
-				d[1] = p[1] - eye[1];
-				d[2] = p[2] - eye[2];
-				dist = MTL_SQRT(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-
-				if (!(dist > MTL_DUST_NEAR) || !(dist < MTL_DUST_FAR) || (d[0] * fwd[0] + d[1] * fwd[1] + d[2] * fwd[2] < cosang * dist))
-				{
-					continue;
-				}
-
-				if (solid && solid(p, ctx))
-				{
-					continue;
-				}
-
-				out[n++] = m;
 			}
 		}
 	}

@@ -1157,6 +1157,88 @@ s/const float m = (a < b) ? a : b;/const float m = a;/
 EOT
 seg 7.05 "; air ${math_said:-host test}, $math_mut mutants refused"
 
+# the dust in the air (TASK443): where the specks are, how wide and how bright one is drawn, how uneven the haze is
+math_plain rm_dust_test
+math_mutants rm_dust_test mtl_dust_math.h <<'EOT'
+s/if (solid \&\& solid(p, ctx))/if (solid \&\& solid(p, ctx) \&\& (n > max))/
+s/if (n >= max)/if (n >= 4u * max)/
+s/if (!(dist > MTL_DUST_NEAR) || !(dist < far) ||/if (!(dist > 0.0f) || !(dist < far) ||/
+s/if (!(dist > MTL_DUST_NEAR) || !(dist < far) ||/if (!(dist > MTL_DUST_NEAR) || !(dist < 2.0f * far) ||/
+s/if ((ml > far + slack) ||/if ((ml > far - slack) ||/
+s/< cosang \* ml - 2.0f \* slack))/< cosang * ml + slack))/
+s/c\[i\] = (int)MTL_FLOOR((eye\[i\] - wind\[i\]) \/ side);/c[i] = (int)MTL_FLOOR(eye[i] \/ side);/
+s/if (!(time >= 0.0f) || !(time < MTL_DUST_TIME_MAX))/if (time < 0.0f)/
+s/for (level = 0; level < MTL_DUST_LEVELS; level++)/for (level = 0; level < 1u; level++)/
+s/#define MTL_DUST_W1 0.12f/#define MTL_DUST_W1 0.5f/
+s/#define MTL_DUST_WIND_X 0.9f/#define MTL_DUST_WIND_X 9.0f/
+s/+ MTL_DUST_WIND_Z \* time + mtl_dust_wander(h, 2u, time);/+ mtl_dust_wander(h, 2u, time);/
+s/m.seed = (float)level + 0.999f \* mtl_dust_unit(h, 15u);/m.seed = (float)level + 0.999f * mtl_dust_unit(h + (unsigned)(time * 8.0f), 15u);/
+s/(unsigned)z \* 0xc2b2ae3du + 0x27d4eb2fu/(unsigned)(z & 1) + 0x27d4eb2fu/
+s/const unsigned h = mtl_dust_hash(mtl_dust_cell(cx, cy, cz) + level \* 0x68bc21ebu);/const unsigned h = mtl_dust_hash(mtl_dust_cell(cx, cy, cz));/
+s/const float a = mtl_dust_01((dist - MTL_DUST_NEAR) \/ MTL_DUST_NEAR);/const float a = (dist > MTL_DUST_NEAR) ? 1.0f : 0.0f;/
+s/const float b = mtl_dust_01((far - dist) \/ (0.3f \* far));/const float b = (dist < far) ? 1.0f : 0.0f;/
+s/return (e > most) ? most : e;/return (e > 4.0f * most) ? most : e;/
+s/const float e = (d > MTL_DUST_FINE) ? d : MTL_DUST_FINE;/const float e = d;/
+s/#define MTL_DUST_WIDE (1.0f \/ 360.0f)/#define MTL_DUST_WIDE (1.0f \/ 90.0f)/
+s/return (k > 0.0f) ? MTL_DUST_LENS \* focal \* k : 0.0f;/return MTL_DUST_LENS * focal * k;/
+s/return k \* MTL_SQRT(k);/return 1.0f + 0.0f * k;/
+s/return 0.25f + 0.75f \* s \* s;/return 1.0f + 0.0f * s;/
+s/return 0.65f + 0.35f \* MTL_SIN(time \* (0.6f + 1.4f \*/return 0.65f + 0.35f * MTL_SIN(time * (6.0f + 1.4f */
+s/return 1.0f + amount \* (1.3f \* (a - 0.5f) + 0.7f \* (b - 0.5f));/return 1.0f + amount * (1.3f * a + 0.7f * (b - 0.5f));/
+s/return 1.0f + amount \* (1.3f \* (a - 0.5f) + 0.7f \* (b - 0.5f));/return 1.1f + amount * (1.3f * (a - 0.5f) + 0.7f * (b - 0.5f));/
+s/const float fz = z - MTL_DUST_FLOW \* MTL_DUST_WIND_Z \* time;/const float fz = z - 40.0f * MTL_DUST_FLOW * time;/
+s/#define MTL_DUST_WISP 61.0f/#define MTL_DUST_WISP 3.0f/
+s/return !(v > 0.0f) ? 0.0f : ((v < MTL_DUST_STRENGTH_MAX) ? v : MTL_DUST_STRENGTH_MAX);/return (v < 0.0f) ? 0.0f : ((v < MTL_DUST_STRENGTH_MAX) ? v : MTL_DUST_STRENGTH_MAX);/
+s/return v \/ (1.0f + v);/return v;/
+EOT
+seg 7.06 "; dust ${math_said:-host test}, $math_mut mutants refused"
+
+# the dust's scene side (TASK443): tests/metal/rm_dustscene_test.c over rm_dust.c, the map and the back end stubbed.
+# The mutants: the switch not asked, the air made uneven while off, water, the outside of the map and a wall's solid
+# not looked at, an eye under water, the strength not held, and no speck kept out at strength 0
+dustsc="" dustsc_mut=0
+dustsc_test() { # <rm_dust.c>: builds and runs it; 99 when it does not compile
+	# shellcheck disable=SC2086 # flags and san are word lists
+	cco $flags $san '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -o "${tmp:?}/rm_dustscene_test" tests/metal/rm_dustscene_test.c "$1" -lm > "${tmp:?}/out" 2>&1 || return 99
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rm_dustscene_test" > "${tmp:?}/out" 2>&1
+}
+if ! dustsc_test "$rm_dir/rm_dust.c"; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_dustscene_test.c failed or does not compile"
+else
+	dustsc=$(sed -n 's/^rm_dustscene_test: //p' "${tmp:?}/out" | tail -n 1)
+	case $dustsc in *", 0 failed") ;; *) bad "tests/metal/rm_dustscene_test.c printed no result line"; dustsc="";; esac
+	if [ -n "$dustsc" ] && [ "$mskip" != 1 ]; then
+	mkdir "${tmp:?}/dustsc"
+	while IFS= read -r dustsc_m; do
+		sed "$dustsc_m" "$rm_dir/rm_dust.c" > "${tmp:?}/dustsc/rm_dust.c"
+		rc=0
+		dustsc_test "${tmp:?}/dustsc/rm_dust.c" || rc=$?
+		if cmp -s "$rm_dir/rm_dust.c" "${tmp:?}/dustsc/rm_dust.c" || [ "$rc" = 99 ]; then
+			bad "the mutant of the dust's scene ($dustsc_m) changes nothing or does not compile"
+		elif [ "$rc" = 0 ]; then
+			bad "tests/metal/rm_dustscene_test.c passes a mutant ($dustsc_m)"
+		else
+			dustsc_mut=$((dustsc_mut + 1))
+		fi
+	done <<'EOT'
+s/(r_rt_dust->value == 0) || //
+s/^		return;$/		a->haze = MTL_DUST_HAZE;/
+s/(CONTENTS_SOLID | MASK_WATER)/(CONTENTS_SOLID)/
+s/(CONTENTS_SOLID | MASK_WATER)/(MASK_WATER)/
+s/(leaf->cluster == -1) || //
+s/ \&\& !(r_newrefdef.rdflags \& RDF_UNDERWATER)//
+s/strength = mtl_dust_strength(r_rt_dust_strength->value);/strength = r_rt_dust_strength->value;/
+s/if ((strength > 0.0f) \&\&/if ((strength >= 0.0f) \&\&/
+s/a->time = r_newrefdef.time;/a->time = 0.0f;/
+s/d.count = n;/d.count = n + 1u;/
+s/r_rt_dust = ri.Cvar_Get("r_rt_dust", "0", 0);/r_rt_dust = ri.Cvar_Get("r_rt_dust", "1", 0);/
+EOT
+	rm -rf "${tmp:?}/dustsc"
+	fi
+fi
+seg 7.07 "; dust's scene ${dustsc:-host test}, $dustsc_mut mutants refused"
+
 # what the sun and the water ask the map (TASK420): rm_rtsunscene.c whole, on small maps, over two starts of the
 # renderer. The mutants, "~" between the function, what is taken out and what is put in: the marks kept over a start,
 # the sky and the water of a brush entity not looked at, each term of the bound of the work, the visibility set, the
@@ -6733,7 +6815,7 @@ grep -vF "$hl_told" "$rm_dir/rm_rtwaterscene.c" > "${tmp:?}/hl/untold.c"
 
 hl_probe() { # <a directory searched first, or empty> <exe>: the probe built and run, its output in $tmp/probe.out; 99 when it does not build
 	hl_src=""
-	for hl_f in rmb_rt.m rmb_rtsun.m rmb_rtao.m rmb_rtdir.m rmb_rtshadow.m rmb_rtwater.m rmb_rtair.m; do
+	for hl_f in rmb_rt.m rmb_rtsun.m rmb_rtao.m rmb_rtdir.m rmb_rtshadow.m rmb_rtwater.m rmb_rtair.m rmb_dust.m; do
 		if [ -n "$1" ] && [ -f "$1/$hl_f" ]; then hl_src="$hl_src $1/$hl_f"; else hl_src="$hl_src $rm_dir/$hl_f"; fi
 	done
 	# shellcheck disable=SC2086 # flags is a word list

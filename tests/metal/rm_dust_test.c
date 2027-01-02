@@ -68,24 +68,49 @@ from(const mtl_dust_mote_t *m, const float *eye)
 static void
 same_place_and_time_same_specks(void)
 {
-	static const float eye[3] = { 131.0f, -977.5f, 64.25f }, step[3] = { 134.0f, -975.0f, 63.0f };
-	const unsigned na = mtl_dust_list(eye, ahead, 0.6f, 12.5f, NULL, NULL, la, MTL_DUST_MAX);
-	const unsigned nb = mtl_dust_list(eye, ahead, 0.6f, 12.5f, NULL, NULL, lb, MTL_DUST_MAX);
-	unsigned i, j, both = 0, lost = 0;
+	static const float eye[3] = { 131.0f, -977.5f, 64.25f }, step[3] = { 128.0f, -980.0f, 65.5f };
+	const unsigned na = mtl_dust_list(eye, ahead, 0.6f, 2012.5f, NULL, NULL, la, MTL_DUST_MAX);
+	const unsigned nb = mtl_dust_list(eye, ahead, 0.6f, 2012.5f, NULL, NULL, lb, MTL_DUST_MAX);
+	unsigned i, j, both = 0, lost = 0, level, all = 0;
+	int x, y, z;
 
 	CHECK(na > 200u);
+
+	/* the list is every speck of the cells about the eye that is in the view, and no other: each cell asked here, one by one */
+	for (level = 0; level < MTL_DUST_LEVELS; level++)
+	{
+		const float side = mtl_dust_side(level);
+		const int cx = (int)floorf((eye[0] - MTL_DUST_WIND_X * 2012.5f) / side), cy = (int)floorf((eye[1] - MTL_DUST_WIND_Y * 2012.5f) / side);
+		const int cz = (int)floorf((eye[2] - MTL_DUST_WIND_Z * 2012.5f) / side);
+
+		for (z = -MTL_DUST_HALF - 2; z <= MTL_DUST_HALF + 2; z++)
+		{
+			for (y = -MTL_DUST_HALF - 2; y <= MTL_DUST_HALF + 2; y++)
+			{
+				for (x = -MTL_DUST_HALF - 2; x <= MTL_DUST_HALF + 2; x++)
+				{
+					const mtl_dust_mote_t m = mtl_dust_at(level, cx + x, cy + y, cz + z, 2012.5f);
+					const float d = from(&m, eye);
+
+					all += (d > MTL_DUST_NEAR) && (d < mtl_dust_far(level)) && !((m.x - eye[0]) < 0.6f * d);
+				}
+			}
+		}
+	}
+
+	CHECK(all == na);
 	CHECK(na == nb);
 	CHECK(memcmp(la, lb, na * sizeof(la[0])) == 0);
 
 	/* the eye a little further: every speck well inside both views is there again, in its very place */
-	j = mtl_dust_list(step, ahead, 0.6f, 12.5f, NULL, NULL, lb, MTL_DUST_MAX);
+	j = mtl_dust_list(step, ahead, 0.6f, 2012.5f, NULL, NULL, lb, MTL_DUST_MAX);
 
 	for (i = 0; i < na; i++)
 	{
 		const float d = from(&la[i], eye);
 		unsigned k, found = 0;
 
-		if ((d < 2.0f * MTL_DUST_NEAR + 8.0f) || (d > MTL_DUST_FAR - 8.0f) || ((la[i].x - eye[0]) < 0.75f * d))
+		if ((d < 2.0f * MTL_DUST_NEAR + 8.0f) || (d > mtl_dust_far((unsigned)la[i].seed) - 8.0f) || ((la[i].x - eye[0]) < 0.75f * d))
 		{
 			continue;
 		}
@@ -102,7 +127,7 @@ same_place_and_time_same_specks(void)
 		lost += !found;
 	}
 
-	CHECK(both > 50u);
+	CHECK(both > 100u);
 	CHECK(lost == 0u);
 
 	/* another time is another picture */
@@ -126,9 +151,9 @@ slow_and_without_jumps(void)
 
 		for (s = 0; s < 4; s++)
 		{
-			cx = (int)floorf((wx - MTL_DUST_WIND_X * start[s]) / MTL_DUST_CELL);
-			cy = (int)floorf((wy - MTL_DUST_WIND_Y * start[s]) / MTL_DUST_CELL);
-			cz = (int)floorf((wz - MTL_DUST_WIND_Z * start[s]) / MTL_DUST_CELL);
+			cx = (int)floorf((wx - MTL_DUST_WIND_X * start[s]) / mtl_dust_side((unsigned)(c & 1)));
+			cy = (int)floorf((wy - MTL_DUST_WIND_Y * start[s]) / mtl_dust_side((unsigned)(c & 1)));
+			cz = (int)floorf((wz - MTL_DUST_WIND_Z * start[s]) / mtl_dust_side((unsigned)(c & 1)));
 
 			for (k = 0; k < 3; k++)
 			{
@@ -137,7 +162,7 @@ slow_and_without_jumps(void)
 				for (i = 0; i < 40; i++)
 				{
 					const float t = start[s] + (float)i * dts[k];
-					const mtl_dust_mote_t a = mtl_dust_at(cx, cy, cz, t), b = mtl_dust_at(cx, cy, cz, t + dts[k]);
+					const mtl_dust_mote_t a = mtl_dust_at((unsigned)(c & 1), cx, cy, cz, t), b = mtl_dust_at((unsigned)(c & 1), cx, cy, cz, t + dts[k]);
 
 					/* what a float of this size cannot tell apart is allowed for */
 					CHECK(gap(&a, &b) <= MTL_DUST_SPEED * dts[k] + 0.008f);
@@ -148,7 +173,7 @@ slow_and_without_jumps(void)
 
 		/* and it does move: over ten seconds, a good part of a unit */
 		{
-			const mtl_dust_mote_t a = mtl_dust_at(cx, cy, cz, 9005.0f), b = mtl_dust_at(cx, cy, cz, 9015.0f);
+			const mtl_dust_mote_t a = mtl_dust_at((unsigned)(c & 1), cx, cy, cz, 9005.0f), b = mtl_dust_at((unsigned)(c & 1), cx, cy, cz, 9015.0f);
 
 			moved += gap(&a, &b);
 			n++;
@@ -242,7 +267,7 @@ a_fixed_limit(void)
 
 		/* a view as the game has it is far below the limit */
 		n = mtl_dust_list(eyes[e], ahead, 0.55f, 100.0f, NULL, NULL, lb, MTL_DUST_MAX);
-		CHECK((n > 300u) && (n < MTL_DUST_MAX / 2u));
+		CHECK((n > 600u) && (n < MTL_DUST_MAX / 2u));
 	}
 
 	CHECK(most == MTL_DUST_MAX);
@@ -264,11 +289,11 @@ not_before_the_eye(void)
 {
 	static const float eye[3] = { 40.0f, 40.0f, 40.0f };
 	float t, d;
-	unsigned seen = 0;
+	unsigned seen = 0, coarse = 0, beyond = 0, level;
 
 	for (t = 0.0f; t < 60.0f; t += 1.5f)
 	{
-		const unsigned n = mtl_dust_list(eye, ahead, -1.0f, t, NULL, NULL, la, MTL_DUST_MAX);
+		const unsigned n = mtl_dust_list(eye, ahead, 0.3f, t, NULL, NULL, la, MTL_DUST_MAX);
 		unsigned i;
 
 		for (i = 0; i < n; i++)
@@ -276,28 +301,47 @@ not_before_the_eye(void)
 			const float r = from(&la[i], eye);
 
 			CHECK(r > MTL_DUST_NEAR);
-			CHECK(r < MTL_DUST_FAR);
+			CHECK((la[i].seed >= 0.0f) && (la[i].seed < (float)MTL_DUST_LEVELS));
+			CHECK(r < mtl_dust_far((unsigned)la[i].seed));
 			seen++;
+			coarse += (la[i].seed >= 1.0f);
+			beyond += (r > mtl_dust_far(0u));
 		}
 	}
 
 	CHECK(seen > 1000u);
-	CHECK(mtl_dust_fade(0.0f) == 0.0f);
-	CHECK(mtl_dust_fade(MTL_DUST_NEAR) == 0.0f);
-	CHECK(mtl_dust_fade(MTL_DUST_FAR) == 0.0f);
-	CHECK(mtl_dust_fade(1.0e9f) == 0.0f);
-	CHECK(mtl_dust_fade(NAN) == 0.0f);
-	CHECK(mtl_dust_fade(-3.0f) == 0.0f);
-	CHECK(mtl_dust_fade(0.5f * MTL_DUST_FAR) == 1.0f);
+	/* the coarse grid is there, and it is what reaches across the room */
+	CHECK(coarse > seen / 8u);
+	CHECK(beyond > seen / 8u);
+	CHECK(mtl_dust_far(1u) == MTL_DUST_FAR);
+	CHECK(mtl_dust_far(0u) < MTL_DUST_FAR);
 
-	/* no step in it: a speck that comes nearer or goes does not pop */
-	for (d = 0.0f; d < MTL_DUST_FAR + 10.0f; d += 0.25f)
+	for (level = 0; level < MTL_DUST_LEVELS; level++)
 	{
-		const float a = mtl_dust_fade(d), b = mtl_dust_fade(d + 0.25f);
+		const float far = mtl_dust_far(level);
 
-		CHECK((a >= 0.0f) && (a <= 1.0f));
-		CHECK(fabsf(a - b) < 0.04f);
+		CHECK(mtl_dust_fade(0.0f, far) == 0.0f);
+		CHECK(mtl_dust_fade(MTL_DUST_NEAR, far) == 0.0f);
+		CHECK(mtl_dust_fade(far, far) == 0.0f);
+		CHECK(mtl_dust_fade(1.0e9f, far) == 0.0f);
+		CHECK(mtl_dust_fade(NAN, far) == 0.0f);
+		CHECK(mtl_dust_fade(-3.0f, far) == 0.0f);
+		CHECK(mtl_dust_fade(0.5f * far, far) == 1.0f);
+
+		/* no step in it: a speck that comes nearer or goes does not pop */
+		for (d = 0.0f; d < far + 10.0f; d += 0.25f)
+		{
+			const float a = mtl_dust_fade(d, far), b = mtl_dust_fade(d + 0.25f, far);
+
+			CHECK((a >= 0.0f) && (a <= 1.0f));
+			CHECK(fabsf(a - b) < 0.04f);
+		}
 	}
+
+	/* the far ones are fainter, and no step in that either */
+	CHECK(mtl_dust_dim(0.0f) == 1.0f);
+	CHECK(mtl_dust_dim(MTL_DUST_DIM) == 0.5f);
+	CHECK(mtl_dust_dim(MTL_DUST_FAR) < mtl_dust_dim(100.0f));
 }
 
 /* fine: a few pixels at the most at 5120x2880, the near ones wider, softer and no brighter for it */
@@ -339,13 +383,26 @@ a_few_pixels_wide(void)
 	CHECK(mtl_dust_blur(20.0f, focal) > mtl_dust_blur(40.0f, focal));
 	CHECK(mtl_dust_blur(40.0f, focal) > 0.0f);
 	CHECK(mtl_dust_width(0.05f, 30.0f, 500.0f, 1000.0f) > mtl_dust_sharp(0.05f, 30.0f, 500.0f) + 0.5f);
-	CHECK(mtl_dust_energy(1.0f, 4.0f) == 1.0f / 16.0f);
+	/* in focus a glint, whatever its size; out of focus its light is spread: four times as wide, an eighth in each pixel */
+	CHECK(mtl_dust_energy(2.0f, 8.0f) == 0.125f);
 	CHECK(mtl_dust_energy(3.0f, 2.0f) == 1.0f);
-	CHECK(mtl_dust_energy(0.0f, 2.0f) == 0.0f);
+	CHECK(mtl_dust_energy(0.1f, MTL_DUST_FINE) == 1.0f);
+	CHECK(mtl_dust_energy(0.1f, 4.0f * MTL_DUST_FINE) == 0.125f);
 
-	/* far away it is smaller than a pixel, drawn at the least width and so much fainter: it fades, it does not glitter */
-	CHECK(mtl_dust_sharp(mtl_dust_radius(0.5f), 200.0f, 720.0f) < 1.0f);
-	CHECK(mtl_dust_energy(mtl_dust_sharp(mtl_dust_radius(0.5f), 200.0f, 720.0f), MTL_DUST_FINE) < 0.25f);
+	/* the air's light in a speck: as it is while faint, never past white, and nothing for no light */
+	CHECK(mtl_dust_tone(0.0f) == 0.0f);
+	CHECK(mtl_dust_tone(-2.0f) == 0.0f);
+	CHECK(mtl_dust_tone(NAN) == 0.0f);
+	CHECK(mtl_dust_tone(1.0f) == 0.5f);
+	CHECK(fabsf(mtl_dust_tone(0.01f) - 0.01f) < 0.0002f);
+	CHECK(mtl_dust_tone(1.0e30f) <= 1.0f);
+	CHECK(mtl_dust_tone(INFINITY) <= 1.0f);
+
+	/* a large one catches more light than a small one, and none catches none */
+	CHECK(mtl_dust_catch(0.0f) > 0.05f);
+	CHECK(mtl_dust_catch(0.95f) > 2.0f * mtl_dust_catch(0.2f));
+	CHECK(mtl_dust_catch(0.5f) < 0.5f);
+	CHECK(mtl_dust_catch(1.0f) <= 1.0f);
 
 	/* it glints as it turns, slowly, and never goes out or doubles */
 	for (d = 0.0f; d < 30.0f; d += 0.05f)
@@ -381,7 +438,12 @@ irregular(void)
 				sxx += ux * ux;
 				sxy += ux * uy;
 				sxz += ux * uz;
-				ss += mtl_dust_at(x, y, z, 1.0f).seed;
+				ss += mtl_dust_at(0u, x, y, z, 1.0f).seed;
+				/* a cell is not its neighbour on any axis, and the two grids are not each other */
+				CHECK(mtl_dust_cell(x, y, z) != mtl_dust_cell(x + 1, y, z));
+				CHECK(mtl_dust_cell(x, y, z) != mtl_dust_cell(x, y + 1, z));
+				CHECK(mtl_dust_cell(x, y, z) != mtl_dust_cell(x, y, z + 1));
+				CHECK(mtl_dust_at(0u, x, y, z, 1.0f).seed + 1.0f != mtl_dust_at(1u, x, y, z, 1.0f).seed);
 			}
 		}
 	}
