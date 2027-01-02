@@ -345,6 +345,8 @@ typedef struct
 	unsigned short *idx;        /* nindices */
 	float (*uv)[2];             /* nverts */
 	unsigned short *same;       /* nverts, as rm_md5_points and rm_md5_sides leave it */
+	unsigned short *pt;         /* nverts: the first vertex at each vertex's place, which moves as it does */
+	float *work;                /* room of a frame: three floats a vertex */
 	rm_md5_round_level_t level[RM_MD5_ROUND_LEVELS];
 } rm_md5_round_t;
 
@@ -365,6 +367,7 @@ void rm_md5_round_free(rm_md5_round_t *r);
 /*
  * One frame: in is the file's nfile vertices as skinned, out takes the
  * nverts of the round shape, tmp is room for as many (three floats each).
+ * It allocates nothing, and uses r's own room: one frame at a time.
  */
 void rm_md5_round_frame(const rm_md5_round_t *r, const float *in, float *out, float *tmp);
 

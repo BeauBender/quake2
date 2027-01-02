@@ -506,6 +506,8 @@ rm_md5_round_free(rm_md5_round_t *r)
 	free(r->idx);
 	free(r->uv);
 	free(r->same);
+	free(r->pt);
+	free(r->work);
 	memset(r, 0, sizeof(*r));
 }
 
@@ -551,8 +553,16 @@ rm_md5_round(const md5_model_t *model, const float *pos, const unsigned short *i
 	r->idx = m.idx;
 	r->uv = m.uv;
 	r->same = m.same;
-	free(m.pt);
+	r->pt = m.pt;
 	free(m.keep);
+	r->work = malloc((size_t)m.nv * 3 * sizeof(float));
+
+	if (!r->work)
+	{
+		rm_md5_round_free(r);
+		return 0;
+	}
+
 	return 1;
 }
 
@@ -585,6 +595,99 @@ round_point(const rm_md5_round_level_t *lv, long k, const float *p, float *out, 
 	out[0] = c * (*own)[0] + w * sum[0];
 	out[1] = c * (*own)[1] + w * sum[1];
 	out[2] = c * (*own)[2] + w * sum[2];
+}
+
+/*
+ * The picture stays where it was. A vertex has the texture coordinate of
+ * a place on the file's triangles: its own, or the middle of a side. The
+ * cut moves it from there, out of the surface, which makes the shape
+ * round, and along it, which moves the surface under the picture and
+ * bends every line of a painted face. So of each move the part along the
+ * round shape's normal is kept and the rest is dropped. A vertex that the
+ * cut left in its place keeps its bytes.
+ */
+static void
+round_along(const rm_md5_round_t *r, const float *in, float *out, float *nrm)
+{
+	float *flat = r->work;
+	long i, t;
+	int l, a;
+
+	/* the place on the file's triangles */
+	memcpy(flat, in, (size_t)r->nfile * 3 * sizeof(float));
+
+	for (l = 0; l < RM_MD5_ROUND_LEVELS; l++)
+	{
+		const rm_md5_round_level_t *lv = &r->level[l];
+
+		for (i = lv->nin; i < lv->nout; i++)
+		{
+			const unsigned short *q = lv->mid[i - lv->nin];
+
+			for (a = 0; a < 3; a++)
+			{
+				flat[3 * i + a] = 0.5f * (flat[3 * q[0] + a] + flat[3 * q[1] + a]);
+			}
+		}
+	}
+
+	/* the round shape's normal at each place, the larger triangle counting for more */
+	memset(nrm, 0, (size_t)r->nverts * 3 * sizeof(float));
+
+	for (t = 0; t < r->nindices; t += 3)
+	{
+		const unsigned short v[3] = { r->pt[r->idx[t]], r->pt[r->idx[t + 1]], r->pt[r->idx[t + 2]] };
+		float n[3];
+
+		round_normal(out, v, n);
+
+		for (a = 0; a < 3; a++)
+		{
+			nrm[3 * v[a]] += n[0];
+			nrm[3 * v[a] + 1] += n[1];
+			nrm[3 * v[a] + 2] += n[2];
+		}
+	}
+
+	for (i = 0; i < r->nverts; i++)
+	{
+		const float *n = nrm + 3 * i, *p = out + 3 * i;
+		float *f = flat + 3 * i;
+		const float d[3] = { p[0] - f[0], p[1] - f[1], p[2] - f[2] };
+		const float len = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
+
+		if ((r->pt[i] != i) || ((d[0] == 0.0f) && (d[1] == 0.0f) && (d[2] == 0.0f)) || !(len > 0.0f))
+		{
+			memcpy(f, p, 3 * sizeof(float));
+		}
+		else
+		{
+			const float h = (d[0] * n[0] + d[1] * n[1] + d[2] * n[2]) / len;
+
+			f[0] += h * n[0];
+			f[1] += h * n[1];
+			f[2] += h * n[2];
+		}
+	}
+
+	/* the other vertices at a place first: they compare the first's old place */
+	for (i = 0; i < r->nverts; i++)
+	{
+		const long p = r->pt[i];
+
+		if ((p != i) && memcmp(flat + 3 * p, out + 3 * p, 3 * sizeof(float)))
+		{
+			memcpy(out + 3 * i, flat + 3 * p, 3 * sizeof(float));
+		}
+	}
+
+	for (i = 0; i < r->nverts; i++)
+	{
+		if (r->pt[i] == i)
+		{
+			memcpy(out + 3 * i, flat + 3 * i, 3 * sizeof(float));
+		}
+	}
 }
 
 void
@@ -652,4 +755,6 @@ rm_md5_round_frame(const rm_md5_round_t *r, const float *in, float *out, float *
 			memcpy(out + 3 * lv->copy[k][0], out + 3 * lv->copy[k][1], 3 * sizeof(float));
 		}
 	}
+
+	round_along(r, in, out, tmp);
 }

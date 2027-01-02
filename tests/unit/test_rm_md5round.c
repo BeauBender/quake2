@@ -601,6 +601,196 @@ TEST(rm_md5round_texture_coordinates)
 	rm_md5_round_free(&r);
 }
 
+/* the nearest place to p on the triangle a b c, as weights of the three (Ericson); the squared distance to it */
+static float
+d_nearest(const float *p, const float *a, const float *b, const float *c, float *w)
+{
+	float ab[3], ac[3], ap[3], bp[3], cp[3], d[6], va, vb, vc, v, len = 0;
+	int k;
+
+	for (k = 0; k < 3; k++)
+	{
+		ab[k] = b[k] - a[k];
+		ac[k] = c[k] - a[k];
+		ap[k] = p[k] - a[k];
+		bp[k] = p[k] - b[k];
+		cp[k] = p[k] - c[k];
+	}
+
+	d[0] = ab[0] * ap[0] + ab[1] * ap[1] + ab[2] * ap[2];
+	d[1] = ac[0] * ap[0] + ac[1] * ap[1] + ac[2] * ap[2];
+	d[2] = ab[0] * bp[0] + ab[1] * bp[1] + ab[2] * bp[2];
+	d[3] = ac[0] * bp[0] + ac[1] * bp[1] + ac[2] * bp[2];
+	d[4] = ab[0] * cp[0] + ab[1] * cp[1] + ab[2] * cp[2];
+	d[5] = ac[0] * cp[0] + ac[1] * cp[1] + ac[2] * cp[2];
+	vc = d[0] * d[3] - d[2] * d[1];
+	vb = d[4] * d[1] - d[0] * d[5];
+	va = d[2] * d[5] - d[4] * d[3];
+	w[0] = w[1] = w[2] = 0;
+
+	if ((d[0] <= 0) && (d[1] <= 0))
+	{
+		w[0] = 1;
+	}
+	else if ((d[2] >= 0) && (d[3] <= d[2]))
+	{
+		w[1] = 1;
+	}
+	else if ((vc <= 0) && (d[0] >= 0) && (d[2] <= 0))
+	{
+		w[1] = d[0] / (d[0] - d[2]);
+		w[0] = 1 - w[1];
+	}
+	else if ((d[5] >= 0) && (d[4] <= d[5]))
+	{
+		w[2] = 1;
+	}
+	else if ((vb <= 0) && (d[1] >= 0) && (d[5] <= 0))
+	{
+		w[2] = d[1] / (d[1] - d[5]);
+		w[0] = 1 - w[2];
+	}
+	else if ((va <= 0) && (d[3] - d[2] >= 0) && (d[4] - d[5] >= 0))
+	{
+		w[2] = (d[3] - d[2]) / ((d[3] - d[2]) + (d[4] - d[5]));
+		w[1] = 1 - w[2];
+	}
+	else
+	{
+		v = 1 / (va + vb + vc);
+		w[1] = vb * v;
+		w[2] = vc * v;
+		w[0] = 1 - w[1] - w[2];
+	}
+
+	for (k = 0; k < 3; k++)
+	{
+		v = p[k] - (w[0] * a[k] + w[1] * b[k] + w[2] * c[k]);
+		len += v * v;
+	}
+
+	return len;
+}
+
+/*
+ * How far the picture strays on the round shape, at most, in texels of a
+ * skin of D_SKIN texels a side: each round triangle's middle has a
+ * texture coordinate, and the nearest place on the file's triangles has
+ * one; of the triangles as near as the nearest (a seam of the picture
+ * lies between two) the one whose picture is nearest counts. The fans
+ * about a tube's two poles are left out: all of a pole's picture is one
+ * texel, and says nothing. The head alone is measured, where the doll
+ * has no other part near; *n counts the triangles that were.
+ */
+#define D_SKIN 256.0f
+
+static float
+d_stray(const doll_t *d, const rm_md5_round_t *r, const float *file, const float *round, long *n)
+{
+	float worst = 0;
+	long t, f;
+	int k, pass;
+
+	for (t = 0; t < r->nindices; t += 3)
+	{
+		const unsigned short *v = r->idx + t;
+		float p[3], uv[2], near = 1e30f, fan = 1e30f, best = 1e30f;
+
+		for (k = 0; k < 3; k++)
+		{
+			p[k] = (round[3 * v[0] + k] + round[3 * v[1] + k] + round[3 * v[2] + k]) / 3;
+		}
+
+		for (k = 0; k < 2; k++)
+		{
+			uv[k] = (r->uv[v[0]][k] + r->uv[v[1]][k] + r->uv[v[2]][k]) / 3;
+		}
+
+		for (pass = 0; pass < 2; pass++)
+		{
+			for (f = 0; f < d->nidx; f += 3)
+			{
+				const unsigned short *q = d->idx + f;
+				float w[3], du, dv;
+				const float len = d_nearest(p, file + 3 * q[0], file + 3 * q[1], file + 3 * q[2], w);
+				int pole = 0, head = 0;
+
+				for (k = 0; k < 3; k++)
+				{
+					pole |= (d->uv[q[k]][1] == 0.0f) || (d->uv[q[k]][1] == 1.0f);
+					head |= (d->joint[q[k]] == J_HEAD);
+				}
+
+				if (!head)
+				{
+					continue;
+				}
+
+				if (pole)
+				{
+					fan = (len < fan) ? len : fan;
+				}
+				else if (!pass)
+				{
+					near = (len < near) ? len : near;
+				}
+				else if (sqrtf(len) <= sqrtf(near) + 0.001f)
+				{
+					du = w[0] * d->uv[q[0]][0] + w[1] * d->uv[q[1]][0] + w[2] * d->uv[q[2]][0] - uv[0];
+					dv = w[0] * d->uv[q[0]][1] + w[1] * d->uv[q[1]][1] + w[2] * d->uv[q[2]][1] - uv[1];
+					du = fabsf(du);
+					du = (du > 0.5f) ? 1.0f - du : du;   /* a tube's picture goes round it: across its seam is near */
+					best = (du * du + dv * dv < best) ? du * du + dv * dv : best;
+				}
+			}
+		}
+
+		if ((sqrtf(fan) + 0.001f >= sqrtf(near)) && (near < 0.2f * 0.2f))
+		{
+			*n += 1;
+			worst = (sqrtf(best) > worst) ? sqrtf(best) : worst;
+		}
+	}
+
+	return worst * D_SKIN;
+}
+
+/*
+ * The picture stays where it was: a painted line does not wander as the
+ * shape gets round. In each pose the picture on the doll's round head is
+ * within a texel of where the file's triangles have it (0.66 at most; the
+ * doll's head has eight sides, so its faces turn by 45 degrees, and 32
+ * texels on each). With the whole of each vertex's move it strays by 3.8.
+ */
+TEST(rm_md5round_picture_stays)
+{
+	rm_md5_round_t r;
+	float worst = 0;
+	long n = 0;
+	int f;
+
+	d_make(&s_doll, D_BODY | D_ARM | D_PLATE, NULL);
+	T_REQUIRE(d_round(&s_doll, D_MAXV, 3 * D_MAXV, &r));
+
+	for (f = 0; f < D_FRAMES; f += 5)
+	{
+		float stray;
+
+		d_skin(&s_doll, f, s_in);
+		rm_md5_round_frame(&r, s_in, s_out, s_tmp);
+		stray = d_stray(&s_doll, &r, s_in, s_out, &n);
+		worst = (stray > worst) ? stray : worst;
+	}
+
+	if (!(worst < 1.0f))
+	{
+		t_fail(__FILE__, __LINE__, "the picture strays by %.3f texels", (double)worst);
+	}
+
+	T_CHECK(n > 500);
+	rm_md5_round_free(&r);
+}
+
 /* the same file gives the same shape and the same frames, wherever its arrays lie */
 TEST(rm_md5round_same_file_same_result)
 {
