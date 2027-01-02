@@ -306,13 +306,38 @@ sl_line(const char *text)
 	sl_run();
 }
 
+void kbd_Key_Event(int key, qboolean down, qboolean special);   /* cl_keyboard.c's, in test_cbuf_lines.c */
+void kbd_Char_Event(int key);
+extern void (*kbd_menu_key)(int key);
+
+/* whether sl_key goes through Key_Event, with the character of a letter behind it or without (FIX580) */
+static enum { SL_STRAIGHT, SL_KEY, SL_KEY_AND_CHAR } sl_input;
+
 /* a key as IN_KeyEvent hands it on */
 static void
 sl_key(int key)
 {
 	const cbufline_t line = Cbuf_BeginKey();
 
-	M_Keydown(key);
+	if (sl_input == SL_STRAIGHT)
+	{
+		M_Keydown(key);
+	}
+	else
+	{
+		const qboolean letter = key > 32 && key < 127;
+
+		kbd_menu_key = M_Keydown;
+		kbd_Key_Event(key, true, !letter);
+
+		if (letter && sl_input == SL_KEY_AND_CHAR)
+		{
+			kbd_Char_Event(key);
+		}
+
+		kbd_Key_Event(key, false, !letter);
+	}
+
 	Cbuf_EndKey(line);
 }
 
@@ -1638,4 +1663,38 @@ sl_config_child(void *arg)
 TEST(menu_slots_are_no_config)
 {
 	sl_test(sl_config_child);
+}
+
+/* FIX580: "y" deletes the save that the page asks about and "n" keeps it, by one press, with text input on and off */
+static void
+sl_letters_child(void *arg)
+{
+	for (int input = SL_KEY; input <= SL_KEY_AND_CHAR; input++)
+	{
+		for (int page = 0; page < 2; page++)
+		{
+			sl_input = input;
+			sl_begin(SL_PLAYER, 0);
+			sl_open(page ? "menu_savegame" : "menu_loadgame", SL_SAVE1);
+			sl_key(K_DEL);
+			T_CHECK(!sl_shows(0));
+			sl_key('n');
+			T_CHECK(sl_shows(0));
+			T_EQ_STR(sl_changed(0), "");
+			sl_key('y');
+			T_CHECK(sl_shows(0));
+			T_EQ_STR(sl_changed(0), "");
+			sl_key(K_DEL);
+			sl_key('y');
+			T_EQ_STR(sl_changed(0), "save1 ");
+			T_EQ_STR(sl_changed(1), "");
+		}
+	}
+
+	printf("slots end\n");
+}
+
+TEST(menu_slots_a_letter_answers_with_and_without_text_input)
+{
+	sl_test(sl_letters_child);
 }
