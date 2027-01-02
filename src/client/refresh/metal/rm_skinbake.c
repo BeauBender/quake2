@@ -46,6 +46,7 @@ typedef struct
 	int *piece;              /* nt */
 	int *tri;                /* W * H: the triangle a fine texel is of, past its piece's border too; -1 the ground */
 	int *pc;                 /* W * H: its piece */
+	unsigned char *in;       /* W * H: 1 where a triangle holds the fine texel, 0 where its piece is only carried there */
 	int *own;                /* w * h: the piece a texel of the painting is of, -1 none */
 	unsigned char *mat;      /* w * h * 8: what the texel is: bare steel, brass, dull and warm, skin, and the brightness about it */
 	float *dv, *dc;          /* W * H: the way to the nearest edge and corner within the piece, in fine texels */
@@ -316,7 +317,7 @@ bake_mesh(bake_t *b)
 	{
 		const bake_edge_t *x = ed + i, *y = ed + i + 1;
 		const rm_skin_tri_t *tx = b->tris + x->t, *ty = b->tris + y->t;
-		const float *ux0 = tx->uv[x->i], *ux1 = tx->uv[(x->i + 1) % 3], *uy0 = ty->uv[y->i], *uy1 = ty->uv[(y->i + 1) % 3];
+		const float *ux0 = tx->uv[x->i], *ux1 = tx->uv[(x->i + 1) % 3], *uy0 = ty->uv[y->i], *uy1 = ty->uv[(y->i + 1) % 3];   /* the side's ends, which run the other way in the second triangle of a model wound one way */
 		float d[3], c, angle, share, out;
 
 		/* a side that two triangles share, and no third; a triangle with no area has no face to meet another */
@@ -327,9 +328,16 @@ bake_mesh(bake_t *b)
 			continue;
 		}
 
-		/* one piece where the side is at one place of the painting for both, either way round */
-		if (((fabsf(ux0[0] - uy1[0]) + fabsf(ux0[1] - uy1[1]) + fabsf(ux1[0] - uy0[0]) + fabsf(ux1[1] - uy0[1])) < 0.05f) ||
-			((fabsf(ux0[0] - uy0[0]) + fabsf(ux0[1] - uy0[1]) + fabsf(ux1[0] - uy1[0]) + fabsf(ux1[1] - uy1[1])) < 0.05f))
+		/* one piece where each end of the side is at one place of the painting for both triangles */
+		if (pt[x->t * 3 + x->i] == pt[y->t * 3 + y->i])
+		{
+			const float *swap = uy0;
+
+			uy0 = uy1;
+			uy1 = swap;
+		}
+
+		if ((fabsf(ux0[0] - uy1[0]) + fabsf(ux0[1] - uy1[1]) + fabsf(ux1[0] - uy0[0]) + fabsf(ux1[1] - uy0[1])) < 0.05f)
 		{
 			b->piece[bake_root(b->piece, x->t)] = bake_root(b->piece, y->t);
 		}
@@ -502,6 +510,11 @@ bake_raster(bake_t *b, int *list)
 				}
 			}
 		}
+	}
+
+	for (i = 0; i < W * H; i++)
+	{
+		b->in[i] = b->tri[i] >= 0;
 	}
 
 	/* a texel of the painting is of the piece at its middle, or of one that reaches it at all */
@@ -993,7 +1006,7 @@ bake_slopes(void *arg, int from, int to)
 	}
 }
 
-/* each piece keeps the painting's mean colour: what the changed texels of a piece gained or lost together, each of them gives back */
+/* each piece keeps the painting's mean colour: what the changed texels that the piece's triangles hold gained or lost together, each changed texel of the piece gives back, those past its border too */
 static void
 bake_means(bake_t *b, double *sum)
 {
@@ -1006,7 +1019,7 @@ bake_means(bake_t *b, double *sum)
 	{
 		const unsigned char *c = b->colour + i * 4, *o = b->base + i * 3;
 
-		if ((b->pc[i] >= 0) && ((c[0] != o[0]) || (c[1] != o[1]) || (c[2] != o[2])))
+		if (b->in[i] && ((c[0] != o[0]) || (c[1] != o[1]) || (c[2] != o[2])))
 		{
 			double *s = sum + (size_t)b->pc[i] * 4;
 
@@ -1022,7 +1035,7 @@ bake_means(bake_t *b, double *sum)
 		unsigned char *c = b->colour + i * 4;
 		const unsigned char *o = b->base + i * 3;
 
-		if ((b->pc[i] < 0) || ((c[0] == o[0]) && (c[1] == o[1]) && (c[2] == o[2])))
+		if ((b->pc[i] < 0) || !(sum[(size_t)b->pc[i] * 4 + 3] > 0.0) || ((c[0] == o[0]) && (c[1] == o[1]) && (c[2] == o[2])))
 		{
 			continue;
 		}
@@ -1069,6 +1082,7 @@ rm_skin_bake(const unsigned char *rgba, int w, int h, const rm_skin_tri_t *tris,
 	b.piece = malloc((size_t)nt * sizeof(*b.piece));
 	b.tri = malloc(N * sizeof(*b.tri));
 	b.pc = malloc(N * sizeof(*b.pc));
+	b.in = malloc(N);
 	b.own = malloc(n * sizeof(*b.own));
 	b.mat = malloc(n * 8);
 	b.dv = malloc(N * sizeof(*b.dv));
@@ -1078,7 +1092,7 @@ rm_skin_bake(const unsigned char *rgba, int w, int h, const rm_skin_tri_t *tris,
 	list = malloc(N * 4 * sizeof(*list));
 	sum = malloc((size_t)nt * 4 * sizeof(*sum));
 
-	if (b.nrm && b.side && b.axis && b.piece && b.tri && b.pc && b.own && b.mat && b.dv && b.dc && b.height && b.base && list && sum &&
+	if (b.nrm && b.side && b.axis && b.piece && b.tri && b.pc && b.in && b.own && b.mat && b.dv && b.dc && b.height && b.base && list && sum &&
 		bake_mesh(&b))
 	{
 		bake_raster(&b, list);
@@ -1096,6 +1110,7 @@ rm_skin_bake(const unsigned char *rgba, int w, int h, const rm_skin_tri_t *tris,
 	free(b.piece);
 	free(b.tri);
 	free(b.pc);
+	free(b.in);
 	free(b.own);
 	free(b.mat);
 	free(b.dv);
