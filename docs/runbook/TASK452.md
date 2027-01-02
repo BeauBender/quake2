@@ -18,7 +18,9 @@ traced*), and off is the picture as it was, to the byte.
   cell follows from the cell's place in the picture and from nothing else, so
   the five frames of the terminal whose text runs have the same signs
   wherever they have text, and a cursor that blinks does not change the word
-  beside it.
+  beside it. A stroke has a faint light round it, as a tube's has: 0.35 of
+  the stroke's own at its edge, none a third of the cell further out and none
+  at the cell's border.
 - **A bar, a plan, a map or a crest is the same one with a clean outline.**
   What is lit keeps its colours; its edge is hard, the steps of a slope are
   one line, and a corner is cut, as the corners of the base's signs are. The
@@ -30,13 +32,24 @@ traced*), and off is the picture as it was, to the byte.
   take up to 0.3 of the light between them, and one colour for each cell of
   that raster. One spot in 90 texels of glass is dead, a cell of the raster
   or four of them, in the same places in every frame of a chain.
-- **From afar nothing changes.** Up to a quarter of a texel for each pixel of
-  the view the larger picture is all of the display; from half a texel on
-  there is none of it in the pixel, which is then TASK449's to the byte. In
-  between the two are mixed. The raster is drawn only while one of its lines
-  is three pixels of the view high or more, and in full from six: it is gone
-  before it could beat with the pixels. The picture has its smaller sizes
-  and is read with them, so a walk past a screen does not shimmer.
+- **From afar nothing changes.** While a pixel covers up to 0.18 of a texel
+  the larger picture is all of the display; from 0.4 of a texel on there is
+  none of it in the pixel, which is then TASK449's to the byte. In between
+  the two are mixed, so a terminal at three steps is its bars with the signs
+  in them. What a pixel covers is the mean of across and down, since the
+  sampler takes the long side of a slanted view. The raster is drawn only
+  while one of its lines is three pixels of the view high or more, and in
+  full from six: it is gone before it could beat with the pixels. The
+  picture has its smaller sizes and is read with them, so a walk past a
+  screen does not shimmer.
+- **Under a scaler it is the frame's pixel that counts.** The menu's *Ray
+  traced* draws the view at half the frame's size and lets MetalFX make the
+  frame of several views that are drawn a part of a pixel apart. There the
+  picture is read as finely as the frame shows it, a size finer than the
+  view's own pixels would take; without that a terminal at arm's length was
+  half bars. A scaler that has no such jitter, and a view that is only
+  enlarged, read it for the view's pixels. The raster always goes by the
+  view's pixels.
 
 Nothing is brighter than the game painted it: a sign has the colour of the
 brightest texel of its line in its column, and a shape the colours of its own
@@ -70,10 +83,12 @@ read the larger picture's colour where it is shown.
   with the image. A picture that cannot be made is not tried again for that
   image, and the screen is drawn as `r_screens` alone draws it.
 - The draw of a screen binds the picture where a wall's detail has its shapes
-  and tells the shader its size in three fields of `rm_detail_t` that a
+  and tells the shader its size in four fields of `rm_detail_t` that a
   screen did not use: pixels for each texel in `color` (0: no picture), the
-  game picture's size in `tile`, and the first texel of the box in `size`.
-  The struct's size and the back end did not change.
+  game picture's size in `tile`, the first texel of the box in `size`, and
+  the view's pixels for each of the frame's in `bump` (`RM_GB_PixelScale`
+  where `RM_GB_JitterOut` is not zero, else 1). The struct's size and the
+  back end did not change.
 - `rm_gbuf.metal` has one function, `rm_gb_display_px`, called before
   `rm_gb_screen_px`. The rule for the distance and for the raster is
   `common/mtl_display_math.h`, the same text for the shader and the host
@@ -88,7 +103,13 @@ read the larger picture's colour where it is shown.
   frames have text in the same cell, they agree.
 - A sign is as bright as its texels, and it fills a third of its cell. A
   terminal is therefore darker from near than from afar, where the whole bar
-  shines.
+  shines: its larger picture holds 0.61 to 0.64 of the light of its texels
+  (`comp3_1` 0.76). A plan or a chart holds 0.87 to 0.96, the map and the
+  signs 0.97 to 1.01.
+- In a slanted view a terminal can be signs at its near side and bars at its
+  far side, with the mix between.
+- A chart's shaded beam has a lumpy outline: its texels are a soft blot, and
+  the outline follows them. Its faint grid is fainter than before.
 - Screens outside TASK449's table, and a mod's own picture of one, are as
   before.
 - No preset switches it on (#1805).
@@ -127,30 +148,36 @@ traced* as the menu writes it and in *Ray traced* alone, at arm's length
 `ware2`, a plan, a chart, the crest and a sign of `base3`, and the map, a
 plan and the charts of `base2`.
 
-- A terminal's bars are lines of signs that one would take for a script.
-  They are thin and harsh, in the terminal's own orange and red.
+- A terminal's bars are lines of signs that one would take for a script, in
+  the terminal's own orange and red. As the menu writes *Ray traced* the
+  whole view is soft, and the signs with it; in *Ray traced* alone they are
+  thin and harsh.
 - A plan's ships and a chart's lines have a crisp outline with cut corners
   in place of a blur; their shading is the game's. The crest and the map's
   corridors are the same drawings with clean edges.
-- At three steps the signs are still there; at ten steps the screen is
-  TASK449's picture.
+- At three steps a terminal's signs are still there, dimmer than its bars
+  were; at ten steps the screen is TASK449's picture.
+- A sign that blinks is the same sign with cleaner edges; its dark frame
+  stays dark.
 - In four steps of a walk past a terminal nothing jumps: the signs stay the
   same signs in the same places.
 
 ## Tests
 
 - `tests/unit/test_rm_displays.c`, with `make test` and built alone by
-  `tests/check-ref-metal.sh`, which refuses 15 mutants of the rule by their
-  own checks: a screen still sharp from afar, a raster that could beat, a
-  sign chosen by what the texels hold, a word drawn as a bar, a stair left a
-  stair, an edge that moves, the glare taken for a shape, a faint line made
-  hard, a dim edge left soft, dead spots that differ between two frames, no
-  dead spot, signs that touch, a draw told the wrong place, the frame round
-  the glass bleeding into it, and a sign brighter than the game's texel.
+  `tests/check-ref-metal.sh`, which refuses 17 mutants of the rule by their
+  own checks: a screen still sharp from afar, a scaler's frame not counted,
+  a raster that could beat, a sign chosen by what the texels hold, a word
+  drawn as a bar, a stair left a stair, an edge that moves, the glare taken
+  for a shape, a faint line made hard, a dim edge left soft, dead spots that
+  differ between two frames, no dead spot, signs that touch, no light round
+  a stroke, a draw told the wrong place, the frame round the glass bleeding
+  into it, and a sign brighter than the game's texel.
 - `tests/unit/test_rm_detailscene.c` has the scene: nothing is read, made or
   told until the setting is on where the screens are glass; the picture is
   made once, freed with its image, and not tried again when it cannot be
-  made.
+  made; the frame's pixels count only under a scaler that takes the jitter
+  out.
 - Drawn frames, every 30th of `demo1` with a fixed seed and `r_screens 1`:
   the build before this change against this one with the setting off, and
   off against on, in each of the four looks and in *Ray traced* as the menu

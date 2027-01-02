@@ -215,8 +215,8 @@ void rm_screen_light(int row, const unsigned char *rgba, int w, int h, unsigned 
 #define RM_DISPLAY_INK 48
 #define RM_DISPLAY_LIT 36
 #define RM_DISPLAY_BOLD 0.16f   /* a stroke's width, of the shorter side of its cell */
-#define RM_DISPLAY_GLOW 0.35f        /* a stroke's light in the tube round it, of the stroke's own, at its edge */
-#define RM_DISPLAY_REACH 0.35f       /* and how far out it ends, of the shorter side of the sign's cell */
+#define RM_DISPLAY_GLOW 0.35f   /* a stroke's light in the tube round it, of the stroke's own, at its edge */
+#define RM_DISPLAY_REACH 0.35f  /* and how far out it ends, of the shorter side of the cell */
 #define RM_DISPLAY_LINES 4
 #define RM_DISPLAY_TOOTH 1   /* the last doublings of rm_display_edges that are plain */
 #define RM_DISPLAY_DEAD 90
