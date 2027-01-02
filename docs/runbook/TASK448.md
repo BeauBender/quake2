@@ -129,7 +129,8 @@ the instance rule at level 0 was put back to `rm_rt_instances` as it was.
 - `tests/unit/test_cl_entities.c`, twelve tests `cl_viewer_body_*`: the level by
   look, the place under the eye, behind the list, the pitch, only free places,
   none in the other looks, not kept over a frame, the invisible state and the
-  trails as before, a dead player's turn, no shell.
+  trails as before, a dead player's turn, no shell, a server's flag on another
+  entity, one body however often a server's message names the player.
 
 ## Left as it is
 
