@@ -18,7 +18,10 @@
  * pictures, made at the first view that shows them, and what each draw of a
  * wall is told. Only a view with a G-buffer has it, in the looks of R_BloomLook;
  * with r_detail 0 no texture and no pipeline is made and nothing is drawn
- * differently: the image keeps a copy of its picture, 32 KB, and that is all.
+ * differently: the image keeps a copy of its picture, 4 bytes for each texel
+ * as it was uploaded (16 to 64 KB for the game's own pictures, 16 times that
+ * after a fourfold upscale_textures), and that is all. What the walls hold
+ * once they are made is in docs/runbook/TASK429-walls.md.
  *
  * =======================================================================
  */
