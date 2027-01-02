@@ -1764,7 +1764,8 @@ t_screen(float r, float g, float b)
  */
 TEST(rm_marks_on_glass_the_display_only_loses_light)
 {
-	static const float lit[][3] = { { 1, 1, 1 }, { 0.9f, 0.1f, 0.05f }, { 0.1f, 0.8f, 0.2f }, { 0.45f, 0.45f, 0.5f }, { 0.2f, 0.5f, 1.0f } };
+	static const float lit[][3] = { { 1, 1, 1 }, { 0.9f, 0.1f, 0.05f }, { 0.1f, 0.8f, 0.2f }, { 0.45f, 0.45f, 0.5f }, { 0.2f, 0.5f, 1.0f },
+		{ 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };   /* and signs of one colour, whose other two are darker than the unlit glass */
 	size_t i;
 	int a, b, c;
 
@@ -1792,6 +1793,11 @@ TEST(rm_marks_on_glass_the_display_only_loses_light)
 
 					T_CHECK((m.r <= top[0]) && (m.g <= top[1]) && (m.b <= top[2]) && (m.r >= 0.0f) && (m.g >= 0.0f) && (m.b >= 0.0f));
 					T_CHECK(m.r + m.g + m.b <= w.r + w.g + w.b + 1e-6f);   /* never more light than the display had there */
+
+					if (b == 0)
+					{
+						T_CHECK((m.r <= w.r) && (m.g <= w.g) && (m.b <= w.b));   /* and beside a crack, no colour more than it had */
+					}
 				}
 			}
 		}
