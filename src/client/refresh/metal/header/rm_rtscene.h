@@ -61,8 +61,8 @@ unsigned RM_RT_Carried(void);
 
 /*
  * TASK448: takes the player's own body off the end of a frame's entity
- * list (rm_rtbody_tail: the client's last entities, flagged
- * RF_VIEWERMODEL), before anything reads the list: fd's count is the list
+ * list (rm_rtbody_tail: the client's last entities, with its mark on
+ * them), before anything reads the list: fd's count is the list
  * without them from here on. RM_RT_Frame takes them back into the traced
  * scene where r_rt_body and the look ask for it.
  */

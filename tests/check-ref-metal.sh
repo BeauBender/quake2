@@ -643,7 +643,10 @@ lamps-carried~math~s,MTL_RTBODY_REACH 40\.0f,MTL_RTBODY_REACH 400.0f,~MTL_RTBODY
 tail-of-three~body~s,(k < MTL_RTBODY_MAX) &&,(k < MTL_RTBODY_MAX + 1) \&\&,~rm_rtbody_tail(&e[0].flags, sizeof(e[0]), 8) == MTL_RTBODY_MAX
 another-flag~body~s,RM_RTBODY_RF_VIEWERMODEL 0x2,RM_RTBODY_RF_VIEWERMODEL 0x4,~RM_RTBODY_RF_VIEWERMODEL == RM_RT_RF_VIEWERMODEL
 box-shrunk~body~s,mins\[i\] -= MTL_RTBODY_REACH,mins[i] += MTL_RTBODY_REACH,~(mins[0] == -16.0f - MTL_RTBODY_REACH)
-brush-is-a-body~rt~s,((e->flags & RM_RT_RF_VIEWERMODEL) && (e->kind == RM_RT_ENT_ALIAS)) ? body : 0;,(e->flags \& RM_RT_RF_VIEWERMODEL) ? body : 0;,~(b[i].noao == a[i].noao) && (b[i].body == 0)
+brush-is-a-body~rt~s,((e->flags & RM_RT_RF_BODY) && (e->kind == RM_RT_ENT_ALIAS)) ? body : 0;,(e->flags \& RM_RT_RF_BODY) ? body : 0;,~(b[i].noao == a[i].noao) && (b[i].body == 0)
+servers-flag-is-the-body~rt~s,((e->flags & RM_RT_RF_BODY) && (e->kind,((e->flags \& RM_RT_RF_VIEWERMODEL) \&\& (e->kind,~(b[i].noao == a[i].noao) && (b[i].body == 0)
+servers-flag-meets-the-corner-shade~rt~s,(RM_RF_WEAPONMODEL | RM_RT_RF_VIEWERMODEL)) ? 1 : 0;,(RM_RF_WEAPONMODEL | RM_RT_RF_BODY)) ? 1 : 0;,~(a[5].noao == 0) && (a[6].noao == 1)
+servers-flag-is-a-tail~body~s,stride) & RM_RTBODY_RF_BODY)),stride) \& RM_RTBODY_RF_VIEWERMODEL)),~rm_rtbody_tail(&e[0].flags, sizeof(e[0]), RM_MAX_ENTITIES) == 0
 world-without-a-level~rt~/out\[count\]\.body = 0;/d~(b[i].noao == a[i].noao) && (b[i].body == 0)
 level-lost~rt~s,(e->kind == RM_RT_ENT_ALIAS)) ? body : 0;,(e->kind == RM_RT_ENT_ALIAS)) ? body * 0u : 0;,~b[i].body == level
 EOF
@@ -677,7 +680,7 @@ refresh/metal/rm_rtscene.c~1~own |= (inst[i].body != 0);
 refresh/metal/rm_rtscene.c~1~if ((inst[i].body ? 0 : (!all || (inst[i].noao & 1u))) || (l->mid <= 0))
 refresh/metal/rmb_rt.m~1~desc[j].mask = mtl_rtbody_inst_mask(inst[i].body);
 refresh/metal/rm_main.c~1~RM_RT_BodyTake(&view);
-refresh/metal/rm_mesh.c~1~if (currententity->flags & RF_VIEWERMODEL)
+refresh/metal/rm_mesh.c~1~if (currententity->flags & RM_RT_RF_BODY)
 refresh/metal/rm_rtscene.c~1~rm_rtbody_reach(mins, maxs);
 refresh/metal/rm_rtscene.c~1~mtl_rtbody_level(RM_Effect(r_rt_body), RM_PresentationMode() == RM_PRES_RTPRIMARY)
 cl_view.c~1~CL_AddViewerBody(r_entities, cl.refdef.num_entities, MAX_ENTITIES)

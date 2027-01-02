@@ -214,14 +214,16 @@ void rm_rt_transform(const float *origin, const float *angles, int brush, float 
  * is shared.h's RF_VIEWERMODEL, checked in rm_rtaoscene.c).
  */
 #define RM_RT_RF_VIEWERMODEL 0x2
+#define RM_RT_RF_BODY 0x40000000   /* TASK448: rm_rtbody.h's RM_RTBODY_RF_BODY, the client's mark on the player's own body */
 int rm_rt_instances(const rm_rt_ent_t *ents, long n, int world, int gunshadow, float hand, rm_rt_inst_t *out,
 		int cap, rm_rt_excl_t *excl);
 
 /*
  * TASK448: rm_rt_instances with the level body (mtl_rtbody_level's, 0 to
  * 2) written into the body field of each instance of the viewer's own
- * body (an alias entity with RF_VIEWERMODEL: the body, and the weapon it
- * carries). At 0 this is rm_rt_instances, whose instances all have body
+ * body (an alias entity with the client's mark, RM_RT_RF_BODY: the body,
+ * and the weapon it carries; one that a server flags RF_VIEWERMODEL is
+ * none). At 0 this is rm_rt_instances, whose instances all have body
  * 0. A brush entity with the flag is never the body. The list it is
  * given holds the body only where the scene asks for it
  * (rm_rtscene.c's RM_RT_BodyTake takes it off the list first).
