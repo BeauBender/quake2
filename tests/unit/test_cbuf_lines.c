@@ -55,7 +55,8 @@ int abort_cinematic;
 qboolean joy_altselector_pressed;
 qboolean touch_in_use;
 gamepad_labels_t joy_current_lbls;
-void M_Keydown(int key) { UNREACHED; }
+static qboolean menu_takes_keys;   /* a test lets Key_Event hand the menu one */
+void M_Keydown(int key) { if (!menu_takes_keys) { UNREACHED; } }
 
 #define MSG_FULL "No room in the command buffer, not run: "
 #define QUOTED "\"c; t_cl_po; d\""
@@ -579,4 +580,67 @@ input_time_child(void *arg)
 TEST(key_notes_the_time_of_the_last_input)
 {
 	ln_child(input_time_child, NULL, "input time");
+}
+
+/* FIX580: what Key_Event says it did with a key, by what it did */
+static int
+fate_of(int key, qboolean down, qboolean special)
+{
+	key_fate.what = KEYFATE_NONE;
+	kbd_Key_Event(key, down, special);
+	return key_fate.what;
+}
+
+static void
+key_fate_child(void *arg)
+{
+	ln_setup();
+	menu_takes_keys = true;
+	Key_MarkAllUp();
+	Key_SetBinding('w', "+forward");
+	Key_SetBinding('e', "invuse");
+	Key_SetBinding('u', NULL);
+
+	/* the game */
+	cls.state = ca_active;
+	cls.key_dest = key_game;
+	T_EQ_INT(fate_of('w', true, false), KEYFATE_RUNS);
+	T_EQ_INT(key_fate.key, 'w');
+	T_EQ_INT(fate_of('w', true, false), KEYFATE_REPEAT);
+	T_EQ_INT(fate_of('w', false, false), KEYFATE_ENDS);
+	T_EQ_INT(fate_of('e', true, false), KEYFATE_RUNS);
+	T_EQ_INT(fate_of('e', false, false), KEYFATE_ENDS_NOTHING);
+	T_EQ_INT(fate_of('u', true, false), KEYFATE_UNBOUND);
+	T_EQ_INT(fate_of('u', false, false), KEYFATE_ENDS_NOTHING);
+
+	/* a release that was lost: the next press is none, the one after it is */
+	T_EQ_INT(fate_of('w', true, false), KEYFATE_RUNS);
+	T_EQ_INT(fate_of('w', true, false), KEYFATE_REPEAT);
+	T_EQ_INT(fate_of('w', false, false), KEYFATE_ENDS);
+	T_EQ_INT(fate_of('w', true, false), KEYFATE_RUNS);
+	T_EQ_INT(fate_of('w', false, false), KEYFATE_ENDS);
+
+	/* the menu, its key bindings page too: a letter is left to its character, a cursor key is the menu's */
+	cls.key_dest = key_menu;
+	T_EQ_INT(fate_of('w', true, false), KEYFATE_TEXT);
+	T_EQ_INT(fate_of('w', false, false), KEYFATE_ENDS);
+	T_EQ_INT(fate_of(K_UPARROW, true, true), KEYFATE_MENU);
+	T_EQ_INT(fate_of(K_UPARROW, false, true), KEYFATE_ENDS_NOTHING);
+	T_EQ_INT(fate_of(K_ESCAPE, true, true), KEYFATE_ESCAPE);
+	T_EQ_INT(fate_of(K_ESCAPE, false, true), KEYFATE_ESCAPE);
+
+	/* the chat and the console */
+	cls.key_dest = key_message;
+	T_EQ_INT(fate_of('w', true, false), KEYFATE_TEXT);
+	T_EQ_INT(fate_of('w', false, false), KEYFATE_ENDS);
+	T_EQ_INT(fate_of(K_BACKSPACE, true, true), KEYFATE_CHAT);
+	T_EQ_INT(fate_of(K_BACKSPACE, false, true), KEYFATE_ENDS_NOTHING);
+	cls.key_dest = key_console;
+	T_EQ_INT(fate_of(K_BACKSPACE, true, true), KEYFATE_CONSOLE);
+	T_EQ_INT(fate_of(K_BACKSPACE, false, true), KEYFATE_ENDS_NOTHING);
+}
+
+TEST(key_event_says_what_it_did_with_the_key)
+{
+	ln_child(key_fate_child, NULL, "key fate");
 }

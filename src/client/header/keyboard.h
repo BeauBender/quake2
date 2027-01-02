@@ -287,6 +287,35 @@ extern int		chat_bufferlen;
 extern int		chat_cursorpos;
 extern qboolean	chat_team;
 
+/* What Key_Event did with the key it had last, for the log (FIX580, input/keylog.c). */
+enum
+{
+	KEYFATE_NONE,	/* it had none: the caller sets this before */
+	KEYFATE_UNKNOWN,	/* set by the input code: no key of the game */
+	KEYFATE_COMMAND,	/* and this: the tap of the Command key (iOS) */
+	KEYFATE_REPEAT,	/* down again with no release in between */
+	KEYFATE_ENGINE,	/* Alt and Enter */
+	KEYFATE_TOGGLE,	/* the console's key */
+	KEYFATE_ESCAPE,	/* Esc, or a key that is Esc in a demo */
+	KEYFATE_ENDS,	/* a release that ends a +command */
+	KEYFATE_ENDS_NOTHING,
+	KEYFATE_RUNS,	/* its binding */
+	KEYFATE_UNBOUND,
+	KEYFATE_TEXT,	/* left to the character that it types (Char_Event) */
+	KEYFATE_CHAT,
+	KEYFATE_MENU,
+	KEYFATE_CONSOLE,
+	KEYFATE_COUNT
+};
+
+typedef struct
+{
+	int what;
+	int key;	/* the number it had at the end */
+} keyfate_t;
+
+extern keyfate_t	key_fate;
+
 qboolean IN_NumpadIsOn();
 void Char_Event(int key);
 void Key_Event(int key, qboolean down, qboolean special);

@@ -59,6 +59,7 @@ qboolean consolekeys[K_LAST]; /* if true, can't be rebound while in console */
 qboolean menubound[K_LAST]; /* if true, can't be rebound while in menu */
 int key_repeats[K_LAST]; /* if > 1, it is autorepeating */
 qboolean keydown[K_LAST];
+keyfate_t key_fate;
 
 qboolean Cmd_IsComplete(const char *cmd);
 

@@ -51,6 +51,7 @@
 #define edit_line gs_edit_line
 #define key_linepos gs_key_linepos
 #define key_lines gs_key_lines
+#define key_fate gs_key_fate
 /* test_cbuf_lines.c (FIX487) includes cl_keyboard.c whole too, so what no stub defines is another one here as well */
 #define Key_DefaultPadBinds gs_Key_DefaultPadBinds
 #define Key_Init gs_Key_Init
