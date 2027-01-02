@@ -577,6 +577,20 @@ mtl_rtdir_self_q(float v)
 static inline unsigned
 mtl_rtdir_self_pack(float r, float g, float b)
 {
+	float m = (r > g) ? r : g;
+
+	m = (m > b) ? m : b;
+
+	/* TASK433: brighter than a word holds, all three go down together, so that an orange lamp stays orange */
+	if ((m > MTL_RTDIR_SELF_MAX) && (m < 1.0e30f))
+	{
+		const float k = MTL_RTDIR_SELF_MAX / m;
+
+		r *= k;
+		g *= k;
+		b *= k;
+	}
+
 	return MTL_RTDIR_SELF_ON | (mtl_rtdir_self_q(r) << 20) | (mtl_rtdir_self_q(g) << 10) | mtl_rtdir_self_q(b);
 }
 
@@ -621,20 +635,20 @@ mtl_rtdir_q(float r, float g, float b)
 /*
  * The light the resolve reads at a world pixel: the direct light raw (in
  * the lightmap's units, the sum over the lights the pixel sees) times the
- * exposure, each channel at most lim (HD6: 1, the 16-bit store's, on the
- * stock path) and 0 for a value that is not a number; alpha 1. No lightmap argument: the pixel's light
- * is the traced light alone.
+ * exposure, its strongest channel at most lim (HD6: 1, the 16-bit store's,
+ * on the stock path; mtl_light_hold) and 0 for a value that is not a number; alpha 1. No lightmap argument:
+ * the pixel's light is the traced light alone.
  */
 static inline mtl_rgba_t
 mtl_rtdir_light(float r, float g, float b, float exposure, float lim)
 {
 	mtl_rgba_t c;
 
-	c.r = mtl_light_clamp(r * exposure, lim);
-	c.g = mtl_light_clamp(g * exposure, lim);
-	c.b = mtl_light_clamp(b * exposure, lim);
+	c.r = r * exposure;
+	c.g = g * exposure;
+	c.b = b * exposure;
 	c.a = 1.0f;
-	return c;
+	return mtl_light_hold(c, lim);
 }
 
 #endif

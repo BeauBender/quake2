@@ -58,8 +58,10 @@ air stands in the same table, and would ask itself without end.
   which is what keeps a monster in a dark room visible.
 - The lights of shots and explosions are left out: the picture is kept over the
   frames, so a flash would leave a trail.
-- It takes the exposure of the map and the sun as the direct light has them, so one number looks the same in
-  both looks.
+- It takes the same exposure and the same sun in both looks (`rmb_rtdir_set_plain`), whatever
+  `r_rt_adapt` and `r_rt_live` (TASK433) do to the walls, so one number looks the same in
+  both. A dark room that is lifted keeps its haze as it is; a bright view that is taken
+  down takes the haze down too. What both on do to each other is in `TASK433.md`.
 - A lamp that fills the eye's own place would give a light without end: what one
   ray brings is held to `MTL_RTA_STORE`, and a value that is no number is stored as 0.
 - The history starts anew after a view that was left out, a new size, and a jump
@@ -93,7 +95,8 @@ name. It stays off by default.
 `rm_fragment_rta` (`rm_rtair.metal`) is the one place where all of the air's light, the
 sun's and the lamps', goes into the picture: a colour multiplied into `sum` before the
 tone keeps its look there. The sun's alone is the line `sun` in `rm_rta_trace`, where
-`MTL_RTA_PALE` and its warm white stand.
+`MTL_RTA_PALE` and its warm white stand. The measure of `r_rt_adapt` (TASK433) reads the
+air before that place, so a strong tint belongs into it too.
 
 ## Pictures
 
@@ -121,10 +124,27 @@ Given are the mean difference to what is behind, in steps of 255, and the same a
 The monster was seen at a glance in each of the pictures. By the numbers it stands out less with the air on: in
 *Enhanced* the difference falls by 6 to 11 %, and the share falls in all six.
 
+## Turning views, over demo1 and demo2
+
+Every frame of both demos in a window of 640x360, drawn with the effect and without it. How much a frame blinks is how
+much it differs from both of its neighbours beyond what those two differ from each other: a light that comes or goes
+for good counts as nothing, one that is there for a single frame counts in full. In steps of 255, over the whole
+picture; the largest single values are gun flashes and fast turns, which blink without the effect too.
+
+| Path, with `r_rt_air` off and on | demo1, mean | its 99th percentile | demo2, mean | its 99th percentile |
+|---|---|---|---|---|
+| *Enhanced*, no MetalFX | 3.46, 3.51 | 11.8, 11.2 | 2.81, 2.96 | 16.2, 16.1 |
+| *Enhanced*, MetalFX from half size | 3.08, 3.14 | 11.4, 10.8 | 2.55, 2.70 | 16.1, 16.0 |
+| *Ray traced*, no MetalFX | 3.50, 3.51 | 12.0, 10.8 | 2.76, 2.88 | 15.6, 15.6 |
+
+So the air adds about 0.15 of a step to the mean at most. The four frames that it changes the most in each run were looked
+at with the frames beside them: no flicker, no bands and no trails from the air. A fine grid near lamps with
+MetalFX's denoiser was not the air's: it was there with `r_rt_air 0` too, and came from `r_rt_live` (TASK433).
+
 ## Not looked at, and open
 
 - That a monster is seen "as well as before" does not hold by the share above. The
   strength is the owner's to name.
-- Turning views over demo1 and demo2, for flicker, bands and trails, with and without MetalFX: not looked at.
+- Turning views were looked at in a small window only, see above.
 - The cost at 5120x2880 in demo1 and demo2 and the frame rate it leaves are not
   measured here; that is #1805.

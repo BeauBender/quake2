@@ -1968,6 +1968,41 @@ is.
   and prints a line each time it changes. Not saved with the
   configuration.
 
+* **r_rt_adapt**: With `1`, the brightness of the Ray traced look
+  (`r_presentation 3`) follows the light in view, as an eye does: the
+  traced light of the world and of the models is made brighter in a dark
+  place and darker in a bright one. It moves by time, not by frame, at
+  most three stops a second. It goes up at once, and comes down only when
+  the views have been brighter for half a second on end, so a flash does
+  not darken its own picture. A new map begins at its own brightness. The
+  light is measured before the brightness, on the world's pixels alone,
+  two or three frames back. The light in the air (`r_rt_air`) counts too,
+  and a dark place that is made brighter keeps its haze as it is. `2` holds the brightness where it is, to
+  compare two pictures. `0` (the default) keeps the one exposure of the
+  map (`r_rt_direct_exposure`). While it or `r_rt_live` is on, light
+  brighter than a lightmap's brightest ends in a gentle shoulder instead of
+  a cut. Saved with the configuration. Applies at once.
+
+* **r_rt_adapt_amount**: How far `r_rt_adapt` goes toward the same
+  brightness everywhere: `1` all the way, `0` not at all. Default `0.65`,
+  so a dark room stays darker than a bright one. A value outside `0` to
+  `1` leaves the brightness where it is.
+
+* **r_rt_adapt_contrast**: The contrast of the world's light while
+  `r_rt_adapt` is on: `1` none, more makes the dark parts darker and the
+  bright ones brighter. Default `1.2`. `0` or less turns `r_rt_adapt` off,
+  and `r_rt_live` with it.
+
+* **r_rt_adapt_goal**: The mean light that `r_rt_adapt` aims at, where
+  `1` is a lightmap's brightest. Default `0.6`; a larger value makes
+  every view brighter. A value not above `0` leaves the brightness where
+  it is.
+
+* **r_rt_adapt_max**, **r_rt_adapt_min**: The two limits of
+  `r_rt_adapt`'s brightness, as a factor on the light: `1` to `4`, default
+  `4`, and `0.5` to `1`, default `0.5`. A value outside its range counts
+  as the widest limit.
+
 * **r_rt_available**: A status, set by the Metal renderer when it
   starts: `1` where the device traces rays (its start-up line
   `ref_metal: ray tracing:` names a path), `0` where it does not. The
@@ -2299,6 +2334,48 @@ is.
   pixel, as an upscaler's sub-pixel jitter); the motion images do not
   include the move. `0` (the default) draws it in place. Applies from the
   next frame.
+
+* **r_rt_live**: With `1`, the light that walls, floors and ceilings
+  return in the Ray traced look (`r_presentation 3`) is the light that
+  reaches them in this frame: where a returned ray ends, the map's lights
+  and glowing faces there (two chosen by their strength, a shadow ray
+  each), one moving light (a rocket, an explosion, a muzzle flash), the
+  sun, the sky and the face's own glow, times the mean colour of the
+  face's texture. The moving lights also reach further and are stronger,
+  an explosion's is orange, and the sun has the strength of
+  `r_rt_live_sun`. With `0` (the default) it is the stock lightmap's
+  (`r_rt_direct_bounce`, which scales both and at `0` turns both off).
+  It lights the world; models keep the stock bounce, but take the stronger
+  moving lights and the sun. Under `r_rt_direct_show 7` it is shown alone.
+  Saved with the configuration. Applies at once.
+
+* **r_rt_live_dlights**: How strong the moving lights are under
+  `r_rt_live`, as a factor: `0` to `16`, default `1`.
+
+* **r_rt_live_lightmap**: The share of the stock lightmap that
+  `r_rt_live` adds where a returned ray ends, in place of the light that
+  took more than one turn: `0` to `1`, default `0.25`. With `0`, a place
+  that no light reaches in one turn is black.
+
+* **r_rt_live_rays**: The returned rays a pixel of the world traces under
+  `r_rt_live`: `1` to `8`, default `6`. More is calmer and slower.
+
+* **r_rt_live_reach**: How far the moving lights reach under `r_rt_live`,
+  as a factor: `1` to `4`, default `2.5`. An explosion's takes all of it,
+  a smaller light (a rocket's, a muzzle flash's) less.
+
+* **r_rt_live_scale**: How strong `r_rt_live`'s returned light is: `0` to
+  `16` together with `r_rt_direct_bounce`, default `5`; `0` keeps the
+  stock bounce.
+
+* **r_rt_live_smooth**: With `1` (the default) `r_rt_live`'s returned
+  light is smoothed over the pixels of the same face around each, so that
+  it does not crawl; `0` leaves it as its rays found it.
+
+* **r_rt_live_sun**: The sun's strength under `r_rt_live`, where `1` is a
+  lightmap's brightest: `0` to `16`, default `2.5`, in a colour half the
+  sky's and half a warm white. `0` keeps the strength and the colour of
+  `r_rt_sunscale`. A map whose sky has no sun gets none.
 
 * **r_rt_motion**: A development switch of the Metal renderer. When set
   to anything but `0` (and `r_rt_gbuffer` is `0`), a view with the world

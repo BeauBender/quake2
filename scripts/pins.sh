@@ -699,6 +699,9 @@ r_presentation|no direct light
 r_presentation|the lights cannot be uploaded
 r_rt_direct_exposure|line tests passed
 r_rt_direct_models|models stay stock-lit
+r_rt_live|no live returned light
+r_rt_adapt r_rt_live|no tone pass
+r_rt_adapt|light cannot be measured
 r_rt_ao r_rt_ao_scale|no ambient occlusion
 r_rt_shadows r_rt_shadows_scale|the dynamic lights stay in the lightmaps
 r_rt_shadows|base axes only
@@ -3330,6 +3333,9 @@ fallback_said='3 ref_metal: the MetalFX temporal scaler from 320x240 to 640x480 
 1 ref_metal: rt direct: maps/base1.bsp: the lights cannot be uploaded; none
 1 ref_metal: rt direct: maps/base1.bsp: the exposure fit'"'"'s line tests passed 9 node visits; exposure 1
 1 ref_metal: rt models: no pipeline; models stay stock-lit
+1 ref_metal: rt direct: no live returned light; the bounce stays
+1 ref_metal: rt direct: no tone pass; r_rt_adapt and r_rt_live do nothing
+1 ref_metal: rt direct: the view'"'"'s light cannot be measured; r_rt_adapt does nothing
 1 ref_metal: rt ao: no pipeline; no ambient occlusion
 2 ref_metal: rt shadows: no pipeline; the dynamic lights stay in the lightmaps
 1 ref_metal: rt shadows: the surfaces do not map the index buffer; base axes only
