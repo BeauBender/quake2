@@ -48,6 +48,15 @@ static const detail_at_t metal2_1_rivets[] = {
 	{ 28.3f, 121.8f }, { 38.8f, 122.4f }, { 50.3f, 122.5f },
 };
 
+/* metal2_4 is the same plate to the texel down to row 102, and moss below that, which hides the lowest rivets */
+static const detail_at_t metal2_4_rivets[] = {
+	{ 5.5f, 4.5f }, { 16.5f, 4.2f }, { 27.8f, 4.3f }, { 38.8f, 4.3f }, { 50.6f, 4.3f }, { 60.2f, 4.5f },
+	{ 4.4f, 16.0f }, { 5.5f, 26.4f }, { 5.5f, 37.5f }, { 5.5f, 50.4f }, { 5.5f, 61.5f }, { 5.2f, 73.4f }, { 4.4f, 80.0f },
+	{ 5.5f, 90.4f }, { 5.5f, 101.5f },
+	{ 61.3f, 15.5f }, { 59.3f, 26.7f }, { 59.3f, 37.5f }, { 59.3f, 58.7f }, { 59.3f, 69.5f }, { 61.3f, 80.5f },
+	{ 59.3f, 90.7f }, { 59.3f, 101.5f },
+};
+
 #define RIVET 1.6f    /* a rivet's radius */
 
 /*
@@ -65,11 +74,15 @@ static const struct
 	detail_at_t spare;    /* the middle of a strip across and of one down, 10 wide, whose picture covers the seams in the plain picture */
 	const detail_at_t *rivets;
 	int nrivets;
+	int keeps;            /* TASK429: its lower part is not as its upper one (moss): each part of the plain picture stays at its height */
 	int relief;           /* TASK429: its worked shape, a row of rm_relief.c; such a wall keeps every part of its picture where it is, and has no spare place */
 } detail_textures[] = {
 	{ "e1u1/metal2_1", 10980, 0x4a2408bd8bd51f16ull, RM_DETAIL_RUST, 64, 128, { 26.0f, 44.0f },
-		metal2_1_rivets, sizeof(metal2_1_rivets) / sizeof(metal2_1_rivets[0]), RM_RELIEF_NONE },
-	{ "e1u1/ggrat4_2", 21860, 0x76e2904ebdebc087ull, RM_DETAIL_RUST, 128, 128, { 0.0f, 0.0f }, NULL, 0, RM_RELIEF_GGRAT4_2 },
+		metal2_1_rivets, sizeof(metal2_1_rivets) / sizeof(metal2_1_rivets[0]), 0, RM_RELIEF_NONE },
+	{ "e1u1/ggrat4_2", 21860, 0x76e2904ebdebc087ull, RM_DETAIL_RUST, 128, 128, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_GGRAT4_2 },
+	{ "e1u1/ggrat4_1", 21860, 0xcded16f1a405c39eull, RM_DETAIL_RUST, 128, 128, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_GGRAT4_1 },
+	{ "e1u1/metal2_4", 10980, 0xa5ead682049598b5ull, RM_DETAIL_RUST, 64, 128, { 26.0f, 44.0f },
+		metal2_4_rivets, sizeof(metal2_4_rivets) / sizeof(metal2_4_rivets[0]), 1, RM_RELIEF_NONE },
 };
 
 /* the texture's row, -1 without one */
@@ -444,6 +457,13 @@ detail_color(const unsigned char *rgba, int w, int h, int row, float u, float v,
 	}
 }
 
+/* TASK429: moss is as dull and as rough as rust, but it is no part of the rust's colour */
+static int
+detail_mossy(const float *c)
+{
+	return mtl_relief_moss(c[0], c[1], c[2]) > 0.5f;
+}
+
 /* red over blue */
 static float
 detail_rusty(const float *c)
@@ -505,8 +525,11 @@ detail_plain(const unsigned char *rgba, int w, int h, int row, float u, float v,
 
 	if (seams && (part > 0.0f))
 	{
+		const float over = detail_apart(v, 0.0f, ph);
+
+		/* where the lower part is not as the upper one, a seam across has what is next to it, on its own side */
 		detail_plain(rgba, w, h, row, (across > 0.0f) ? detail_textures[row].spare.x + detail_apart(u, 0.0f, pw) : u,
-				(down > 0.0f) ? detail_textures[row].spare.y + detail_apart(v, 0.0f, ph) : v, 0, other);
+				!(down > 0.0f) ? v : detail_textures[row].keeps ? ((over < 0.0f) ? -11.0f : 11.0f) - over : detail_textures[row].spare.y + over, 0, other);
 
 		for (i = 0; i < 3; i++)
 		{
@@ -517,12 +540,13 @@ detail_plain(const unsigned char *rgba, int w, int h, int row, float u, float v,
 
 /* TASK429: what the draw of a wall with a worked shape is told of it, in the fields that a wall of its class alone uses else */
 static void
-detail_told(int row, rm_detail_t *d)
+detail_told(int row, int keeps, rm_detail_t *d)
 {
 	const rm_relief_t *r = rm_relief(row);
 
 	if (!r)
 	{
+		d->worn[0] = keeps ? 1.0f : 0.0f;
 		return;
 	}
 
@@ -553,7 +577,7 @@ rm_detail_plate(const char *name, rm_detail_t *d)
 			memcpy(d->rivets, detail_textures[row].rivets, (size_t)d->nrivets * sizeof(d->rivets[0]));
 		}
 
-		detail_told(detail_textures[row].relief, d);   /* TASK429 */
+		detail_told(detail_textures[row].relief, detail_textures[row].keeps, d);   /* TASK429 */
 	}
 }
 
@@ -635,12 +659,12 @@ rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm_det
 		{
 			out->plain[i * 4 + k] = (unsigned char)(255.0f * mtl_clamp01(c[k]) + 0.5f);
 			sum[0][k] += c[k] * (1.0f - rust);
-			sum[1][k] += c[k] * rust;
+			sum[1][k] += detail_mossy(c) ? 0.0f : c[k] * rust;
 		}
 
 		out->plain[i * 4 + 3] = (unsigned char)(255.0f * rust + 0.5f);
 		part[0] += 1.0f - rust;
-		part[1] += rust;
+		part[1] += detail_mossy(c) ? 0.0f : rust;
 	}
 
 	for (k = 0; k < 3; k++)

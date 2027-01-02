@@ -30,6 +30,9 @@
 #include "common/mtl_relief_math.h"
 #include "header/rm_relief.h"
 
+/* the wall is made no lighter than this for what its shapes take: a grate with real gaps is a darker wall, and no paler one */
+#define RM_RELIEF_MORE 1.12f
+
 #define DENSITY ((int)MTL_DETAIL_DENSITY)
 
 /*
@@ -46,8 +49,22 @@ static const rm_relief_shape_t ggrat4_2[] = {
 	{ RM_RELIEF_FLAT, -0.5f, 9.0f, 0.5f, 120.0f, -0.9f, 0.0f, 0.3f, 1, 1, 0.0f, 0.0f },       /* the seam to the next panel */
 	{ RM_RELIEF_FLAT, 4.6f, 23.8f, 123.2f, 111.4f, 0.8f, 0.0f, 0.5f, 1, 1, 0.0f, 0.0f },      /* the frame */
 	{ RM_RELIEF_FLAT, 8.0f, 27.6f, 119.6f, 108.4f, -2.6f, 0.0f, 0.4f, 1, 1, 0.0f, 0.0f },     /* what is behind the slats */
-	{ RM_RELIEF_SLAT, 7.8f, 31.6f, 119.8f, 35.3f, 0.2f, -1.7f, 0.35f, 1, 15, 0.0f, 5.0f },
-	{ RM_RELIEF_SLAT, 7.8f, 27.0f, 119.8f, 30.3f, 0.2f, -1.4f, 0.35f, 1, 1, 0.0f, 0.0f },
+	{ RM_RELIEF_SLAT, 8.2f, 31.6f, 119.4f, 35.3f, 0.2f, -1.7f, 0.5f, 1, 15, 0.0f, 5.0f },
+	{ RM_RELIEF_SLAT, 8.2f, 27.0f, 119.4f, 30.3f, 0.2f, -1.4f, 0.5f, 1, 1, 0.0f, 0.0f },
+};
+
+/* the same wall with thick round bars, far apart, in place of the slats, and moss on them */
+static const rm_relief_shape_t ggrat4_1[] = {
+	{ RM_RELIEF_FLAT, -2.0f, -7.5f, 130.0f, 5.5f, -0.7f, 0.0f, 0.5f, 1, 1, 0.0f, 0.0f },
+	{ RM_RELIEF_FLAT, 1.9f, -3.2f, 4.1f, 3.2f, -4.0f, 0.0f, 0.35f, 20, 1, 6.4f, 0.0f },
+	{ RM_RELIEF_FLAT, -2.0f, 8.6f, 130.0f, 10.6f, -1.2f, 0.0f, 0.5f, 1, 1, 0.0f, 0.0f },
+	{ RM_RELIEF_RIB, -2.0f, 5.4f, 130.0f, 8.8f, 1.0f, 0.1f, 0.3f, 1, 1, 0.0f, 0.0f },
+	{ RM_RELIEF_FLAT, -2.0f, 120.4f, 130.0f, 122.6f, -1.2f, 0.0f, 0.5f, 1, 1, 0.0f, 0.0f },
+	{ RM_RELIEF_RIB, -2.0f, 117.3f, 130.0f, 120.5f, 1.0f, 0.1f, 0.3f, 1, 1, 0.0f, 0.0f },
+	{ RM_RELIEF_FLAT, -0.5f, 9.0f, 0.5f, 120.0f, -0.9f, 0.0f, 0.3f, 1, 1, 0.0f, 0.0f },
+	{ RM_RELIEF_FLAT, 4.6f, 24.2f, 123.4f, 111.0f, 0.8f, 0.0f, 0.5f, 1, 1, 0.0f, 0.0f },
+	{ RM_RELIEF_FLAT, 8.4f, 28.4f, 119.4f, 108.4f, -2.8f, 0.0f, 0.4f, 1, 1, 0.0f, 0.0f },
+	{ RM_RELIEF_RIB, 8.6f, 31.7f, 119.2f, 35.3f, 0.4f, -1.2f, 0.3f, 1, 13, 0.0f, 6.0f },
 };
 
 #define SHAPES(a) a, (int)(sizeof(a) / sizeof(a[0]))
@@ -55,6 +72,7 @@ static const rm_relief_shape_t ggrat4_2[] = {
 static const rm_relief_t reliefs[RM_RELIEF_COUNT] = {
 	{ NULL, 0, 0.0f, 0.0f, 0.0f, 0.0f, 0, 0.0f },
 	{ SHAPES(ggrat4_2), 4.0f, 1.0f, 0.5f, 0.0f, 0, 1.0f },
+	{ SHAPES(ggrat4_1), 4.0f, 1.0f, 0.5f, 0.0f, 0, 1.0f },
 };
 
 const rm_relief_t *
@@ -167,8 +185,8 @@ rm_relief_heights(const rm_relief_t *r, int w, int h)
 	{
 		const float u = ((float)(i % W) + 0.5f) / MTL_DETAIL_DENSITY, v = ((float)(i / W) + 0.5f) / MTL_DETAIL_DENSITY;
 
-		warp[i * 2] = 0.10f * relief_noise(u, v, w, h, 1, 3u) + 0.16f * relief_noise(u, v, w, h, 4, 5u);
-		warp[i * 2 + 1] = 0.10f * relief_noise(u, v, w, h, 1, 7u) + 0.16f * relief_noise(u, v, w, h, 4, 11u);
+		warp[i * 2] = 0.05f * relief_noise(u, v, w, h, 1, 3u) + 0.16f * relief_noise(u, v, w, h, 4, 5u);
+		warp[i * 2 + 1] = 0.05f * relief_noise(u, v, w, h, 1, 7u) + 0.16f * relief_noise(u, v, w, h, 4, 11u);
 	}
 
 	for (i = 0; i < r->nshapes; i++)
@@ -310,7 +328,7 @@ rm_relief_plain(const rm_relief_t *r, int w, int h, const float *heights,
 				float right, down;
 
 				relief_lean(heights, w * DENSITY, h * DENSITY, x0 + x, y0 + y, &right, &down);
-				shade[i] += mtl_relief_shade(-z, z - round[i], down).light / (float)(k * k);
+				shade[i] += mtl_relief_shade(-z, z - round[i], 0.0f, down).light / (float)(k * k);
 			}
 		}
 
@@ -327,7 +345,7 @@ rm_relief_plain(const rm_relief_t *r, int w, int h, const float *heights,
 	for (i = 0; i < n; i++)
 	{
 		const float a = want[i * 3] + want[i * 3 + 1] + want[i * 3 + 2], b = have[i * 3] + have[i * 3 + 1] + have[i * 3 + 2];
-		const float f = (b > 0.001f) ? a / b : 1.0f, more = (f < 0.5f) ? 0.5f : (f > 2.0f) ? 2.0f : f;
+		const float f = (b > 0.001f) ? a / b : 1.0f, more = (f < 0.7f) ? 0.7f : (f > RM_RELIEF_MORE) ? RM_RELIEF_MORE : f;
 
 		for (c = 0; c < 3; c++)
 		{

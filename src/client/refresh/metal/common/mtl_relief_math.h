@@ -33,9 +33,10 @@
 
 /* the picture of the shape read this many levels up is the height round a place: 16 of its texels, two units */
 #define MTL_RELIEF_ROUND 4.0f
+#define MTL_RELIEF_EDGE 2.5f    /* and close round it, two thirds of a unit, which tells an edge from the middle of a bar */
 
 /* the looks into the wall along the eye's line, close up */
-#define MTL_RELIEF_STEPS 16
+#define MTL_RELIEF_STEPS 24
 
 /* how much light a place has by its shape alone */
 typedef struct
@@ -47,20 +48,31 @@ typedef struct
 
 /*
  * deep: how far behind the wall's face the place is, in units. over: how
- * much higher it is than what is round it, less where it is lower. down: how
- * fast the height grows downwards there: such a place looks up.
+ * much higher it is than what is round it, less where it is lower, and edge
+ * the same close round it. down: how fast the height grows downwards there:
+ * such a place looks up.
  */
 static inline mtl_relief_shade_t
-mtl_relief_shade(float deep, float over, float down)
+mtl_relief_shade(float deep, float over, float edge, float down)
 {
 	const float d = (deep > 0.0f) ? deep : 0.0f;
 	const float up = (down > -1.0f) ? ((down < 1.0f) ? down : 1.0f) : -1.0f;
 	mtl_relief_shade_t s;
 
-	s.edge = mtl_clamp01(2.2f * over - 0.15f);
+	s.edge = mtl_clamp01(3.5f * edge - 0.2f);
 	s.pit = mtl_clamp01(-1.3f * over);
-	s.light = (1.0f + 0.16f * up) * (1.0f - 0.6f * s.pit) / (1.0f + 0.45f * d * d);
+	/* what is as deep as a hole is as dark as one */
+	s.light = (1.0f + 0.16f * up) * (1.0f - 0.6f * s.pit) * (1.0f - mtl_detail_step(1.6f, 3.4f, d)) / (1.0f + 0.7f * d * d);
 	return s;
+}
+
+/* how much of a place is moss, by its colour: as green as it is red, or greener, and with little blue, which grey steel has as well. 0 to 1 */
+static inline float
+mtl_relief_moss(float r, float g, float b)
+{
+	const float all = (r > 0.004f) ? r : 0.004f;
+
+	return mtl_detail_step(0.86f, 0.98f, g / all) * mtl_detail_step(0.2f, 0.45f, 1.0f - b / all);
 }
 
 /* where the eye's line is at a depth: the way along the wall for each unit of depth, no longer than four. facing: the cosine to the wall's direction */
