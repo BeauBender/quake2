@@ -45,7 +45,9 @@
 
 /*
  * rm_md5_work's units (a vertex, a weight or a triangle each): seven
- * frames of a model at every cap, 294,912 each
+ * frames of a model at every cap, 294,912 each. That counts a file's
+ * shape; a frame of a round one (r_md5_round, TASK438) costs more, by
+ * rm_md5_round_work, and fewer of them are started in one view.
  */
 #define RM_MD5C_WORK (2ul << 20)
 

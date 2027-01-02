@@ -96,10 +96,18 @@ not folded and stand where the round shape has them.
 
 ## Whose infantry is made round
 
-The game's own alone: the MD2 is the game's, the MD5 is in the list of the re-release's files by size and checksum, and no
-image under a name of the MD2's skins or of the MD5's is somebody's own. A repainted skin was painted for the file's shape and
+The game's own alone: the MD2 is the game's, the MD5's mesh and animation are in the list of the re-release's files by size
+and checksum (its `.md5scale` is not in the list, so a mod's own does not keep the infantry from being made round, and its
+folds are followed), and no image under a name of the MD2's skins or of the MD5's is somebody's own. A repainted skin was painted for the file's shape and
 is seen on it. The list tells the game's file from another and is no protection against a file made to match, so the cut is
 written for any model that the parser accepts; `rm_md5round_broken_shapes` gives it shapes that no model should have.
+
+## A crowded view
+
+A frame of the round infantry counts 20,778 units of work, against 4,446 for the file's shape. The frame cache starts at
+most `RM_MD5C_WORK` (2,097,152) units of new frames in one view, so one view starts at most 100 new frames of the round
+infantry, where the cache's bytes would allow 274 (61,152 bytes each of 16 MiB). Those beyond that are drawn from the MD2 in
+that view, as every model beyond the cap is. No view with so many was drawn.
 
 ## What was measured
 

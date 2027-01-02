@@ -1252,7 +1252,21 @@ TEST(rm_md5load_round_is_the_games_infantry_when_on)
 		{
 			T_EQ_INT(md5->num_at, L_MD2);
 			T_EQ_MEM(md5->at, at, sizeof(at));
-			T_CHECK(c[i].round ? (md5->work > work + 2 * (unsigned long)(md5->nindices / 3)) : (md5->work == work));
+			/* the ball's round shape: its vertices, its triangles twice, and the neighbours that the passes read, the
+			   first cut's five times (four moves before it and the cut) and the second cut's once */
+			if (c[i].round)
+			{
+				const rm_md5_round_level_t *lv = md5->round.level;
+				const unsigned long near0 = lv[0].first[lv[0].nfit], near1 = lv[1].first[lv[1].nfit];
+
+				T_CHECK((near0 > 0) && (near1 > 0));
+				T_EQ_INT((long)md5->work, (long)(work + (unsigned long)md5->nverts +
+					2 * (unsigned long)(md5->nindices / 3) + 5 * near0 + near1));
+			}
+			else
+			{
+				T_CHECK(md5->work == work);
+			}
 		}
 
 		if ((md5->round.nverts != 0) != c[i].round)

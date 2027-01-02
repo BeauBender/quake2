@@ -989,6 +989,50 @@ TEST(rm_md5round_folded_part_has_the_files_shell)
 }
 
 /*
+ * Two joints of a round part with different sizes in a frame, and a cut
+ * triangle between them: a new vertex is folded when one end of its side
+ * is, not only when both are, so no triangle has a corner of the cut's
+ * between a folded end and a whole one.
+ */
+TEST(rm_md5round_new_vertex_folds_with_one_end)
+{
+	static const char *const names[J_NUM] = { "Root", "HeadBase", "Head", "L_UpperArm", "L_LowerArm", "L_Hand" };
+	static unsigned char fold[D_MAXV];
+	float scale[J_NUM];
+	rm_md5_round_t r;
+	long i, one = 0, both = 0, none = 0;
+	int l, j;
+
+	d_make(&s_doll, D_BODY, names);
+	T_REQUIRE(d_round(&s_doll, D_MAXV, 3 * D_MAXV, &r));
+
+	for (j = 0; j < J_NUM; j++)
+	{
+		scale[j] = 1.0f;
+	}
+
+	scale[J_HEAD] = 0.0f;
+	T_CHECK(rm_md5_round_fold(&r, scale, fold) > 0);
+
+	for (l = 0; l < RM_MD5_ROUND_LEVELS; l++)
+	{
+		for (i = r.level[l].nin; i < r.level[l].nout; i++)
+		{
+			const unsigned short *q = r.level[l].mid[i - r.level[l].nin];
+			const int ends = (fold[q[0]] != 0) + (fold[q[1]] != 0);
+
+			T_EQ_INT(fold[i], ends > 0);
+			one += (ends == 1);
+			both += (ends == 2);
+			none += (ends == 0);
+		}
+	}
+
+	T_CHECK((one > 0) && (both > 0) && (none > 0));
+	rm_md5_round_free(&r);
+}
+
+/*
  * Shapes that no model should have, from a seed: a side that three
  * triangles share, a triangle with two equal corners, a joint's name
  * with no end, and limits that leave room for a few vertices only.

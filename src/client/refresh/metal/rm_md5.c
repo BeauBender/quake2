@@ -563,7 +563,8 @@ RM_MD5_Load(model_t *mod, const void *file, int filelen)
 	}
 
 	/* the infantry alone has a round head and round forearms, and only while the setting is on (TASK438); that the
-	   MD2, the MD5 and every image are the game's own is asked below, where the MD5 is known */
+	   MD2, the MD5's mesh and animation and every image are the game's own is asked below, where the MD5 is known.
+	   The sizes of its joints (.md5scale) are not in the list: a mod's own give its folds to the round shape too */
 	round = r_md5_round && (r_md5_round->value >= 1.0f) && !Q_stricmp(name, "models/monsters/infantry/tris.md2");
 	size = len;
 	sum = (own || paint || round) ? rm_md5_sum(RM_MD5_SUM, buf, len) : 0;
