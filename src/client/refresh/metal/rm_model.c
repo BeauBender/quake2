@@ -51,6 +51,7 @@
  */
 
 #include "header/local.h"
+#include "header/rm_skin.h"
 #include "../files/surfbounds.h"
 #include "header/rm_rtscene.h"
 #include "header/rm_rtdata.h"
@@ -393,6 +394,9 @@ Mod_ForName(const char *name, model_t *parent_model, qboolean crash)
 
 			/* its MD5 beside it under r_md5 1, or one line saying why not (TASK270) */
 			RM_MD5_Load(mod, buf, modfilelen);
+
+			/* TASK460: a skin of rm_skin_rows that waits for its model's triangles is baked from them now */
+			RM_Skin_MD2(mod, buf, modfilelen);
 			break;
 
 		case IDSPRITEHEADER:

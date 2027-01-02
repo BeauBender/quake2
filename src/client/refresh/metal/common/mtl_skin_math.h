@@ -147,13 +147,23 @@ mtl_skin_shine(float ndh, float metal, float strength)
 	return MTL_SKIN_SHINE * q * mtl_skin_sat(metal) * mtl_skin_sat(strength);
 }
 
+/* TASK460: a slope of a baked skin out of its picture's number v, 0 to 1: 128 of 255 is flat, 255 is MTL_SKIN_SLOPE texels of height to a texel (rm_skinbake.c writes it with RM_SKIN_SLOPE, the same number) */
+#define MTL_SKIN_SLOPE 1.5f
+
+static inline float
+mtl_skin_slope(float v)
+{
+	/* two constants and no product of a sum: the shader's compiler joined "(v * 255 - 128) * k" into one multiplication that it marked as free of NaN and infinity, which tests/check-ref-metal.sh refuses in the library */
+	return v * (255.0f * MTL_SKIN_SLOPE / 127.0f) - (128.0f * MTL_SKIN_SLOPE / 127.0f);
+}
+
 #ifdef __METAL_VERSION__
 /* rmb_alias_draw_t's skin */
 struct rm_skin_u
 {
 	float4 light;       /* to the light, in the model's space, unit length */
 	float4 eye;         /* to the eye from the model's origin, in the model's space */
-	float4 k;           /* x: r_skin_detail, at most MTL_SKIN_MAX */
+	float4 k;           /* x: r_skin_detail, at most MTL_SKIN_MAX; y: 1 when the two pictures are the baked ones (TASK460) */
 };
 
 static_assert(sizeof(rm_skin_u) == 48, "rmb_alias_draw_t's skin, 48 bytes");

@@ -66,6 +66,10 @@
 void RM_Skin_Seen(const char *n, imagetype_t t, const byte *p, int w, int h, int b) { (void)n, (void)t, (void)p, (void)w, (void)h, (void)b; }
 void RM_Skin_Upload(image_t *image) { (void)image; }
 void RM_Skin_Keep(image_t *image) { (void)image; }
+int RM_Skin_Slopes(void) { return 0; }
+int RM_Skin_Wait(const image_t *skin) { (void)skin; return 0; }
+void RM_Skin_Mesh(image_t *skin, const float *pos, const float (*uv)[2], const unsigned short *idx, int nt) { (void)skin, (void)pos, (void)uv, (void)idx, (void)nt; }
+void RM_Skin_MD2(const model_t *mod, const void *file, int len) { (void)mod, (void)file, (void)len; }
 
 cvar_t *gl_anisotropic, *r_2D_unfiltered, *gl_nolerp_list, *r_lerp_list;
 static cvar_t t_aniso;

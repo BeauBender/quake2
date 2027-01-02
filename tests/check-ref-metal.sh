@@ -2987,10 +2987,14 @@ seg 10.55 ", bloom ${bloomt:-host test}"
 # that moves; one narrower than a pixel and a half; paint and a dark texel taken for bare metal; a slope without its
 # limit; paint that shines; a grain smaller than a few pixels kept; a picture known by its size alone; a texel of the
 # ground's colour inside the painting taken for ground; the colours beside the ground not spread under it; a glow
-# picture's colour without its alpha.
-skin_build() { # <dir with the two files>: 0 when the test builds against them
+# picture's colour without its alpha. TASK460, the bake (rm_skinbake.c): a slope read a step off; steel, wood and any
+# colour in a hand's box taken for skin; a hand that is worked like metal; a dark patch of a hand's piece that is;
+# a piece not carried past its border; the piece beside read into a piece; two parts that are flat together taken
+# for an edge; the edges that stand out taken for corners; a corner worn like an edge; a piece's mean colour
+# not kept; two pieces joined that only touch; a model wound the other way round read inside out.
+skin_build() { # <dir with the three files>: 0 when the test builds against them
 	# shellcheck disable=SC2086 # flags is a word list
-	cco $flags -I"$1" -I"$rm_dir" -o "$1/t" tests/metal/rm_skin_test.c "$1/rm_skinpure.c" "$rm_dir/rm_md5pure.c" -lm > "${tmp:?}/cc.out" 2>&1
+	cco $flags -I"$1" -I"$rm_dir" -o "$1/t" tests/metal/rm_skin_test.c "$1/rm_skinpure.c" "$1/rm_skinbake.c" "$rm_dir/rm_md5pure.c" -lm > "${tmp:?}/cc.out" 2>&1
 }
 skint="" skin_mut=0
 # the detail is drawn in the looks that R_BloomLook names, as the glow pictures are: a look asked by name misses the menu's Enhanced
@@ -2998,7 +3002,7 @@ if [ "$(grep -c '!R_BloomLook()' "$rm_dir/rm_skin.c")" != 1 ] || grep -q 'RM_PRE
 	bad "rm_skin.c does not ask R_BloomLook() for the look of a skin's detail, or asks for a look by name"
 fi
 mkdir -p "${tmp:?}/skin/common" "${tmp:?}/skinm/common"
-cp "$rm_dir/rm_skinpure.c" "${tmp:?}/skin/" && cp "$rm_dir/common/mtl_skin_math.h" "${tmp:?}/skin/common/"
+cp "$rm_dir/rm_skinpure.c" "$rm_dir/rm_skinbake.c" "${tmp:?}/skin/" && cp "$rm_dir/common/mtl_skin_math.h" "${tmp:?}/skin/common/"
 if ! skin_build "${tmp:?}/skin"; then
 	cat "${tmp:?}/cc.out"
 	bad "tests/metal/rm_skin_test.c does not compile"
@@ -3009,7 +3013,7 @@ else
 	skint=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_skin_test: //')
 	case $skint in *", 0 failed") ;; *) bad "tests/metal/rm_skin_test.c printed no result line"; skint="";; esac
 	while [ "$mskip" != 1 ] && IFS='~' read -r m m_f m_fn m_from m_to want; do
-		cp "${tmp:?}/skin/rm_skinpure.c" "${tmp:?}/skinm/" && cp "${tmp:?}/skin/common/mtl_skin_math.h" "${tmp:?}/skinm/common/"
+		cp "${tmp:?}/skin/rm_skinpure.c" "${tmp:?}/skin/rm_skinbake.c" "${tmp:?}/skinm/" && cp "${tmp:?}/skin/common/mtl_skin_math.h" "${tmp:?}/skinm/common/"
 		if [ "$(fn_sub "$rm_dir/$m_f" "$m_fn" "$m_from" "$m_to" "${tmp:?}/skinm/$m_f")" != 1 ]; then
 			bad "the skin mutant ($m)'s target is not there once: $m_from"
 		elif ! skin_build "${tmp:?}/skinm"; then
@@ -3039,6 +3043,20 @@ else
 		joined~rm_skinpure.c~rm_skin_mask~((x > 0) && mask[i - 1])~(x >= 0)~mask[4 * W + 4] == 0
 		spread~rm_skinpure.c~rm_skin_make~pass < RM_SKIN_PAD~pass < 0~AT(hi, 1, 3)[3] == 124
 		alpha~rm_skinpure.c~rm_skin_make~glow ? rgba[i * 4 + 3] : 255~glow ? 255 : 255~is(AT(hi, 3, 3), 0, 0, 0)
+		slope~common/mtl_skin_math.h~mtl_skin_slope~(128.0f * MTL_SKIN_SLOPE~(127.0f * MTL_SKIN_SLOPE~mtl_skin_slope(128.0f / 255.0f)
+		steel~rm_skinbake.c~rm_skin_what~(c[2] * 100 <= c[0] * 80)~(c[2] * 100 <= c[0] * 200)~rm_skin_what(hand, 4, 16, steel) == RM_SKIN_BARE
+		wood~rm_skinbake.c~rm_skin_what~(c[2] * 100 >= c[0] * 44)~(c[2] * 100 >= c[0] * 0)~rm_skin_what(hand, 4, 16, wood) == RM_SKIN_BARE
+		anycolour~rm_skinbake.c~rm_skin_what~(warm || !(b->what & RM_SKIN_WARM))~(warm || (b->what & RM_SKIN_WARM))~rm_skin_what(hand, 4, 16, steel) == RM_SKIN_BARE
+		hand~rm_skinbake.c~bake_materials~ ? 255 : 0;~ ? 0 : 0;~ball(col, slp, 12, 64, 19, 79, 200, 150, 120)
+		patch~rm_skinbake.c~bake_materials~count[p * 2 + 1] * 2 > count[p * 2]~count[p * 2 + 1] * 2 > count[p * 2] * 9~ball(col, slp, 36, 68, 43, 75, 24, 18, 14)
+		carried~rm_skinbake.c~bake_raster~pass < BAKE_PAD~pass < 0~ball(col, NULL, 72, 60, 77, 84, 200, 150, 120)
+		seam~rm_skinbake.c~bake_paint~(b->own[at] == p);~(b->own[at] != -9);~bmean(col, 100, 136, 108, 136, 4) <= 12.0f
+		flat~rm_skinbake.c~bake_mesh~bake_smooth(BAKE_EDGE_LO, BAKE_EDGE_HI, angle) : 0.0f~1.0f : 0.0f~fabsf(d) <= 3.0f
+		worn~rm_skinbake.c~bake_mesh~(out < 0.0f) ? share : -share~(out < 0.0f) ? -share : share~edge >= inside + 3.0f
+		corner~rm_skinbake.c~bake_ways~(b->side[t][i] > 0.0f) ? b->dv : b->dc~(b->side[t][i] > 0.0f) ? b->dv : b->dv~bmean(col, 112, 16, 123, 31, 0) - 8.0f
+		mean~rm_skinbake.c~bake_means~ + sum[(size_t)b->pc[i] * 4 + k] / sum[(size_t)b->pc[i] * 4 + 3]~~: within
+		piece~rm_skinbake.c~bake_mesh~if (pt[x->t * 3 + x->i] == pt[y->t * 3 + y->i])~if (1)~: within
+		wound~rm_skinbake.c~bake_mesh~if (volume < 0.0)~if (volume < -1.0e30)~far == 0
 	EOM
 fi
 seg 10.56 ", skin detail ${skint:-host test}, $skin_mut mutants refused"

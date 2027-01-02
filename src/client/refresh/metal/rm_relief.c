@@ -443,7 +443,7 @@ static float
 relief_spline(const float *v, int w, int h, float x, float y)
 {
 	const int ix = (int)floorf(x), iy = (int)floorf(y);
-	float wx[4], wy[4], sum = 0.0f;
+	float wx[4] = { 0.0f }, wy[4] = { 0.0f }, sum = 0.0f;
 	int px[4], py[4], i, k;
 
 	for (k = 0; k < 2; k++)
@@ -621,7 +621,7 @@ static int
 relief_painted(float high, int fine, int wide, const rm_relief_wall_t *wall, const float *warp, float *z)
 {
 	const int w = wall->w * 2, h = wall->h * 2, n = w * h, W = wall->w * DENSITY;
-	float *light = malloc(((size_t)n * 2 + (size_t)RELIEF_ROW(w, h)) * sizeof(*light)), *round = light + n;
+	float *light = malloc(((size_t)n * 2 + (size_t)RELIEF_ROW(w, h)) * sizeof(*light)), *round;
 	relief_painted_t t = { light, warp, w, h, W, z };
 	int i;
 
@@ -629,6 +629,8 @@ relief_painted(float high, int fine, int wide, const rm_relief_wall_t *wall, con
 	{
 		return 0;
 	}
+
+	round = light + n;
 
 	for (i = 0; i < n; i++)
 	{
@@ -1095,15 +1097,25 @@ rm_relief_plain(const rm_relief_t *r, const rm_relief_wall_t *wall, const float 
 {
 	const int w = wall->w, h = wall->h, W = w * 2, H = h * 2, n = W * H;
 	float *room = malloc(((size_t)n * 17 + (size_t)RELIEF_ROW(W, H)) * sizeof(*room));
-	float *own = room, *far = room + n * 4, *round = room + n * 8, *shade = room + n * 9, *want = room + n * 10, *have = room + n * 13, *open = room + n * 16, *row = room + n * 17;
+	float *own, *far, *round, *shade, *want, *have, *open, *row;
 	float game[3] = { 0.0f, 0.0f, 0.0f }, made[3] = { 0.0f, 0.0f, 0.0f };
-	relief_plain_t t = { r, wall, heights, own, far, round, shade, want, have, open };
+	relief_plain_t t;
 	int i, c;
 
 	if (!room)
 	{
 		return 0;
 	}
+
+	own = room;
+	far = room + n * 4;
+	round = room + n * 8;
+	shade = room + n * 9;
+	want = room + n * 10;
+	have = room + n * 13;
+	open = room + n * 16;
+	row = room + n * 17;
+	t = (relief_plain_t){ r, wall, heights, own, far, round, shade, want, have, open };
 
 	rm_relief_rows(H, RM_RELIEF_RUN, &t, relief_plain_own);
 

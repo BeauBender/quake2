@@ -43,6 +43,7 @@
 
 #include "header/rm_md5draw.h"
 #include "header/rm_md5.h"
+#include "header/rm_skin.h"
 #include "header/rm_md5cache.h"
 
 cvar_t *r_md5;
@@ -667,6 +668,16 @@ RM_MD5_Load(model_t *mod, const void *file, int filelen)
 	{
 		RM_MD5_Fallback(mod, RM_MD5_SKIN, NULL, md5->skinnames[0]);
 		return;
+	}
+
+	/* TASK460: a skin that waits for the model's triangles is baked from them in the bind pose */
+	for (i = 0; i < md5->num_skins; i++)
+	{
+		if (RM_Skin_Wait(md5->skins[i]) && (MD5_BindPose(&md5->model, s_joints, MD5_MAX_JOINTS, &err) == MD5_OK) &&
+			(RM_MD5_SkinJoints(md5, s_lerp[0], s_plerp[0], &err) == MD5_OK))
+		{
+			RM_Skin_Mesh(md5->skins[i], s_lerp[0], (const float (*)[2])md5->uv, md5->idx, (int)(md5->nindices / 3));
+		}
 	}
 
 	R_Printf(PRINT_REPORT, "r_md5: %s: MD5 loaded: %ld vertices, %ld triangles, %d meshes, %d frames (MD2 %d)\n",
