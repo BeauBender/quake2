@@ -2362,8 +2362,10 @@ is.
   and the sun has the strength of `r_rt_live_sun`. An explosion's light
   is a ball of fire: nearly white at first, then orange, then a red that
   dies, it rises and sways a little, so its shadows move, and its own
-  model casts none. With `0` (the default) it is the stock lightmap's
-  (`r_rt_direct_bounce`, which scales both and at `0` turns both off).
+  model casts none. A laser beam lights what is within 200 units of it,
+  along its whole length and in its own colour. With `0` (the default) it
+  is the stock lightmap's (`r_rt_direct_bounce`, which scales both and at
+  `0` turns both off).
   It lights the world; models keep the stock bounce, but take the stronger
   moving lights and the sun. Under `r_rt_direct_show 7` it is shown alone.
   Saved with the configuration. Applies at once.

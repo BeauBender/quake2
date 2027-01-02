@@ -24,6 +24,8 @@
  * fixed curve gives the colour, the power, how big the ball is and where
  * its middle stands. Its light falls off with the square of the distance
  * and with the angle it meets a face at, which gl1's rule has neither of.
+ * A laser (TASK454, docs/runbook/TASK454.md) lights from the whole of its
+ * line at once, summed in closed form, so there is no row of bulbs in it.
  * Shared with the host test (tests/metal/rm_rtmove_test.c); plain C that
  * the Metal shading language compiles too. Needs common/mtl_rtdir_math.h
  * first.
@@ -175,11 +177,134 @@ mtl_rtfire_add(mtl_rts_v3_t p, mtl_rts_v3_t n, mtl_rts_v3_t o, float reach, floa
 	return MTL_RTFIRE_POWER * 10000.0f / (d2 + size * size) * ((h + soft) / (MTL_RTS_SQRT(d2) + soft)) * (1.0f - x) * (1.0f - x);
 }
 
-/* a moving light at a point: a ball of fire's where it has a size, else gl1's (mtl_rtdir_dlight_add) */
-static inline float
-mtl_rtmove_add(mtl_rts_v3_t p, mtl_rts_v3_t n, mtl_rts_v3_t o, float reach, float size)
+/* a laser lights what is nearer than this; half of what an endless one without a glow gives a face 1 unit away */
+#define MTL_RTBEAM_REACH 200.0f
+#define MTL_RTBEAM_POWER 1500.0f
+/* and it is a glow of this radius about the beam: the floor right under it is no brighter than a soldier beside it */
+#define MTL_RTBEAM_GLOW 16.0f
+/* a shadow ray goes to no point of the laser nearer to its ends than this: they stand in walls */
+#define MTL_RTBEAM_END 6.0f
+
+/* a part of a laser from a to b, seen from the point it lights; 0 in ok: none */
+typedef struct
 {
+	mtl_rts_v3_t a, b;
+	int ok;
+} mtl_rtbeam_t;
+
+static inline mtl_rts_v3_t
+mtl_rtbeam_on(mtl_rts_v3_t a, mtl_rts_v3_t b, float t)
+{
+	return mtl_rts_v3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
+}
+
+/* how far along from a to b (0 to 1) the line is nearest to the origin */
+static inline float
+mtl_rtbeam_near(mtl_rts_v3_t a, mtl_rts_v3_t b)
+{
+	const mtl_rts_v3_t u = mtl_rts_v3(b.x - a.x, b.y - a.y, b.z - a.z);
+	const float l2 = mtl_rts_dot(u, u), t = (l2 > 0.0f) ? -mtl_rts_dot(a, u) / l2 : 0.0f;
+
+	return (t > 0.0f) ? ((t < 1.0f) ? t : 1.0f) : 0.0f;
+}
+
+/* the part of the laser from o to e that stands before the face through p of unit normal n */
+static inline mtl_rtbeam_t
+mtl_rtbeam_before(mtl_rts_v3_t p, mtl_rts_v3_t n, mtl_rts_v3_t o, mtl_rts_v3_t e)
+{
+	mtl_rtbeam_t s;
+	float ha, hb;
+
+	s.a = mtl_rts_v3(o.x - p.x, o.y - p.y, o.z - p.z);
+	s.b = mtl_rts_v3(e.x - p.x, e.y - p.y, e.z - p.z);
+	ha = mtl_rts_dot(s.a, n);
+	hb = mtl_rts_dot(s.b, n);
+	s.ok = ((ha > 0.0f) || (hb > 0.0f)) ? 1 : 0;
+
+	if (s.ok && !(ha > 0.0f))
+	{
+		s.a = mtl_rtbeam_on(s.a, s.b, ha / (ha - hb));
+	}
+	else if (s.ok && !(hb > 0.0f))
+	{
+		s.b = mtl_rtbeam_on(s.b, s.a, hb / (hb - ha));
+	}
+
+	return s;
+}
+
+/*
+ * What the laser from o to e, a glow of the radius thick, gives the point p of unit
+ * normal n, per unit of its colour, in the lightmap's units: the sum over
+ * every point x of its line of the angle by the square of the distance,
+ * (n . x) / |x|^3, softened by the glow, which has a closed form; an end at reach without an edge.
+ */
+static inline float
+mtl_rtbeam_add(mtl_rts_v3_t p, mtl_rts_v3_t n, mtl_rts_v3_t o, mtl_rts_v3_t e, float reach, float thick)
+{
+	const mtl_rtbeam_t s = mtl_rtbeam_before(p, n, o, e);
+	mtl_rts_v3_t u = mtl_rts_v3(s.b.x - s.a.x, s.b.y - s.a.y, s.b.z - s.a.z), q;
+	const float len = MTL_RTS_SQRT(mtl_rts_dot(u, u));
+	float from, to, h2, ra, rb, x, sum;
+
+	if (!s.ok || !(len > 0.01f))
+	{
+		return 0.0f;
+	}
+
+	q = mtl_rtbeam_on(s.a, s.b, mtl_rtbeam_near(s.a, s.b));
+	x = mtl_rts_dot(q, q) / (reach * reach);
+
+	if (!(x < 1.0f))
+	{
+		return 0.0f;
+	}
+
+	/* along the line, from where it is nearest to the point */
+	u = mtl_rts_v3(u.x / len, u.y / len, u.z / len);
+	from = mtl_rts_dot(s.a, u);
+	to = from + len;
+	q = mtl_rts_v3(s.a.x - u.x * from, s.a.y - u.y * from, s.a.z - u.z * from);
+	h2 = mtl_rts_dot(q, q) + thick * thick;
+	ra = MTL_RTS_SQRT(h2 + from * from);
+	rb = MTL_RTS_SQRT(h2 + to * to);
+	sum = mtl_rts_dot(n, q) * (to / rb - from / ra) / h2 + mtl_rts_dot(n, u) * (1.0f / ra - 1.0f / rb);
+	return (sum > 0.0f) ? MTL_RTBEAM_POWER * sum * (1.0f - x) * (1.0f - x) : 0.0f;
+}
+
+/* a moving light at a point: a laser's (size below 0, its glow), a ball of fire's (above 0, its radius), else gl1's */
+static inline float
+mtl_rtmove_add(mtl_rts_v3_t p, mtl_rts_v3_t n, mtl_rts_v3_t o, mtl_rts_v3_t e, float reach, float size)
+{
+	if (size < 0.0f)
+	{
+		return mtl_rtbeam_add(p, n, o, e, reach, -size);
+	}
+
 	return (size > 0.0f) ? mtl_rtfire_add(p, n, o, reach, size) : mtl_rtdir_dlight_add(p, n, o, reach);
+}
+
+/* where the shadow ray of a moving light goes from the point p: its middle, and for a laser the nearest place on it */
+static inline mtl_rts_v3_t
+mtl_rtmove_at(mtl_rts_v3_t p, mtl_rts_v3_t n, mtl_rts_v3_t o, mtl_rts_v3_t e, float size)
+{
+	mtl_rtbeam_t s;
+	mtl_rts_v3_t u, q;
+	float len, t, end;
+
+	if (!(size < 0.0f))
+	{
+		return o;
+	}
+
+	s = mtl_rtbeam_before(p, n, o, e);
+	q = mtl_rtbeam_on(s.a, s.b, mtl_rtbeam_near(s.a, s.b));
+	/* and that place on the whole laser, kept off its ends */
+	u = mtl_rts_v3(e.x - o.x, e.y - o.y, e.z - o.z);
+	len = MTL_RTS_SQRT(mtl_rts_dot(u, u));
+	end = (len > 2.0f * MTL_RTBEAM_END) ? MTL_RTBEAM_END / len : 0.5f;
+	t = mtl_rts_dot(mtl_rts_v3(q.x + p.x - o.x, q.y + p.y - o.y, q.z + p.z - o.z), u) / (len * len);
+	return mtl_rtbeam_on(o, e, (t > end) ? ((t < 1.0f - end) ? t : 1.0f - end) : end);
 }
 
 /* the share of a moving light's light that the walls give back */

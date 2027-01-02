@@ -491,7 +491,7 @@ static const char *const kernel_defines[] = {
 
 /*
  * TASK188 slice 3b: the dynamic lights' term, whole: under its own bound
- * (mtl_rtdir_dlight_walk), its rule (mtl_rtmove_add, gl1's radius rule but for a ball of fire, TASK453), one
+ * (mtl_rtdir_dlight_walk), its rule (rm_rtdir_move, gl1's radius rule but for a ball of fire, TASK453, and a laser, TASK454), one
  * shadow ray each that passes the model carrying the light, and its
  * colour; and the three terms' sum, the dynamic lights alone under view 4
  */
@@ -499,8 +499,8 @@ static const char *const kernel_defines[] = {
 	"\tfor (uint i = 0; mtl_rtdir_dlight_walk(i, v.ndlights); i++)\n" \
 	"\t{\n" \
 	"\t\tconst rm_rtdir_dlight d = dl[i];\n" \
-	"\t\tconst float a = mtl_rtmove_add(mtl_rts_v3(p.x, p.y, p.z), mtl_rts_v3(n.x, n.y, n.z),\n" \
-	"\t\t\t\tmtl_rts_v3(d.pos.x, d.pos.y, d.pos.z), d.pos.w, d.color.w);\n" \
+	"\t\tconst float a = rm_rtdir_move(d, p, n);\n" \
+	"\t\tconst float3 at = rm_rtdir_move_at(d, p, n);\n" \
 	"\n" \
 	"\t\tif (!(a > 0.0f))\n" \
 	"\t\t{\n" \
@@ -511,7 +511,7 @@ static const char *const kernel_defines[] = {
 	"\n" \
 	"\t\tif (v.show != 3u)\n" \
 	"\t\t{\n" \
-	"\t\t\tconst float3 to = d.pos.xyz - o;\n" \
+	"\t\t\tconst float3 to = at - o;\n" \
 	"\t\t\tconst float len = length(to);\n" \
 	"\n" \
 	"\t\t\tt.rays++;\n" \
@@ -1208,7 +1208,7 @@ static const struct
 	{ 1, DETAIL_BUMP, "the traced light does not take the bump" },
 	{ 1, DETAIL_SHINE, "the traced light gives no highlight on the bump" },
 	{ 1, "raw += add RM_RTDIR_BUMP(l.pos.xyz - p);\n\t\tRM_RTDIR_SHINE(lamps, add, l.pos.xyz - p)", "a map light is without the bump" },
-	{ 1, "sum += a * d.color.rgb RM_RTDIR_BUMP(d.pos.xyz - p + n * 32.0f);\n\t\tRM_RTDIR_SHINE(lamps, a * d.color.rgb, d.pos.xyz - p)", "a moving light is without the bump" },
+	{ 1, "sum += a * d.color.rgb RM_RTDIR_BUMP(at - p + n * 32.0f);\n\t\tRM_RTDIR_SHINE(lamps, a * d.color.rgb, at - p)", "a moving light is without the bump" },
 	{ 1, "RM_RTDIR_BUMP(v.sun_dir.xyz);\n\t\t\tRM_RTDIR_SHINE(sun, v.sun.rgb * (vis * nl), v.sun_dir.xyz)", "the sun is without the bump" },
 	{ 1, "const float2 code = world ? float2(albedo.read(px).a, lm.read(px).a) : float2(0.0f);", "the two alphas are not read as they were packed" },
 	{ 1, DETAIL_BENT, "the two alphas are not read as they were packed" },
@@ -1277,7 +1277,7 @@ test_detail_unit(void)
 		{ "bump-flat", 1, "dot(t.bent, normalize(dir)))\n", "dot(n, normalize(dir)))\n", "the traced light does not take the bump" },
 		{ "shine-flat", 1, "mtl_detail_gloss(dot(t.bent,", "mtl_detail_gloss(dot(n,", "the traced light gives no highlight on the bump" },
 		{ "lamp-flat", 1, "raw += add RM_RTDIR_BUMP(l.pos.xyz - p);", "raw += add;", "a map light is without the bump" },
-		{ "moving-flat", 1, " RM_RTDIR_BUMP(d.pos.xyz - p + n * 32.0f);", ";", "a moving light is without the bump" },
+		{ "moving-flat", 1, " RM_RTDIR_BUMP(at - p + n * 32.0f);", ";", "a moving light is without the bump" },
 		{ "sun-flat", 1, " RM_RTDIR_BUMP(v.sun_dir.xyz);", ";", "the sun is without the bump" },
 		{ "alphas-swapped", 1, ", code.x, code.y)", ", code.y, code.x)", "the two alphas are not read as they were packed" },
 		{ "bump-left-out", 1, "mtl_detail_untilt(normalize(nn.xyz * 2.0f - 1.0f), code.x, code.y)", "normalize(nn.xyz * 2.0f - 1.0f)", "the two alphas are not read as they were packed" },
@@ -1412,8 +1412,7 @@ test_no_lightmap_kernel(void)
 		{ "dlight-noshadow", { { "\t\t\tif ((len > 1.0f) &&\n\t\t\t\t(rm_rtdir_seen(",
 			"\t\t\tif ((len > 1.0f) && (v.nself == 12345u) &&\n\t\t\t\t(rm_rtdir_seen(" } } },
 		{ "dlight-unbounded", { { "mtl_rtdir_dlight_walk(i, v.ndlights)", "(i < v.ndlights)" } } },
-		{ "dlight-falloff", { { "\t\tconst float a = mtl_rtmove_add(mtl_rts_v3(p.x, p.y, p.z), mtl_rts_v3(n.x, n.y, n.z),\n"
-			"\t\t\t\tmtl_rts_v3(d.pos.x, d.pos.y, d.pos.z), d.pos.w, d.color.w);\n",
+		{ "dlight-falloff", { { "\t\tconst float a = rm_rtdir_move(d, p, n);\n",
 			"\t\tconst float a = d.pos.w - distance(p, d.pos.xyz);\n" } } },
 		{ "dlight-no-carrier", { { "ntris, mtl_rtdir_dlight_bit(i)) < 0.5f))", "ntris, 0u) < 0.5f))" } } },
 		{ "dlight-dropped", { { "(raw + dyn + own)", "(raw + own)" } } },
@@ -2622,7 +2621,7 @@ test_view_lines(void)
 	char line[512];
 
 	CHECK(sizeof(rm_rtdir_view_t) == 192);
-	CHECK(sizeof(rm_rtdir_dlight_t) == 32);
+	CHECK(sizeof(rm_rtdir_dlight_t) == 48);
 	CHECK(sizeof(rm_rtdir_light_t) == 48);
 	CHECK(rm_rtdir_view(ident, ident, &vp, eye, 4, 2.0f, 7, 2, &v) == 1);
 	CHECK(v.exposure == 2.0f && v.nlights == 7 && v.show == 2 && v.eye[0] == 1 && v.eye[2] == 3 && v.vp[2] == 640);
@@ -4332,6 +4331,61 @@ test_bounce(void)
 		/* the models that shade nothing: an explosion's, and no shot, smoke or weapon */
 		CHECK(rm_rtdir_fire_model(0x8 | 0x2000) && rm_rtdir_fire_model(0x8 | 0x2000 | 0x20) && !rm_rtdir_fire_model(0x8) &&
 			!rm_rtdir_fire_model(0x2000) && !rm_rtdir_fire_model(0x8 | 0x2000 | 0x4) && !rm_rtdir_fire_model(0));
+	}
+
+	/* TASK454: a laser of the refdef is a light with two ends, in the mean of its four colours */
+	{
+		const unsigned char px[4][4] = { { 200, 0, 0, 255 }, { 50, 50, 250, 255 }, { 240, 20, 0, 255 }, { 0, 0, 250, 255 } };
+		const float from[3] = { 10, 20, 30 }, to[3] = { 10, 20, 130 }, bad[3] = { 10, NAN, 30 }, eye[3] = { 0, 0, 0 };
+		unsigned pal[256] = { 0 };
+		rm_rtdir_dlight_t b, c, d[MTL_RTDIR_MAX_DLIGHTS], many[40];
+		int n;
+
+		memcpy(&pal[0xf0], px, sizeof(px));
+		memcpy(&pal[0xd0], px, sizeof(px));
+		CHECK(rm_rtdir_live_beam(from, to, 4, pal, 0xf0, 1, &b) == 1 && b.pos[0] == 10 && b.pos[2] == 30 && b.end[2] == 130);
+		CHECK(b.pos[3] == MTL_RTBEAM_REACH && b.color[3] == -MTL_RTBEAM_GLOW - 4 && fabsf(b.color[0] - 1) < 1e-5f && b.color[2] == 0);
+		/* whichever of its colours the client took for this picture */
+		CHECK(rm_rtdir_live_beam(from, to, 4, pal, 0xf2, 1, &c) == 1 && !memcmp(&b, &c, sizeof(b)));
+		CHECK(rm_rtdir_live_beam(from, to, 4, pal, 0xf1, 1, &b) && rm_rtdir_live_beam(from, to, 4, pal, 0xf3, 1, &c) &&
+			!memcmp(&b, &c, sizeof(b)) && fabsf(b.color[2] - 1) < 1e-5f && b.color[0] < 0.2f);
+		CHECK(rm_rtdir_live_beam(from, to, 4, pal, 0xd0, 1, &b) && b.color[0] > 0.9f && b.color[2] > 0.9f);
+
+		for (i = 1; i < 4; i++)
+		{
+			CHECK(rm_rtdir_live_beam(from, to, 4, pal, 0xd0 + i, 1, &c) && !memcmp(&b, &c, sizeof(b)));
+		}
+
+		/* a fat one twice as strong; the strength; none for a spark, a place that is none or a colour that is black */
+		CHECK(rm_rtdir_live_beam(from, to, 16, pal, 0xf0, 1, &b) && fabsf(b.color[0] - 2) < 1e-5f && b.color[3] == -MTL_RTBEAM_GLOW - 16);
+		CHECK(rm_rtdir_live_beam(from, to, 4, pal, 0xf0, 3, &b) && fabsf(b.color[0] - 3) < 1e-5f);
+		c = b;
+		CHECK(!rm_rtdir_live_beam(from, from, 4, pal, 0xf0, 1, &c) && !rm_rtdir_live_beam(bad, to, 4, pal, 0xf0, 1, &c) &&
+			!rm_rtdir_live_beam(from, bad, 4, pal, 0xf0, 1, &c) && !rm_rtdir_live_beam(from, to, 4, pal, 0x10, 1, &c) &&
+			!memcmp(&b, &c, sizeof(b)));
+		CHECK(rm_rtdir_live_beam(from, to, -7, pal, 0x1f0, 1, &b) && b.color[3] == -MTL_RTBEAM_GLOW - 1);
+
+		/* 40 lasers and 29 lights: every light stays, and the three places left go to the nearest lasers */
+		memset(d, 0, sizeof(d));
+		memset(many, 0, sizeof(many));
+
+		for (i = 0; i < 29; i++)
+		{
+			d[i].pos[0] = (float)(1000 + i);
+		}
+
+		for (i = 0; i < 40; i++)
+		{
+			/* both ends far to the sides, the middle at 100 + 10 * i, out of order */
+			many[(i * 7) % 40].pos[0] = many[(i * 7) % 40].end[0] = (float)(100 + 10 * i);
+			many[(i * 7) % 40].pos[1] = -5000;
+			many[(i * 7) % 40].end[1] = 5000;
+		}
+
+		n = rm_rtdir_live_beams(d, 29, MTL_RTDIR_MAX_DLIGHTS, many, 40, eye);
+		CHECK(n == MTL_RTDIR_MAX_DLIGHTS && d[28].pos[0] == 1028 && d[29].pos[0] == 100 && d[30].pos[0] == 110 && d[31].pos[0] == 120);
+		CHECK(rm_rtdir_live_beams(d, 32, 32, many, 30, eye) == 32 && d[31].pos[0] == 120 && rm_rtdir_live_beams(d, 5, 32, many, 2, eye) == 7 &&
+			d[4].pos[0] == 1004 && rm_rtdir_live_beams(d, 5, 32, many, 0, eye) == 5);
 	}
 
 	/* TASK433: a moving light given more reach and strength, an explosion's turned toward orange, another hue kept */

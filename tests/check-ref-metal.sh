@@ -83,7 +83,7 @@
 #     follows the light in view and the choice of the live returned light's
 #     lights (common/mtl_rtexp_math.h, common/mtl_rtlive_math.h, TASK433),
 #     tests/metal/rm_rtmove_test.c, the moving lights of the live light
-#     (common/mtl_rtmove_math.h, TASK453),
+#     (common/mtl_rtmove_math.h, TASK453, TASK454),
 #     tests/metal/rm_rtptemporal_test.c, RT-primary's temporal accumulation
 #     (common/mtl_rtp_math.h, TASK190 slice 1), with five mutants of the
 #     header it must fail, the bit pattern that the guards read under Metal
@@ -1267,6 +1267,16 @@ s/ \/ (d2 + size \* size) / \/ (100.0f * MTL_RTS_SQRT(d2) + size * size) /
 s/((h + soft) \/ /((MTL_RTS_SQRT(d2) + soft) \/ /
 s/return (size > 0.0f) ? mtl_rtfire_add/return (size < 0.0f) ? mtl_rtfire_add/
 s/return (size > 0.0f) ? MTL_RTFIRE_RETURN : 1.0f;/return (size > 0.0f) ? MTL_RTFIRE_RETURN : MTL_RTFIRE_RETURN;/
+s/if (s.ok \&\& !(ha > 0.0f))/if (s.ok \&\& (ha < -1.0e9f))/
+s/else if (s.ok \&\& !(hb > 0.0f))/else if (s.ok \&\& (hb < -1.0e9f))/
+s/(to \/ rb - from \/ ra)/(to \/ rb + from \/ ra)/
+s/ + mtl_rts_dot(n, u) \* (1.0f \/ ra - 1.0f \/ rb);/;/
+s/h2 = mtl_rts_dot(q, q) + thick \* thick;/h2 = mtl_rts_dot(q, q) + 0.0f * thick;/
+s/MTL_RTBEAM_POWER \* sum \* (1.0f - x) \* (1.0f - x)/MTL_RTBEAM_POWER * sum/
+s/return mtl_rtbeam_add(p, n, o, e, reach, -size);/return mtl_rtbeam_add(p, n, o, e, reach, -2.0f * size);/
+s/(t < 1.0f - end) ? t : 1.0f - end) : end/(t < 1.0f) ? t : 1.0f) : 0.0f/
+s/end = (len > 2.0f \* MTL_RTBEAM_END) ? MTL_RTBEAM_END \/ len : 0.5f;/end = MTL_RTBEAM_END \/ len;/
+s/	s = mtl_rtbeam_before(p, n, o, e);/	s.a = mtl_rts_v3(o.x - p.x, o.y - p.y, o.z - p.z); s.b = mtl_rts_v3(e.x - p.x, e.y - p.y, e.z - p.z); s.ok = (int)(0.0f * n.x);/
 EOT
 seg 7.3 "; moving lights ${math_said:-host test}, $math_mut mutants refused"
 
@@ -1304,14 +1314,15 @@ seg 7.5 "; direct light ${rtdir:-host test}"
 # Scratch mutants of rm_rtdir.c the test must fail (TASK188 slice 3c): the exposure fit's line test with a
 # leaf never solid, a split segment's first half sent down the wrong side, a point at 0 put behind, the
 # depth cap a level deeper, the visit cap gone; the fixtures sampled; the luxel's s without texturemins;
-# the sample stride rounded down; and five of TASK433's rules and three of TASK453's, named below
+# the sample stride rounded down; and five of TASK433's rules, three of TASK453's and five of TASK454's, named below
 rtdir_mutants=0
 if [ -n "$rtdir" ]; then
 	mkdir "${tmp:?}/dirm"
 	if [ "$mskip" != 1 ]; then
 	for dm in leaf-never-solid sides-swapped front-zero-behind depth-cap-off visits-uncapped fixtures-sampled \
 		luxel-s-unshifted every-floor head-not-told adapt-no-sky reach-for-all no-sun-lit live-every-view \
-		fire-by-steps fire-unmarked fire-shades; do
+		fire-by-steps fire-unmarked fire-shades \
+		beam-flickers beam-of-a-point beam-thin beams-over-lights beams-in-order; do
 		case $dm in
 			leaf-never-solid) sed 's/return !(nd.contents & RM_RTDIR_CONTENTS_SOLID);/return 1;/' ;;
 			sides-swapped) sed 's/rm_rtdir_clear_node(t, nd.child\[side\], a, mid, depth + 1)/rm_rtdir_clear_node(t, nd.child[!side], a, mid, depth + 1)/' ;;
@@ -1330,6 +1341,12 @@ if [ -n "$rtdir" ]; then
 			fire-by-steps) sed 's/d->color\[2\], steps - floorf(steps));/d->color[2], 0.0f * steps);/' ;;
 			fire-unmarked) sed 's/^\td->color\[3\] = f.size;//' ;;
 			fire-shades) sed 's/return (flags \& (RM_RF_FULLBRIGHT | RM_RF_NOSHADOW | RM_RF_WEAPONMODEL)) ==/return (flags \& RM_RF_WEAPONMODEL) ==/' ;;
+			# TASK454: a laser in the colour of this picture; a spark that lights; a fat one no stronger; one that takes a light's place; the first ones, not the nearest
+			beam-flickers) sed 's/const int at = .*;/const int at = (index \& 0xff) + 0 * i;/' ;;
+			beam-of-a-point) sed 's/!(len2 > 1.0f) || //' ;;
+			beam-thin) sed 's/ \* sqrtf(thick \/ RM_RTDIR_BEAM_THIN)//' ;;
+			beams-over-lights) sed 's/^\t\td\[k++\] = beams\[at\];/\t\td[--max] = beams[at];/' ;;
+			beams-in-order) sed 's/if ((i == 0) || (far < best))/if (i == 0)/' ;;
 			every-floor) sed 's|return 1 + (total - 1) / cap;|return total / cap;|' ;;
 		esac < "$rm_dir/rm_rtdir.c" > "${tmp:?}/dirm/rm_rtdir.c"
 		if cmp -s "$rm_dir/rm_rtdir.c" "${tmp:?}/dirm/rm_rtdir.c"; then

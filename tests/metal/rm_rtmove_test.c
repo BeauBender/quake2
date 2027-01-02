@@ -18,8 +18,8 @@
  * =======================================================================
  * The host test of common/mtl_rtmove_math.h: what an explosion is as a
  * ball of fire (TASK453): its age told by the client's strength, its
- * curve, its unrest and what it gives a face. Run by
- * tests/check-ref-metal.sh.
+ * curve, its unrest and what it gives a face; and what a laser gives one
+ * along its whole line (TASK454). Run by tests/check-ref-metal.sh.
  *
  * =======================================================================
  */
@@ -147,9 +147,99 @@ test_add(void)
 	CHECK(mtl_rtfire_add(at, up, mtl_rts_v3(0, 0, 100), 875, 0) == 0 && mtl_rtfire_add(at, up, mtl_rts_v3(NAN, 0, 100), 875, 16) == 0);
 
 	/* any other light is gl1's to the bit, and the walls give it back whole */
-	CHECK(mtl_rtmove_add(at, up, mtl_rts_v3(30, 7, 50), 200, 0) == mtl_rtdir_dlight_add(at, up, mtl_rts_v3(30, 7, 50), 200));
-	CHECK(mtl_rtmove_add(at, up, mtl_rts_v3(0, 0, 100), 875, 16) == near);
+	CHECK(mtl_rtmove_add(at, up, mtl_rts_v3(30, 7, 50), at, 200, 0) == mtl_rtdir_dlight_add(at, up, mtl_rts_v3(30, 7, 50), 200));
+	CHECK(mtl_rtmove_add(at, up, mtl_rts_v3(0, 0, 100), at, 875, 16) == near);
 	CHECK(mtl_rtmove_return(0) == 1 && mtl_rtmove_return(16) == MTL_RTFIRE_RETURN);
+}
+
+/* the same sum with the line cut in n pieces */
+static float
+pieces(mtl_rts_v3_t p, mtl_rts_v3_t n, mtl_rts_v3_t o, mtl_rts_v3_t e, float thick, int count)
+{
+	const mtl_rts_v3_t d = mtl_rts_v3(e.x - o.x, e.y - o.y, e.z - o.z);
+	double sum = 0;
+	int i;
+
+	for (i = 0; i < count; i++)
+	{
+		const mtl_rts_v3_t q = mtl_rtbeam_on(o, e, ((float)i + 0.5f) / (float)count);
+		const mtl_rts_v3_t x = mtl_rts_v3(q.x - p.x, q.y - p.y, q.z - p.z);
+		const double h = mtl_rts_dot(x, n), r = sqrt(mtl_rts_dot(x, x) + thick * thick);
+
+		sum += (h > 0) ? h / (r * r * r) : 0;
+	}
+
+	return (float)(sum * sqrt(mtl_rts_dot(d, d)) / count) * MTL_RTBEAM_POWER;
+}
+
+static void
+test_beam(void)
+{
+	static const float places[][6] = {
+		/* along the floor, straight up from it, askew, through the plane, partly behind it, one end far away */
+		{ -60, 20, 30, 70, 20, 30 }, { 15, 0, 2, 15, 0, 90 }, { -40, -10, 5, 60, 50, 80 }, { 20, 10, -30, -10, 30, 60 },
+		{ 30, 0, 70, 20, 0, -900 }, { 0, 0, 25, 2000, 0, 25 }
+	};
+	const mtl_rts_v3_t up = mtl_rts_v3(0, 0, 1), p = mtl_rts_v3(0, 0, 0), side = mtl_rts_v3(0.6f, 0, 0.8f);
+	float was = 0;
+	int i, k;
+
+	/* the closed form is the sum over the line: with no end at the reach, and for a tilted face */
+	for (i = 0; i < 6; i++)
+	{
+		const mtl_rts_v3_t o = mtl_rts_v3(places[i][0], places[i][1], places[i][2]);
+		const mtl_rts_v3_t e = mtl_rts_v3(places[i][3], places[i][4], places[i][5]);
+
+		for (k = 0; k < 2; k++)
+		{
+			const float want = pieces(p, k ? side : up, o, e, 4, 200000), got = mtl_rtbeam_add(p, k ? side : up, o, e, 1.0e6f, 4);
+
+			CHECK(fabsf(want - got) < 0.01f * want + 0.01f);
+			/* the two ends are the same */
+			CHECK(fabsf(got - mtl_rtbeam_add(p, k ? side : up, e, o, 1.0e6f, 4)) < 0.001f * got);
+		}
+	}
+
+	/* along a laser over a floor: no step, no bulb, and no end brighter than the middle */
+	for (i = -150; i <= 150; i++)
+	{
+		const mtl_rts_v3_t at = mtl_rts_v3((float)i, 12, 0);
+		const float v = mtl_rtbeam_add(at, up, mtl_rts_v3(-100, 0, 30), mtl_rts_v3(100, 0, 30), MTL_RTBEAM_REACH, 4);
+
+		CHECK(v > 0 && v <= mtl_rtbeam_add(mtl_rts_v3(0, 12, 0), up, mtl_rts_v3(-100, 0, 30), mtl_rts_v3(100, 0, 30), MTL_RTBEAM_REACH, 4));
+		CHECK((i == -150) || (fabsf(v - was) < 2));
+		was = v;
+	}
+
+	/* nothing behind the face, for no length, past the reach; near the reach next to nothing; finite on the line */
+	CHECK(mtl_rtbeam_add(p, up, mtl_rts_v3(-50, 0, -5), mtl_rts_v3(50, 0, -5), 200, 4) == 0);
+	CHECK(mtl_rtbeam_add(p, up, mtl_rts_v3(0, 0, 30), mtl_rts_v3(0, 0, 30), 200, 4) == 0);
+	CHECK(mtl_rtbeam_add(p, up, mtl_rts_v3(-50, 0, 200), mtl_rts_v3(50, 0, 200), 200, 4) == 0);
+	CHECK(mtl_rtbeam_add(p, up, mtl_rts_v3(-50, 0, 198), mtl_rts_v3(50, 0, 198), 200, 4) < 0.01f);
+	CHECK(isfinite(mtl_rtbeam_add(p, up, mtl_rts_v3(-50, 0, 0.001f), mtl_rts_v3(50, 0, 0.001f), 200, 4)));
+	CHECK(mtl_rtbeam_add(p, up, mtl_rts_v3(NAN, 0, 30), mtl_rts_v3(50, 0, 30), 200, 4) == 0);
+	CHECK(mtl_rtmove_add(p, up, mtl_rts_v3(-50, 0, 30), mtl_rts_v3(50, 0, 30), 200, -4) ==
+		mtl_rtbeam_add(p, up, mtl_rts_v3(-50, 0, 30), mtl_rts_v3(50, 0, 30), 200, 4));
+	CHECK(mtl_rtmove_return(-4) == 1);
+
+	/* the shadow ray: a light's middle; the nearest place of a laser that the face sees, off its ends */
+	{
+		const mtl_rts_v3_t o = mtl_rts_v3(-50, 0, 30), e = mtl_rts_v3(50, 0, 30), low = mtl_rts_v3(0, 0, -100), high = mtl_rts_v3(0, 0, 100);
+		mtl_rts_v3_t q = mtl_rtmove_at(p, up, o, e, 0);
+
+		CHECK(q.x == -50 && q.y == 0 && q.z == 30);
+		q = mtl_rtmove_at(mtl_rts_v3(20, 9, 0), up, o, e, -4);
+		CHECK(fabsf(q.x - 20) < 0.01f && q.y == 0 && q.z == 30);
+		q = mtl_rtmove_at(mtl_rts_v3(90, 9, 0), up, o, e, -4);
+		CHECK(fabsf(q.x - (50 - MTL_RTBEAM_END)) < 0.01f);
+		q = mtl_rtmove_at(mtl_rts_v3(-90, 9, 0), up, o, e, -4);
+		CHECK(fabsf(q.x + (50 - MTL_RTBEAM_END)) < 0.01f);
+		/* a laser whose nearest place stands behind the face: the first one before it; and one shorter than its two ends */
+		q = mtl_rtmove_at(mtl_rts_v3(30, 0, 0), mtl_rts_v3(0.6f, 0, 0.8f), low, high, -4);
+		CHECK(fabsf(q.z - 22.5f) < 0.01f && q.x == 0);
+		q = mtl_rtmove_at(mtl_rts_v3(30, 0, 0), mtl_rts_v3(-0.8f, 0, 0.6f), mtl_rts_v3(0, 0, 90), high, -4);
+		CHECK(fabsf(q.z - 95) < 0.01f);
+	}
 }
 
 int
@@ -159,6 +249,7 @@ main(void)
 	test_curve();
 	test_wave();
 	test_add();
+	test_beam();
 	printf("rm_rtmove_test: %d checks, %d failed\n", checks, failed);
 	return failed ? 1 : 0;
 }

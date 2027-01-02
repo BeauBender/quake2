@@ -751,6 +751,47 @@ RM_RTDir_Lift(float *pos, const float *lift)
 	}
 }
 
+/* TASK454: the view's lasers behind its k moving lights in dl, where there is a place left; how many there are then */
+static int
+RM_RTDir_Beams(rm_rtdir_dlight_t *dl, int k)
+{
+	static rm_rtdir_dlight_t beams[RM_MAX_ENTITIES];
+	const int ne = (r_drawentities->value && r_newrefdef.entities) ? rm_entity_count(r_newrefdef.num_entities) : 0;
+	int i, j, n = 0;
+
+	for (i = 0; (i < ne) && (n < RM_MAX_ENTITIES); i++)
+	{
+		const entity_t *e = &r_newrefdef.entities[i];
+		rm_rtdir_dlight_t *b = &beams[n];
+
+		if (!(e->flags & RF_BEAM) || !rm_rtdir_live_beam(e->origin, e->oldorigin, e->frame, d_8to24table, e->skinnum,
+				RM_Effect(r_rt_live_dlights), b))
+		{
+			continue;
+		}
+
+		/* a laser begins inside the thing that sends it, where no light comes out: its start moved to the open */
+		for (j = 0; (j < 16) && r_worldmodel && r_worldmodel->nodes; j++)
+		{
+			vec3_t at, way;
+
+			VectorCopy(b->pos, at);
+			VectorSubtract(b->end, b->pos, way);
+
+			if ((Mod_PointInLeaf(at, r_worldmodel->nodes)->contents != CONTENTS_SOLID) || !(VectorNormalize(way) > 8.0f))
+			{
+				break;
+			}
+
+			VectorMA(at, 4.0f, way, b->pos);
+		}
+
+		n++;
+	}
+
+	return rm_rtdir_live_beams(dl, k, MTL_RTDIR_MAX_DLIGHTS, beams, n, r_newrefdef.vieworg);
+}
+
 void
 RM_RTDir_View(const rm_view_t *view)
 {
@@ -811,7 +852,7 @@ RM_RTDir_View(const rm_view_t *view)
 			k++;
 		}
 
-		rmb_rtdir_set_dlights(dl, k);
+		rmb_rtdir_set_dlights(dl, live ? RM_RTDir_Beams(dl, k) : k);
 	}
 	/* r_rt_direct_exposure's, else the map's fit (TASK188 slice 3c) */
 	exposure = rm_rtdir_exposure(RM_Effect(r_rt_direct_exposure), dir_fit, &dir_fixed);
