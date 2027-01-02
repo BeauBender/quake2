@@ -1558,7 +1558,11 @@ s/return side < -MTL_RFR_EDGE;/return side < MTL_RFR_EDGE;/
 s/return side < -MTL_RFR_EDGE;/return !(side >= -MTL_RFR_EDGE);/
 s/if (!mtl_rtt_finite(d) || !mtl_rtt_finite(at))/if (!mtl_rtt_finite(at))/
 s/d = (d > most) ? most : ((d < -most) ? -most : d);/d = (d > most) ? d : ((d < -most) ? d : d);/
-s/return (to < lo) ? lo : ((to > hi) ? hi : to);/return (to < lo) ? to : ((to > hi) ? to : to);/
+s/return at + d \* mtl_rfr_border(at, lo, hi, MTL_RFR_BORDER \* most);/return at + d;/
+s/return at + d \* mtl_rfr_border(at, lo, hi, MTL_RFR_BORDER \* most);/return (at + d < lo) ? lo : ((at + d > hi) ? hi : at + d);/
+s/mtl_rfr_01(((at - lo < hi - at) ? at - lo : hi - at) \/ width);/mtl_rfr_01((at - lo) \/ width);/
+s/mtl_rfr_01(((at - lo < hi - at) ? at - lo : hi - at) \/ width);/mtl_rfr_01((hi - at) \/ width);/
+s/^#define MTL_RFR_BORDER 6.0f/#define MTL_RFR_BORDER 2.0f/
 s/MTL_RFR_SIN(across \* 0.125f + time) +/MTL_RFR_SIN(across * 0.125f) +/
 s/if (!(amp > 0.0f) || !mtl_rtt_finite(ps) || !mtl_rtt_finite(pt))/if (!(amp > 0.0f))/
 s/return 1.0f - MTL_RFR_EXP(-depth \/ MTL_RFR_DEEP);/return depth \/ MTL_RFR_DEEP;/
