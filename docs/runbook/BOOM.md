@@ -90,6 +90,9 @@ shader and the host test share.
   (one line says so, `ref_metal: r_burst is off: its pipeline was not built`, which the pin harness knows as a fallback:
   `scripts/pins.sh`), a frame with no run, a box that is no number or larger than 1024 units a side.
 - The pipeline is made at the first burst and freed with the renderer (`R_BurstShutdown`).
+- `optimize speed` measures the looks with `r_burst 0` (`Optimize_SpeedCvar`, `src/client/menu/optimize.c`), as it does
+  with the other effects that nothing but a setting asks for; `optimize_speed_holds_all_that_the_frame_costs` of the unit
+  tests is red without that line.
 
 ## What holds it
 
