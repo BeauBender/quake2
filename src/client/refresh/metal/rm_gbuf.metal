@@ -647,7 +647,6 @@ static float2
 rm_gb_relief_look(float2 uv, float2 tangent, constant rm_detail &dt, texture2d<float> shapes, float2 uvx, float2 uvy, float near)
 {
 	const float all = dt.worn_mid * near, each = all / float(MTL_RELIEF_STEPS);
-	float last = 0.0f, deep = 0.0f;
 
 	if (!(near > 0.0f))
 	{
@@ -661,18 +660,23 @@ rm_gb_relief_look(float2 uv, float2 tangent, constant rm_detail &dt, texture2d<f
 
 		if (wall <= line)
 		{
-			/* between this look and the one before it, where the two lines meet */
-			const float over = line - wall, under = last;
+			/* between this look and the one before it: halved until it is there, or the side of a hole is a row of lines from a slant */
+			float from = max(line - each, 0.0f), to = line;
 
-			deep = (i > 0) ? line - each * over / max(over + under, 1.0e-4f) : 0.0f;
-			break;
+			for (int k = 0; k < MTL_RELIEF_HALVES; k++)
+			{
+				const float mid = 0.5f * (from + to);
+				const float there = max(rm_gb_relief_deep(shapes.sample(rm_gb_dsmp, uv + tangent * mid, gradient2d(uvx, uvy)).a, dt), 0.0f) * near;
+
+				from = (there <= mid) ? from : mid;
+				to = (there <= mid) ? mid : to;
+			}
+
+			return tangent * to;
 		}
-
-		last = wall - line;
-		deep = line;
 	}
 
-	return tangent * deep;
+	return tangent * all;
 }
 
 /*

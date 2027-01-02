@@ -37,6 +37,7 @@
 
 /* the looks into the wall along the eye's line, close up */
 #define MTL_RELIEF_STEPS 24
+#define MTL_RELIEF_HALVES 5   /* and then between the last two of them */
 
 /* how much light a place has by its shape alone */
 typedef struct

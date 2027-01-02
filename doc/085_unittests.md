@@ -42,7 +42,9 @@ renderer's pure part of the MD5 models `src/client/refresh/metal/rm_md5pure.c`
 `tests/unit/test_rm_md5cache.c`), the pure part of a wall's detail up close
 `src/client/refresh/metal/rm_detail.c` (TASK432, the C library alone, tested in
 `tests/unit/test_rm_detail.c`; its part of the scene, `rm_detailscene.c`, is included whole by
-`tests/unit/test_rm_detailscene.c`, with a fake `ri` and back end), the table of the game's screens
+`tests/unit/test_rm_detailscene.c`, with a fake `ri` and back end), the worked shape of the other walls in its table
+`src/client/refresh/metal/rm_relief.c` (TASK429, the C library alone, tested in
+`tests/unit/test_rm_relief.c`, which `tests/check-ref-metal.sh` also builds alone for its mutants), the table of the game's screens
 and the rule of their glass `src/client/refresh/metal/rm_screens.c` (TASK449, the C library alone, tested in
 `tests/unit/test_rm_screens.c`, which `tests/check-ref-metal.sh` also builds alone for its mutants; its part of
 the scene is in `rm_detailscene.c` and tested there), the larger picture of a screen's display
