@@ -168,8 +168,9 @@ shader and the host test share.
 - The repairs after the first review, on frames of recorded explosions, each demo drawn once by the commit before
   them and once with them: with `r_burst 0` no frame differs in *Stock*, *Enhanced* as the menu writes it, *Retro* and
   *Ray traced*, and with `r_burst 1` none in *Stock* and *Retro* (a rocket's and a grenade's run, 65 frames each; a
-  burst before a pool and two bursts, 51 each; a burst before a pane and one behind it, 49). One frame of the pool's
-  run in *Retro* differed once and in none of three repeats; its cause was not found. With `r_burst 1`, in *Enhanced*
+  burst before a pool and two bursts, 50 each; a burst before a pane and one behind it, 49). The last frame of the
+  pool's and the two bursts' runs is left out of the count: it differs from run to run with one and the same build,
+  also with the one before the repairs (seven rounds of the pool's run in *Retro*). With `r_burst 1`, in *Enhanced*
   and *Ray traced*, with `r_refract` 0 and 1: the fire before the pool and before the pane is whole where the water and
   the glass cut it; of two bursts the nearer is over the farther; with `r_rt_mirror_models 1` the water shows no ball
   under the fire.
