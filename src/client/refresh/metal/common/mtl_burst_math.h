@@ -368,11 +368,14 @@ mtl_burst_touch(float gap)
 static inline float
 mtl_burst_wall(float d, float a, float b, float along)
 {
-	(void)d;
-	(void)a;
-	(void)b;
-	(void)along;
-	return 0.0f;
+	const float level = mtl_soft_dist(d, a, b);
+
+	if (d < MTL_BURST_NEAR)
+	{
+		return 0.0f;
+	}
+
+	return ((level > 0.0f) && (along > 1.0e-4f)) ? level / along : 1.0e30f;
 }
 
 /*
@@ -384,11 +387,7 @@ mtl_burst_wall(float d, float a, float b, float along)
 static inline float
 mtl_burst_late_at(float f, float at, float from, float deep)
 {
-	(void)f;
-	(void)at;
-	(void)from;
-	(void)deep;
-	return 0.0f;
+	return from + (f - at) * deep - 0.5f;
 }
 
 /*
@@ -399,10 +398,10 @@ mtl_burst_late_at(float f, float at, float from, float deep)
 static inline float
 mtl_burst_share(float px, float py, int k)
 {
-	(void)px;
-	(void)py;
-	(void)k;
-	return 0.0f;
+	const float x = ((k == 1) || (k == 3)) ? px : 1.0f - px;
+	const float y = (k >= 2) ? py : 1.0f - py;
+
+	return x * y;
 }
 
 /*
@@ -414,10 +413,7 @@ mtl_burst_share(float px, float py, int k)
 static inline float
 mtl_burst_under(float c, float a, float tint, float b)
 {
-	(void)a;
-	(void)tint;
-	(void)b;
-	return c;
+	return (1.0f - b) * c + a * b * tint;
 }
 
 /* the depth buffer's value, 0 near to 1 far, of a place dist units along the view's direction: mtl_soft_dist the other way round */

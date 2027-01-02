@@ -42,8 +42,25 @@ extern rmb_stats_t rmb_counts;
 
 static id<MTLRenderPipelineState> burst_pipe;
 static id<MTLRenderPipelineState> burst_zpipe;   /* the depth of the burst's opaque part, no colour */
+static id<MTLRenderPipelineState> burst_lpipe;   /* the fire over the frame, after a scaler (rmb_burst_fx_late) */
 static int burst_state;   /* 0 not asked for, 1 made, -1 refused */
+static int burst_lstate;  /* the same for the late pipeline */
 static rm_burst_u_t burst_u;
+
+/* a burst that waits for the scaler: the corners of its box's faces, three to a triangle, and what rmb_burst_late_keep was given */
+typedef struct
+{
+	rm_burst_u_t u;
+	rm_avert_t v[RM_BURST_INDICES];
+	int nv;
+	float mvp[16], vp[4], blend[4];
+} rmb_burst_late_t;
+
+static rmb_burst_late_t burst_late[RM_BURST_MAX];
+static int burst_late_n;
+
+_Static_assert(sizeof(rm_burst_late_t) == 48, "rm_burst.metal's rm_burst_late is 48 bytes");
+_Static_assert(sizeof(burst_late[0].v) <= 4096, "a burst's corners go to the draw as bytes");
 
 _Static_assert(sizeof(rm_burst_u_t) == 112, "rm_burst.metal's rm_burst_u is 112 bytes");
 
@@ -81,12 +98,31 @@ rmb_burst_zkeep(id<MTLRenderPipelineState> p)
 	}
 }
 
+static void
+rmb_burst_lkeep(id<MTLRenderPipelineState> p)
+{
+	if (burst_lpipe)
+	{
+		rm_ledger_destroy(&rmb_ledger, RM_OBJ_STATE);
+	}
+
+	burst_lpipe = p;
+
+	if (p)
+	{
+		rm_ledger_create(&rmb_ledger, RM_OBJ_STATE);
+		rmb_counts.pipelines++;
+	}
+}
+
 void
 rmb_burst_close(void)
 {
 	rmb_burst_keep(nil);
 	rmb_burst_zkeep(nil);
-	burst_state = 0;
+	rmb_burst_lkeep(nil);
+	burst_state = burst_lstate = 0;
+	burst_late_n = 0;
 }
 
 /*
@@ -161,6 +197,150 @@ rmb_burst_ready(void)
 	}
 
 	return burst_state > 0;
+}
+
+/* the frame alone, no depth: the fire's blend, and rm_fragment_burst_late reads the small view's depth */
+static id<MTLRenderPipelineState>
+rmb_burst_new_late(NSError **e)
+{
+	MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+
+	d.vertexFunction = [rmb_library() newFunctionWithName:@"rm_vertex_burst"];
+	d.fragmentFunction = [rmb_library() newFunctionWithName:@"rm_fragment_burst_late"];
+
+	if (!d.vertexFunction || !d.fragmentFunction)
+	{
+		return nil;
+	}
+
+	d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+	d.colorAttachments[0].blendingEnabled = YES;
+	d.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorOne;
+	d.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorOne;
+	d.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+	d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+	return rmb_new_render_pipe(d, e);
+}
+
+void
+rmb_burst_late_drop(void)
+{
+	burst_late_n = 0;
+}
+
+int
+rmb_burst_late_keep(const rm_burst_u_t *u, const rm_avert_t *v, const unsigned short *idx, int ni, const float *mvp,
+		const float *vp, const float *blend)
+{
+	rmb_burst_late_t *l;
+	int i;
+
+	if (!u || !v || !idx || !mvp || !vp || (ni <= 0) || (ni > RM_BURST_INDICES) || (burst_late_n >= RM_BURST_MAX))
+	{
+		return 0;
+	}
+
+	if (!burst_lstate)
+	{
+		@autoreleasepool
+		{
+			NSError *e = nil;
+
+			rmb_burst_lkeep(rmb_burst_new_late(&e));
+			burst_lstate = burst_lpipe ? 1 : -1;
+
+			/* the fire stays in the small view then, as it was before TASK457's mend */
+			if (burst_lstate < 0)
+			{
+				NSLog(@"ref_metal: r_burst is not drawn after the scaler: its pipeline was not built%s%@", e ? ": " : "",
+						e ? e.localizedDescription : @"");
+			}
+		}
+	}
+
+	if (burst_lstate <= 0)
+	{
+		return 0;
+	}
+
+	l = &burst_late[burst_late_n++];
+	l->u = *u;
+	l->nv = ni;
+
+	for (i = 0; i < ni; i++)
+	{
+		l->v[i] = v[idx[i]];
+	}
+
+	memcpy(l->mvp, mvp, sizeof(l->mvp));
+	memcpy(l->vp, vp, sizeof(l->vp));
+	memset(l->blend, 0, sizeof(l->blend));
+
+	if (blend)
+	{
+		memcpy(l->blend, blend, sizeof(l->blend));
+	}
+
+	return 1;
+}
+
+void
+rmb_burst_fx_late(id<MTLTexture> frame, id<MTLTexture> depth, const float *rect, float jx, float jy)
+{
+	const int n = burst_late_n;
+	MTLRenderPassDescriptor *rp;
+	id<MTLRenderCommandEncoder> enc;
+	int i;
+
+	burst_late_n = 0;
+
+	if (!n || !burst_lpipe || !frame || !depth || !rect || !(rect[2] > 0.0f) || !(rect[3] > 0.0f))
+	{
+		return;
+	}
+
+	rp = [MTLRenderPassDescriptor renderPassDescriptor];
+	rp.colorAttachments[0].texture = frame;
+	rp.colorAttachments[0].loadAction = MTLLoadActionLoad;
+	rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+	enc = rmb_frame_open_pass(rp, 0, 0, 0);
+
+	if (!enc)
+	{
+		return;
+	}
+
+	if (rmb_fmt_bind(enc, burst_lpipe))
+	{
+		/* the view's rectangle of the frame, and nothing beside it */
+		[enc setViewport:(MTLViewport){ rect[0], rect[1], rect[2], rect[3], 0.0, 1.0 }];
+		[enc setScissorRect:(MTLScissorRect){ (NSUInteger)rect[0], (NSUInteger)rect[1], (NSUInteger)rect[2], (NSUInteger)rect[3] }];
+		[enc setFragmentTexture:depth atIndex:8];
+
+		for (i = 0; i < n; i++)
+		{
+			const rmb_burst_late_t *l = &burst_late[i];
+			rm_burst_late_t lu;
+			float mvp[16];
+
+			memset(&lu, 0, sizeof(lu));
+			memcpy(lu.blend, l->blend, sizeof(lu.blend));
+
+			if (!rm_burst_late(l->vp, rect, jx, jy, l->mvp, &lu, mvp))
+			{
+				continue;
+			}
+
+			[enc setVertexBytes:l->v length:(NSUInteger)l->nv * sizeof(l->v[0]) atIndex:0];
+			[enc setVertexBytes:mvp length:sizeof(mvp) atIndex:1];
+			[enc setFragmentBytes:&l->u length:sizeof(l->u) atIndex:8];
+			[enc setFragmentBytes:&lu length:sizeof(lu) atIndex:9];
+			[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:(NSUInteger)l->nv];
+			rmb_counts.draws++;
+		}
+	}
+
+	rmb_frame_close_pass();
 }
 
 void

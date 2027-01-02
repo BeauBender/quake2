@@ -215,21 +215,39 @@ rm_burst_side(int crossed)
 int
 rm_burst_when(int side, int denoised)
 {
-	(void)denoised;
-	return side;
+	return (denoised && (side == RM_BURST_BEFORE)) ? RM_BURST_LATE : side;
 }
 
 int
 rm_burst_late(const float *vp, const float *rect, float jx, float jy, const float *mvp, rm_burst_late_t *out, float *mvp_out)
 {
-	(void)vp;
-	(void)rect;
-	(void)jx;
-	(void)jy;
-	(void)mvp;
-	(void)out;
-	(void)mvp_out;
-	return 0;
+	float ox, oy;
+	int c;
+
+	if (!(vp[2] > 0.0f) || !(vp[3] > 0.0f) || !(rect[2] > 0.0f) || !(rect[3] > 0.0f))
+	{
+		return 0;
+	}
+
+	out->deep = vp[3] / rect[3];
+	out->from[0] = vp[0] + jx;
+	out->from[1] = vp[1] + jy;
+	out->at[0] = rect[0];
+	out->at[1] = rect[1];
+
+	/* rm_gb_jitter the other way round: clip x and y give back the w row's times the offset */
+	ox = -2.0f * jx / vp[2];
+	oy = 2.0f * jy / vp[3];
+
+	for (c = 0; c < 4; c++)
+	{
+		mvp_out[c * 4 + 0] = mvp[c * 4 + 0] + ox * mvp[c * 4 + 3];
+		mvp_out[c * 4 + 1] = mvp[c * 4 + 1] + oy * mvp[c * 4 + 3];
+		mvp_out[c * 4 + 2] = mvp[c * 4 + 2];
+		mvp_out[c * 4 + 3] = mvp[c * 4 + 3];
+	}
+
+	return 1;
 }
 
 /* the length of a frame's name without its trailing digits, at most 16 */
