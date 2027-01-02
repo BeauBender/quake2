@@ -87,6 +87,9 @@ t_ds_set_gloss_map(const unsigned *words, unsigned long n)
 #define S_LEN 5540
 #define S_SUM 0x787c37966667af5full
 
+static const char *t_wal = T_WAL;   /* the wall's file, and the sum of the game's */
+static unsigned long long t_sum = 0x4a2408bd8bd51f16ull;
+
 image_t gltextures[MAX_GLTEXTURES];
 int numgltextures;
 unsigned d_8to24table[256];
@@ -193,7 +196,7 @@ t_LoadFile(const char *name, void **buf)
 		return t_slen ? (int)t_slen : -1;
 	}
 
-	T_EQ_STR(name, T_WAL);
+	T_EQ_STR(name, t_wal);
 	t_reads += t_len != 0;
 	*buf = t_len ? t_file : NULL;
 	return t_len ? (int)t_len : -1;
@@ -258,7 +261,7 @@ rmb_texture_upload(int id, const unsigned char *rgba, int w, int h, int mipmappe
 unsigned long long
 rm_md5_sum(unsigned long long sum, const void *data, long len)
 {
-	return (*(const unsigned char *)data == 'G') ? 0x4a2408bd8bd51f16ull : (*(const unsigned char *)data == 'S') ? S_SUM : 1;
+	return (*(const unsigned char *)data == 'G') ? t_sum : (*(const unsigned char *)data == 'S') ? S_SUM : 1;
 }
 
 /* the texel of the game's picture: plates of two greys and a rusty colour */
@@ -558,6 +561,54 @@ TEST(rm_detail_scene_tells_the_marks_its_plate)
 	t_cvar[0].value = 0;
 	T_CHECK(!t_view(1) && !RM_Detail_Metal(&gltextures[0], rgb) && (rgb[0] == -1));   /* the setting off */
 	t_end();
+}
+
+/*
+ * TASK429: r_detail_scale 0 is no detail on a worked wall either. Its draw is told nothing of its shape: Ray traced
+ * reads those numbers, on a draw that is not on, as the shine of a wall's class, and the wall shone as if wet. It is
+ * the wall of r_detail 0 then, with its class where r_material asks for one.
+ */
+TEST(rm_detail_scene_scale_0_tells_a_worked_wall_nothing)
+{
+	static const struct { const char *name; unsigned long long sum; } worked[] = {
+		{ "textures/e1u1/metal2_4.wal", 0xa5ead682049598b5ull },   /* a later plate, which keeps its parts at their height */
+		{ "textures/e2u3/lead1_2.wal", 0x8d1180aad123a5b5ull },    /* and one with a worked shape */
+	};
+	float off[6];
+	size_t i;
+	int k;
+
+	for (i = 0; i < sizeof(worked) / sizeof(worked[0]); i++)
+	{
+		t_start();
+		t_wal = worked[i].name;
+		t_sum = worked[i].sum;
+		t_cvar[0].value = 1;
+		t_traced = 1;
+		T_CHECK(t_load(worked[i].name, it_wall, 1, 0));
+		T_CHECK(t_view(1) && (t_wall.worn[0] + t_wall.worn[1] > 0.0f));   /* the control: on, it is told its shape there */
+
+		t_cvar[5].value = 0;
+		T_CHECK(!t_view(1) && !t_wall.on);
+
+		for (k = 0; k < 6; k++)
+		{
+			T_CHECK(t_wall.worn[k] == 0.0f);
+		}
+
+		/* with r_material it has its class, the one it has with r_detail 0 */
+		t_cvar[6].value = 1;
+		t_cvar[0].value = 0;
+		t_view(1);
+		memcpy(off, t_wall.worn, sizeof(off));
+		t_cvar[0].value = 1;
+		T_CHECK(!t_view(1) && !t_wall.on && !memcmp(off, t_wall.worn, sizeof(off)));
+		t_cvar[5].value = 1;
+		t_cvar[6].value = 0;
+		t_end();
+		t_wal = T_WAL;
+		t_sum = 0x4a2408bd8bd51f16ull;
+	}
 }
 
 /* ---- TASK449: the screens of the game ---------------------------------------------------- */

@@ -709,8 +709,10 @@ RM_Detail_Wall(const image_t *image)
 	memset(&d, 0, sizeof(d));
 	d.pack = packed;
 
-	/* TASK449: on, since a view whose screens are glass comes here without r_detail too */
-	if (on && image && (image->detail > 0) && (image->detail_plain > 0))
+	/* TASK449: on, since a view whose screens are glass comes here without r_detail too. The scale, as RM_Detail_Metal
+	   has it: at 0 a worked wall is told nothing of its shape, which Ray traced would take for its class's shine */
+	if (on && image && (image->detail > 0) && (image->detail_plain > 0) &&
+		(rm_detail_strength(r_detail_scale->value, 4.0f) > 0.0f))
 	{
 		density = MTL_DETAIL_DENSITY * rm_detail_strength(r_detail_scale->value, 4.0f) / (float)MTL_DETAIL_SIZE;
 		d.on = density > 0.0f;
