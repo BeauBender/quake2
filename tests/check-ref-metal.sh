@@ -1173,7 +1173,7 @@ s/#define MTL_DUST_W1 0.12f/#define MTL_DUST_W1 0.5f/
 s/#define MTL_DUST_WIND_X 0.9f/#define MTL_DUST_WIND_X 9.0f/
 s/+ MTL_DUST_WIND_Z \* time + mtl_dust_wander(h, 2u, time);/+ mtl_dust_wander(h, 2u, time);/
 s/m.seed = (float)level + 0.999f \* mtl_dust_unit(h, 15u);/m.seed = (float)level + 0.999f * mtl_dust_unit(h + (unsigned)(time * 8.0f), 15u);/
-s/(unsigned)z \* 0xc2b2ae3du + 0x27d4eb2fu/(unsigned)(z & 1) + 0x27d4eb2fu/
+s/(unsigned)z \* 0xc2b2ae3du + 0x27d4eb2fu/(unsigned)(z \& 1) + 0x27d4eb2fu/
 s/const unsigned h = mtl_dust_hash(mtl_dust_cell(cx, cy, cz) + level \* 0x68bc21ebu);/const unsigned h = mtl_dust_hash(mtl_dust_cell(cx, cy, cz));/
 s/const float a = mtl_dust_01((dist - MTL_DUST_NEAR) \/ MTL_DUST_NEAR);/const float a = (dist > MTL_DUST_NEAR) ? 1.0f : 0.0f;/
 s/const float b = mtl_dust_01((far - dist) \/ (0.3f \* far));/const float b = (dist < far) ? 1.0f : 0.0f;/
@@ -1189,7 +1189,8 @@ s/return 1.0f + amount \* (1.3f \* (a - 0.5f) + 0.7f \* (b - 0.5f));/return 1.1f
 s/const float fz = z - MTL_DUST_FLOW \* MTL_DUST_WIND_Z \* time;/const float fz = z - 40.0f * MTL_DUST_FLOW * time;/
 s/#define MTL_DUST_WISP 61.0f/#define MTL_DUST_WISP 3.0f/
 s/return !(v > 0.0f) ? 0.0f : ((v < MTL_DUST_STRENGTH_MAX) ? v : MTL_DUST_STRENGTH_MAX);/return (v < 0.0f) ? 0.0f : ((v < MTL_DUST_STRENGTH_MAX) ? v : MTL_DUST_STRENGTH_MAX);/
-s/return v \/ (1.0f + v);/return v;/
+s/return q \* q \/ (1.0f + q \* q);/return q \/ (1.0f + q);/
+s/const float q = (!(v > 0.0f) ? 0.0f : ((v < 1.0e6f) ? v : 1.0e6f)) \/ MTL_DUST_KNEE;/const float q = v \/ MTL_DUST_KNEE;/
 EOT
 seg 7.06 "; dust ${math_said:-host test}, $math_mut mutants refused"
 

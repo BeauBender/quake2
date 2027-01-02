@@ -114,7 +114,7 @@ rm_vertex_dust(uint vid [[vertex_id]],
 	const float r = mtl_dust_radius(seed);
 	const float width = mtl_dust_width(r, dist, d.focal, d.height);
 	/* the air's light at its place, held below white, and paler than the lamp it comes from */
-	const float3 air = lit[iid].rgb * MTL_DUST_GAIN;
+	const float3 air = lit[iid].rgb;
 	const float top = max(air.r, max(air.g, air.b)), held = mtl_dust_tone(top);
 	const float3 pale = mix(air * (held / max(top, 1.0e-6f)), float3(held), MTL_DUST_PALE);
 	/* and of that the speck's own share: its size, its turn, how far it is, and how much out of focus */

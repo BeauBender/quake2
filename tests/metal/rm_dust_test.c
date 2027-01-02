@@ -389,14 +389,16 @@ a_few_pixels_wide(void)
 	CHECK(mtl_dust_energy(0.1f, MTL_DUST_FINE) == 1.0f);
 	CHECK(mtl_dust_energy(0.1f, 4.0f * MTL_DUST_FINE) == 0.125f);
 
-	/* the air's light in a speck: as it is while faint, never past white, and nothing for no light */
+	/* the air's light in a speck: half at the knee, next to nothing in a dark room, never past white, nothing for no light */
 	CHECK(mtl_dust_tone(0.0f) == 0.0f);
 	CHECK(mtl_dust_tone(-2.0f) == 0.0f);
 	CHECK(mtl_dust_tone(NAN) == 0.0f);
-	CHECK(mtl_dust_tone(1.0f) == 0.5f);
-	CHECK(fabsf(mtl_dust_tone(0.01f) - 0.01f) < 0.0002f);
-	CHECK(mtl_dust_tone(1.0e30f) <= 1.0f);
-	CHECK(mtl_dust_tone(INFINITY) <= 1.0f);
+	CHECK(mtl_dust_tone(MTL_DUST_KNEE) == 0.5f);
+	CHECK(mtl_dust_tone(0.1f * MTL_DUST_KNEE) < 0.011f);
+	CHECK(mtl_dust_tone(0.2f * MTL_DUST_KNEE) < 0.25f * mtl_dust_tone(0.5f * MTL_DUST_KNEE));
+	CHECK(mtl_dust_tone(8.0f * MTL_DUST_KNEE) > 0.98f);
+	CHECK((mtl_dust_tone(1.0e30f) <= 1.0f) && (mtl_dust_tone(1.0e30f) > 0.99f));
+	CHECK((mtl_dust_tone(INFINITY) <= 1.0f) && (mtl_dust_tone(INFINITY) > 0.99f));
 
 	/* a large one catches more light than a small one, and none catches none */
 	CHECK(mtl_dust_catch(0.0f) > 0.05f);
@@ -443,6 +445,7 @@ irregular(void)
 				CHECK(mtl_dust_cell(x, y, z) != mtl_dust_cell(x + 1, y, z));
 				CHECK(mtl_dust_cell(x, y, z) != mtl_dust_cell(x, y + 1, z));
 				CHECK(mtl_dust_cell(x, y, z) != mtl_dust_cell(x, y, z + 1));
+				CHECK(mtl_dust_cell(x, y, z) != mtl_dust_cell(x, y, z + 2));
 				CHECK(mtl_dust_at(0u, x, y, z, 1.0f).seed + 1.0f != mtl_dust_at(1u, x, y, z, 1.0f).seed);
 			}
 		}

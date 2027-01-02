@@ -106,8 +106,13 @@
 /* how often a speck asks the air's light at its place, each time one light by its weight and the sun */
 #define MTL_DUST_ASKS 4u
 
-/* what a speck shows of the air's light at its place, and of the sun's in a shaft */
-#define MTL_DUST_GAIN 3.0f
+/*
+ * The air's light at which a speck shows half of what it can, in the
+ * lightmap's units, and what the sun's light in a shaft counts for beside
+ * the lamps'. Below the knee a speck fades with the square of the light:
+ * the faint light that fills a room shows next to none, a shaft all.
+ */
+#define MTL_DUST_KNEE 0.5f
 #define MTL_DUST_SUN 0.1f
 
 /* how far a speck's colour goes from its light's toward grey: dust is pale, and an orange one would be a spark */
@@ -304,16 +309,18 @@ mtl_dust_energy(float sharp, float width)
 }
 
 /*
- * The light of a speck in one channel, from the air's light at its place
- * (in the lightmap's units, after MTL_DUST_GAIN): as it is while faint, and
- * never past 1. It is held before the speck's own share is taken, so that
- * in the brightest shaft they still differ and are no field of equal stars.
+ * What a speck shows of the air's light at its place (its brightest
+ * channel, in the lightmap's units), 0 to 1: a half at MTL_DUST_KNEE, next
+ * to nothing well below it, so a dark room has no specks, and never past 1.
+ * It is held before the speck's own share is taken, so that in the
+ * brightest shaft they still differ and are no field of equal stars.
  */
 static inline float
 mtl_dust_tone(float v)
 {
-	v = !(v > 0.0f) ? 0.0f : ((v < 1.0e6f) ? v : 1.0e6f);
-	return v / (1.0f + v);
+	const float q = (!(v > 0.0f) ? 0.0f : ((v < 1.0e6f) ? v : 1.0e6f)) / MTL_DUST_KNEE;
+
+	return q * q / (1.0f + q * q);
 }
 
 /* what a speck's size gives it of light, from its number: a large one catches more */

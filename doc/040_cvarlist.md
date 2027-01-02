@@ -2251,6 +2251,26 @@ is.
   as `0`. The ray's noise moves each frame unless `r_rt_direct_seed`
   fixes it. Read each frame. Saved with the configuration.
 
+* **r_rt_dust**: Dust in the light in the air. With `r_rt_air 1`, small
+  specks drift slowly through the air and catch its light: they are seen
+  in a shaft of light and near a lamp, and hardly at all in the dark. The
+  air itself is a little thicker here and thinner there, in wide soft
+  clouds that move slowly. `0` (the default) is off, `1` on. It is a part
+  of `r_rt_air` and does nothing without it, so it is in the same looks
+  only: *Ray traced*, and *Enhanced* however it is written. A speck is at
+  most 1/360 of the picture's height wide (8 pixels at 5120x2880, 2 at
+  1280x720), none is drawn nearer to the eye than 14 units or further
+  than 440, and a view has at most 6144 of them. There are none in water
+  and none for an eye under water, and under the open sky the sun lights
+  none, where they would be stars before the sky (a lamp there still
+  does). They are the renderer's alone: the game, the network and a
+  savegame know nothing of them, and the same place and time show the
+  same specks. Like `r_rt_dust_strength` it applies from the next frame
+  and is not saved.
+
+* **r_rt_dust_strength**: With `r_rt_dust 1`, how bright the specks are,
+  `0` (none, and the air stays uneven) to `8`. The default is `1`.
+
 * **r_rt_flatlight**: A preview and debug setting of the Metal renderer
   (TASK173): with a level from `0` to `1`, every lightmap sample of the
   world is replaced by that uniform grey, while every ray-traced term
