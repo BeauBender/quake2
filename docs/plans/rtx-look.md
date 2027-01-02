@@ -55,7 +55,7 @@ Kept against the critic: TASK440 waits for TASK439 and TASK442 waits for TASK439
 
 ### TASK429 (#1803): the other walls
 - Limit: the owner's two (`ggrat4_2`, `metal2_4`, with more difference from rivet to rivet) and the eight textures that fill most of the picture in demo1 and demo2. "Every texture" has no end, since each needs its own hand-made row.
-- Its lines on frame rate and cost go to #1805. Its files: `rm_detail.c`, `rm_detail.h`, `mtl_detail_math.h`, `rm_gbuf.metal`, `rm_rtdir.metal`, their tests, the settings page and the runbook.
+- Its lines on frame rate and cost go to #1805. Its files: `rm_detail.c`, `rm_detail.h`, `mtl_detail_math.h`, `rm_gbuf.metal`, `rm_rtdir.metal`, their tests, the settings page and the page `docs/runbook/TASK429.md`.
 
 ### TASK430 (#1804): shiny metal, wet floors, glass
 - It builds on the first shine inside TASK432. Left: floors, wet places, the shine of glass, and the list of what is shiny. Monsters in the mirror go to the new ticket. Its lines on frame rate and cost go to #1805.
