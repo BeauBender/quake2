@@ -245,13 +245,8 @@ test_relit(void)
 	CHECK(mtl_rtdir_mirror_relit(0.5f, -1.0f, 0.5f) == 1.0f);
 
 	/* the room's share for a model in the water: a fifth of the stock light's grey, less than the glass's */
-	CHECK(NEAR(mtl_rtdir_mirror_room(1.0f, 1.0f, 1.0f, 1.0f), MTL_RTDIR_MIRROR_ROOM, 1.0e-6f));
-	CHECK(NEAR(mtl_rtdir_mirror_room(0.0f, 1.0f, 0.0f, 1.0f), 0.59f * MTL_RTDIR_MIRROR_ROOM, 1.0e-6f));
-	/* the second round: a model that no lamp reaches gets nothing back from the room, one at half the floor half */
-	CHECK(mtl_rtdir_mirror_room(1.0f, 1.0f, 1.0f, 0.0f) == 0.0f);
-	CHECK(NEAR(mtl_rtdir_mirror_room(1.0f, 1.0f, 1.0f, 0.5f * MTL_RTDIR_MIRROR_FLOOR), 0.5f * MTL_RTDIR_MIRROR_ROOM, 1.0e-6f));
-	CHECK(NEAR(mtl_rtdir_mirror_room(1.0f, 1.0f, 1.0f, MTL_RTDIR_MIRROR_FLOOR), MTL_RTDIR_MIRROR_ROOM, 1.0e-6f));
-	CHECK(mtl_rtdir_mirror_room(1.0f, 1.0f, 1.0f, t_nan()) == 0.0f);
+	CHECK(NEAR(mtl_rtdir_mirror_room(1.0f, 1.0f, 1.0f), MTL_RTDIR_MIRROR_ROOM, 1.0e-6f));
+	CHECK(NEAR(mtl_rtdir_mirror_room(0.0f, 1.0f, 0.0f), 0.59f * MTL_RTDIR_MIRROR_ROOM, 1.0e-6f));
 	CHECK(MTL_RTDIR_MIRROR_ROOM < MTL_RTDIR_GLASS_ROOM);
 
 	/* the light of a model's six sides: all of the side a face looks along, none of the side behind, 1 together whatever the direction */

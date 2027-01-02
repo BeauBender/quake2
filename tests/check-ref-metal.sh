@@ -789,7 +789,6 @@ class-drops-the-fire~rtw~s/(from \& (MTL_RTW_CLASS_FROM | MTL_RTW_CLASS_WS | MTL
 carry-always-opaque~rtw~s|up = (top \* a < 1\.0f) ? top \* a : 1\.0f;|up = 1.0f;|~NEAR(more.a, 0.5f, 1.0e-6f)
 carry-turns-white~rtw~s|c\.g = g / top;|c.g = (g * a / up < 1.0f) ? g * a / up : 1.0f;|~NEAR(most.g, 0.5f, 1.0e-6f)
 carry-what-fits~rtw~s/if (!(a > 0\.0f) || !(top \* a > a))/if (!(a > 0.0f))/~(keep.r == 0.8f) && (keep.g == 0.4f)
-room-without-a-lamp~rtdir~s|const float part = (lit >= MTL_RTDIR_MIRROR_FLOOR) ? 1\.0f : ((lit > 0\.0f) ? lit / MTL_RTDIR_MIRROR_FLOOR : 0\.0f);|const float part = (lit >= 0.0f) ? 1.0f : 1.0f;|~mtl_rtdir_mirror_room(1.0f, 1.0f, 1.0f, 0.0f) == 0.0f
 room-is-warm~rtdir~s,(0\.3f \* r + 0\.59f \* g + 0\.11f \* b),(0.59f * r + 0.3f * g + 0.11f * b),~NEAR(mtl_rtdir_glass_grey(0.0f, 1.0f, 0.0f), 0.59f * MTL_RTDIR_GLASS_ROOM, 1.0e-6f)
 glass-adds-colours~gbuf~s,MTL_SQRT(own \* own + mirror \* mirror),(own + mirror),~NEAR(o.r, sqrtf(0.25f * 0.25f + 0.025f * 0.025f), 1.0e-6f)
 crack-mirrors-on~gbuf~s,return (crack > dead) ? crack : dead;,return dead;,~mtl_gb_glass_broken(0.0f, 1.0f) == 1.0f

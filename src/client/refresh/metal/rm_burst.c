@@ -187,11 +187,11 @@ R_BurstOf(const entity_t *currententity, const model_t *currentmodel, rm_burst_t
 }
 
 /*
- * TASK459: what the passes that walk a mirrored ray are told of the view fd before they run (RM_RT_Hits): whether
+ * TASK459: what the water's pass, which walks a mirrored ray, is told of the view fd before it runs (RM_RT_Hits): whether
  * r_rt_mirror_models is on (models), and the view's bursts, the first RM_BURST_MIRRORED of its entities that the fire
  * stands for, each as the fire's pass takes it but from the world's origin, so that a ray from any place finds it
- * (rm_mirror_fire). With r_burst off, none. The fire's pass is not open yet, so whether it can draw is not asked
- * (rmb_burst_ready): on a machine that cannot build its pipeline the mirrors show the fire and the room the model.
+ * (rm_mirror_fire). With r_burst off, none. The fire's pass is not open yet, so whether it can draw cannot be asked
+ * (rmb_burst_ready); R_BurstTakes says no while the last fire could not be drawn, and then the list is empty.
  */
 void
 R_BurstMirror(const refdef_t *fd, int models)

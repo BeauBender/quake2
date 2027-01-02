@@ -14,9 +14,10 @@
  *
  * =======================================================================
  *
- * TASK459: what the passes that walk a mirrored ray are handed besides the
- * frame's table of its models: rm_rtdir.metal's detail unit for polished
- * metal and floors, rm_rtwater.metal for water. No unit of its own.
+ * TASK459: one sample of a burst's fire, for the fire's own pass and for the water's mirror
+ * (rm_rtwater.metal). The mirror of polished metal took them too in the
+ * first round and does not since the second (docs/runbook/TASK459.md). No
+ * unit of its own.
  *
  * =======================================================================
  */
