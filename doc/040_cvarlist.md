@@ -2167,8 +2167,9 @@ is.
   in the look *Ray traced*, the light of the sun and of the map's lamps
   is gathered by the waves of the water that it goes through: thin bright
   lines move over the floor and the walls of a pool, at the pace of the
-  water, and the stone between them is a little darker. They fade with
-  the depth. What no water covers, what is in shadow, and what lies in
+  water, and the stone between them is darker, in full sun by up to two
+  fifths, so that a sunlit floor as a whole is a little darker. They fade
+  with the depth. What no water covers, what is in shadow, and what lies in
   slime, lava or mud has none. Another number is their strength, `0.5`
   for half of it, `2` at most. Light that moves (a shot, an explosion, a
   laser) and a monster or a player under water have no lines. The other

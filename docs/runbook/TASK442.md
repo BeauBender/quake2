@@ -81,7 +81,8 @@ uploaded by `rmb_rt_hit_frame` (`rmb_rt.m`):
   and lying counts are refused with no read past the end (address sanitizer); the 128 skins; the light's and the
   solidity's bits; and the lines of the two shaders that ask the table. The check refuses 20 scratch mutants of the
   two headers and the two shaders, a shader's by the line that names what it broke.
-- `r_rt_mirror_models` is in the table of `rm_rtgate.c` and in the speed-free list of `tests/unit/test_optimize.c`.
+- `r_rt_mirror_models` is in the table of `rm_rtgate.c`, and the speed measurement holds it at 0
+  (`Optimize_SpeedCvar`): with the water's mirror on, as there, the table of models is work of each frame.
 - Off is the picture of the commit before. Both engines played demo1 with the pin capture (640 x 360, a fixed seed)
   in *Stock*, *Retro*, *Enhanced* as the menu writes it, *Ray traced*, and *Ray traced* with `r_detail 1`: 688
   frames in each, 3440 in all, are equal byte for byte, and again with this engine run from the other one's
