@@ -922,7 +922,11 @@ mtl_hit_tongue(float turn, unsigned int seed)
 	mtl_hit_tongue_t t;
 
 	t.len = 0.35f + 0.65f * shrt * shrt;
-	t.strong = 0.55f + 0.45f * mtl_burst_hash(i, 5, 1, seed);
+	/*
+	 * 0.88 to 1.6, as one sum: as 1.6 times a sum of its own the shader compiler multiplies it out itself and marks
+	 * the product "fast", which check-ref-metal refuses in the built library (as mtl_burst_skin says)
+	 */
+	t.strong = 0.88f + 0.72f * mtl_burst_hash(i, 5, 1, seed);
 	t.across = ((i == 0) || (mtl_burst_hash(i, 4, 1, seed) > 0.3f)) ?
 		mtl_clamp01(1.0f - ((off < 0.0f) ? -off : off) / (0.16f + 0.3f * thin)) : 0.0f;
 	return t;
@@ -967,7 +971,7 @@ mtl_hit_at(float x, float y, float z, float age, unsigned int seed)
 	tongue = mtl_clamp01((t.across - 0.75f * r / t.len) * 2.5f) * mtl_clamp01((head - r) / (0.3f * head)) *
 		mtl_clamp01((r - foot) * 10.0f + 1.0f);
 	torn = mtl_clamp01(1.9f * mtl_burst_noise(x * 9.0f + 3.0f, y * 9.0f + 8.0f, a * 5.0f, seed + 3u) + 0.7f - 1.1f * r / t.len);
-	tongue *= 1.6f * t.strong * torn * up * MTL_BURST_EXP(-3.0f * h);
+	tongue *= t.strong * torn * up * MTL_BURST_EXP(-3.0f * h);
 
 	/* the middle: a small pool of light flat on the face, its rim ragged; it shrinks and is gone at once */
 	rim = (0.12f + 0.15f * mtl_hit_ring(turn, 5, seed + 4u) + 0.12f * mtl_hit_ring(turn, 13, seed + 6u)) *

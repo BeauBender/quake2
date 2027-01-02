@@ -8773,7 +8773,7 @@ grep -q 'return R_BurstFlash(&e, (float)index - e.backlerp, out);' "$rm_dir/rm_b
 	bad "rm_burst.c: the game's flash is not drawn as a hit's light without a face (R_BurstFlash)"
 grep -q 'if (!R_BurstTakes(&e) || !R_BurstOf(&e, e.model, &b) || b.hit)' "$rm_dir/rm_burst.c" ||
 	bad "rm_burst.c's R_BurstMirror hands a bolt's hit to the mirrors as a fire"
-awk '/b_cannot = 0;/ { c = NR } /if \(b->hit\)/ { if (c && !h) { h = NR } } /d.burst = RM_BURST_DRAW_DEPTH;/ { z = NR }
+awk '/b_cannot = 0;/ { if (!c) { c = NR } } /if \(b->hit\)/ { if (c && !h) { h = NR } } /d.burst = RM_BURST_DRAW_DEPTH;/ { if (!z) { z = NR } }
 	END { exit !(c && h && z && (c < h) && (h < z)) }' "$rm_dir/rm_burst.c" ||
 	bad "rm_burst.c's R_BurstPaint gives a bolt's hit a depth: the light would hide the sparks behind it"
 grep -q 'return rm_burst_walk(in.from, in.position.xy, u, float4(wall), float4(1.0f, 0.0f, 0.0f, 0.0f), 1);' "$rm_dir/rm_burst.metal" &&
