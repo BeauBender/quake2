@@ -2496,7 +2496,9 @@ is.
   whole, as bright as it is, and stands in at least half light, so that
   it is seen at first glance in a dark corner too. A lit sign of the
   display is as bright as without the mirror and hides what is mirrored
-  behind it; the black glass between the signs shows it. A larger value
+  behind it; the black glass between the signs shows it. Where a shot
+  has broken the glass (`r_marks 1`), a crack mirrors nothing and the
+  dead spot three tenths. A larger value
   mirrors that many times more of the room, never more than a full
   mirror. `0` (the default) is the picture without it. It counts in no
   other look and not in the development views of the light
