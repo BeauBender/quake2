@@ -86,7 +86,8 @@ RM_Dust_View(const rm_view_t *view, mtl_rta_view_t *a)
 		d.scale = (float)view->vp.h / d.height;
 		d.focal = 0.5f * d.height / ((ty > 0.01f) ? ty : 0.01f);
 		d.time = r_newrefdef.time;
-		d.strength = strength;
+		/* times MTL_DUST_SHOW here: as a factor in the shader it is folded into the fades, into code the check of the library's math refuses */
+		d.strength = strength * MTL_DUST_SHOW;
 		d.count = n;
 	}
 

@@ -77,6 +77,14 @@ nothing. Its two settings are in `doc/040_cvarlist.md`.
 - `mtl_rta_view_t` grew by `haze` and `time` (104 bytes). Nothing else of the
   air changed but the three calls in `rmb_rtair.m` and the two in
   `rm_rtairscene.c`.
+- The shaders are built with relaxed math, and `tests/check-ref-metal.sh` refuses
+  a function of the library that holds an instruction marked as knowing no NaN.
+  The compiler marks a product so when it reorders it itself: a constant factor
+  beside a fade (`MTL_DUST_SHOW`, which is why the host multiplies it into the
+  strength), and the 2 of `mtl_dust_sharp` beside the sum in `mtl_dust_radius`,
+  which is held to 0..1 once more for it: the compiler takes a constant factor
+  into a sum, and nothing through a limit. Read the library
+  with `xcrun -sdk macosx metal-objdump -d` after a change to the arithmetic.
 - `rm_dust.metal` includes `rm_rtair.metal`, which includes the direct light's:
   every entry point of both is renamed at the top of the file, or the library
   has two of each.

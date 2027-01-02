@@ -39,6 +39,7 @@
 #define MTL_DUST_MATH_H
 
 #include "mtl_shader_math.h"   /* MTL_SQRT, MTL_FLOOR, MTL_SIN */
+#include "mtl_detail_math.h"   /* mtl_detail_hash: the shaders hold one copy of it */
 
 /*
  * The side of a cell of the grid, with one speck in it. There are two
@@ -138,7 +139,7 @@ typedef struct
 	float focal;        /* the picture's focal length in its own pixels */
 	float height;       /* the picture's height in its own pixels */
 	float time;
-	float strength;
+	float strength;     /* r_rt_dust_strength, held, times MTL_DUST_SHOW: the host multiplies, see rm_dust.c */
 	unsigned count;     /* the specks of this view */
 	float scale;        /* the size the view is drawn at beside the picture's: 1, or less under a scaler */
 } mtl_dust_view_t;
@@ -165,16 +166,11 @@ mtl_dust_strength(float v)
 	return !(v > 0.0f) ? 0.0f : ((v < MTL_DUST_STRENGTH_MAX) ? v : MTL_DUST_STRENGTH_MAX);
 }
 
-/* an integer's hash (the finalizer of MurmurHash3, public domain) */
+/* an integer's hash: the wall detail's, so that the shaders hold one copy of it */
 static inline unsigned
 mtl_dust_hash(unsigned h)
 {
-	h ^= h >> 16;
-	h *= 0x85ebca6bu;
-	h ^= h >> 13;
-	h *= 0xc2b2ae35u;
-	h ^= h >> 16;
-	return h;
+	return mtl_detail_hash(h);
 }
 
 /* a cell's own number */
@@ -258,9 +254,17 @@ mtl_dust_dim(float dist)
 static inline float
 mtl_dust_radius(float seed)
 {
-	const float s = mtl_dust_01(seed);
+	const float s = mtl_dust_01(seed), q = mtl_dust_01(s * s);
 
-	return MTL_DUST_RADIUS * (0.4f + 1.6f * s * s * s * s);
+	/*
+	 * 0.4 to 2 of MTL_DUST_RADIUS by the fourth power of s. The square and
+	 * the sum are each held to [0, 1] once more, which changes no value:
+	 * the shader compiler takes a constant factor beside a sum into the sum
+	 * itself (the 2 of mtl_dust_sharp into this one), and what it writes
+	 * then is marked as knowing no NaN, which tests/check-ref-metal.sh
+	 * refuses in the library. It takes nothing through a limit.
+	 */
+	return mtl_dust_01((MTL_DUST_RADIUS * 0.4f) + (q * q) * (MTL_DUST_RADIUS * 1.6f));
 }
 
 /* the width in pixels of a speck of radius r at dist in focus, focal the picture's focal length in pixels */

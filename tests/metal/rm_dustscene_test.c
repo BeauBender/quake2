@@ -159,7 +159,7 @@ main(void)
 	CHECK((set_calls == 2) && !got_null);
 	CHECK((got_n > 100u) && (got_n <= MTL_DUST_MAX));
 	CHECK(got_view.count == got_n);
-	CHECK((got_view.strength == 1.0f) && (got_view.time == 33.25f) && (got_view.height == 720.0f));
+	CHECK((got_view.strength == MTL_DUST_SHOW) && (got_view.time == 33.25f) && (got_view.height == 720.0f));
 	CHECK(fabsf(got_view.focal - 360.0f / tanf(29.5f * (float)M_PI / 180.0f)) < 0.5f);
 	CHECK(!memcmp(got_view.mvp, view.mvp, sizeof(view.mvp)));
 	CHECK(got_view.scale == 1.0f);
@@ -199,7 +199,7 @@ main(void)
 	/* the strength is the player's, held to its end */
 	strength.value = 100.0f;
 	RM_Dust_View(&view, &a);
-	CHECK(!got_null && (got_view.strength == MTL_DUST_STRENGTH_MAX));
+	CHECK(!got_null && (got_view.strength == MTL_DUST_STRENGTH_MAX * MTL_DUST_SHOW));
 
 	/* at strength 0 no speck is made, and the air is uneven all the same */
 	strength.value = 0;

@@ -395,7 +395,7 @@ test_step(void)
 static int
 check_names(int argc, char **argv)
 {
-	int seen[64], i, unclassified = 0, stale = 0, effect_default = 0;
+	int seen[128], i, unclassified = 0, stale = 0, effect_default = 0;
 	const int n = rm_rtg_ncvars();
 
 	if (n > (int)(sizeof(seen) / sizeof(seen[0])))

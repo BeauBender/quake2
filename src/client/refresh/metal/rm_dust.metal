@@ -23,7 +23,7 @@
  * place, every entry point of that file and of the direct light's renamed.
  *
  * - rm_dust_light, once a speck: the light that the air at the speck's
- *   place throws toward the eye, asked as rm_rta_trace asks it
+ *   place throws toward the eye, asked the way the air's own trace asks
  *   (rm_rta_at: the lights in reach with a shadow ray, and the sun), so a
  *   speck is lit exactly where the air about it is: bright in a shaft or
  *   by a lamp, dark in the dark and in a wall's shadow. The numbers it
@@ -119,7 +119,7 @@ rm_vertex_dust(uint vid [[vertex_id]],
 	const float top = max(air.r, max(air.g, air.b)), held = mtl_dust_tone(top);
 	const float3 pale = mix(air * (held / max(top, 1.0e-6f)), float3(held), MTL_DUST_PALE);
 	/* and of that the speck's own share: its size, its turn, how far it is, and how much out of focus */
-	const float3 light = min(pale * (d.strength * MTL_DUST_SHOW * mtl_dust_fade(dist, mtl_dust_far((unsigned)level)) * mtl_dust_dim(dist) *
+	const float3 light = min(pale * (d.strength * mtl_dust_fade(dist, mtl_dust_far((unsigned)level)) * mtl_dust_dim(dist) *
 			mtl_dust_energy(mtl_dust_sharp(r, dist, d.focal), wide) * mtl_dust_spread(wide, d.scale, width) * mtl_dust_catch(seed) *
 			mtl_dust_glint(seed, d.time)), float3(1.0f));
 	const float most = max(light.r, max(light.g, light.b));
