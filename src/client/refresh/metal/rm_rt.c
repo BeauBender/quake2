@@ -228,6 +228,13 @@ int
 rm_rt_instances(const rm_rt_ent_t *ents, long n, int world, int gunshadow, float hand, rm_rt_inst_t *out,
 		int cap, rm_rt_excl_t *excl)
 {
+	return rm_rt_instances_body(ents, n, world, gunshadow, hand, 0, out, cap, excl);
+}
+
+int
+rm_rt_instances_body(const rm_rt_ent_t *ents, long n, int world, int gunshadow, float hand, unsigned body,
+		rm_rt_inst_t *out, int cap, rm_rt_excl_t *excl)
+{
 	int count = 0, i, ne = rm_entity_count(n);
 
 	memset(excl, 0, sizeof(*excl));
@@ -241,6 +248,7 @@ rm_rt_instances(const rm_rt_ent_t *ents, long n, int world, int gunshadow, float
 		out[count].ent = -1;
 		out[count].carry = 0;
 		out[count].noao = 0;
+		out[count].body = 0;
 		rm_rt_transform(zero, zero, 1, out[count].xform);
 		count++;
 	}
@@ -296,6 +304,7 @@ rm_rt_instances(const rm_rt_ent_t *ents, long n, int world, int gunshadow, float
 		out[count].ent = i;
 		out[count].carry = 0;
 		out[count].noao = (e->flags & (RM_RF_WEAPONMODEL | RM_RT_RF_VIEWERMODEL)) ? 1 : 0;
+		out[count].body = ((e->flags & RM_RT_RF_VIEWERMODEL) && (e->kind == RM_RT_ENT_ALIAS)) ? body : 0;   /* TASK448 */
 		rm_rt_transform(e->origin, e->angles, e->kind == RM_RT_ENT_BRUSH, out[count].xform);
 		count++;
 	}

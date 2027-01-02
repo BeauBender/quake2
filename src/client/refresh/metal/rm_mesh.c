@@ -290,6 +290,12 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 		return 0;
 	}
 
+	/* TASK448: the viewer's own body is for the traced mirrors and shadows alone: no draw, no plain shadow, no glow */
+	if (currententity->flags & RF_VIEWERMODEL)
+	{
+		return 1;
+	}
+
 	e = *currententity;
 
 	if (!(e.flags & RF_WEAPONMODEL))

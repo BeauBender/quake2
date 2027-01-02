@@ -469,6 +469,9 @@ static const char *const rtg_cvars[] = {
 	"r_rt_ao_show",
 	/* TASK194's read-only report of the gate's path for the menu: the renderer sets it, it traces nothing */
 	"r_rt_available",
+	/* TASK448: whether the player's own body stands in the traced scene for mirrors (1) and shadows (2), read only
+	   under r_presentation 3: it adds one or two instances and traces no ray of its own */
+	"r_rt_body",
 	/* TASK113: the denoiser's selection (off, RT7's bilateral, MetalFX): it overlays r_rt_temporal and
 	   r_metalfx and traces no ray itself */
 	"r_rt_denoiser",

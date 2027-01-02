@@ -28,6 +28,8 @@
 #     tests/unit/test_rm_screens.c, the rule of a screen's glass (TASK449), built alone with a small runner
 #     tests/unit/test_rm_displays.c, the larger picture of a screen's display (TASK452), built alone the same way
 #     and so are test_rm_screenlight.c and test_rm_screenlightscene.c beside it, the light it gives (TASK455),
+#     tests/metal/rm_rtbody_test.c, the rule of the player's own body (TASK448: common/mtl_rtbody_math.h,
+#     header/rm_rtbody.h and rm_rt.c's instances), with a mutant of each of the three and the lines that use them,
 #     (rm_gbuf.c and common/mtl_gbuf_math.h, RT2, TASK54),
 #     tests/metal/rm_rtshadow_test.c, the pure part of the dynamic-light
 #     shadows (rm_rtshadow.c and common/mtl_rts_math.h, RT3, TASK55),
@@ -566,6 +568,118 @@ else
 	case $rt in *", 0 failed") ;; *) bad "tests/metal/rm_rt_test.c printed no result line"; rt="";; esac
 fi
 seg 2 "; ray tracing ${rt:-host test}"
+
+# TASK448: the player's own body in the Ray traced look (r_rt_body). tests/metal/rm_rtbody_test.c holds the level
+# and the two mask bits of common/mtl_rtbody_math.h, which the shaders share, the list's tail, the carried light's box
+# and the texture coordinates of header/rm_rtbody.h, and rm_rt.c's instances with the level. It names the three files
+# by -I, so a mutant, a copy of one of them in a directory named first, stands in its place, and must fail by the
+# check that is its own. The lines that put the rule to use (the rays' masks in the kernels, the instance's mask, the
+# list's tail taken off and handed over) are held by their text and count, and the first of each, removed, is refused.
+bd=""
+bd_mutants=0
+bd_pins=0
+bd_pmut=0
+bd_dir=${tmp:?}/bd
+mkdir -p "$bd_dir"
+bd_build() { # <directory named first>: the test built over the three files there; the compiler's messages in cc.out
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$1" -I"$rm_dir" -o "$bd_dir/t" tests/metal/rm_rtbody_test.c \
+		"$1/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" \
+		src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1
+}
+if ! bd_build "$rm_dir"; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/metal/rm_rtbody_test.c does not compile"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "$bd_dir/t" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_rtbody_test.c failed"
+else
+	bd=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_rtbody_test: //')
+	case $bd in [1-9]*" checks, 0 failed") ;; *) bad "tests/metal/rm_rtbody_test.c printed no result line"; bd="";; esac
+fi
+# a line a mutant: its name ~ the file (math, body or rt) ~ what sed does ~ the check that refuses it
+if [ -n "$bd" ] && [ "$mskip" != 1 ]; then
+	while IFS='~' read -r bm bf sed_it bline; do
+		case $bf in
+			math) bfile=common/mtl_rtbody_math.h ;;
+			body) bfile=header/rm_rtbody.h ;;
+			*) bfile=rm_rt.c ;;
+		esac
+		rm -rf "${bd_dir:?}/m"
+		mkdir -p "$bd_dir/m/common" "$bd_dir/m/header"
+		cp "$rm_dir/common/mtl_rtbody_math.h" "$bd_dir/m/common/"
+		cp "$rm_dir/header/rm_rtbody.h" "$bd_dir/m/header/"
+		cp "$rm_dir/rm_rt.c" "$bd_dir/m/"
+		sed "$sed_it" "$rm_dir/$bfile" > "$bd_dir/m/$bfile"
+		if cmp -s "$rm_dir/$bfile" "$bd_dir/m/$bfile"; then
+			bad "the mutant of the body's rule ($bm) changed nothing"
+		elif ! bd_build "$bd_dir/m"; then
+			cat "${tmp:?}/cc.out"
+			bad "the mutant of the body's rule ($bm) does not compile"
+		elif "$bd_dir/t" > "${tmp:?}/out" 2>&1; then
+			bad "tests/metal/rm_rtbody_test.c passes a mutant ($bm)"
+		elif ! grep -qF -- "$bline" "${tmp:?}/out"; then
+			cat "${tmp:?}/out"
+			bad "tests/metal/rm_rtbody_test.c refuses a mutant ($bm) for another reason"
+		else
+			bd_mutants=$((bd_mutants + 1))
+		fi
+	done <<'EOF'
+in-every-look~math~s,return (rt && (v >= 1\.0f)),return ((rt + 1u) \&\& (v >= 1.0f)),~mtl_rtbody_level(1.0f, 0) == 0
+shadow-at-1~math~s,(v >= 2\.0f) ? 2u : 1u,(v >= 1.0f) ? 2u : 1u,~mtl_rtbody_level(1.0f, 1) == 1
+mirror-bit-is-ao's~math~s,MTL_RTBODY_MASK_MIRROR 0x40u,MTL_RTBODY_MASK_MIRROR 0x04u,~((MTL_RTBODY_MASK_MIRROR | MTL_RTBODY_MASK_SHADOW) & T_OLD) == 0
+shadow-bit-is-the-water's~math~s,MTL_RTBODY_MASK_SHADOW 0x80u,MTL_RTBODY_MASK_SHADOW 0x08u,~((MTL_RTBODY_MASK_MIRROR | MTL_RTBODY_MASK_SHADOW) & T_OLD) == 0
+one-bit-for-both~math~s,MTL_RTBODY_MASK_SHADOW 0x80u,MTL_RTBODY_MASK_SHADOW 0x40u,~MTL_RTBODY_MASK_MIRROR != MTL_RTBODY_MASK_SHADOW
+level-1-shadows~math~s,((level == 1u) ? MTL_RTBODY_MASK_MIRROR : 0u),((level == 1u) ? 0xc0u : 0u),~mtl_rtbody_inst_mask(1) == MTL_RTBODY_MASK_MIRROR
+weapon-takes-the-shadow~math~s,return own ? mask,return (own \& 0u) ? mask,~(mtl_rtbody_shadow_ray(MTL_RTAO_MASK, 1) & m) == 0
+mirror-sees-the-body-alone~math~s,return mask | MTL_RTBODY_MASK_MIRROR;,return (mask \& 0u) | MTL_RTBODY_MASK_MIRROR;,~mtl_rtbody_mirror_ray(old) == (old | MTL_RTBODY_MASK_MIRROR)
+own-shot-throws-it~math~s,MTL_RTBODY_REACH 40\.0f,MTL_RTBODY_REACH 20.0f,~hypotf(18.0f, 16.0f) + 30.0f < 16.0f + MTL_RTBODY_REACH
+lamps-carried~math~s,MTL_RTBODY_REACH 40\.0f,MTL_RTBODY_REACH 400.0f,~MTL_RTBODY_REACH <= 48.0f
+tail-of-three~body~s,(k < MTL_RTBODY_MAX) &&,(k < MTL_RTBODY_MAX + 1) \&\&,~rm_rtbody_tail(&e[0].flags, sizeof(e[0]), 8) == MTL_RTBODY_MAX
+another-flag~body~s,RM_RTBODY_RF_VIEWERMODEL 0x2,RM_RTBODY_RF_VIEWERMODEL 0x4,~RM_RTBODY_RF_VIEWERMODEL == RM_RT_RF_VIEWERMODEL
+box-shrunk~body~s,mins\[i\] -= MTL_RTBODY_REACH,mins[i] += MTL_RTBODY_REACH,~(mins[0] == -16.0f - MTL_RTBODY_REACH)
+st-index-unchecked~body~s,if ((i < 0) || (i >= num_st)),if (i < 0),~rm_rtbody_st(t_file, len, 256, 128, T_ST, 64, 3, ofs_tris, t_out, T_TRIS) == 0
+triangles-past-the-file~body~s,(num_tris > (len - ofs_tris) / 12),(num_tris > (len - ofs_tris + 11) / 12),~rm_rtbody_st(t_file, len - 1, 256, 128, T_ST, 64, 3, ofs_tris, t_out, T_TRIS) == 0
+st-past-the-file~body~s,(num_st > (len - ofs_st) / 4),(num_st > (len - ofs_st + 3) / 4),~rm_rtbody_st(t_file, len, 256, 128, T_ST, len - T_ST * 4 + 1, 3, ofs_tris, t_out, T_TRIS) == 0
+room-ignored~body~s,(num_tris > cap) ||,(num_tris > cap + 9) ||,~rm_rtbody_st(t_file, len, 256, 128, T_ST, 64, 3, ofs_tris, t_out, 2) == 0
+skin-of-no-size~body~s,(skinwidth < 1) || ,,~rm_rtbody_st(t_file, len, 0, 128, T_ST, 64, 3, ofs_tris, t_out, T_TRIS) == 0
+brush-is-a-body~rt~s,((e->flags & RM_RT_RF_VIEWERMODEL) && (e->kind == RM_RT_ENT_ALIAS)) ? body : 0;,(e->flags \& RM_RT_RF_VIEWERMODEL) ? body : 0;,~(b[i].noao == a[i].noao) && (b[i].body == 0)
+world-without-a-level~rt~/out\[count\]\.body = 0;/d~(b[i].noao == a[i].noao) && (b[i].body == 0)
+level-lost~rt~s,(e->kind == RM_RT_ENT_ALIAS)) ? body : 0;,(e->kind == RM_RT_ENT_ALIAS)) ? body * 0u : 0;,~b[i].body == level
+EOF
+fi
+bd_pin() { # <root> <file> <count> <text>: 0 when the file under root has the text on that many lines
+	[ "$(grep -cF -- "$4" "$1/$2")" = "$3" ]
+}
+# a line a pin: the file under src/client ~ the count ~ the text
+while IFS='~' read -r pf pn ptext; do
+	if ! bd_pin src/client "$pf" "$pn" "$ptext"; then
+		bad "src/client/$pf has not $pn lines with: $ptext"
+		continue
+	fi
+	bd_pins=$((bd_pins + 1))
+	[ "$mskip" != 1 ] || continue
+	awk -v t="$ptext" 'index($0, t) && !done { done = 1; next } { print }' "src/client/$pf" > "$bd_dir/pin"
+	if bd_pin "$bd_dir" pin "$pn" "$ptext"; then
+		bad "the pin of the body's rule in src/client/$pf passes without its first line: $ptext"
+	else
+		bd_pmut=$((bd_pmut + 1))
+	fi
+done <<'EOF'
+refresh/metal/rm_rtdir.metal~4~mtl_rtbody_shadow_ray(MTL_RTAO_MASK, t.own)
+refresh/metal/rm_rtdir.metal~1~mtl_rtbody_mirror_ray(MTL_RTAO_MASK)
+refresh/metal/rm_rtmodel.metal~1~t.own = ((f & MTL_RTM_WEAPON) != 0u) ? 1u : 0u;
+refresh/metal/rm_rtmtemporal.metal~1~t.own = ((f & MTL_RTM_WEAPON) != 0u) ? 1u : 0u;
+refresh/metal/rm_rtwater.metal~1~ias, MTL_RTBODY_MASK_MIRROR);
+refresh/metal/rmb_rt.m~1~desc[j].mask = mtl_rtbody_inst_mask(inst[i].body);
+refresh/metal/rm_main.c~1~RM_RT_BodyTake(&view);
+refresh/metal/rm_mesh.c~1~if (currententity->flags & RF_VIEWERMODEL)
+refresh/metal/rm_rtscene.c~1~rm_rtbody_reach(mins, maxs);
+refresh/metal/rm_rtscene.c~1~mtl_rtbody_level(RM_Effect(r_rt_body), RM_PresentationMode() == RM_PRES_RTPRIMARY)
+cl_view.c~1~CL_AddViewerBody(r_entities, cl.refdef.num_entities, MAX_ENTITIES)
+cl_entities.c~1~CL_ViewerBody(s1, &ent, effects, renderfx);
+EOF
+seg 2.05 "; the player's own body ${bd:-host test}, $bd_mutants rule mutants refused, $bd_pins lines held and $bd_pmut refused without one"
 
 # the MD5 models from the load to the raster's and the ray-traced scene's positions (TASK270): rm_md5.c as it
 # ships, with the parser, its pure parts, the cache and rm_rt.c's room for the vertices

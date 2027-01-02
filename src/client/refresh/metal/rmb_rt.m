@@ -57,6 +57,7 @@
 #include "common/mtl_gbuf_math.h"
 #include "common/mtl_rtw_math.h"
 #include "header/rm_rthit.h"
+#include "common/mtl_rtbody_math.h"
 
 #if !__has_feature(objc_arc)
 #error "rmb_rt.m is written for ARC: compile it with -fobjc-arc"
@@ -875,6 +876,26 @@ rmb_rt_take(int mid, unsigned long fno)
 	return free_e;
 }
 
+/* TASK448: where the frame's instance structure has the viewer's own body: the entity and its instance's index */
+static int rt_body_ent[MTL_RTBODY_MAX], rt_body_n;
+static unsigned rt_body_at[MTL_RTBODY_MAX];
+
+unsigned
+rmb_rt_body_instance(int ent)
+{
+	int k;
+
+	for (k = 0; k < rt_body_n; k++)
+	{
+		if (rt_body_ent[k] == ent)
+		{
+			return rt_body_at[k];
+		}
+	}
+
+	return 0xffffffffu;
+}
+
 int
 rmb_rt_hit_model(int mid, const unsigned *st, long ntris)
 {
@@ -1105,6 +1126,7 @@ rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nl
 	int i, j, slot, timed, nalias = 0, nlerped = 0;
 
 	rmb_rt_read_times();
+	rt_body_n = 0;   /* TASK448: this frame's structure has no body of the viewer's yet */
 
 	if (!rt_open || (n <= 0) || (n > RM_RT_MAX_INSTANCES) || (nlerps < 0) || (nlerps > n))
 	{
@@ -1270,6 +1292,18 @@ rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nl
 			}
 
 			hit_of[j] = i;   /* TASK442 */
+			/* TASK448: the viewer's own body has its two bits and no other, so that no ray of before meets it */
+			if (inst[i].body)
+			{
+				desc[j].mask = mtl_rtbody_inst_mask(inst[i].body);
+
+				if (rt_body_n < MTL_RTBODY_MAX)
+				{
+					rt_body_ent[rt_body_n] = inst[i].ent;
+					rt_body_at[rt_body_n++] = (unsigned)j;
+				}
+			}
+
 			j++;
 
 			if (inst[i].kind == RM_RT_INST_INLINE)
