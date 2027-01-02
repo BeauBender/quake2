@@ -104,7 +104,7 @@ struct rm_rtdir_view
 	float4 sun_dir;
 	float4 sun;         /* w: the light's limit (HD6) */
 	float4 sky;
-	float4 bounce;      /* x: the bounce's scale; y: the exposure the light is shown at, 0 where it is exposure (TASK433) */
+	float4 bounce;      /* x: the bounce's scale; y: the exposure the light is shown at, 0 where it is exposure; z: what a stored light (the mirror's lightmap) is traced at, 0 for 1 (TASK433); w: 0 */
 };
 
 static_assert(sizeof(rm_rtdir_view) == 192, "the view is rm_rtdir.h's 192 bytes (rmb_rtdir.m asserts the host's)");

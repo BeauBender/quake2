@@ -7180,6 +7180,44 @@ EOT
 fi
 seg 21.57 "; glow ${glow:-host test}, $glow_mut mutants refused"
 
+# the shot marks (TASK427, TASK436): tests/unit/test_rm_marks.c, which `make test` runs, here with a runner of its own, so
+# that a scratch mutant of rm_marks.c can be refused: a dent worn by 200 that is no dent any more
+marks_mut=0
+cat > "${tmp:?}/marks_main.c" <<'EOT'
+#include <stdio.h>
+#include <stdlib.h>
+#include "tests/unit/test.h"
+static t_case_t *cases;
+static int failed;
+void t_register(t_case_t *tc) { tc->next = cases; cases = tc; }
+void t_fail(const char *file, int line, const char *fmt, ...) { (void)fmt; failed++; printf("FAIL %s:%d\n", file, line); }
+void t_abort_test(void) { exit(1); }
+int main(void) { int n = 0; for (; cases; cases = cases->next, n++) { cases->fn(); } printf("marks: %d tests, %d failed\n", n, failed); return failed || !n; }
+EOT
+marks_test() { # <rm_marks.c>: builds and runs it; 99 when it does not compile
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags -Wno-sign-compare -Wno-missing-field-initializers -DDEDICATED_ONLY '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I. -I"$rm_dir" -I"$rm_dir/header" -o "${tmp:?}/marks_test" \
+		"${tmp:?}/marks_main.c" tests/unit/test_rm_marks.c "$1" -lm > "${tmp:?}/out" 2>&1 || return 99
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/marks_test" > "${tmp:?}/out" 2>&1
+}
+if ! marks_test "$rm_dir/rm_marks.c"; then
+	cat "${tmp:?}/out"
+	bad "tests/unit/test_rm_marks.c failed or does not compile"
+elif [ "$mskip" != 1 ]; then
+	sed 's/fmaxf(powf(RM_MARK_WORN, m->worn), RM_MARK_WORN_MIN)/powf(RM_MARK_WORN, m->worn)/' "$rm_dir/rm_marks.c" > "${tmp:?}/rm_marks.c"
+	rc=0
+	marks_test "${tmp:?}/rm_marks.c" || rc=$?
+	if cmp -s "$rm_dir/rm_marks.c" "${tmp:?}/rm_marks.c" || [ "$rc" = 99 ]; then
+		cat "${tmp:?}/out"
+		bad "the marks' mutant changes nothing or does not compile"
+	elif [ "$rc" = 0 ]; then
+		bad "tests/unit/test_rm_marks.c passes a dent that is worn to 0"
+	else
+		marks_mut=1
+	fi
+fi
+seg 21.58 "; the marks' host test, $marks_mut mutant refused"
+
 # what the settings from the OpenGL 3.2 renderer draw (TASK382): tests/metal/rmb_look_probe.m, on the GPU with no window
 # and no ray tracing: the real back ends, and rm_rtfx.c with the host's stubs in place of the effects' scenes
 look_mut=0

@@ -47,6 +47,41 @@ Known and left so:
 - Splashes (`0xb0`, `0x50`, `0xd0`) are left as they come: the slime's green is the BFG's.
 - A particle over a place with no lit floor below it (the void outside a map) is black, as a model there is.
 
+## In Ray traced with a brightness that follows
+
+`r_rt_adapt` ([TASK433](TASK433.md)) lifts or lowers the world and the models by 0.5 to 4. The particles had the stock light
+alone: in a hall lifted 4 times the smoke had a quarter of the wall's light, in a bright yard up to twice as much.
+
+- The light of a particle's place is now multiplied by the brightness of the same view (`RM_RTDir_Bright`), then held at
+  1 by its strongest channel, as the world's is, so that orange light past the most stays orange.
+- The order holds: the view is handed over, with its brightness, before its raster, and the particles are drawn after the
+  resolve. It is this frame's value, and 0 (the stock light alone) before this frame's view, with `r_rt_adapt 0`, where
+  the tone pass is refused, and in a view that *Enhanced* lends to the air.
+- What glows does not follow: sparks, bolts, fire, and a blended sprite, which is drawn at its own full brightness.
+- Not followed: the contrast of `r_rt_adapt_contrast`, and the light that `r_rt_live` adds.
+- The traced light of a wall can be far above 1 (beside a gun's flash), the stock light of a place is not by as much.
+  Lowered to 0.7 there, such a wall stays at its most and the smoke before it gets an eighth darker.
+- Translucent models (the puff where a bullet hits) are drawn over the traced picture in the stock light too, and do not
+  follow: open.
+
+The dust of a machine gun in base1, the game paused, so that off and on show the same dust. The mean of the dust's pixels
+in red, of 255, and of the wall beside them:
+
+| Place, brightness | | off | on |
+|---|---|---|---|
+| a dark wall, before, 3.5 | dust, wall | 10, 10 | 28, 28 |
+| the same, now, 3.7 | dust, wall | 10, 9 | 33, 26 |
+| a lit wall with `r_rt_adapt_goal 0.1`, before, 0.59 | dust, wall | 55, 45 | 42, 24 |
+| the same, now, 0.58 | dust, wall | 58, 49 | 34, 26 |
+
+A particle lets the wall through, so its pixels move with the wall without the rule too. Seen, the dust before the lifted
+wall was black dots, and is dust now; before the lowered wall it shone, and no longer does.
+
+Every 20th frame of demo1 with one seed, 35 a run, the build before this rule and after it: 0 differ in *Ray traced* with
+`r_rt_adapt 0`, `r_particle_soft` 0 and 1, and in *Enhanced* (`r_presentation 1`), *Stock* and *Retro* with both on. With
+`r_rt_adapt 1` two runs of one build differ, since a measure is read some frames later; held at 1 by its two limits they
+do not, and then 0 differ with `r_particle_soft 0`.
+
 ## The light's cost is bounded
 
 4,096 particles would be 4,096 walks of the map's tree. The light is looked up once for each cell of 32 units a view
@@ -85,7 +120,8 @@ The time is not measured here (#1805).
 
 - `tests/metal/rm_glow_test.c`, on the host: `soft_rules` holds the rule over every index, the cache, the fade and the
   sprite's range; `soft_view` draws a spark, smoke and blood through the renderer's own code in a dark room, beside a
-  light and with the setting off, in every look and in *Enhanced* as the presets write it.
+  light and with the setting off, in every look and in *Enhanced* as the presets write it, and at a brightness of 0.5, 1.5
+  and 4. `tests/metal/rm_rtdirscene_test.c` holds which views have a brightness. Five mutants of this part are refused.
 - `soft_at` in `tests/metal/rmb_look_probe.m`, on the GPU: a sprite at three distances from a wall through the real
   resolve, copy and pipeline, and the draws that must not fade.
 

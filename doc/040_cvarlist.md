@@ -1259,9 +1259,17 @@ every other line of the console is.
   move. With `gl1_waterwarp 0` there is neither. *Retro* reads it as `0`. Saved with the configuration; applies from the next frame.
 
 * **r_marks**: `1` lets shots leave marks on the walls, floors and ceilings
-  of the level in the Metal renderer: a hole for a bullet, a smaller one for
+  of the level in the Metal renderer: a dent for a bullet, a smaller one for
   each pellet of a shotgun, a scorch for a blaster bolt, a small, clean hole
-  for the railgun, and a blast mark for a rocket and for a grenade. `0` (the
+  for the railgun, and a blast mark for a rocket and for a grenade. A
+  bullet's dent is that of armour plate: a shallow bowl of bare metal with
+  a raised lip and a thin burnt edge, seen by its shading and not by a dark
+  colour, and drawn out into a graze along the shot's way when the player's
+  own shot came at a slant. The player's machine gun leaves the largest,
+  the chaingun a smaller one and a soldier's gun the smallest. A burst in
+  one place wears the older dents down under the new ones. Every wall gets
+  this mark, stone and wood too: a map does not say what a wall is made
+  of. `0` (the
   default) leaves none, and the picture is the one without the setting; no
   look and no graphics preset turns it on, and the video menu has no row
   for it. The marks are drawn in the *Enhanced* and *Ray traced* looks,
@@ -1369,7 +1377,8 @@ every other line of the console is.
   where they meet a wall or a floor, in place of a hard line, and makes
   the particles of smoke, dust and blood as bright as the light of the
   place they are in; sparks, bolts, fire and every other particle that
-  glows stay as bright as they are. The grey glitter of a teleport has
+  glows stay as bright as they are. With `r_rt_adapt` the light of the
+  place is as much brighter or darker as the view's. The grey glitter of a teleport has
   the smoke's colours, cannot be told from it and takes the light too. The particles themselves, a few
   pixels each, do not fade at a wall. Only in the looks *Ray traced*
   (`r_presentation 3`) and *Enhanced*: that is `r_presentation 1`, and
