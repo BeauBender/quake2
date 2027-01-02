@@ -779,7 +779,7 @@ refresh/metal/rm_gbuf.metal~1~if (out.material == MTL_GB_MAT_GLASS)
 refresh/metal/rm_gbuf.metal~1~return rm_gb_f4(mtl_gb_glass(rm_gb_rgba(albedo.read(px)), rm_gb_rgba(light.read(px))));
 refresh/metal/rmb_rtdir.m~1~rmb_rtdir_glass(ce, fno, w, h);   /* TASK450 */
 refresh/metal/rmb_rtdir.m~1~if (!(glass_part[0] > 0.0f))
-refresh/metal/rm_rtdirscene.c~1~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);
+refresh/metal/rm_rtdirscene.c~1~rmb_rtdir_set_glass((dir_lent || (RM_FX_Denoiser() == RM_DN_METALFX)) ? 0.0f : RM_Effect(r_rt_glass),
 refresh/metal/rm_rtdirscene.c~1~r_rt_glass = ri.Cvar_Get("r_rt_glass", "0", 0);
 refresh/metal/rm_rtgate.c~1~"r_rt_glass",
 EOF

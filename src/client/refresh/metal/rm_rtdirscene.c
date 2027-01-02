@@ -51,6 +51,7 @@
 #include "header/rm_rtair.h"
 #include "header/rm_screenlight.h"
 #include "common/mtl_mood_math.h"
+#include "header/rm_metalfx.h"   /* TASK450: RM_DN_METALFX */
 
 static cvar_t *r_rt_direct;
 static cvar_t *r_rt_direct_exposure;
@@ -994,8 +995,13 @@ RM_RTDir_View(const rm_view_t *view)
 		rmb_rtdir_set_room((unsigned long)dir_nlights);
 	}
 
-	/* TASK450: the glass of the screens mirrors in the look's own view alone */
-	rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);
+	/*
+	 * TASK450: the glass of the screens mirrors in the look's own view alone, and not under the MetalFX denoiser: its
+	 * scaler takes a pixel's colour apart by the albedo, the display's, and what the glass adds then tints the
+	 * display's small signs
+	 */
+	rmb_rtdir_set_glass((dir_lent || (RM_FX_Denoiser() == RM_DN_METALFX)) ? 0.0f : RM_Effect(r_rt_glass),
+			(adapt > 0) ? adapt : 1.0f);
 
 	if (rmb_rtdir_set_tone(((adapt > 0) || live) ? contrast : 0, (unsigned long)w, (unsigned long)h))
 	{
