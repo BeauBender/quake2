@@ -88,6 +88,21 @@ static int t_picture, t_pack;        /* the view's */
 static float t_shine, t_count;
 static rm_detail_t t_wall;           /* the last draw's */
 static int t_shapes, t_plain;
+static cvar_t t_sharp;               /* TASK452: r_screens_sharp */
+static float t_jitter[2];            /* TASK452: what a scaler takes out of the view again */
+static float t_part = 1.0f;          /* and the view's pixels for each of the frame's */
+
+const float *
+RM_GB_JitterOut(void)
+{
+	return t_jitter;
+}
+
+float
+RM_GB_PixelScale(void)
+{
+	return t_part;
+}
 
 static cvar_t *
 t_Cvar_Get(const char *name, const char *value, int flags)
@@ -124,6 +139,15 @@ t_Cvar_Get(const char *name, const char *value, int flags)
 		T_EQ_INT(flags, 0);
 		t_scr.value = 0.0f;
 		return &t_scr;
+	}
+
+	/* TASK452 */
+	if (!strcmp(name, "r_screens_sharp"))
+	{
+		T_EQ_STR(value, "0");
+		T_EQ_INT(flags, 0);
+		t_sharp.value = 0.0f;
+		return &t_sharp;
 	}
 
 	if (!strcmp(name, "gl1_intensity"))
@@ -767,6 +791,122 @@ TEST(rm_screens_scene_beside_a_walls_detail)
 	RM_Detail_Wall(&gltextures[0]);
 	memset(&was, 0, sizeof(was));
 	T_EQ_MEM(&t_wall, &was, sizeof(was));
+	t_end();
+}
+
+/* ---- TASK452: the display of a screen, sharp --------------------------------------------- */
+
+/* off is the draw of r_screens alone: no picture is made and nothing more is told, until r_screens_sharp is on where the screens are glass */
+TEST(rm_displays_scene_is_sharp_only_when_asked)
+{
+	static const float off[] = { 0.0f, -1.0f, NAN };
+	rm_detail_t plain;
+	size_t i;
+	int picture;
+
+	t_start();
+	t_screen_file();
+	T_CHECK(t_screen(0, S_WAL, it_wall, 0));
+	T_CHECK(!t_load("textures/e1u1/metal2_2.wal", it_wall, 1, 0));   /* a wall beside it, the image at 1 */
+	t_traced = 1;
+	t_scr.value = 1;
+
+	for (i = 0; i < sizeof(off) / sizeof(off[0]); i++)
+	{
+		t_sharp.value = off[i];
+		T_EQ_INT(t_sview(1, 0), MTL_GB_SCREEN);
+		T_EQ_INT(t_made, 1);   /* the one texel of r_screens */
+		T_EQ_INT(t_shapes, 0);
+		T_CHECK((t_wall.color == 0.0f) && (t_wall.tile[0] == 0.0f) && (t_wall.tile[1] == 0.0f) && (t_wall.size[0] == 0.0f) && (t_wall.size[1] == 0.0f));
+	}
+
+	plain = t_wall;
+
+	/* on, but the screens are no glass: without r_screens, in another look, outside the G-buffer */
+	t_sharp.value = 1;
+	t_scr.value = 0;
+	T_EQ_INT(t_sview(1, 0), 0);
+	t_scr.value = 1;
+	t_traced = 0;
+	T_EQ_INT(t_sview(1, 0), 0);
+	t_traced = 1;
+	T_EQ_INT(t_sview(0, 0), 0);
+	T_EQ_INT(t_shapes, 0);
+	T_EQ_INT(t_made, 1);
+	T_EQ_INT(t_reads, 0);
+
+	/* and then its picture, made once: the glass of 60 by 23 texels, 16 pixels each, with its smaller sizes and its alpha */
+	T_EQ_INT(t_sview(1, 0), MTL_GB_SCREEN);
+	T_EQ_INT(t_made, 2);
+	picture = t_made;
+	T_CHECK((t_up[0] == 60 * RM_DISPLAY_SCALE) && (t_up[1] == 23 * RM_DISPLAY_SCALE) && t_up[2] && !t_up[3]);
+	T_EQ_INT(t_shapes, picture);
+	T_CHECK(t_wall.color == (float)RM_DISPLAY_SCALE);
+	T_CHECK((t_wall.tile[0] == 64.0f) && (t_wall.tile[1] == 64.0f));
+	T_CHECK((t_wall.size[0] == 2.0f) && (t_wall.size[1] == 8.0f));
+	T_EQ_INT(t_reads, 0);
+
+	T_CHECK(t_wall.bump == 1.0f);
+
+	/* all else that the draw is told is what r_screens alone tells it */
+	t_wall.color = t_wall.bump = 0.0f;
+	memset(t_wall.tile, 0, sizeof(t_wall.tile));
+	memset(t_wall.size, 0, sizeof(t_wall.size));
+	T_EQ_MEM(&t_wall, &plain, sizeof(plain));
+
+	/* the wall beside it, and no image, have none */
+	RM_Detail_Wall(&gltextures[1]);
+	T_EQ_INT(t_shapes, 0);
+	T_CHECK(t_wall.color == 0.0f);
+	RM_Detail_Wall(NULL);
+	T_EQ_INT(t_shapes, 0);
+
+	/* the next view makes nothing more; switched off, the picture stays and is not shown */
+	T_EQ_INT(t_sview(1, 0), MTL_GB_SCREEN);
+	T_EQ_INT(t_shapes, picture);
+	T_EQ_INT(t_made, 2);
+
+	/* a view of half the frame's size: read for the frame's pixels where a scaler takes the jitter out, else for its own */
+	t_part = 0.5f;
+	T_EQ_INT(t_sview(1, 0), MTL_GB_SCREEN);
+	T_CHECK(t_wall.bump == 1.0f);
+	t_jitter[1] = -0.25f;
+	T_EQ_INT(t_sview(1, 0), MTL_GB_SCREEN);
+	T_CHECK(t_wall.bump == 0.5f);
+	T_CHECK(t_wall.color == (float)RM_DISPLAY_SCALE);
+	t_jitter[1] = 0.0f;
+	t_part = 1.0f;
+	t_sharp.value = 0;
+	T_EQ_INT(t_sview(1, 0), MTL_GB_SCREEN);
+	T_EQ_INT(t_shapes, 0);
+	T_CHECK((t_wall.color == 0.0f) && (t_wall.bump == 0.0f));
+	T_EQ_INT(t_made, 2);
+
+	/* the image goes, and its picture with it */
+	T_EQ_INT(t_live, 2);
+	RM_Detail_Free(&gltextures[0]);
+	T_EQ_INT(t_live, 1);
+
+	/* a picture that cannot be made: the screen is drawn as r_screens alone draws it, and it is not tried again */
+	T_CHECK(t_screen(0, S_WAL, it_wall, 0));
+	t_sharp.value = 1;
+	t_refuse = 1;
+	T_EQ_INT(t_sview(1, 0), MTL_GB_SCREEN);
+	T_EQ_INT(t_shapes, 0);
+	T_CHECK(t_wall.color == 0.0f);
+	T_EQ_INT(t_live, 1);
+	T_EQ_INT(t_sview(1, 0), MTL_GB_SCREEN);
+	T_EQ_INT(t_shapes, 0);
+	T_EQ_INT(t_reads, 0);
+
+	/* nor for a .wal that is gone or another's since the image was loaded */
+	RM_Detail_Free(&gltextures[0]);
+	T_CHECK(t_screen(0, S_WAL, it_wall, 0));
+	t_slen = 0;
+	T_EQ_INT(t_sview(1, 0), MTL_GB_SCREEN);
+	T_EQ_INT(t_shapes, 0);
+	T_EQ_INT(t_reads, 0);
+	RM_Detail_Free(&gltextures[0]);
 	t_end();
 }
 

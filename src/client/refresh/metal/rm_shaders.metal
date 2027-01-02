@@ -40,6 +40,7 @@ using namespace metal;
 #include "common/mtl_bloom_math.h"
 #include "common/mtl_skin_math.h"   /* TASK437: rm_fragment_glow_sharp */
 #include "common/mtl_mood_math.h"   /* TASK446: rm_fragment_mood */
+#include "common/mtl_refract_math.h"   /* TASK439: rm_fragment_world_color_refract */
 
 constant int rm_texenv [[function_constant(0)]];       /* rm_texenv_t */
 constant bool rm_alpha_test [[function_constant(1)]];
@@ -485,6 +486,32 @@ rm_fragment_world_color_soft(rm_varying3d in [[stage_in]],
 	const float level = mtl_soft_dist(scene.read(uint2(in.position.xy)), s.a, s.b);
 
 	return float4(c.r, c.g, c.b, c.a * mtl_soft_fade(level, frag, s.range));
+}
+
+/*
+ * r_refract (TASK439): a translucent face of a G-buffer view's forward
+ * pass that bends what is behind it, water by its depth and its own warp,
+ * glass as a pane. rm_fragment_world_color's colour, then the walk of
+ * common/mtl_refract_math.h (mtl_rfr_look), whose rule the host test
+ * holds: scene and zcopy are the picture and its depth from before the
+ * translucent faces (rmb_gbuf.m copies them), dst the picture as it stands.
+ * The alpha written is 1, so the pipeline's blend, the stock one, leaves
+ * the colour as it is computed here. The stock functions above are not
+ * touched: with the setting off this one is in no pipeline that is made
+ * or bound.
+ */
+fragment float4
+rm_fragment_world_color_refract(rm_varying3d in [[stage_in]],
+		float4 dst [[color(0)]],
+		constant mtl_rfr_view &v [[buffer(9)]],
+		texture2d<float> tex [[texture(0)]],
+		texture2d<float> scene [[texture(9)]],
+		depth2d<float> zcopy [[texture(10)]],
+		sampler smp [[sampler(0)]])
+{
+	const mtl_rgba_t c = mtl_world_color(rm_rgba(saturate(in.color)), rm_rgba(tex.sample(smp, in.uv)));
+
+	return float4(mtl_rfr_look(v, in.position, float4(c.r, c.g, c.b, c.a), dst.rgb, scene, zcopy).rgb, 1.0f);
 }
 
 /*

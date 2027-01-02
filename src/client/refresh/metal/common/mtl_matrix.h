@@ -35,6 +35,8 @@
 #ifndef MTL_MATRIX_H
 #define MTL_MATRIX_H
 
+#include <math.h>   /* TASK439: mtl_mat_invert's fabs and isfinite */
+
 /* m = the identity */
 void mtl_mat_identity(float *m);
 
@@ -61,5 +63,96 @@ int mtl_mat_ortho(float *m, double left, double right, double bottom, double top
 		double zNear, double zFar);
 int mtl_mat_frustum(float *m, double left, double right, double bottom, double top,
 		double zNear, double zFar);
+
+/*
+ * out = the inverse of m, and 1 (TASK439: a view's matrix, from clip
+ * coordinates back to the world). 0, and out the identity, for a matrix
+ * that has none or that holds no number. By elimination, in double, the
+ * row with the largest entry of each column first.
+ */
+#define MTL_MAT_TINY 1.0e-12
+
+static inline int
+mtl_mat_invert(const float *m, float *out)
+{
+	double a[4][8];
+	int i, j, k;
+
+	for (i = 0; i < 16; i++)
+	{
+		out[i] = (i % 5 == 0) ? 1.0f : 0.0f;
+	}
+
+	for (i = 0; i < 4; i++)
+	{
+		for (j = 0; j < 4; j++)
+		{
+			a[i][j] = (double)m[j * 4 + i];
+			a[i][j + 4] = (i == j) ? 1.0 : 0.0;
+
+			if (!isfinite(a[i][j]))
+			{
+				return 0;
+			}
+		}
+	}
+
+	for (k = 0; k < 4; k++)
+	{
+		double best = fabs(a[k][k]), s;
+		int p = k;
+
+		for (i = k + 1; i < 4; i++)
+		{
+			if (fabs(a[i][k]) > best)
+			{
+				best = fabs(a[i][k]);
+				p = i;
+			}
+		}
+
+		if (!(best > MTL_MAT_TINY))
+		{
+			return 0;
+		}
+
+		for (j = 0; j < 8; j++)
+		{
+			s = a[k][j];
+			a[k][j] = a[p][j];
+			a[p][j] = s;
+		}
+
+		s = 1.0 / a[k][k];
+
+		for (j = 0; j < 8; j++)
+		{
+			a[k][j] *= s;
+		}
+
+		for (i = 0; i < 4; i++)
+		{
+			if (i != k)
+			{
+				s = a[i][k];
+
+				for (j = 0; j < 8; j++)
+				{
+					a[i][j] -= s * a[k][j];
+				}
+			}
+		}
+	}
+
+	for (i = 0; i < 4; i++)
+	{
+		for (j = 0; j < 4; j++)
+		{
+			out[j * 4 + i] = (float)a[i][j + 4];
+		}
+	}
+
+	return 1;
+}
 
 #endif /* MTL_MATRIX_H */

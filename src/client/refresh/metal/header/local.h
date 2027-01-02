@@ -137,6 +137,7 @@ extern cvar_t *gl1_particle_square;
 extern cvar_t *gl1_pointparameters;
 extern cvar_t *r_particle_fade;  /* a soft edge, as the OpenGL 3.2 renderer had (TASK382) */
 extern cvar_t *r_particle_soft;  /* TASK428, 0 by default: sprites fade at the level, smoke and blood take its light, in Enhanced and Ray traced */
+extern cvar_t *r_refract;        /* TASK439, 0 by default: water and glass bend what is behind them, in Enhanced and Ray traced */
 
 /* from gl1's header/local.h, without the GL fields; a scrap image has no texture of its own (texnum RM_TEXNUM_SCRAP) */
 #define MAX_GLTEXTURES 1024
@@ -249,6 +250,9 @@ extern rm_inset_t rm_place;
 void R_DrawWorld(const rm_view_t *view);
 /* gl1's R_DrawAlphaSurfaces: the translucent surfaces of the walk, blended, last to first */
 void R_DrawAlphaSurfaces(const rm_view_t *view);
+/* TASK439: before them in a GBUFFER view's forward pass, tells the back end to copy the picture when they bend what is behind them */
+void R_RefractView(const rm_view_t *view);
+int R_RefractFaces(int on);   /* rm_surf.c: 1 when the view's translucent surfaces will bend what is behind them */
 
 /* TASK425: whether the world drawn last has a light surface in view, those surfaces drawn again, and brush entities' while on is set */
 int R_GlowWorldAny(void);

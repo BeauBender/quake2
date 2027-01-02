@@ -1566,6 +1566,34 @@ float *rm_plight_cell(rm_plight_t *c, const float *origin, int *fresh);
 float rm_sprite_soft(float width, float height);
 
 /*
+ * r_refract (TASK439, docs/runbook/TASK439.md), 0 by default: water and
+ * glass bend what is behind them, in Enhanced and Ray traced. What a
+ * view's see-through faces read (common/mtl_refract_math.h's mtl_rfr_view,
+ * member for member): the view's matrix and its inverse, the eye and the
+ * time, the view's rectangle in its target, and in set the draw's kind
+ * (the back end writes it from rmb_dyn_t.refract), 1 with the eye under
+ * water, and 1 where water mirrors by the angle (Ray traced).
+ */
+typedef struct
+{
+	float inv[16];
+	float mvp[16];
+	float eye[4];
+	float rect[4];
+	float set[4];
+} rm_refract_view_t;
+
+/*
+ * Before the translucent surfaces of a GBUFFER view's forward pass: copies
+ * the picture and its depth as they stand, the weapon in the hand and the
+ * particles in them, for the faces that bend what is behind them. 1 when
+ * the copies were made: then a draw with rmb_dyn_t.refract set reads them
+ * until the view ends. 0, and every draw the stock one, in any other pass,
+ * on a GPU without framebuffer fetch, or when a copy cannot be made.
+ */
+int rmb_gbuf_set_refract(const rm_refract_view_t *v);
+
+/*
  * gl1's colour of a particle (R_DrawParticles, R_DrawParticles2):
  * gammatable of the palette entry's bytes and p->alpha * 255 as a byte,
  * each as the shim reads a colour byte (b / 255.0f). The particle is one
@@ -2460,6 +2488,8 @@ typedef struct
 	int tex, smp;           /* the diffuse texture and its sampler */
 	float color[4];         /* RM_DYN_TEXC, RM_DYN_TEXC_BLEND */
 	int nowrite;            /* tests the depth and does not write it (a translucent brush entity) */
+	int refract;            /* r_refract (TASK439), RM_DYN_TEXC_BLEND: MTL_RFR_GLASS, _WATER or _FLOW where the face bends what is
+	                           behind it, in a view whose copies were made (rmb_gbuf_set_refract); else and with 0 the stock draw */
 	rmb_lm_draw_t lm;       /* RM_DYN_LM: lmtex, slice, env and scale are used; the diffuse is tex and smp above */
 } rmb_dyn_t;
 
