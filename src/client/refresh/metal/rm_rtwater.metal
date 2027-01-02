@@ -1062,6 +1062,13 @@ rm_rtw_relit(device const uint *hits, device const uint *relit, constant rm_mirr
 			mtl_rtdir_mirror_relit(row.b, l.b, top));
 }
 
+/* TASK461: a burst's fire as its image in water has it: its hue and its brightness, and less of its white (mtl_rtw_fire_rich) */
+static float3
+rm_rtw_fire_rich(float3 f)
+{
+	return rm_rtw_f3(mtl_rtw_fire_rich(f.r, f.g, f.b));
+}
+
 /*
  * TASK459 (r_burst): the fire of the view's bursts in moving water, at the
  * place p of the water whose flat normal is nf, seen along dir; o is where
@@ -1091,7 +1098,7 @@ rm_rtw_fire(constant rm_mirror_u &mir, constant rm_rtw_view &v, constant float *
 				fract(grain + 0.61803399f * float(k)), MTL_RTW_FIRE_STEPS);
 
 		/* no brighter than the picture can show the fire, in its own colour, then as bright as the ripple's angle makes it */
-		all += float4(f.rgb * (mtl_rtw_fire_share(-dot(dir, rm_rtw_f3(np))) / max(1.0f, max(f.r, max(f.g, f.b)))), f.a) *
+		all += float4(rm_rtw_fire_rich(f.rgb) * (mtl_rtw_fire_share(-dot(dir, rm_rtw_f3(np))) / max(1.0f, max(f.r, max(f.g, f.b)))), f.a) *
 			(mtl_rtw_fire_soft(x) / float(MTL_RTW_FIRE_RAYS));
 	}
 
@@ -1453,7 +1460,7 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 				{
 					/* a still pool is a clean mirror: the room's own ray, and the fire as bright as the angle makes it */
 					f = rm_mirror_fire(mir, o, r3, end, grain, MTL_BURST_MIRROR_STEPS);
-					f.rgb *= mtl_rtw_fire_share(-dot(dir, n)) / max(1.0f, max(f.r, max(f.g, f.b)));
+					f.rgb = rm_rtw_fire_rich(f.rgb) * (mtl_rtw_fire_share(-dot(dir, n)) / max(1.0f, max(f.r, max(f.g, f.b))));
 				}
 
 				if (f.a > 0.0f)

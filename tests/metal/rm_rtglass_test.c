@@ -357,6 +357,30 @@ test_relit(void)
 		CHECK(mtl_rtw_fire_share(-0.5f) == MTL_RTW_FIRE_MOST);
 		CHECK(mtl_rtw_fire_share(t_nan()) == 1.0f);
 
+		/*
+		 * TASK461: the fire's image in water keeps the flame's hue and its brightness and gives up nine tenths of its
+		 * least number: the water's own grey lies under it. White stays white, black black.
+		 */
+		{
+#define T_LUM(v) (0.2126f * (v).x + 0.7152f * (v).y + 0.0722f * (v).z)
+			const mtl_rtw_v3_t rich = mtl_rtw_fire_rich(0.96f, 0.86f, 0.56f), deep = mtl_rtw_fire_rich(0.9f, 0.5f, 0.1f);
+			const mtl_rtw_v3_t hot = mtl_rtw_fire_rich(3.0f, 2.0f, 1.0f), white = mtl_rtw_fire_rich(1.0f, 1.0f, 1.0f);
+			const mtl_rtw_v3_t none = mtl_rtw_fire_rich(0.0f, 0.0f, 0.0f), bad = mtl_rtw_fire_rich(1.0f, t_nan(), 0.5f);
+			const mtl_rtw_v3_t under = mtl_rtw_fire_rich(0.8f, -1.0f, 0.4f), green = mtl_rtw_fire_rich(0.2f, 0.8f, 0.4f);
+
+			CHECK(NEAR(T_LUM(rich), 0.8596f, 1.0e-5f) && NEAR(T_LUM(deep), 0.55616f, 1.0e-5f) && NEAR(T_LUM(hot), 2.1404f, 1.0e-5f));
+			CHECK(NEAR((rich.y - rich.z) / (rich.x - rich.z), 0.75f, 1.0e-5f));
+			CHECK(NEAR(rich.z, 0.056f * 0.8596f / 0.3556f, 1.0e-5f));
+			CHECK(NEAR((deep.y - deep.z) / (deep.x - deep.z), 0.5f, 1.0e-5f) && (deep.z < 0.03f) && (deep.x > 0.9f));
+			CHECK(NEAR((hot.y - hot.z) / (hot.x - hot.z), 0.5f, 1.0e-5f) && NEAR(hot.z, 0.1f * 2.1404f / 1.2404f, 1.0e-5f));
+			CHECK(NEAR(T_LUM(green), 0.64356f, 1.0e-5f) && NEAR((green.z - green.x) / (green.y - green.x), 1.0f / 3.0f, 1.0e-5f));
+			CHECK(NEAR(white.x, 1.0f, 1.0e-5f) && NEAR(white.y, 1.0f, 1.0e-5f) && NEAR(white.z, 1.0f, 1.0e-5f));
+			CHECK((none.x == 0.0f) && (none.y == 0.0f) && (none.z == 0.0f));
+			CHECK((bad.x == 1.0f) && (bad.y == 0.0f) && (bad.z == 0.5f));
+			CHECK(NEAR(under.x, 0.8f, 1.0e-6f) && (under.y == 0.0f) && NEAR(under.z, 0.4f, 1.0e-6f));
+#undef T_LUM
+		}
+
 		/* the normal: the warp's own with no finer ripple and no spread, and each of the two tilts it */
 		CHECK(NEAR(same.x, plain.x, 1.0e-6f) && NEAR(same.y, plain.y, 1.0e-6f) && NEAR(same.z, plain.z, 1.0e-6f));
 		CHECK(NEAR(lean.x, 0.08f * MTL_RTW_FIRE_SPREAD / sqrtf(1.0f + 0.0064f * MTL_RTW_FIRE_SPREAD * MTL_RTW_FIRE_SPREAD), 1.0e-5f));

@@ -722,6 +722,8 @@ else
 	gl=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_rtglass_test: //')
 	case $gl in [1-9]*" checks, 0 failed") ;; *) bad "tests/metal/rm_rtglass_test.c printed no result line"; gl="";; esac
 fi
+# TASK461, the rich-* lines: the fire's image in water keeps its white; is darker than the fire; keeps its largest number and
+# not its brightness; has another hue; takes a number that is none; divides black by nothing.
 # a line a mutant: its name ~ the file (rtdir or gbuf) ~ what sed does ~ the check that refuses it
 if [ -n "$gl" ] && [ "$mskip" != 1 ]; then
 	while IFS='~' read -r gm gf sed_it gline; do
@@ -780,6 +782,12 @@ soft-hard-ends~rtw~s|return 1\.5f \* (1\.0f - x \* x);|return 1.0f;|~NEAR(mtl_rt
 soft-past-the-ends~rtw~s/if (!(x > -1\.0f) || !(x < 1\.0f))/if (!(x > -1.0f))/~mtl_rtw_fire_soft(3.0f) == 0.0f
 share-flat~rtw~s|return 1\.0f + (MTL_RTW_FIRE_MOST - 1\.0f) \* g \* g \* g;|return 1.0f + 0.0f * g;|~NEAR(mtl_rtw_fire_share(0.0f), MTL_RTW_FIRE_MOST, 1.0e-6f)
 share-above-the-top~rtw~s|g = (cosi < 1\.0f) ? 1\.0f - cosi : 0\.0f;|g = 1.0f - cosi;|~mtl_rtw_fire_share(2.0f) == 1.0f
+rich-keeps-its-white~rtw~s|#define MTL_RTW_FIRE_RICH 0\.9f|#define MTL_RTW_FIRE_RICH 0.0f|~NEAR(rich.z, 0.056f * 0.8596f / 0.3556f, 1.0e-5f)
+rich-darker~rtw~s|k = lum / (lum - low);|k = 1.0f + 0.0f * lum;|~NEAR(T_LUM(rich), 0.8596f, 1.0e-5f) && NEAR(T_LUM(deep), 0.55616f, 1.0e-5f) && NEAR(T_LUM(hot), 2.1404f, 1.0e-5f)
+rich-by-its-top~rtw~s|lum = 0\.2126f \* r + 0\.7152f \* g + 0\.0722f \* b;|lum = top;|~NEAR(T_LUM(rich), 0.8596f, 1.0e-5f) && NEAR(T_LUM(deep), 0.55616f, 1.0e-5f) && NEAR(T_LUM(hot), 2.1404f, 1.0e-5f)
+rich-another-hue~rtw~s|c\.y = (g - low) \* k;|c.y = g;|~NEAR((rich.y - rich.z) / (rich.x - rich.z), 0.75f, 1.0e-5f)
+rich-no-number~rtw~s/^	g = (g > 0\.0f) ? g : 0\.0f;$/	g = g + 0.0f;/~(bad.x == 1.0f) && (bad.y == 0.0f) && (bad.z == 0.5f)
+rich-black-divides~rtw~s/if (!(top > 0\.0f) || !(top < 3\.0e38f))/if (!(top < 3.0e38f))/~(none.x == 0.0f) && (none.y == 0.0f) && (none.z == 0.0f)
 fire-normal-no-spread~rtw~s|return mtl_rtw_unit(mtl_rtw_mad(m, amp \* spread \* x, u));|return mtl_rtw_unit(mtl_rtw_mad(m, 0.0f * spread * x, u));|~NEAR(lean.x, 0.08f * MTL_RTW_FIRE_SPREAD
 fire-normal-no-fine~rtw~s|m = mtl_rtw_mad(n, amp \* (ps + fine \* fs), s);|m = mtl_rtw_mad(n, amp * (ps + 0.0f * fine * fs), s);|~NEAR(fine.x, 0.08f * MTL_RTW_FIRE_FINE
 fire-normal-in-still-water~rtw~s|m = mtl_rtw_mad(m, amp \* (pt + fine \* ft), t);|m = mtl_rtw_mad(m, (pt + fine * ft), t);|~NEAR(same.x, plain.x, 1.0e-6f)
@@ -8728,6 +8736,8 @@ awk '/copyFromTexture:fx_out/ { c = NR } /if \(fx_denoised\)/ { if (c) { f = NR 
 	bad "rmb_metalfx.m does not draw the bursts that waited once the scaler's output is in the frame, under the denoiser, over the specks"
 # TASK461: read in the source, since no host test draws: both fragment functions of the fire march a hit's light where the
 # burst's values say so, the mirrors' list takes no hit for a fire, and a hit writes no depth.
+[ "$(grep -c 'rm_rtw_fire_rich(f.rgb) \* (mtl_rtw_fire_share(' "$rm_dir/rm_rtwater.metal")" = 2 ] ||
+	bad "rm_rtwater.metal: the fire's image in moving water and in a still pool does not take the image's colour (rm_rtw_fire_rich)"
 grep -q 'return rm_hit_walk(in.from, in.position.xy, u, float4(wall), float4(1.0f, 0.0f, 0.0f, 0.0f), 1);' "$rm_dir/rm_burst.metal" &&
 	grep -q 'out = rm_hit_walk(in.from, in.position.xy, u, walls, shares, 4);' "$rm_dir/rm_burst.metal" &&
 	[ "$(grep -c 'if (u.m0.w != 0.0f)' "$rm_dir/rm_burst.metal")" = 2 ] ||

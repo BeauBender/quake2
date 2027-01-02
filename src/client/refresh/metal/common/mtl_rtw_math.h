@@ -489,6 +489,52 @@ mtl_rtw_fire_share(float cosi)
 	return 1.0f + (MTL_RTW_FIRE_MOST - 1.0f) * g * g * g;
 }
 
+/* TASK461: how much of its least number a burst's fire gives up in its image in water (mtl_rtw_fire_rich) */
+#define MTL_RTW_FIRE_RICH 0.9f
+
+/*
+ * TASK461: a burst's fire (r, g, b) as its image in water has it. The
+ * face lays the image on at about half the flame's light, over its own
+ * colour and over what is behind it, a grey-brown: the sum had the
+ * water's hue mixed in and a third of the flame's saturation, a pale gold
+ * under an orange flame. So the image gives up MTL_RTW_FIRE_RICH of its
+ * least number in all three, which keeps its hue, and is brought back to
+ * the brightness it had (the sum of its three numbers by their weights to
+ * the eye): the grey that the water adds stands for the white that the
+ * image gave up. White stays white, a
+ * number under 0 and one that is none count as 0, and black, like a
+ * colour past what a float holds, is black.
+ */
+static inline mtl_rtw_v3_t
+mtl_rtw_fire_rich(float r, float g, float b)
+{
+	mtl_rtw_v3_t c;
+	float top, low, lum, k;
+
+	c.x = 0.0f;
+	c.y = 0.0f;
+	c.z = 0.0f;
+
+	r = (r > 0.0f) ? r : 0.0f;
+	g = (g > 0.0f) ? g : 0.0f;
+	b = (b > 0.0f) ? b : 0.0f;
+	top = (r > g) ? ((r > b) ? r : b) : ((g > b) ? g : b);
+	low = MTL_RTW_FIRE_RICH * ((r < g) ? ((r < b) ? r : b) : ((g < b) ? g : b));
+
+	if (!(top > 0.0f) || !(top < 3.0e38f))
+	{
+		return c;
+	}
+
+	/* the weights of BT.709; they add up to 1, so what is left of the brightness is lum - low, and more than 0 */
+	lum = 0.2126f * r + 0.7152f * g + 0.0722f * b;
+	k = lum / (lum - low);
+	c.x = (r - low) * k;
+	c.y = (g - low) * k;
+	c.z = (b - low) * k;
+	return c;
+}
+
 /*
  * The reflected direction of the unit view direction d (eye to the water)
  * about the perturbed unit normal np, kept at least MTL_RTW_MIN_COS above
