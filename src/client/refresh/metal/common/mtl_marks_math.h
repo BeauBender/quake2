@@ -488,6 +488,25 @@ mtl_mark_plated(mtl_rgba_t wall, mtl_rgba_t plate, float grey, float calm, float
 }
 
 /*
+ * The wall with detail under its dent d (mtl_mark_plated): inside is
+ * mtl_mark_inside. A hole of the wall's picture stays a hole there too
+ * (mtl_mark_solid), as under a dent on a plain wall: the gap between two
+ * slats of a grate (TASK429) has no plate that a bullet could scrape.
+ */
+static inline mtl_rgba_t
+mtl_mark_laid(mtl_rgba_t wall, mtl_rgba_t d, float inside)
+{
+	const float a = inside * mtl_mark_solid(wall.r, wall.g, wall.b);
+	mtl_rgba_t c;
+
+	c.r = wall.r + (d.r - wall.r) * a;
+	c.g = wall.g + (d.g - wall.g) * a;
+	c.b = wall.b + (d.b - wall.b) * a;
+	c.a = 1.0f;
+	return c;
+}
+
+/*
  * Ray traced keeps the tilt of such a wall's bumps and its polish in two
  * alphas, which the trace lights it by (mtl_detail_pack), along two axes of
  * the world (mtl_detail_axis). The bowl's own tilt along the first or the
@@ -522,6 +541,77 @@ mtl_mark_inside(float fx, float fy)
 	const float e = ((ex < ey) ? ex : ey) * 16.0f - 1.0f;
 
 	return (e > 0.0f) ? ((e < 1.0f) ? e : 1.0f) : 0.0f;
+}
+
+/*
+ * TASK449: a mark on a screen's glass (MTL_GB_MAT_GLASS, r_screens 1 in
+ * Ray traced). The pixel there is the display's own light, which no light
+ * of the room is multiplied into, so bare metal or a burn's glow would
+ * shine by itself. The glass cracks instead, and the display goes out
+ * behind it: a star of MTL_MARK_CRACKS cracks from the middle of the tile,
+ * each at its own angle and of its own length up to reach (of the tile's
+ * half; a bullet's are short and fine, a blast's run to the tile's edge),
+ * and between them near the middle the dead spot, a star with a point
+ * along each crack, which is no dot.
+ */
+#define MTL_MARK_CRACKS 7
+#define MTL_MARK_CRACK_REACH 0.9f    /* a bullet's, of the tile's half */
+#define MTL_MARK_CRACK_WIDE 0.007f   /* half a crack's width, of the tile's half */
+#define MTL_MARK_STAR 0.36f          /* how far the dead spot's points reach along the cracks, of the tile's half */
+#define MTL_MARK_STAR_CORE 0.08f     /* and half a point's width at the middle */
+#define MTL_MARK_CRACK_PALE 6.5f     /* a crack's broken edge: so many times the glass that nothing lights */
+#define MTL_MARK_GLASS_SOOT 0.6f     /* what a blast's soot takes of the display's light at the most */
+
+/* how far x, y (-1 to 1 over the tile) is from the nearest crack of the mark with the number seed */
+static inline float
+mtl_mark_crack(float x, float y, float seed, float reach)
+{
+	float d = 4.0f;
+	int i;
+
+	for (i = 0; i < MTL_MARK_CRACKS; i++)
+	{
+		const float a = 6.2832f * ((float)i + 0.7f * mtl_mark_hash(seed, 10.0f + (float)i)) / (float)MTL_MARK_CRACKS;
+		const float to = reach * (0.45f + 0.55f * mtl_mark_hash(seed, 20.0f + (float)i));
+		const float s = mtl_mark_stroke(x, y, MTL_SIN(a + 1.5708f), MTL_SIN(a), 0.0f, to);
+
+		d = (s < d) ? s : d;
+	}
+
+	return d;
+}
+
+/* above 0 in the dead spot: d is mtl_mark_crack there, r the way from the middle; size 1 a bullet's */
+static inline float
+mtl_mark_star(float d, float r, float size)
+{
+	return MTL_MARK_STAR_CORE * size * (1.0f - r / (MTL_MARK_STAR * size)) - d;
+}
+
+/*
+ * The glass's pixel under such a mark: wall is the pixel, glass the glass
+ * that nothing lights (mtl_gb_screen's), dead how much of the place is the
+ * dead spot, crack how much a crack, soot a blast's burn there. The
+ * display only loses light: it is out in the dead spot and dimmed under
+ * soot. A crack is its broken edge, MTL_MARK_CRACK_PALE times the unlit
+ * glass: darker than any lit part of a display, and just seen on black
+ * glass, where a darker place could not be.
+ */
+static inline mtl_rgba_t
+mtl_mark_glass(mtl_rgba_t wall, mtl_rgba_t glass, float dead, float crack, float soot)
+{
+	const float keep = (1.0f - dead) * (1.0f - MTL_MARK_GLASS_SOOT * soot);
+	const float r = glass.r + (wall.r - glass.r) * keep, g = glass.g + (wall.g - glass.g) * keep, b = glass.b + (wall.b - glass.b) * keep;
+	mtl_rgba_t c;
+
+	c.r = (r < wall.r) ? r : wall.r;
+	c.g = (g < wall.g) ? g : wall.g;
+	c.b = (b < wall.b) ? b : wall.b;
+	c.r += (glass.r * MTL_MARK_CRACK_PALE - c.r) * crack;
+	c.g += (glass.g * MTL_MARK_CRACK_PALE - c.g) * crack;
+	c.b += (glass.b * MTL_MARK_CRACK_PALE - c.b) * crack;
+	c.a = 1.0f;
+	return c;
 }
 
 /* the texels of a mark's picture along a map unit that are kept: a wall's own picture has one. A dent keeps more,

@@ -532,6 +532,19 @@ void CL_CalcViewValues(void);
 /* TASK172: Hor+ at w x h; with vertical_minimum never narrower than fov (a window under 4:3 shows more height instead). */
 float CL_AspectFov(float fov, float w, float h, qboolean vertical_minimum);
 void CL_AddEntities (void);
+
+/*
+ * TASK448: the player's own body for the Ray traced look (cl_entities.c).
+ * CL_ViewerBodyLevel: what r_rt_body asks under the look r_presentation
+ * (pres), 0 under every look but the Ray traced one. CL_ViewerBodyOrigin:
+ * the body's place under an eye at vieworg whose height is lerp of the
+ * way from oldoffset to offset. CL_AddViewerBody: puts the body that the
+ * last CL_AddPacketEntities kept aside behind a list of n entities with
+ * room for max, as far as places are left; the new count.
+ */
+int CL_ViewerBodyLevel(float pres, float body);
+void CL_ViewerBodyOrigin(const float *vieworg, const float *oldoffset, const float *offset, float lerp, float *out);
+int CL_AddViewerBody(entity_t *list, int n, int max);
 int CL_ClockStep (int timedelta);
 void CL_AddDLights (void);
 void CL_AddTEnts (void);

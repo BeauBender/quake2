@@ -102,6 +102,10 @@ typedef struct
 	int relief;                   /* its worked shape, a row of rm_relief.h */
 } rm_detail_row_t;
 
+/* the rows of that table. A static assert beside it holds the number, and what is sized by it follows a new row:
+   the pictures that one map's marks can lie on (RM_MARK_WALLS) */
+#define RM_DETAIL_WALLS 25
+
 int rm_detail_row(int row, rm_detail_row_t *out);
 
 /* a strength from a cvar: held to 0 to max, 0 for what is no number */

@@ -22,13 +22,13 @@ arithmetic is in `common/mtl_gloss_math.h`, shared by the shader and by C.
 The kernel with `r_rt_gloss` runs whether or not a wall's detail is packed, so
 the setting needs neither `r_material` nor `r_detail`.
 
-**What a place is.** When a level loads, `RM_Gloss_Map` (`rm_gloss.c`) makes a
-table with one word for each triangle of the map: the polish of the class of
-its texture, the width of its blur, and whether it is a floor. The class is
-TASK451's (`rm_material_class`, by the texture's name), so one face is one
-thing: a plate, not its texels. A pixel finds its triangle with one short ray
-back onto its own face (`rm_rtgloss_tri`); a model and a door have no word
-and stay as they were.
+**What a place is.** At the first view of a level that has the setting on,
+`RM_Gloss_View` (`rm_gloss.c`) makes a table with one word for each triangle
+of the map: the polish of the class of its texture, the width of its blur, and
+whether it is a floor. The class is TASK451's (`rm_material_class`, by the
+texture's name), so one face is one thing: a plate, not its texels. A pixel
+finds its triangle with one short ray back onto its own face
+(`rm_rtgloss_tri`); a model and a door have no word and stay as they were.
 
 **The step.** A class answers from a polish of 0.25 (`MTL_GLOSS_STEP`) on,
 and in full from 0.6 (`mtl_gloss_smooth`). With TASK451's table that is:
@@ -100,14 +100,13 @@ edges, fewer the farther from the place: about half of the floor right at it,
 a fifth half-way, none from three quarters of its reach on. A damp patch is
 darker (0.7 of its dull light), has a film of water's polish and a finer blur,
 and is only on a floor of a class that has a polish: rock and earth stay dry.
-With `developer 1` the console lists the places when a level loads.
+With `developer 1` the console lists the places when the table is made.
 
 ## What the mirror shows, and what it cannot
 
 - A monster or a thing is a dark shape in the blurred room, as in TASK432's
-  mirror. The walk has one place where a model is hit
-  (`inst[2 * hit.instance_id] == 0xffffffffu`); TASK442's colour at a hit
-  goes there.
+  mirror. With `r_rt_mirror_models 1` (TASK442) it has its own colour and
+  light there, blurred as the room is.
 - The sun and a shot's flash draw no streak: the streaks are of the lamps in
   the light grid.
 - Water and glass are not its part (`r_rt_water`, `r_refract`).
@@ -169,9 +168,10 @@ differs from the next, in levels of 255, the mean over the picture.
 | `r_metalfx 2` at half size | demo2 | 617 | 1.15 | -0.023 | +1.35 | -1.24 |
 
 In the six runs a frame differs from the next a little less with the setting
-than without, on the mean; the largest rise of one step is 2.7 levels. Eight
-frames in a row of demo1 (531 to 538) were looked at in each variant, and
-nothing swims in them. The other frames were measured and not looked at.
+than without, on the mean; the largest rise of one step is 2.7 levels. Of a
+sheet with eight frames in a row of demo1 (531 to 538) four were looked at, at
+reduced size and in three of its four rows, and nothing swims in them. The
+other frames were measured and not looked at.
 Before the view's own scale was used (above) the mean was a rise, of 0.24
 levels without a scaler.
 
@@ -199,8 +199,9 @@ The host test `tests/metal/rm_gloss_test.c` holds the arithmetic and the
 shader's lines: which class sends rays, the streak's shape on a floor, that
 the texture's part moves by less than a hundredth from one of a picture's 256
 steps to the next, that a damp patch has no hard edge, and that the kernel has
-one test of the strength before its write. `tests/check-ref-metal.sh` runs it
-with 25 mutants of the shader text and 52 of the header, each refused.
+one test of the strength before its write. The test makes 28 mutants of the
+shader's text, and `tests/check-ref-metal.sh` is red when it refuses fewer; the
+check adds 55 mutants of the header, each refused.
 `tests/unit/test_rm_detailscene.c` tests the map's table: a face outside the
 index buffer or with an index past the vertices is left out, a table too small
 is refused, and 200 ponds give the table's 128 places and no more.

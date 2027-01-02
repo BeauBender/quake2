@@ -549,6 +549,30 @@ the_haze_is_uneven_and_no_thicker(void)
 	CHECK(fabsf(mtl_dust_haze(100.0f, 200.0f, 30.0f, 0.0f, 1.0f) - mtl_dust_haze(100.0f, 200.0f, 30.0f, 60.0f, 1.0f)) > 0.01f);
 }
 
+/* drawn after the scaler, a speck is at the same place of the picture, as wide and as bright as without one */
+static void
+after_the_scaler(void)
+{
+	const float rect[4] = { 32, 16, 1280, 720 }, none[4] = { 0, 0, 0, 0 };
+	float vp[4] = { 4, 2, 640, 360 };
+	mtl_dust_view_t d = { .scale = 0.5f, .height = 720.0f }, was = d;
+	float x, in;
+
+	CHECK(!mtl_dust_late(&d, vp, none, 0.25f, -0.5f) && !memcmp(&d, &was, sizeof(d)) && (vp[2] == 640.0f));
+	CHECK(mtl_dust_late(&d, vp, rect, 0.25f, -0.5f) && !memcmp(vp, rect, sizeof(vp)));
+	CHECK((d.scale == 1.0f) && (d.deep == 0.5f));
+	CHECK(mtl_dust_drawn(mtl_dust_fine(720.0f), d.scale) == mtl_dust_fine(720.0f));
+
+	/* a place that the view drew at pixel 100 of its own, jitter and all, is where the depth is read and the speck drawn */
+	in = 100.0f;
+	x = rect[0] + in / 640.0f * 1280.0f + d.off[0];
+	CHECK(fabsf(x - (32.0f + 199.5f)) < 0.001f);
+	CHECK(fabsf(d.from[0] + (x - rect[0]) * d.deep - (4.0f + in)) < 0.001f);
+	x = rect[1] + in / 360.0f * 720.0f + d.off[1];
+	CHECK(fabsf(x - (16.0f + 201.0f)) < 0.001f);
+	CHECK(fabsf(d.from[1] + (x - rect[1]) * d.deep - (2.0f + in)) < 0.001f);
+}
+
 /* the settings' ends */
 static void
 settings(void)
@@ -558,7 +582,7 @@ settings(void)
 	CHECK(mtl_dust_strength(1.0f) == 1.0f);
 	CHECK(mtl_dust_strength(INFINITY) == MTL_DUST_STRENGTH_MAX);
 	CHECK(sizeof(mtl_dust_mote_t) == 16);
-	CHECK(sizeof(mtl_dust_view_t) == 96);
+	CHECK(sizeof(mtl_dust_view_t) == 120);
 }
 
 int
@@ -572,6 +596,7 @@ main(void)
 	a_few_pixels_wide();
 	irregular();
 	the_haze_is_uneven_and_no_thicker();
+	after_the_scaler();
 	settings();
 	printf("rm_dust_test: %d checks, %d failed\n", checks, failed);
 	return failed != 0;

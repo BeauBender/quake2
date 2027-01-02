@@ -18,6 +18,19 @@ off by default, and off is the picture as it was, to the byte.
   painted into a tube is still faintly there and the pane is no hole. It has no
   mirror yet (TASK450).
 - **The frame** is the wall it was and is lit by the room.
+- **A shot** (`r_marks`) cracks the glass. A mark's bare metal or a burn's glow
+  would shine by itself there, since the pixel is the display's own light, and
+  on black glass a dent was taken for a hole and not drawn. So on the glass a
+  bullet leaves a small star: fine cracks from where it hit, and between them
+  the dead spot, where the display is out. A blast leaves longer cracks, which
+  run on over the glass as far as its mark reaches, a second, shorter set
+  between them, and its soot dims the display. The display only loses light.
+  A crack is its pale broken edge, 6.5 times the unlit glass (0.09 of 1 at the
+  most): a dark line on a lit sign, and just seen on black glass, where a
+  darker place could not be. It is not lit by the room. The frame takes the
+  mark of a wall, as it did, and with `r_screens 0` nothing is changed. The
+  rule is `mtl_mark_glass` of `common/mtl_marks_math.h`; the shape is judged
+  by eye.
 - **The halo** (`r_bloom`) takes the display: the screen is drawn into the
   halo's picture with its display alone, black where the glass is dark and
   round the glass.

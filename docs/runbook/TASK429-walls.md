@@ -1,8 +1,10 @@
 # TASK429, second part: the worked walls
 
-With `r_detail 1` 24 more wall and floor textures show what they are made of up
-close: grates have room between their bars, holes are deep, floor plates lie
-askew with a groove round each, bolts sit on rings, rock is broken into faces. [TASK432](TASK432.md) did the first wall,
+With `r_detail 1` 24 more wall and floor textures, 25 in all, one of them
+another's picture with painted stripes, show what they are made of up close:
+grates have room between their bars, holes are deep, floor plates lie askew with
+a groove round each, bolts sit on rings, rock is broken into faces.
+[TASK432](TASK432.md) did the first wall,
 `e1u1/metal2_1`, and the [first part](TASK429.md) its rivets; that wall is drawn
 as it was. `r_detail 0` is untouched, and no setting was added.
 
@@ -68,8 +70,10 @@ Two pictures come from that, as for the first wall: `shapes` holds the lean in
 red and green, the rust's field in blue and the height in alpha; `plain` is the
 wall's colour without the light and dark that was painted on the shapes. A place
 on a shape or a painted bolt takes the colour of what is level round it, and the
-whole is made so light that the wall with its shade has the picture's light, but
-never lighter than it was: a grate with real gaps is a darker wall.
+whole is made so light that the wall with its shade is as light as the game's
+picture, each colour by itself (`RM_RELIEF_LIFT`): as the gaps of a grate are
+darker than they were painted, its bars are lighter. First each place is made no
+lighter for what is beside it, or a hole would have a pale ring.
 
 What stands out takes light from what is beside it (`relief_open`): for each place
 the highest thing in eight directions, up to three and a half units away, and what is above
@@ -89,11 +93,24 @@ the side. `rm_gb_relief` then shades the place: darker with its depth and black
 from 3.4 units on, rubbed to steel on an edge, dirty in a corner. What was there
 for the first wall goes on top: rust by the panel's share, scratches, bolts, the
 panel's tone. A panel's number also bends the bars by up to half a unit, makes
-one bar lighter than the next, and puts more rust here and less there.
+one bar lighter than the next. Where there is more rust and where less runs on
+over the seams: with a place of its own for each panel the seam was an edge in the
+colour.
+
+The panels of the first wall differ: one is up to a fifth lighter, warmer or more
+rusty than the next. On a floor that is a chessboard, and it was one in an
+earlier state of this. So the later rows' panels (`mtl_relief_own`) are alike
+within 2.5 % and differ in where their rust and their scratches are. On the
+floor of `base2` under a lamp, blocks of 40 by 20 pixels were up to 39 levels
+off the game's own red, and 11 in the mean; now the mean is 4 off in *Ray
+traced*, 2 in the dark, and 1 in *Enhanced*.
 
 `whole` marks the floors, the rust sheet and the rock, which run on without a
 seam: there no panel is told from the next. `MTL_RELIEF_STONE` in it says that no steel
-shows on an edge and nothing shines, and that a fold is no hole.
+shows on an edge and nothing shines, and that a fold is no hole. Its faces turn
+from the light by a part of their lean (`MTL_RELIEF_TURN`): turned by all of it,
+those on the far side from a lamp were black, and the rock a third darker than
+its picture.
 
 A scratch ends at a hole and at a joint.
 
@@ -104,7 +121,7 @@ look like camouflage.
 ## Near and far
 
 All of it fades with the size of a texel on the screen, and where nothing of it
-is left the wall is its stock picture, with the panel's rust and tone.
+is left the wall is its stock picture, with the panel's rust and tone. The two are as light as each other.
 
 *Ray traced* has four steps of polish for a pixel. The first wall scatters them
 over the pixels where they fade; on dark red walls that was a pattern of dots.
@@ -119,6 +136,34 @@ metal shines by its polish.
 `rm_gb_material_px` leaves a draw alone whose wall has detail, so the two never
 add up on one wall.
 
+## What the walls hold in memory
+
+These numbers are computed from the sizes in the code. Nothing here was
+measured.
+
+- **Off (`r_detail 0`).** Each image of the table keeps a copy of its picture, 4
+  bytes for each texel as it was uploaded: 16 to 128 KiB for the game's own
+  pictures, 912 KiB for all of them. After a fourfold `upscale_textures` a copy
+  is 16 times that, 14.25 MiB for all of them. No texture is made.
+- **On.** The first view with detail makes two textures for each such image of
+  the level and frees its copy (`RM_Detail_MakeWalls`). The shapes have 8
+  texels a unit and the plain picture 2, whatever size the picture was
+  uploaded in; both have 4 bytes a texel and all their mips, a third more.
+
+| the wall, in units | rows | shapes | plain | both, with mips | the copy |
+| --- | --- | --- | --- | --- | --- |
+| 64 x 64 | 13 | 512 x 512, 1 MiB | 128 x 128, 64 KiB | 1.42 MiB | 16 KiB |
+| 64 x 128 | 4 | 512 x 1024, 2 MiB | 128 x 256, 128 KiB | 2.83 MiB | 32 KiB |
+| 128 x 128 | 7 | 1024 x 1024, 4 MiB | 256 x 256, 256 KiB | 5.67 MiB | 64 KiB |
+| 256 x 128 | 1 | 2048 x 1024, 8 MiB | 512 x 256, 512 KiB | 11.33 MiB | 128 KiB |
+| all twenty-five | 25 | 57 MiB | 3.56 MiB | 80.7 MiB | 912 KiB |
+
+A level makes the textures of the rows it loads, and the table has pictures of
+two units, so no level of the game has all of them. The rust and the plate
+under it, which all walls share, are two more textures of 512 x 512, 2.67 MiB
+together. While a wall is baked, about three times its shapes are held for a
+moment beside them, 24 MiB for the largest, the rock, one wall at a time.
+
 ## What is tested
 
 `tests/unit/test_rm_relief.c` walks the table by its index: the raw count of a
@@ -131,11 +176,14 @@ the holes to their places and their black, a slot that two textures share to one
 depth on both sides of the seam, half slots to meeting over the picture's edge,
 the painted bolts to being gone, the rock to flat faces with edges between them,
 the place under a shape to less light than the one over it, the moss to the lower half of its bars, and
-no wall of one colour to being paler than it was. `tests/check-ref-metal.sh`
-builds it alone with 28 mutants, a 33rd rivet in the first row and in the last
+every row, walls and floors, to the mean colour of its picture within four levels,
+and but for the first each single panel of it too. `tests/check-ref-metal.sh`
+builds it alone with 32 mutants, a 33rd rivet in the first row and in the last
 among them, and each must be refused by its own line.
 
-How it looks is judged by eye, and the steps into the wall have no test.
+The mean is computed by the test from the two pictures and the shared
+arithmetic, without scratches, bolts and seams; that the shader does the same
+was measured on drawn frames and has no test. How it looks is judged by eye, and the steps into the wall have no test.
 
 ## Left as it is
 

@@ -34,6 +34,7 @@
 #include <string.h>
 
 #include "header/rm_gbuf.h"
+#include "header/rm_metalfx.h"
 #include "header/rm_rt.h"
 #include "header/rm_rtdir.h"
 #include "header/rm_dust.h"
@@ -58,6 +59,8 @@ static unsigned count;
 static id<MTLBuffer> ring;                  /* where this frame has them, once their light is asked */
 static size_t ring_ofs;
 static unsigned lit_count;                  /* the specks whose light this view asked: what the draw may read */
+static unsigned late_count;                 /* those that wait for the scaler (rmb_dust_fx_late) */
+static rm_rtdir_view_t late_dv;             /* the view they were lit for */
 
 /* Sets a strong slot to obj (nil releases it), counting both in the ledger as RM_OBJ_RT. */
 #define RMB_DUST_SET(slot, obj) \
@@ -133,13 +136,13 @@ rmb_dust_close(void)
 	}
 
 	dust_open = dust_refused = 0;
-	count = lit_count = 0;
+	count = lit_count = late_count = 0;
 }
 
 void
 rmb_dust_set_view(const mtl_dust_view_t *d, const mtl_dust_mote_t *m, unsigned n)
 {
-	count = lit_count = 0;
+	count = lit_count = late_count = 0;
 
 	if (!d || !m || !n)
 	{
@@ -159,7 +162,7 @@ rmb_dust_fx_light(id<MTLComputeCommandEncoder> ce)
 	void *at;
 
 	/* a view's specks are lit once: a second view of the frame sets its own */
-	count = lit_count = 0;
+	count = lit_count = late_count = 0;
 	ring = nil;
 
 	if (!n || !ce || !rmb_dust_open())
@@ -184,6 +187,28 @@ rmb_dust_fx_light(id<MTLComputeCommandEncoder> ce)
 	lit_count = n;
 }
 
+/* the specks n into enc, whose target is tw by th, hidden by what depth shows; dv the view, view the specks' own */
+static void
+rmb_dust_draw(id<MTLRenderCommandEncoder> enc, id<MTLTexture> depth, const rm_rtdir_view_t *dv, unsigned n, NSUInteger tw, NSUInteger th)
+{
+	if (!rmb_fmt_bind(enc, draw_pipe))
+	{
+		return;
+	}
+
+	view.target[0] = (float)tw;
+	view.target[1] = (float)th;
+	[enc setVertexBytes:dv length:sizeof(*dv) atIndex:0];
+	[enc setVertexBytes:&view length:sizeof(view) atIndex:1];
+	[enc setVertexBuffer:ring offset:ring_ofs atIndex:2];
+	[enc setVertexBuffer:lit offset:0 atIndex:3];
+	[enc setFragmentBytes:dv length:sizeof(*dv) atIndex:0];
+	[enc setFragmentBytes:&view length:sizeof(view) atIndex:1];
+	[enc setFragmentTexture:depth atIndex:0];
+	[enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4 instanceCount:n];
+	rmb_counts.draws++;
+}
+
 void
 rmb_dust_fx_draw(rmb_rtfx_io_t *io, const void *dv)
 {
@@ -196,20 +221,40 @@ rmb_dust_fx_draw(rmb_rtfx_io_t *io, const void *dv)
 		return;
 	}
 
-	if (!rmb_fmt_bind(io->enc, draw_pipe))
+	/* MetalFX's denoiser takes a fine bright speck for noise and puts it out: under it they are drawn after it */
+	if (rmb_fx_ready() && (rmb_fx_held() == RM_FX_DENOISED))
+	{
+		memcpy(&late_dv, dv, sizeof(late_dv));
+		late_count = n;
+		return;
+	}
+
+	rmb_dust_draw(io->enc, io->depth, dv, n, io->target.width, io->target.height);
+}
+
+void
+rmb_dust_fx_late(id<MTLTexture> frame, id<MTLTexture> depth, const float *rect, float jx, float jy)
+{
+	const unsigned n = late_count;
+	MTLRenderPassDescriptor *rp;
+	id<MTLRenderCommandEncoder> enc;
+
+	late_count = 0;
+
+	if (!n || !dust_open || !ring || !frame || !depth || !mtl_dust_late(&view, late_dv.vp, rect, jx, jy))
 	{
 		return;
 	}
 
-	view.target[0] = (float)io->target.width;
-	view.target[1] = (float)io->target.height;
-	[io->enc setVertexBytes:dv length:sizeof(rm_rtdir_view_t) atIndex:0];
-	[io->enc setVertexBytes:&view length:sizeof(view) atIndex:1];
-	[io->enc setVertexBuffer:ring offset:ring_ofs atIndex:2];
-	[io->enc setVertexBuffer:lit offset:0 atIndex:3];
-	[io->enc setFragmentBytes:dv length:sizeof(rm_rtdir_view_t) atIndex:0];
-	[io->enc setFragmentBytes:&view length:sizeof(view) atIndex:1];
-	[io->enc setFragmentTexture:io->depth atIndex:0];
-	[io->enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4 instanceCount:n];
-	rmb_counts.draws++;
+	rp = [MTLRenderPassDescriptor renderPassDescriptor];
+	rp.colorAttachments[0].texture = frame;
+	rp.colorAttachments[0].loadAction = MTLLoadActionLoad;
+	rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+	enc = rmb_frame_open_pass(rp, 0, 0, 0);
+
+	if (enc)
+	{
+		rmb_dust_draw(enc, depth, &late_dv, n, frame.width, frame.height);
+		rmb_frame_close_pass();
+	}
 }

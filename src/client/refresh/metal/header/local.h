@@ -416,8 +416,11 @@ void R_SoftView(const rm_view_t *view);
  * R_BurstShutdown frees its pipeline.
  */
 int R_BurstTakes(const entity_t *e);
+int R_BurstFile(const char *name, const void *file, int len);   /* 1 for the game's own file of an explosion's model, asked when a model is read */
 void R_BurstView(const rm_view_t *view);
 int R_BurstDraw(const entity_t *currententity, const model_t *currentmodel, const rm_view_t *view);
+void R_BurstFlush(const rm_view_t *view, int side);   /* the view's bursts that wait, from far to near: 0 those behind a see-through face, before those faces; 1 the others, after them */
+const msurface_t *R_AlphaSurfaceAfter(const msurface_t *s);   /* rm_surf.c: the see-through faces that are drawn next, one after another: the first for NULL, NULL after the last */
 void R_BurstShutdown(void);
 void RM_ParticleSkips(rmb_stats_t *s);
 

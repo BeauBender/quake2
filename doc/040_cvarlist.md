@@ -1422,15 +1422,21 @@ every other line of the console is.
   torn ball of fire with a hot core that burns for about 0.9 seconds,
   then dark smoke with fire in its clefts that thins and is gone, with
   no edge of a polygon and no two alike; a grenade's rises as a column
-  with a cap. It stands where the game's model stands, is as large and
-  lasts as long, frame for frame, and at no moment covers more of what
-  is behind it than the model does. The light an explosion throws, its
-  sparks and its sound are the same either way. Only in the looks *Ray traced* (`r_presentation 3`) and
+  with a cap. It stands where the game's model stands and lasts as long,
+  frame for frame. At no moment is it denser than the model, and it
+  thins to nothing at its outline, but the outline is its own and mostly
+  wider than the ball: it hides a little more at the sides. The light an
+  explosion throws, its sparks and its sound are the same either way,
+  but sparks in front of the fire are under it. Only in the looks *Ray traced* (`r_presentation 3`) and
   *Enhanced*: that is `r_presentation 1`, and also `0` with one or more
   of `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` on, which is
   how the menu and the presets write it. `0` with none of them, *Stock*,
   and *Retro* never have it, whatever is set. The blaster's small burst
-  and the BFG's keep their own pictures. No preset turns it on and no
+  and the BFG's keep their own pictures, and so does a mod's own model
+  under the game's name: the fire takes the game's own file alone. Two
+  explosions in view are drawn from the farther to the nearer, and one
+  before water or glass is drawn over it. While the fire stands in for
+  the model, no mirror shows the explosion. No preset turns it on and no
   menu has it. Saved with the configuration; applies from the next
   frame.
 
@@ -2099,7 +2105,7 @@ is.
   compare two pictures. `0` (the default) keeps the one exposure of the
   map (`r_rt_direct_exposure`). While it or `r_rt_live` is on, light
   brighter than a lightmap's brightest ends in a gentle shoulder instead of
-  a cut. Saved with the configuration. Applies at once.
+  a cut, and the light of a shot fades out at its rim instead of stopping. Saved with the configuration. Applies at once.
 
 * **r_rt_adapt_amount**: How far `r_rt_adapt` goes toward the same
   brightness everywhere: `1` all the way, `0` not at all. Default `0.65`,
@@ -2132,6 +2138,19 @@ is.
   `nextserver` is), since the graphics presets go by it too. Under another
   renderer nothing sets it: it keeps its last value, and the menu ignores
   it because the renderer is checked first. Not saved with the configuration.
+
+* **r_rt_body**: In *Ray traced* (`r_presentation 3`) of the Metal
+  renderer, the player's own body, which the first person never draws,
+  is part of the world that mirrors and lamps see. With `1` mirrors show
+  it: the water of `r_rt_water` shows the soldier with the skin and the
+  weapon that other players see, where the player stands and as they
+  turn, and polished metal (`r_detail 1`) shows its shape, dark, as it
+  shows every model. With `2` the lamps, the sun and the light of other
+  shots throw its shadow as well. The eye never sees the body itself,
+  the weapon in the hand takes no shadow from it, and the flash of the
+  player's own shot does not throw it. `0` (the default) is the picture
+  without it. It counts in no other look. It applies from the next
+  frame and is not saved.
 
 * **r_rt_caustics**: `0` (the default) is the picture as it was. With `1`,
   in the look *Ray traced*, the light of the sun and of the map's lamps
@@ -2465,6 +2484,26 @@ is.
   it. Cheat-protected: reset to `0` in multiplayer. Applies from the next
   frame.
 
+* **r_rt_glass**: In *Ray traced* (`r_presentation 3`) of the Metal
+  renderer with `r_screens 1`, the black glass over a monitor's display
+  mirrors the room: the walls, the lamps, the monsters (in their skins
+  with `r_rt_mirror_models 1`, as dark shapes without) and, with
+  `r_rt_body 1`, the player who stands before it. One sharp ray a pixel:
+  the picture in the glass is flat and still and has no grain. With `1`
+  the glass gives back a twentieth of the room's light from the front
+  and more as the view leans, all of it along the glass; what is dim in
+  the room keeps more of itself than a lamp does, and nothing is
+  brighter in the glass than it is. A monster or the player comes back
+  whole, as bright as it is, and stands in at least half light, so that
+  it is seen at first glance in a dark corner too. A lit sign of the
+  display is as bright as without the mirror and hides what is mirrored
+  behind it; the black glass between the signs shows it. A larger value
+  mirrors that many times more of the room, never more than a full
+  mirror. `0` (the default) is the picture without it. It counts in no
+  other look and not in the development views of the light
+  (`r_rt_direct_show`); it works with each denoiser (`r_rt_denoiser`).
+  It applies from the next frame and is not saved.
+
 * **r_rt_gloss**: A trial: in the *Ray traced* look of the Metal renderer
   (`r_presentation 3`), metal floors and walls answer the room's lamps.
   Each lamp lays a long streak with no edge in it on a floor, toward the
@@ -2481,8 +2520,8 @@ is.
   water, under pipes and under gratings a floor may have damp patches, a
   few metres wide with soft edges, darker and a clearer mirror; lava has
   none, and rock and earth stay dry. With `developer 1` the console lists
-  the damp places of a level as it loads. Looked at straight a face
-  mirrors next to nothing; it loses as much of its dull light as it
+  the damp places of a level at its first view with it on. Looked at
+  straight a face mirrors next to nothing; it loses as much of its dull light as it
   mirrors, so a room is no lighter for it. A monster or a thing is a dark
   shape in the blurred picture, water and glass are not its part
   (`r_rt_water`), and the sun and a shot's flash draw no streak. The
@@ -2558,9 +2597,10 @@ is.
   sky's and half a warm white. `0` keeps the strength and the colour of
   `r_rt_sunscale`. A map whose sky has no sun gets none.
 
-* **r_rt_mirror_models**: With `1`, polished metal (`r_detail 1` in *Ray
-  traced*) and water (`r_rt_water 1`) mirror the monsters, the items, the
-  rockets and the explosions too, also those outside the view: each in its
+* **r_rt_mirror_models**: With `1`, polished metal (`r_detail 1` or
+  `r_rt_gloss` in *Ray traced*) and water (`r_rt_water 1`) mirror the
+  monsters, the items, the rockets and the explosions too, also those
+  outside the view: each in its
   own skin and in the light of the place where it stands. The weapon in
   the hand and the player's own body are not mirrored, and a see-through
   model is see-through in the mirror. On worn metal a monster is a dark,
@@ -2578,7 +2618,8 @@ is.
   the dark, where they are tinted cold and the darkest is lifted a
   little, so that a shape in the dark is still seen; rust stays rust and
   skin stays skin. The light of the sky, the sun and the sun in the air
-  (`r_rt_air`) loses most of its warmth. Monsters, items and the weapon
+  (`r_rt_air`) loses most of its warmth (with `r_rt_live`, the sun's on
+  the walls about two fifths). Monsters, items and the weapon
   are dimmer, so that a monster before a lit wall stays the darker
   shape. With `r_rt_live`, the light that walls give back is cooler, and
   weaker where it was strong, and a moving light is weaker and reaches

@@ -116,6 +116,9 @@ static const struct
 	{ "e2u3/floor2_7", 5540, 0x4ada6d8a2de74d56ull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_DIAMONDS },
 };
 
+_Static_assert(sizeof(detail_textures) / sizeof(detail_textures[0]) == RM_DETAIL_WALLS,
+		"RM_DETAIL_WALLS (header/rm_detail.h) is the number of rows of detail_textures");
+
 int
 rm_detail_row(int row, rm_detail_row_t *out)
 {

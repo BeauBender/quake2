@@ -621,6 +621,18 @@ R_RefractFaces(int on)
 }
 
 /*
+ * r_burst (TASK457): the see-through faces that R_DrawAlphaSurfaces draws
+ * next, one after another: the first for NULL, NULL after the last. A
+ * burst behind one of them is drawn before them, one on the eye's side
+ * after them (rm_burst.c).
+ */
+const msurface_t *
+R_AlphaSurfaceAfter(const msurface_t *s)
+{
+	return s ? s->texturechain : r_alpha_surfaces;
+}
+
+/*
  * from gl1_surf.c, R_DrawAlphaSurfaces: the translucent surfaces of the
  * walk, drawn blended with depth writes (GL_SRC_ALPHA,
  * GL_ONE_MINUS_SRC_ALPHA), the inverse intensity in the colour and

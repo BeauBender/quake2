@@ -94,7 +94,7 @@ int rm_rtdir_show(float v);
 typedef struct
 {
 	float pos[4];       /* origin, intensity */
-	float color[4];     /* the refdef's rgb; the radius of a ball of fire (TASK453), a laser's glow below 0 (TASK454), 0 for any other light */
+	float color[4];     /* the refdef's rgb; the radius of a ball of fire (TASK453), a laser's glow below 0 (TASK454), MTL_RTSHOT for a light with a soft end (TASK433), 0 for gl1's */
 	float end[4];       /* a laser's other end, 0; zero for any other light */
 } rm_rtdir_dlight_t;
 
@@ -714,6 +714,15 @@ int rmb_rtdir_set_lights(const rm_rtdir_light_t *l, long n);
  * until it is called, and again after rmb_rtdir_set_lights.
  */
 void rmb_rtdir_set_room(unsigned long n);
+
+/*
+ * TASK450: how much the glass of a monitor mirrors in the views from here
+ * on (r_rt_glass; mtl_rtdir_glass's strength), 0 for nothing: the trace then
+ * is the one it was. bright is the brightness the room is shown at
+ * (r_rt_adapt's, 1 without it), which the stock light's share on a model in
+ * the glass takes; the rest has it from the view.
+ */
+void rmb_rtdir_set_glass(float strength, float bright);
 
 /* TASK188 slice 3b: the map's per-triangle table (rm_rtdir_self_table); 1, or 0 when it cannot be made (n 0 keeps none) */
 int rmb_rtdir_set_self(const unsigned *t, unsigned long n);

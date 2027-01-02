@@ -144,13 +144,18 @@ typedef struct
 	float strength;     /* r_rt_dust_strength, held, times MTL_DUST_SHOW: the host multiplies, see rm_dust.c */
 	unsigned count;     /* the specks of this view */
 	float scale;        /* the size the view is drawn at beside the picture's: 1, or less under a scaler */
+	float cool;         /* mtl_rta_view_t's: the share of its warmth that the sun's light in the air loses (TASK446) */
+	/* after the scaler (mtl_dust_late); all 0 where the specks are drawn into the view itself */
+	float deep;         /* the depth's pixels to one of the target's */
+	float from[2];      /* where the view's first pixel is in the depth */
+	float off[2];       /* what puts a speck where it is without the scaler's jitter, in the target's pixels */
 } mtl_dust_view_t;
 
 #ifdef __METAL_VERSION__
-static_assert(sizeof(mtl_dust_view_t) == 96, "mtl_dust_view_t's 96 bytes");
+static_assert(sizeof(mtl_dust_view_t) == 120, "mtl_dust_view_t's 120 bytes");
 static_assert(sizeof(mtl_dust_mote_t) == 16, "mtl_dust_mote_t's 16 bytes");
 #else
-_Static_assert(sizeof(mtl_dust_view_t) == 96, "mtl_dust_view_t's 96 bytes");
+_Static_assert(sizeof(mtl_dust_view_t) == 120, "mtl_dust_view_t's 120 bytes");
 _Static_assert(sizeof(mtl_dust_mote_t) == 16, "mtl_dust_mote_t's 16 bytes");
 #endif
 
@@ -444,6 +449,39 @@ mtl_dust_haze(float x, float y, float z, float time, float amount)
 }
 
 #ifndef __METAL_VERSION__
+
+/*
+ * d and vp, the rectangle of the view that the specks were lit for, made
+ * ready to draw them after the scaler, over the picture at its own size:
+ * rect is that picture's rectangle (x, y, width, height), (jx, jy) the
+ * jitter the view was drawn with, in its pixels, +x right and +y down. The
+ * depth stays the view's. 0, and nothing changed, for an empty rectangle.
+ */
+static inline int
+mtl_dust_late(mtl_dust_view_t *d, float *vp, const float *rect, float jx, float jy)
+{
+	const float k = (rect[3] > 0.0f) ? vp[3] / rect[3] : 0.0f;
+	int i;
+
+	if (!(k > 0.0f))
+	{
+		return 0;
+	}
+
+	d->deep = k;
+	d->from[0] = vp[0] + jx;
+	d->from[1] = vp[1] + jy;
+	d->off[0] = -jx / k;
+	d->off[1] = -jy / k;
+	d->scale /= k;
+
+	for (i = 0; i < 4; i++)
+	{
+		vp[i] = rect[i];
+	}
+
+	return 1;
+}
 
 /* 1 where p (three floats) is no place for a speck: in a wall's solid, in water */
 typedef int (*mtl_dust_solid_t)(const float *p, void *ctx);

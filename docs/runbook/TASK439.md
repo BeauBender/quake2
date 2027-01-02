@@ -62,8 +62,11 @@ particles and the view weapon are in both. A face of the setting then does, for 
 2. The bent direction by Snell's law (`mtl_rfr_bend`; 1 : 1.33 for water, 1 : 1.5 for glass), and the shift of the
    place behind: the difference of the bent and the straight direction times the depth, at most 56 units
    (`mtl_rfr_shift`), and for water times what the depth under the surface leaves of it (`mtl_rfr_shallow`).
-3. The pixel of the shifted place, at most 6 % of the view's width away and inside the view's rectangle
-   (`mtl_rfr_pixel`).
+3. The pixel of the shifted place, at most 6 % of the view's height away (`mtl_rfr_pixel`). Toward the four borders of
+   the view the bend fades to nothing (`mtl_rfr_border`): over the last 36 % of the view's height at each of them, six
+   times the most it looks aside, and softly. So no pixel looks past the border, and no two rows or columns look at the
+   same one; the picture is drawn a third wider there at most. The waves' move of the mirror's picture has the same
+   rule.
 4. **Nothing in front is taken.** The depth copy is read at that pixel, the nearest of the four samples around it, and
    its place must lie behind the face's plane by more than half a unit (`mtl_rfr_take`). A weapon, a monster or a
    railing in front of the water fails that, and the pixel keeps the picture of its own place. So the edge of what
@@ -105,11 +108,12 @@ reads as the reflection; the bend needs no change for it. The tilted normal is m
 
 - `tests/metal/rm_refract_test.c`, on the host, through `tests/check-ref-metal.sh`: the setting's rule for each look;
   straight down on still water shifts nothing; Snell's law against its closed form; the shift grows with the depth and
-  stops at its limit; a place in front is never taken; no number shifts nothing; the pixel stays in the picture; the
-  waves; the depth's share and darkness; the mirror by the angle; what shines from every angle; the bend's fade in
-  shallow water; the foam; the stock face at a slant; and the view's inverse (a view's matrix times its inverse both
+  stops at its limit; a place in front is never taken; no number shifts nothing; the pixel stays in the picture;
+  at all four borders no two rows or columns look at one place with the whole bend, for `viewsize` 40 to 100 and windows
+  from 320 wide; the waves; the depth's share and darkness; the mirror by the angle; what shines from every angle; the
+  bend's fade in shallow water; the foam; the stock face at a slant; and the view's inverse (a view's matrix times its inverse both
   ways, a place to clip coordinates and back, rows changed over, a matrix with no inverse and one with no number).
-  39 mutants, 35 of `mtl_refract_math.h` and 4 of `mtl_matrix.h`, each refused.
+  43 mutants, 39 of `mtl_refract_math.h` and 4 of `mtl_matrix.h`, each refused.
 - The test was written together with the header, so it was never seen red as a whole; the mutants are what shows that
   each rule is held.
 - Not held by a test: the walk itself (`mtl_rfr_look`, part 2 of the header) and the back end's copies and pipelines.
@@ -174,7 +178,20 @@ traced looks differ a little from run to run, so a count of differing pixels say
   picture shows that rule at work; the host test holds its numbers.
 - With `r_metalfx 3` the water of `base1` has blue specks, with the setting off as with it on. It is not of this
   change.
-- Not looked at: `r_hdr 1`, a see-through face of a moving door or lift, a pane in front of water, and the border of
-  the picture at the largest shift. A MetalFX scale below 1 is in the flicker numbers only (`r_metalfx 2` at half
+- Not looked at: `r_hdr 1`, a see-through face of a moving door or lift, and a pane in front of water.
+  A MetalFX scale below 1 is in the flicker numbers only (`r_metalfx 2` at half
   size); no picture of it was looked at.
+- Near a border of the view the bend is weaker than in the middle, down to none in the last row. Before that rule each
+  row that wanted to look past the last one showed that one, as upright streaks. Share of the pixels that equal the one
+  below, in the last rows, at 1280x720 (`waste2`, columns 20 to 320, rows 694 to 718; `base1`, columns 700 to 900, rows
+  679 to 718):
+
+  | Place | Look | Setting 0 | 1, cut off at the border | 1, faded |
+  |---|---|---|---|---|
+  | `waste2`, the slime | Ray traced | 4 % | 62 % | 6 % |
+  | `waste2`, the slime | Enhanced | 10 % | 56 % | 14 % |
+  | `base1`, the pool | Ray traced | 20 % | 57 % | 22 % |
+  | `base1`, the pool | Enhanced | 32 % | 65 % | 32 % |
+  | `base1`, `viewsize 60` | Ray traced | 12 % | 55 % | 11 % |
+  | `base1`, `viewsize 60` | Enhanced | 20 % | 59 % | 20 % |
 - The time: not measured.
