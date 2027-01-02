@@ -174,18 +174,19 @@ base twice as the control; on is `r_rt_glass 1` with `r_rt_body 2`:
 | *Ray traced* | 23 the same | 23 the same | 19 differ |
 | *Ray traced* as the menu writes it, `r_rt_denoiser 1` | 23 the same | 23 the same | 22 differ |
 | *Ray traced* with `r_rt_gloss 1`, `r_rt_mirror_models 1`, `r_detail 1` | 23 the same | 23 the same | 23 differ |
-| *Ray traced* as the menu writes it, `r_rt_denoiser 2` | 23 differ | 23 differ | 22 differ |
+| *Ray traced* as the menu writes it, `r_rt_denoiser 2` | 14 differ | 14 differ | 22 differ |
 
 The row with the gloss holds the one walk: the gloss's rays and the mirror on
 polished metal draw what they drew; those three settings change all 23 frames
 of the base, so the row compares pictures that have them.
 
-Under the MetalFX denoiser two runs of one build differ in every frame, so
-that row proves nothing by the byte. By how much they differ, as the mean
-over all frames in steps of 255: the base against itself 0.0134 (0.0267 in
-its worst frame), the base against off 0.0134 (0.0267), off against on 0.2012
-(2.2252). With the setting at `0` the glass's pass is not encoded, and the
-scaler's inputs come from the kernel of before.
+Under the MetalFX denoiser two runs of one build differ, here in 14 of the
+23 frames and in a run before in all of them, so that row proves nothing by
+the byte. By how much they differ, as the mean over all frames in steps of
+255: the base against itself 0.0164 (0.0562 in its worst frame), the base
+against off 0.0164 (0.0563), off against on 0.2012 (2.2252). With the
+setting at `0` the glass's pass is not encoded, and the scaler's inputs come
+from the kernel of before.
 
 ## The tests
 
@@ -195,7 +196,11 @@ scaler's inputs come from the kernel of before.
   pixel without a mirror bit for bit at each of the 256 values, what a lit
   pixel lets through, and the model's new light with its least.
   `tests/check-ref-metal.sh` runs it with 15 mutants of the two headers and
-  holds 23 lines that put the rules to use, each refused when it is gone.
+  holds 22 lines that put the rules to use, each refused when it is gone.
+- `tests/metal/rm_rtdirscene_test.c`: what the glass's pass is handed for a
+  view: the setting's strength, the brightness of the view when the view
+  follows it and 1 when not, and nothing in a view that is lent; three
+  mutants of the scene's line.
 - `tests/metal/rm_rtdir_test.c` counts the reads of the wall detail's unit,
   the glass's three among them.
 

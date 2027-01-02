@@ -5903,7 +5903,8 @@ seg 12.1 "; who has the air ${airwho:-host test}, $airwho_mut mutants refused"
 # what the direct light's view is handed over with (TASK433): tests/metal/rm_rtdirscene_test.c over rm_rtdirscene.c
 # whole and the real rm_rtdir.c. The mutants: without the tone pass the live light, or the brightness, stays; the
 # measures of before the switches went off are kept; nothing is said when the air cannot have the direct light; the
-# particles get the brightness of a view before, or the one that the tone pass refused
+# particles get the brightness of a view before, or the one that the tone pass refused; the glass of a monitor (TASK450)
+# mirrors in a lent view, is handed no brightness, or another strength than the setting's
 dirsc_test() { # <rm_rtdirscene.c>: builds and runs it; 99 when it does not compile
 	# shellcheck disable=SC2086 # flags and san are word lists
 	cco $flags $san '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -I"$rm_dir/header" -o "${tmp:?}/rm_rtdirscene_test" \
@@ -5940,6 +5941,9 @@ RM_RTDir_View~RM_RTDir_Measure(0, 0);~;
 RM_RTDir_Lend~if (dir_refused)~if (0)
 RM_RTDir_Bright~dir_viewed ? dir_bright : 0~dir_bright
 RM_RTDir_View~	dir_bright = adapt;~	dir_bright = dir_adapt.k;
+RM_RTDir_View~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);~rmb_rtdir_set_glass(RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);
+RM_RTDir_View~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), 1.0f);
+RM_RTDir_View~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);~rmb_rtdir_set_glass(dir_lent ? 0.0f : 1.0f, (adapt > 0) ? adapt : 1.0f);
 EOT
 	fi
 fi

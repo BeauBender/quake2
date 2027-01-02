@@ -299,6 +299,7 @@ int rmb_retro_pass_view(id<MTLTexture> t, int x, int y, int w, int h, int board,
 { (void)t; (void)x; (void)y; (void)w; (void)h; (void)board; (void)expo; return 0; }
 int rmb_fx_ready(void) { return 0; }
 void rmb_fx_set_gbuffer(id<MTLTexture> normal, id<MTLTexture> albedo) { (void)normal; (void)albedo; }
+void rmb_fx_set_glass(id<MTLTexture> material) { (void)material; }   /* TASK450 */
 int rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion, id<MTLTexture> frame)
 { (void)color; (void)depth; (void)motion; (void)frame; return 0; }
 
