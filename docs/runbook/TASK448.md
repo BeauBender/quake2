@@ -37,26 +37,35 @@ off by default, it counts in no other look, and off is the picture as it was.
 - **The player's own shot.** The body's box is grown by 40 units for the rule
   of carried lights (`rm_rts_carried`), so the flash at the muzzle is a light
   the body carries and its rays pass the body.
+- **One table for every model.** The mirrors take the body's colour where
+  they take a monster's: from the frame's table of models (TASK442,
+  `rm_rthit_color`), its skin at the hit times its light. `RM_RT_Hits` gives
+  the body and its weapon their rows whenever there is a body, also while
+  `r_rt_mirror_models` is `0`; the other models get theirs only with that
+  setting. So the body has its skin and its light in polished metal, in the
+  water and in a monitor's glass (TASK450), from an MD2 and from an MD5 model
+  alike. The first round's own way of colouring the body in the water (a
+  record, two skins and the texture coordinates read from the model's file) is
+  gone.
 - **The water** (`rm_rtwater.metal`, the world-space path, `r_rt_water_hits 1`).
-  The trace passes over a model that the screen does not show, and the body
-  never is on the screen. So after its own work `rm_rtw_ws_px` sends one more
-  ray that meets the body alone; nearer than what the first ray found, the body
-  takes that place, coloured by its skin at the hit in the stock light at its
-  feet (`rm_rtw_body_color`). The texture coordinates come from the model's
-  file (`rm_rtbody_st`, every size and offset held to the file's length), the
-  two skins stand in the last two places of the trace's texture table. The
-  older path (`r_rt_water_hits 0`) and the render stage's copy have no body.
+  Its mirrored ray and the rays that follow it ask for the mirror bit
+  (`RM_RTW_WS_MASK`), in the compute kernel alone; the render stage's copy of
+  the trace asks for what it asked. The older path (`r_rt_water_hits 0`)
+  mirrors what the screen shows, and the body never is on the screen.
 
-## What TASK442 must add
+## The pool's edge
 
-`rm_rtdir_mirror` draws an alias hit black, a monster's as the body's. The body
-reaches it as every model does: an alias instance (word 0 of its `inst` row is
-`0xffffffff`) that the mirror's ray meets because it asks for the mirror bit.
-TASK442 gives an alias hit its skin there, and needs for the body what it
-needs for a monster: the skin and the texture coordinates by instance. Nothing
-of this ticket has to change for it. The water's trace has a small table for
-the body alone (`rm_rtw_body_t`, `rmb_rtw_set_body`); a table for all models
-can take its two rows.
+A player cannot lean. The eye is 46 units above the feet and in the middle of
+a body that is 32 units wide. A ray from the eye to still water leaves the
+water going on in the same direction, forward and up; it never comes back. So
+it can only meet what is farther forward than the place where it left the
+water. Standing on the rim, with the water beginning 16 units before the eye
+(the body's front), nothing of the chest and the head is before that line:
+they are not in the pool, whatever the light. Only what reaches out over the
+water is, the weapon and the hands, and only in the strip of water under
+them, seen almost straight down (more than 60 degrees below the horizon for
+water 40 units below the eye and 20 units out). Who stands in the water, or
+on a ledge with water under the feet, sees the body from below.
 
 ## The pictures
 
@@ -75,8 +84,8 @@ to find the effect.
   rays go up and away from the player; only who stands in the water, or leans
   over it, is mirrored. The body's shadow lies on the rim before the feet.
 - **Polished metal** (the wall at `-106 -616 -79`): no shape could be told
-  apart from the picture of before. The sheen is faint there and the shape is
-  black on dark metal until TASK442.
+  apart from the picture of before in the first round. The sheen is faint
+  there; since the second round the body has its skin in it.
 - **A lamp behind, and the player's own shot**: with the flash the floor is
   lit all over at `2` as at `0`; the body throws no shadow of the flash. The
   lamp's own shadow at the feet is hard to see in that corridor.
@@ -106,11 +115,11 @@ the instance rule at level 0 was put back to `rm_rt_instances` as it was.
 
 - `tests/metal/rm_rtbody_test.c`: the level in each look, the two bits against
   every bit of before, which ray meets which level, the list's tail up to the
-  largest list, the carried light's box, the texture coordinates with each
-  size and offset past the file's end, and the instances with the level, where
-  every other instance is as without the body. `tests/check-ref-metal.sh` runs
-  it with 21 mutants of its three files, and holds 12 lines that put the rule
-  to use, each refused when it is gone.
+  largest list, the carried light's box, and the instances with the level,
+  where every other instance is as without the body. `tests/check-ref-metal.sh`
+  runs it with 16 mutants of its three files, and holds 16 lines that put the
+  rule to use (the rays' masks, the water's mask, the body's rows in the
+  table), each refused when it is gone.
 - `tests/unit/test_cl_entities.c`, ten tests `cl_viewer_body_*`: the level by
   look, the place under the eye, behind the list, the pitch, only free places,
   none in the other looks, not kept over a frame, the invisible state and the
@@ -118,13 +127,13 @@ the instance rule at level 0 was put back to `rm_rt_instances` as it was.
 
 ## Left as it is
 
-- In polished metal the body is a black shape (TASK442).
+- A model in polished metal and in the water has the stock light of its
+  place, which is warmer and brighter than the traced light on the same model
+  looked at (62 46 25 against 46 38 28 at one place). A monitor's glass lights
+  the model anew with the traced light where its ray met it (TASK450,
+  `mtl_rtdir_glass_relit`); the metal's and the water's mirrors do not yet.
 - The water's older path and the render stage's copy of the trace show no
   body.
-- A body drawn from an MD5 model has no skin in the water: the table is of the
-  MD2's triangles. It is then left out of the water's mirror.
-- The body's light in the water is the stock light at its feet, one value for
-  all of it; the lamps of *Ray traced* do not shade it there.
 - The sky's light and the returned light pass the body, so under an open sky
   its shadow is only the sun's.
 - With 127 entities in the list the weapon is left out, with 128 the body too.
