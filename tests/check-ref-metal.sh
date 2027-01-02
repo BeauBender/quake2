@@ -6875,7 +6875,7 @@ rmb_rtair.m~rmb_rtair_fx_trace~dview = f.plain;~dview = f.view;
 rmb_rtair.m~rmb_rtair_fx_trace~*= mtl_rtexp_air(f.bright)~*= 1.0f
 rmb_rtair.m~rmb_rtair_fx_trace~rmb_rtdir_set_air(t_kept[kept], view.strength);~;
 rmb_rtair.m~rmb_rtair_sky_pipe~rgbBlendOperation = MTLBlendOperationMax;~rgbBlendOperation = MTLBlendOperationAdd;
-rmb_rtair.m~rmb_rtair_fx_post~if (io->albedo)~if (io->albedo && (did > 1))
+rmb_rtair.m~rmb_rtair_fx_post~if (io->open_albedo && io->open_albedo(io))~if (io->open_albedo && (did > 1))
 EOF
 # TASK420: the kernels' part of the tiles: a sample's history left and the others not, the words read upside down,
 # the denoiser asking the pixel's own tile alone or three of the four, a lane's bits alone in a tile's word, and the

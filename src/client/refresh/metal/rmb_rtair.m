@@ -349,19 +349,9 @@ rmb_rtair_fx_post(rmb_rtfx_io_t *io)
 	 * next to 0 in a channel came out of that many times too bright, in
 	 * blots (an orange sky went purple).
 	 */
-	if (io->albedo)
+	if (io->open_albedo && io->open_albedo(io))
 	{
-		MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
-
-		rp.colorAttachments[0].texture = io->albedo;
-		rp.colorAttachments[0].loadAction = MTLLoadActionLoad;
-		rp.colorAttachments[0].storeAction = MTLStoreActionStore;
-		io->enc = rmb_frame_open_pass(rp, 0, 0, 0);
-
-		if (io->enc)
-		{
-			[io->enc setRenderPipelineState:guide_pipe];
-			rmb_rtair_draw(io->enc, io);
-		}
+		[io->enc setRenderPipelineState:guide_pipe];
+		rmb_rtair_draw(io->enc, io);
 	}
 }

@@ -103,7 +103,7 @@ base3 in a window of 1280x720:
   without the denoiser, and the denoiser without the air, show no purple.
 
 So the air's pass over the sky is drawn twice, into the picture and into the
-albedo (`rmb_rtair_fx_post`): both hold the same over the sky again, and the
+albedo (`rmb_rtair_fx_post`, in a pass that the G-buffer opens for it): both hold the same over the sky again, and the
 denoiser gives the sky back as it got it. The albedo is read by nothing else after
 that pass but the development view `r_rt_gbuffer_show 1`. Over walls nothing
 changed, neither the picture nor the albedo.

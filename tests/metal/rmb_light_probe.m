@@ -1402,6 +1402,20 @@ air_open(rmb_rtfx_io_t *io)
 	return io->enc != nil;
 }
 
+/* the pass over the albedo, as the G-buffer has it after the raster */
+static int
+air_open_albedo(rmb_rtfx_io_t *io)
+{
+	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+
+	rp.colorAttachments[0].texture = t_albedo;
+	rp.colorAttachments[0].loadAction = MTLLoadActionLoad;
+	rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+	rmb_frame_close_pass();
+	io->enc = pass_enc = [cmdbuf renderCommandEncoderWithDescriptor:rp];
+	return io->enc != nil;
+}
+
 /*
  * A view from 2 units over the floor, 200 units wide, with the roof over
  * all of its right half; a lamp over the middle, above the roof. mean[0] is
@@ -1441,10 +1455,9 @@ air_view(float lamp, float sun, float x, unsigned show, float mean[2])
 	rmb_frame_close_pass();
 	io.depth = t_depth;
 	io.material = t_material;
-	io.albedo = t_albedo;
 	io.target = target;
 	io.open = air_open;
-	passes = 0;   /* the pass over the albedo is the one that rmb_frame_open_pass opens here */
+	io.open_albedo = air_open_albedo;
 	rmb_rtair_fx_trace(&io);
 	rmb_rtair_fx_post(&io);
 
