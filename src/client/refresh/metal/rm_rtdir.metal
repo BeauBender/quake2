@@ -74,6 +74,7 @@ using namespace metal::raytracing;
 #include "common/mtl_material_math.h"
 #include "common/mtl_rtw_math.h"     /* TASK442: MTL_RTW_MASK, what the water's rays meet */
 #include "common/mtl_rthit_math.h"   /* TASK442: rm_rthit_over, the colour where a ray meets a model */
+#include "common/mtl_gloss_math.h"   /* TASK430 (r_rt_gloss) */
 #define RM_RTDIR_BUMP(dir) * mtl_detail_ratio(dot(n, normalize(dir)), dot(t.bent, normalize(dir)))
 /*
  * TASK430: one light's highlight, added to the tally's sum (t.lamps or
@@ -875,16 +876,20 @@ rm_rtdir_add64(device atomic_uint *lo, device atomic_uint *hi, uint n)
 #define rm_rtdir_trace rm_rtdir_trace_detail
 
 /*
- * TASK430: what a place mirrors, in the light attachment's units: one ray
- * from the eye's mirror direction about the bump, spread by the roughness on
- * the tile's numbers, and at its end the face as the bounce shades it (the
- * lightmap times the face's mean colour), a lamp's own light, or the sky.
+ * TASK430: what stands at the end of a mirror ray (way), in the light
+ * attachment's units: the face as the bounce shades it (the lightmap, times
+ * lit, times the face's mean colour), a lamp's own light (times glow), or
+ * the sky. Water and translucent faces are passed. The one walk of TASK432's
+ * mirror (rm_rtdir_mirror: glow 1) and of r_rt_gloss's rays (rm_rtgloss.h:
+ * no lamp, which has its streak there). lit is the head room of TASK433,
+ * which a stored light takes here and the lamp and the sky have already.
  *
  * TASK442: a model on the way is what the frame's table says of it
- * (rm_rthit_over: its skin's texel times its light), and the ray goes on
- * behind a see-through one. Without a table (r_rt_mirror_models 0: no
- * rows) every model is black and ends the ray, and the ray meets what it
- * met before.
+ * (rm_rthit_over: its skin's texel times its light, a stored one too), and
+ * the ray goes on behind a see-through one. Without a table
+ * (r_rt_mirror_models 0: no rows) every model is black and ends the ray, and
+ * the ray meets what it met before. from is the ray's place from the eye and
+ * lean how far its facets lean, which choose the skin's step.
  */
 static float3
 rm_rtdir_under(float4 acc, float3 c)
@@ -893,30 +898,17 @@ rm_rtdir_under(float4 acc, float3 c)
 }
 
 static float3
-rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constant packed_float3 *styles,
-		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
-		device const uint *self, device const ushort *tile, texture2d_array<float> atlas, device const float4 *verts,
-		device const uint *idx, constant rm_rtdir_geom &g, device const uint *brec, float3 bent, float polish,
+rm_rtdir_mirror_walk(constant rm_rtdir_view &v, ray way, float from, float lean, float lit, float glow,
+		constant packed_float3 *styles, instance_acceleration_structure ias, device const uint *inst,
+		device const uchar *tmat, uint ntris, device const uint *self, texture2d_array<float> atlas,
+		device const float4 *verts, device const uint *idx, constant rm_rtdir_geom &g, device const uint *brec,
 		device const uint *hits, constant rm_rthit_skins &skins)
 {
 	intersector<triangle_data, instancing> isect;
 	const uint mask = (hits[0] != 0u) ? MTL_RTW_MASK : MTL_RTAO_MASK;
 	float4 acc = float4(0.0f, 0.0f, 0.0f, 1.0f);
-	const float a = mtl_detail_rough(polish);
-	const float u = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 2u)], v.frame, 2u);
-	const float w = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 3u)], v.frame, 3u);
-	const float r = a * a * sqrt(w), turn = 6.2831853f * u;
-	const float part = (v.bounce.z > 0.0f) ? v.bounce.z : 1.0f;   /* TASK433: of a stored light, with the head room */
-	const float3 t0 = normalize(cross((abs(bent.z) < 0.9f) ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f), bent));
-	const float3 facet = normalize(bent + r * (cos(turn) * t0 + sin(turn) * cross(bent, t0)));
-	float3 dir = reflect(normalize(p - v.eye.xyz), facet);
-	const float in = dot(dir, n);
 
-	/* never into the wall */
-	dir = (in < 0.02f) ? normalize(dir + n * (0.02f - in)) : dir;
 	isect.assume_geometry_type(geometry_type::triangle);
-
-	ray way = ray(p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k), dir, 0.0f, MTL_RTSUN_RANGE);
 
 	for (int face = 0; face <= MTL_RTDIR_LAYERS; face++)
 	{
@@ -929,9 +921,13 @@ rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constan
 
 		if (inst[2 * hit.instance_id] == 0xffffffffu)
 		{
+			float4 seen = float4(0.0f, 0.0f, 0.0f, acc.a);
+
 			if (rm_rthit_over(hits, skins, hit.instance_id, hit.primitive_id, hit.triangle_barycentric_coord,
-					(distance(p, v.eye.xyz) + hit.distance) * (2.0f / v.vp.w) + hit.distance * a * a, acc))
+					(from + hit.distance) * (2.0f / v.vp.w) + hit.distance * lean, seen))
 			{
+				acc = float4(acc.rgb + lit * seen.rgb, seen.a);
+
 				if (rm_rthit_done(acc))
 				{
 					return acc.rgb;
@@ -960,7 +956,7 @@ rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constan
 		}
 
 		const mtl_rgba_t lamp = mtl_rtdir_self((tri < v.nself) ? self[tri] : 0u);
-		float3 c = float3(lamp.r, lamp.g, lamp.b) * float3(styles[0]) * (MTL_RTDIR_UNIT * v.exposure);
+		float3 c = float3(lamp.r, lamp.g, lamp.b) * float3(styles[0]) * (MTL_RTDIR_UNIT * v.exposure) * glow;
 		float2 st;
 
 		if ((at == MTL_RTSKY_BOUNCE_SHADE) && (tri < v.nbrec))
@@ -970,7 +966,7 @@ rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constan
 			if ((slice != MTL_RTSKY_NOLM) && (slice < atlas.get_array_size()) &&
 				rm_rtdir_tri_lm(verts, idx, g, tri, hit.triangle_barycentric_coord, st))
 			{
-				c += part * atlas.sample(rm_rtdir_lmsmp, st, slice, level(0.0f)).rgb *
+				c += lit * atlas.sample(rm_rtdir_lmsmp, st, slice, level(0.0f)).rgb *
 					float3(mtl_rtsky_brec_albedo(rec, 0u), mtl_rtsky_brec_albedo(rec, 1u), mtl_rtsky_brec_albedo(rec, 2u));
 			}
 		}
@@ -980,6 +976,39 @@ rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constan
 
 	return acc.rgb;
 }
+
+/*
+ * TASK430: what a place mirrors, in the light attachment's units: one ray
+ * from the eye's mirror direction about the bump, spread by the roughness on
+ * the tile's numbers, and at its end the face as the bounce shades it (the
+ * lightmap times the face's mean colour), a lamp's own light, or the sky
+ * (rm_rtdir_mirror_walk).
+ */
+static float3
+rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constant packed_float3 *styles,
+		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
+		device const uint *self, device const ushort *tile, texture2d_array<float> atlas, device const float4 *verts,
+		device const uint *idx, constant rm_rtdir_geom &g, device const uint *brec, float3 bent, float polish,
+		device const uint *hits, constant rm_rthit_skins &skins)
+{
+	const float a = mtl_detail_rough(polish);
+	const float u = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 2u)], v.frame, 2u);
+	const float w = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 3u)], v.frame, 3u);
+	const float r = a * a * sqrt(w), turn = 6.2831853f * u;
+	const float3 t0 = normalize(cross((abs(bent.z) < 0.9f) ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f), bent));
+	const float3 facet = normalize(bent + r * (cos(turn) * t0 + sin(turn) * cross(bent, t0)));
+	float3 dir = reflect(normalize(p - v.eye.xyz), facet);
+	const float in = dot(dir, n);
+
+	/* never into the wall */
+	dir = (in < 0.02f) ? normalize(dir + n * (0.02f - in)) : dir;
+
+	return rm_rtdir_mirror_walk(v, ray(p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k), dir, 0.0f, MTL_RTSUN_RANGE),
+			distance(p, v.eye.xyz), a * a, (v.bounce.z > 0.0f) ? v.bounce.z : 1.0f, 1.0f,
+			styles, ias, inst, tmat, ntris, self, atlas, verts, idx, g, brec, hits, skins);
+}
+
+#include "rm_rtgloss.h"   /* TASK430: floors and metal that answer the lamps (r_rt_gloss) */
 #endif
 
 kernel void
@@ -1012,6 +1041,8 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 		constant float &shine [[buffer(17)]],
 		device const uint *hits [[buffer(18)]],           /* TASK442: the frame's table of its models (rmb_rt_bind_hits) */
 		constant rm_rthit_skins &skins [[buffer(19)]],    /* and their skins */
+		constant rm_gloss &gl [[buffer(20)]],     /* TASK430 (r_rt_gloss) */
+		device const uint *gmap [[buffer(21)]],       /* the map's table of its triangles' polish and its damp places (rm_gloss_map) */
 #endif
 		uint2 px [[thread_position_in_grid]])
 {
@@ -1102,7 +1133,16 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 			/* made to fit as a whole: cut channel by channel, a bright red in it turned yellow, and green on blue-grey steel */
 			const float3 room = max(float3(mtl_material_top(classed, v.sun.w)) - dull.rgb, 0.0f) / max(gloss, 0.0001f);
 
-			light_out.write(float4(dull.rgb + gloss * min(1.0f, min(room.r, min(room.g, room.b))), dull.a), px);
+			float4 lit = float4(dull.rgb + gloss * min(1.0f, min(room.r, min(room.g, room.b))), dull.a);
+
+			/* TASK430 (r_rt_gloss): the one test of its strength. Without it the light is what it was, to the bit. */
+			if ((gl.strength > 0.0f) && (v.show == 0u))
+			{
+				lit = rm_rtgloss_light(v, gl, px, rm_rtdir_position(v, px, d), normalize(nn.xyz * 2.0f - 1.0f), lit, albedo, gmap, styles,
+						ias, inst, tmat, ntris, lights, grid, self, tile, atlas, verts, idx, g, brec, hits, skins);
+			}
+
+			light_out.write(lit, px);
 #else
 			light_out.write(rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w), px);
 #endif

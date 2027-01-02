@@ -206,6 +206,7 @@ Optimize_SpeedCvar(int i, const char **value)
 		{ "r_screens", "0" },
 		{ "r_screens_sharp", "0" },
 		{ "r_material", "0" },   /* TASK451: a wall's shine by its class is a read of its texture more a pixel; the looks' times are without it */
+		{ "r_rt_gloss", "0" },   /* TASK430: metal that answers the lamps is up to nine rays more a pixel of a polished class; the looks' times are without it */
 		{ "gl_texturemode", "GL_LINEAR_MIPMAP_NEAREST" }, { "r_gunfov", "80" }, { "hand", "0" },
 		{ "gl1_particle_min_size", "2" }, { "gl1_particle_max_size", "40" }, { "gl1_particle_size", "40" },
 		{ "gl1_particle_att_a", "0.01" }, { "gl1_particle_att_b", "0.0" }, { "gl1_particle_att_c", "0.01" },

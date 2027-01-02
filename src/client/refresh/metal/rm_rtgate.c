@@ -496,6 +496,9 @@ static const char *const rtg_cvars[] = {
 	/* the G-buffer's size, its images' view, the view's jitter: the raster path's, no ray traced */
 	"r_rt_gbuffer_scale",
 	"r_rt_gbuffer_show",
+	/* TASK430's streaks of the lamps and blurred room on metal floors and walls, and its strength: rays of a world
+	   pixel of a polished class in the direct light's kernel, read only while that runs; a setting, it turns on no pass */
+	"r_rt_gloss",
 	/* whether the view weapon enters the ray-traced scene, which no device without ray tracing builds */
 	"r_rt_gunshadow",
 	"r_rt_jitter_x",

@@ -43,7 +43,41 @@
 /* and the sum of a file: no game file is here, so one whose first byte is 'G' counts as the game's */
 #define rm_md5_sum t_ds_sum
 
+/* TASK430: the scene's side of r_rt_gloss with it; what it tells the back end is caught here */
+#define rmb_rtdir_set_gloss t_ds_set_gloss
+#define rmb_rtdir_set_gloss_map t_ds_set_gloss_map
+
 #include "../../src/client/refresh/metal/rm_detailscene.c"
+#include "../../src/client/refresh/metal/rm_gloss.c"
+
+static cvar_t t_gloss;
+static rm_gloss_t t_told;
+static unsigned t_gmap[MTL_GLOSS_HEAD + 64];
+static unsigned long t_gwords;
+static int t_gsets, t_gtakes = 1;
+
+void
+t_ds_set_gloss(const rm_gloss_t *g)
+{
+	t_told = *g;
+}
+
+/* the back end's side: it keeps what fits, and says whether it took it */
+int
+t_ds_set_gloss_map(const unsigned *words, unsigned long n)
+{
+	t_gsets++;
+	t_gwords = 0;
+
+	if (!words || !t_gtakes || (n > sizeof(t_gmap) / sizeof(t_gmap[0])))
+	{
+		return 0;
+	}
+
+	memcpy(t_gmap, words, n * sizeof(*words));
+	t_gwords = n;
+	return 1;
+}
 
 #define T_WAL "textures/e1u1/metal2_1.wal"
 #define T_LEN 10980                  /* the game's file */
@@ -97,6 +131,15 @@ t_Cvar_Get(const char *name, const char *value, int flags)
 	static const char *names[7] = { "r_detail", "r_detail_color", "r_detail_bump", "r_detail_shape", "r_detail_shine", "r_detail_scale",
 		"r_material" };
 	int i;
+
+	/* TASK430: off by default, and not saved */
+	if (!strcmp(name, "r_rt_gloss"))
+	{
+		T_EQ_STR(value, "0");
+		T_EQ_INT(flags, 0);
+		t_gloss.value = 0;
+		return &t_gloss;
+	}
 
 	for (i = 0; i < 7; i++)
 	{
@@ -901,6 +944,272 @@ t_classed(int gbuffer, int image)
 	RM_Detail_Begin(gbuffer);
 	RM_Detail_Wall(&gltextures[image]);
 	return (t_wall.worn[0] != T_UNTOLD) && (t_wall.worn[0] + t_wall.worn[1] > 0.0f) && t_picture;
+}
+
+/* TASK430: a damp place of a table made by rm_gloss_map */
+static void
+t_spot(const unsigned *words, unsigned i, float *at)
+{
+	memcpy(at, &words[2 + 4 * i], 4 * sizeof(float));
+}
+
+/*
+ * TASK430: the map's table. A square face of two triangles at z, its corners at x0..x0+size and y 0..size; the
+ * vertices and indices go behind those that are there.
+ */
+static void
+t_gface(rm_surfrec_t *r, rm_wvert_t *verts, unsigned *nverts, unsigned *indices, unsigned *nindices, float x0, float z,
+		float size, float up, unsigned texflags)
+{
+	static const unsigned quad[6] = { 0, 1, 2, 0, 2, 3 };
+	const float at[4][2] = { { x0, 0 }, { x0 + size, 0 }, { x0 + size, size }, { x0, size } };
+	int i;
+
+	memset(r, 0, sizeof(*r));
+	r->normal[2] = up;
+	r->normal[0] = (up == 0.0f) ? 1.0f : 0.0f;
+	r->texflags = texflags;
+	r->first_index = *nindices;
+	r->num_indices = 6;
+
+	for (i = 0; i < 4; i++)
+	{
+		memset(&verts[*nverts + i], 0, sizeof(verts[0]));
+		verts[*nverts + i].pos[0] = at[i][0];
+		verts[*nverts + i].pos[1] = at[i][1];
+		verts[*nverts + i].pos[2] = z;
+		verts[*nverts + i].pos[3] = 1.0f;
+	}
+
+	for (i = 0; i < 6; i++)
+	{
+		indices[*nindices + i] = *nverts + quad[i];
+	}
+
+	*nverts += 4;
+	*nindices += 6;
+}
+
+TEST(rm_gloss_map_gives_each_triangle_its_class_and_finds_the_damp_places)
+{
+	static rm_surfrec_t recs[200];
+	static rm_gloss_face_t faces[200];
+	static rm_wvert_t verts[800];
+	static unsigned indices[1200], out[MTL_GLOSS_HEAD + 400 + 1];
+	unsigned nverts = 0, nindices = 0, i;
+	float at[4];
+
+	/* a class's word: nothing for what has no polish, the floor's bit for what lies, and the class's own polish and blur */
+	T_CHECK(rm_gloss_class_word(RM_MATERIAL_ROCK, 1.0f) == 0u);
+	T_CHECK(rm_gloss_class_word(RM_MATERIAL_UNKNOWN, 1.0f) == 0u);
+	T_CHECK(rm_gloss_class_word(-7, 1.0f) == rm_gloss_class_word(RM_MATERIAL_UNKNOWN, 1.0f));
+	T_CHECK(mtl_gloss_word_floor(rm_gloss_class_word(RM_MATERIAL_FLOOR, 1.0f)));
+	T_CHECK(!mtl_gloss_word_floor(rm_gloss_class_word(RM_MATERIAL_FLOOR, 0.0f)));
+	T_CHECK(!mtl_gloss_word_floor(rm_gloss_class_word(RM_MATERIAL_FLOOR, -1.0f)));
+	T_CHECK(fabsf(mtl_gloss_word_polish(rm_gloss_class_word(RM_MATERIAL_BARE, 0.0f)) - rm_material_shine(RM_MATERIAL_BARE)->mid) < 0.003f);
+	T_CHECK(fabsf(mtl_gloss_word_blur(rm_gloss_class_word(RM_MATERIAL_BARE, 0.0f)) -
+			mtl_gloss_blur(rm_material_shine(RM_MATERIAL_BARE)->mid)) < 0.003f);
+
+	/* a worn floor, water beside it, a pipe on a wall, a grate in the floor, sky, lava, rock, and a window */
+	t_gface(&recs[0], verts, &nverts, indices, &nindices, 0, 0, 64, 1, 0);
+	faces[0].klass = RM_MATERIAL_FLOOR;
+	t_gface(&recs[1], verts, &nverts, indices, &nindices, 1000, -8, 64, 1, RM_TEX_WARP);
+	faces[1].klass = RM_MATERIAL_UNKNOWN;
+	faces[1].liquid = 1;
+	t_gface(&recs[2], verts, &nverts, indices, &nindices, 3000, 100, 64, 0, 0);
+	faces[2].klass = RM_MATERIAL_PIPE;
+	t_gface(&recs[3], verts, &nverts, indices, &nindices, 5000, 0, 64, 1, 0);
+	faces[3].klass = RM_MATERIAL_GRATE;
+	t_gface(&recs[4], verts, &nverts, indices, &nindices, 7000, 0, 64, 1, RM_TEX_SKY);
+	faces[4].klass = RM_MATERIAL_BARE;
+	t_gface(&recs[5], verts, &nverts, indices, &nindices, 9000, 0, 64, 1, RM_TEX_WARP);
+	faces[5].klass = RM_MATERIAL_UNKNOWN;
+	faces[5].liquid = 0;
+	t_gface(&recs[6], verts, &nverts, indices, &nindices, 11000, 0, 64, 1, 0);
+	faces[6].klass = RM_MATERIAL_ROCK;
+	t_gface(&recs[7], verts, &nverts, indices, &nindices, 13000, 0, 64, 0, RM_TEX_TRANS33);
+	faces[7].klass = RM_MATERIAL_PIPE;
+
+	memset(out, 0xa5, sizeof(out));
+	T_EQ_INT(rm_gloss_map(recs, faces, 8, verts, nverts, indices, nindices, out, MTL_GLOSS_HEAD + 16), 3);
+	T_CHECK((out[0] == 16u) && (out[1] == 3u));
+	T_CHECK(out[MTL_GLOSS_HEAD + 16] == 0xa5a5a5a5u);   /* nothing behind the table */
+
+	/* each triangle has its face's word; sky, a liquid, rock and a window have none */
+	T_CHECK((out[MTL_GLOSS_HEAD] == rm_gloss_class_word(RM_MATERIAL_FLOOR, 1.0f)) && (out[MTL_GLOSS_HEAD + 1] == out[MTL_GLOSS_HEAD]));
+	T_CHECK((out[MTL_GLOSS_HEAD + 2] == 0u) && (out[MTL_GLOSS_HEAD + 3] == 0u));
+	T_CHECK((out[MTL_GLOSS_HEAD + 4] == rm_gloss_class_word(RM_MATERIAL_PIPE, 0.0f)) && (out[MTL_GLOSS_HEAD + 5] == out[MTL_GLOSS_HEAD + 4]));
+	T_CHECK(out[MTL_GLOSS_HEAD + 6] == rm_gloss_class_word(RM_MATERIAL_GRATE, 1.0f));
+
+	for (i = 8; i < 16; i++)
+	{
+		T_CHECK(out[MTL_GLOSS_HEAD + i] == 0u);
+	}
+
+	/* damp: one place at the water (its corners and edges are nearer to each other than a place's spacing), under the pipe, under the grate */
+	t_spot(out, 0, at);
+	T_CHECK((at[0] == 1000.0f) && (at[1] == 0.0f) && (at[2] == -8.0f) && (at[3] == RM_GLOSS_REACH_LIQUID));
+	t_spot(out, 1, at);
+	T_CHECK((fabsf(at[0] - 3032.0f) < 0.01f) && (fabsf(at[1] - 32.0f) < 0.01f) && (fabsf(at[2] - (100.0f - RM_GLOSS_BELOW)) < 0.01f));
+	T_CHECK(at[3] == RM_GLOSS_REACH_PIPE);
+	t_spot(out, 2, at);
+	T_CHECK((fabsf(at[0] - 5032.0f) < 0.01f) && (fabsf(at[2] + RM_GLOSS_BELOW) < 0.01f) && (at[3] == RM_GLOSS_REACH_GRATE));
+
+	/* a table too small for the map's triangles, or none: nothing is written and the answer says so */
+	memset(out, 0xa5, sizeof(out));
+	T_EQ_INT(rm_gloss_map(recs, faces, 8, verts, nverts, indices, nindices, out, MTL_GLOSS_HEAD + 15), -1);
+	T_EQ_INT(rm_gloss_map(recs, faces, 8, verts, nverts, indices, nindices, out, MTL_GLOSS_HEAD - 1), -1);
+	T_EQ_INT(rm_gloss_map(recs, faces, 8, verts, nverts, indices, nindices, out, 0), -1);
+	T_EQ_INT(rm_gloss_map(recs, faces, 8, verts, nverts, indices, nindices, NULL, MTL_GLOSS_HEAD + 16), -1);
+	T_CHECK((out[0] == 0xa5a5a5a5u) && (out[MTL_GLOSS_HEAD + 15] == 0xa5a5a5a5u));
+
+	/* no faces: a table of nothing, which a kernel can read */
+	T_EQ_INT(rm_gloss_map(NULL, NULL, 0, NULL, 0, NULL, 0, out, MTL_GLOSS_HEAD), 0);
+	T_CHECK((out[0] == 0u) && (out[1] == 0u));
+	T_EQ_INT(rm_gloss_map(NULL, faces, 8, verts, nverts, indices, nindices, out, MTL_GLOSS_HEAD + 16), 0);
+	T_CHECK((out[0] == 16u) && (out[1] == 0u) && (out[MTL_GLOSS_HEAD] == 0u));
+
+	/*
+	 * A face whose range is not inside the index buffer, is no whole triangles or is empty, and one with an index
+	 * past the vertices: left out whole, with no read outside the buffers (the test runs with the address
+	 * sanitizer in the gate's build), and the faces beside them are as they were.
+	 */
+	recs[0].first_index = nindices - 3;
+	recs[0].num_indices = 6;
+	recs[2].first_index = 0xfffffffcu;
+	recs[2].num_indices = 6;
+	recs[3].num_indices = 5;
+	recs[6].num_indices = 0;
+	indices[recs[1].first_index + 4] = nverts;
+	memset(out, 0xa5, sizeof(out));
+	T_EQ_INT(rm_gloss_map(recs, faces, 8, verts, nverts, indices, nindices, out, MTL_GLOSS_HEAD + 16), 0);
+	T_CHECK((out[0] == 16u) && (out[1] == 0u));
+
+	for (i = 0; i < 16; i++)
+	{
+		T_CHECK(out[MTL_GLOSS_HEAD + i] == 0u);
+	}
+
+	T_CHECK(out[MTL_GLOSS_HEAD + 16] == 0xa5a5a5a5u);
+	indices[recs[1].first_index + 4] = 0xffffffffu;
+	T_EQ_INT(rm_gloss_map(recs, faces, 8, verts, nverts, indices, nindices, out, MTL_GLOSS_HEAD + 16), 0);
+
+	/* 200 ponds far from each other, the most this test's buffers hold: the table's MTL_GLOSS_SPOTS places and no more */
+	nverts = 0;
+	nindices = 0;
+
+	for (i = 0; i < 200; i++)
+	{
+		t_gface(&recs[i], verts, &nverts, indices, &nindices, 2000.0f * (float)i, 0, 8, 1, RM_TEX_WARP);
+		faces[i].klass = RM_MATERIAL_UNKNOWN;
+		faces[i].liquid = 1;
+	}
+
+	memset(out, 0xa5, sizeof(out));
+	T_EQ_INT(rm_gloss_map(recs, faces, 200, verts, nverts, indices, nindices, out, MTL_GLOSS_HEAD + 400), (long)MTL_GLOSS_SPOTS);
+	T_CHECK((out[0] == 400u) && (out[1] == MTL_GLOSS_SPOTS) && (out[MTL_GLOSS_HEAD] == 0u) && (out[MTL_GLOSS_HEAD + 400] == 0xa5a5a5a5u));
+	t_spot(out, MTL_GLOSS_SPOTS - 1, at);
+	T_CHECK((at[0] == 2000.0f * (float)(MTL_GLOSS_SPOTS - 1)) && (at[3] == RM_GLOSS_REACH_LIQUID));
+}
+
+/* TASK430: what a view tells the kernel, and a level's table on its way to the back end */
+TEST(rm_gloss_tells_the_kernel_the_strength_and_hands_over_the_maps_table)
+{
+	static const float off[] = { 0, -1, NAN };
+	static rm_surfrec_t recs[3];
+	static rm_wvert_t verts[12];
+	static unsigned indices[18];
+	static rm_world_t world;
+	static model_t mod;
+	unsigned nverts = 0, nindices = 0;
+	float at[4];
+	int i;
+
+	t_start();
+	RM_Gloss_Init();
+
+	/*
+	 * off, whatever "off" is: a strength of 0; on: the setting's value, 2 at most; the head room and the part of the
+	 * top that a traced value may reach are passed on, 1 for none and for what is no part
+	 */
+	for (i = 0; i < 3; i++)
+	{
+		t_gloss.value = off[i];
+		RM_Gloss_View(1.0f, 1.0f);
+		T_CHECK((t_told.strength == 0.0f) && (t_told.head == 1.0f) && (t_told.top == 1.0f));
+		T_CHECK((t_told.ntris == 0u) && (t_told.nspots == 0u));
+	}
+
+	t_gloss.value = 0.25f;
+	RM_Gloss_View(0.25f, 0.0625f);
+	T_CHECK((t_told.strength == 0.25f) && (t_told.head == 0.25f) && (t_told.top == 0.0625f));
+	t_gloss.value = 50;
+	RM_Gloss_View(NAN, NAN);
+	T_CHECK((t_told.strength == MTL_GLOSS_MOST) && (t_told.head == 1.0f) && (t_told.top == 1.0f));
+	RM_Gloss_View(-1.0f, -1.0f);
+	T_CHECK((t_told.head == 1.0f) && (t_told.top == 1.0f));
+	RM_Gloss_View(4.0f, 4.0f);
+	T_CHECK((t_told.head == 4.0f) && (t_told.top == 1.0f));
+	t_gloss.value = 0;
+
+	/* no map, or one without its buffers: the back end is told that there is no table */
+	t_gsets = 0;
+	t_gwords = 7;
+	RM_Gloss_Map(NULL);
+	T_CHECK((t_gsets == 1) && (t_gwords == 0));
+	memset(&mod, 0, sizeof(mod));
+	RM_Gloss_Map(&mod);
+	T_CHECK((t_gsets == 2) && (t_gwords == 0));
+	memset(&world, 0, sizeof(world));
+	mod.world = &world;
+	t_gwords = 7;
+	RM_Gloss_Map(&mod);
+	T_CHECK((t_gsets == 3) && (t_gwords == 0));
+
+	/* a floor of bare metal, water that is no lava, and lava; pictures by their names, one face with no picture */
+	t_gface(&recs[0], verts, &nverts, indices, &nindices, 0, 0, 64, 1, 0);
+	t_gface(&recs[1], verts, &nverts, indices, &nindices, 1000, -8, 64, 1, RM_TEX_WARP);
+	t_gface(&recs[2], verts, &nverts, indices, &nindices, 3000, -8, 64, 1, RM_TEX_WARP);
+	Q_strlcpy(gltextures[0].name, "textures/e1u1/metal2_1.wal", sizeof(gltextures[0].name));
+	Q_strlcpy(gltextures[1].name, "textures/e1u1/water4.wal", sizeof(gltextures[1].name));
+	Q_strlcpy(gltextures[2].name, "textures/e1u1/lava1.wal", sizeof(gltextures[2].name));
+	recs[0].image = 0;
+	recs[1].image = 1;
+	recs[2].image = 2;
+	world.recs = recs;
+	world.verts = verts;
+	world.indices = indices;
+	world.size.surfs = 3;
+	world.size.verts = nverts;
+	world.size.indices = nindices;
+	Q_strlcpy(mod.name, "maps/t430.bsp", sizeof(mod.name));
+	t_lists = 0;
+	t_listed[0] = 0;
+	RM_Gloss_Map(&mod);
+	T_CHECK((t_gsets == 4) && (t_gwords == MTL_GLOSS_HEAD + 6));
+	T_CHECK((t_gmap[0] == 6u) && (t_gmap[1] == 1u));
+	T_CHECK(t_gmap[MTL_GLOSS_HEAD] == rm_gloss_class_word(rm_material_class("textures/e1u1/metal2_1.wal"), 1.0f));
+	T_CHECK((t_gmap[MTL_GLOSS_HEAD] != 0u) && (t_gmap[MTL_GLOSS_HEAD + 2] == 0u) && (t_gmap[MTL_GLOSS_HEAD + 4] == 0u));
+	t_spot(t_gmap, 0, at);
+	T_CHECK((at[0] == 1000.0f) && (at[2] == -8.0f));
+
+	/* with developer 1 the log names the level and the place */
+	T_EQ_INT(t_lists, 1);
+	T_EQ_STR(t_listed, "r_rt_gloss: maps/t430.bsp: damp about 1000 0 -8, 200 units\n");
+
+	/* a picture's slot outside the table of pictures: the face has no class, and nothing is read outside */
+	recs[0].image = MAX_GLTEXTURES;
+	recs[1].image = -1;
+	RM_Gloss_Map(&mod);
+	T_CHECK((t_gsets == 5) && (t_gmap[MTL_GLOSS_HEAD] == 0u) && (t_gmap[1] == 1u));
+
+	/* a back end that does not take the table is told that there is none, so that it keeps no older level's */
+	t_gtakes = 0;
+	RM_Gloss_Map(&mod);
+	T_CHECK((t_gsets == 7) && (t_gwords == 0));
+	t_gtakes = 1;
+	memset(gltextures, 0, sizeof(gltextures[0]) * 4);
+	t_end();
 }
 
 /* TASK451: off, a draw is told nothing and nothing is made, whatever the look; on, in the traced look alone */

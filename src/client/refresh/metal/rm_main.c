@@ -47,6 +47,7 @@
 #include "header/rm_rtmodelscene.h"
 #include "header/rm_md5draw.h"
 #include "header/rm_skin.h"
+#include "header/rm_gloss.h"
 #include "common/mtl_matrix.h"
 #include "common/mtl_iq_math.h"   /* TASK110 slice 3a: the region view's forward codes */
 #include "common/mtl_rate.h"
@@ -857,6 +858,7 @@ RI_Init(void)
 	RM_RT_Init(&rtcaps); /* the r_rt_* cvars (TASK53); builds nothing */
 	RM_GB_Init();        /* the G-buffer's development cvars (TASK54) */
 	RM_Detail_Init();    /* r_detail and its strengths (TASK432); makes nothing */
+	RM_Gloss_Init();     /* r_rt_gloss (TASK430); makes nothing */
 	RM_Marks_Init();     /* r_marks and the command r_mark (TASK427) */
 	RM_FX_Init(&caps);   /* the MetalFX cvars and what the device supports (TASK111); makes no scaler */
 	RM_RTG_Init();       /* the effect switches read 0 where there is no ray tracing (TASK60) */

@@ -49,6 +49,7 @@
 #include "header/rm_rtaoscene.h"
 #include "header/rm_gbufscene.h"
 #include "header/rm_rtair.h"
+#include "header/rm_gloss.h"
 #include "header/rm_screenlight.h"
 #include "common/mtl_mood_math.h"
 
@@ -528,6 +529,7 @@ RM_RTDir_Lights(void)
 	}
 
 	RM_RTDir_Bounce(wm);
+	RM_Gloss_Map(wm);   /* TASK430: what its triangles are to r_rt_gloss, and where its floors are damp */
 	dir_nscreens = -1;
 }
 
@@ -1020,6 +1022,7 @@ RM_RTDir_View(const rm_view_t *view)
 		mtl_rtlive_t k;
 
 		rmb_rtdir_set_view(&v, dir_styles);
+		RM_Gloss_View(traced, 1.0f / MTL_RTEXP_HEAD);   /* TASK430: its rays read a lightmap, which takes the head room there */
 		rmb_rtdir_set_tone(contrast, (unsigned long)w, (unsigned long)h);
 		RM_RTDir_Measure(adapt, traced);
 		memset(&k, 0, sizeof(k));
@@ -1034,6 +1037,7 @@ RM_RTDir_View(const rm_view_t *view)
 	{
 		rmb_rtdir_set_view(&v, dir_styles);
 		RM_RTDir_Measure(0, 0);
+		RM_Gloss_View(1.0f, 1.0f);
 		rmb_rtdir_set_live(NULL, 0, 0);
 	}
 
