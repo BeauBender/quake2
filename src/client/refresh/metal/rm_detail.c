@@ -27,6 +27,8 @@
 
 #include "header/rm_detail.h"
 #include "header/rm_md5.h"
+#include "header/rm_relief.h"   /* TASK429: the walls with a worked shape */
+#include "common/mtl_relief_math.h"
 
 #define SIDE MTL_DETAIL_SIZE
 #define AT(x, y) ((((y) & (SIDE - 1)) * SIDE) + ((x) & (SIDE - 1)))   /* the picture repeats */
@@ -63,9 +65,11 @@ static const struct
 	detail_at_t spare;    /* the middle of a strip across and of one down, 10 wide, whose picture covers the seams in the plain picture */
 	const detail_at_t *rivets;
 	int nrivets;
+	int relief;           /* TASK429: its worked shape, a row of rm_relief.c; such a wall keeps every part of its picture where it is, and has no spare place */
 } detail_textures[] = {
 	{ "e1u1/metal2_1", 10980, 0x4a2408bd8bd51f16ull, RM_DETAIL_RUST, 64, 128, { 26.0f, 44.0f },
-		metal2_1_rivets, sizeof(metal2_1_rivets) / sizeof(metal2_1_rivets[0]) },
+		metal2_1_rivets, sizeof(metal2_1_rivets) / sizeof(metal2_1_rivets[0]), RM_RELIEF_NONE },
+	{ "e1u1/ggrat4_2", 21860, 0x76e2904ebdebc087ull, RM_DETAIL_RUST, 128, 128, { 0.0f, 0.0f }, NULL, 0, RM_RELIEF_GGRAT4_2 },
 };
 
 /* the texture's row, -1 without one */
@@ -511,6 +515,26 @@ detail_plain(const unsigned char *rgba, int w, int h, int row, float u, float v,
 	}
 }
 
+/* TASK429: what the draw of a wall with a worked shape is told of it, in the fields that a wall of its class alone uses else */
+static void
+detail_told(int row, rm_detail_t *d)
+{
+	const rm_relief_t *r = rm_relief(row);
+
+	if (!r)
+	{
+		return;
+	}
+
+	d->on = d->on ? MTL_RELIEF_ON : 0;
+	d->worn[0] = r->deep;
+	d->worn[1] = r->high;
+	d->worn[2] = r->bend;
+	d->worn[3] = r->plate;
+	d->worn[4] = r->whole ? 1.0f : 0.0f;
+	d->worn[5] = r->rivet;
+}
+
 void
 rm_detail_plate(const char *name, rm_detail_t *d)
 {
@@ -523,16 +547,39 @@ rm_detail_plate(const char *name, rm_detail_t *d)
 		d->size[0] = (float)detail_textures[row].w;
 		d->size[1] = (float)detail_textures[row].h;
 		d->nrivets = (detail_textures[row].nrivets < RM_DETAIL_RIVETS) ? detail_textures[row].nrivets : RM_DETAIL_RIVETS;
-		memcpy(d->rivets, detail_textures[row].rivets, (size_t)d->nrivets * sizeof(d->rivets[0]));
+
+		if (d->nrivets > 0)
+		{
+			memcpy(d->rivets, detail_textures[row].rivets, (size_t)d->nrivets * sizeof(d->rivets[0]));
+		}
+
+		detail_told(detail_textures[row].relief, d);   /* TASK429 */
 	}
+}
+
+/* TASK429: the wall's colour at a place, for rm_relief_plain */
+typedef struct
+{
+	const unsigned char *rgba;
+	int w, h, row;
+} detail_from_t;
+
+static void
+detail_from(void *arg, float u, float v, float *rgb)
+{
+	const detail_from_t *f = arg;
+
+	detail_color(f->rgba, f->w, f->h, f->row, u, v, rgb);
 }
 
 int
 rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm_detail_wall_t *out)
 {
 	const int row = detail_row(name);
+	const rm_relief_t *relief = rm_relief((row < 0) ? RM_RELIEF_NONE : detail_textures[row].relief);   /* TASK429 */
+	detail_from_t from = { rgba, w, h, row };
 	double sum[2][3] = { { 0 } }, part[2] = { 0 };
-	float *field;
+	float *field, *heights = NULL;
 	int x, y, i, k;
 
 	memset(out, 0, sizeof(*out));
@@ -550,8 +597,15 @@ rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm_det
 	out->shapes = malloc((size_t)out->sw * (size_t)out->sh * 4);
 	field = malloc((size_t)out->sw * (size_t)out->sh * sizeof(*field));
 
-	if (!out->plain || !out->shapes || !field)
+	if (relief && out->plain)
 	{
+		heights = rm_relief_heights(relief, detail_textures[row].w, detail_textures[row].h);
+	}
+
+	if (!out->plain || !out->shapes || !field || (relief && (!heights ||
+		!rm_relief_plain(relief, detail_textures[row].w, detail_textures[row].h, heights, detail_from, &from, out->plain))))
+	{
+		free(heights);
 		free(out->plain);
 		free(out->shapes);
 		free(field);
@@ -563,7 +617,18 @@ rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm_det
 	{
 		float c[3], rust;
 
-		detail_plain(rgba, w, h, row, ((float)(i % out->pw) + 0.5f) * 0.5f, ((float)(i / out->pw) + 0.5f) * 0.5f, 1, c);
+		if (relief)
+		{
+			for (k = 0; k < 3; k++)
+			{
+				c[k] = (float)out->plain[i * 4 + k] / 255.0f;
+			}
+		}
+		else
+		{
+			detail_plain(rgba, w, h, row, ((float)(i % out->pw) + 0.5f) * 0.5f, ((float)(i / out->pw) + 0.5f) * 0.5f, 1, c);
+		}
+
 		rust = detail_rusty(c);
 
 		for (k = 0; k < 3; k++)
@@ -624,6 +689,12 @@ rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm_det
 		}
 	}
 
+	if (relief)
+	{
+		rm_relief_shapes(relief, detail_textures[row].w, detail_textures[row].h, heights, out->shapes);
+	}
+
+	free(heights);
 	free(field);
 	return 1;
 }

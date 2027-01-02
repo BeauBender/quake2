@@ -109,10 +109,10 @@ typedef struct
 	float ratio[3];             /* its rust's over that */
 	int nrivets;
 	float rivets[RM_DETAIL_RIVETS][2];
-	float worn[6];              /* TASK451, a wall without detail of its own: rm_material_wall's numbers; all 0: dull */
+	float worn[6];              /* TASK451, a wall without detail of its own: rm_material_wall's numbers; all 0: dull. TASK429, on MTL_RELIEF_ON: the shape's deep, high, bend, plate, whole and rivet (rm_relief.h) */
 } rm_detail_t;
 
-/* the plate's size and rivets of a listed wall, by its path; nothing for another */
+/* the plate's size and rivets of a listed wall, by its path; nothing for another. TASK429: and its worked shape's numbers, with on, where that is set, made MTL_RELIEF_ON */
 void rm_detail_plate(const char *name, rm_detail_t *d);
 
 /*

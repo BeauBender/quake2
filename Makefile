@@ -1248,6 +1248,7 @@ endif
 
 REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_detail.o \
+	src/client/refresh/metal/rm_relief.o \
 	src/client/refresh/metal/rm_detailscene.o \
 	src/client/refresh/metal/rm_displays.o \
 	src/client/refresh/metal/rm_draw.o \
@@ -1756,6 +1757,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/refresh/files/md5.o \
 	$(TESTDIR)/src/client/refresh/metal/common/mtl_matrix.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_detail.o \
+	$(TESTDIR)/src/client/refresh/metal/rm_relief.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_marks.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_material.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5cache.o \

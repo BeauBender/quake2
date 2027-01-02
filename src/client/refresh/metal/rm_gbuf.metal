@@ -52,6 +52,7 @@ using namespace metal;
 #include "common/mtl_gbuf_math.h"
 #include "common/mtl_rtp_math.h"   /* FIX219: the G-buffer depth and normal tests (mtl_rtp_below1, mtl_rtp_above_half) */
 #include "common/mtl_detail_math.h"   /* TASK432: a wall's detail up close */
+#include "common/mtl_relief_math.h"   /* TASK429: and its worked shape */
 #include "common/mtl_material_math.h" /* TASK451: a wall's shine by its class */
 #include "common/mtl_iq_math.h"    /* TASK110 slice 3a: the region and linear depth views */
 #include "common/mtl_skin_math.h"  /* TASK437: a skin's detail up close */
@@ -620,6 +621,74 @@ rm_gb_rivets(thread rm_gb_place &q, constant rm_detail &dt, texture2d<float> det
 }
 
 /*
+ * TASK429: a wall with a worked shape (rm_relief.c): bars, holes, frames and
+ * grooves, whose lean is in red and green of the picture shapes and whose
+ * height is in its alpha. All of it stays at its place in the wall's own
+ * picture. dt.worn_* are its numbers (rm_detail.c, detail_told).
+ */
+static float
+rm_gb_relief_deep(float a, constant rm_detail &dt)
+{
+	return dt.worn_mid - a * (dt.worn_mid + dt.worn_spread);   /* behind the face, in units; less than 0 stands out */
+}
+
+/*
+ * How far along the wall's picture the place that the eye sees is from the
+ * one where its line meets the face: it goes on into the wall until the
+ * shape is there. So bars hide what is behind them, and more of it from the
+ * side. tangent: how far u and v go for each unit of depth. Nothing of it far
+ * away, where near is 0.
+ */
+static float2
+rm_gb_relief_look(float2 uv, float2 tangent, constant rm_detail &dt, texture2d<float> shapes, float2 uvx, float2 uvy, float near)
+{
+	const float all = dt.worn_mid * near, each = all / float(MTL_RELIEF_STEPS);
+	float last = 0.0f, deep = 0.0f;
+
+	if (!(near > 0.0f))
+	{
+		return float2(0.0f);
+	}
+
+	for (int i = 0; i <= MTL_RELIEF_STEPS; i++)
+	{
+		const float line = each * float(i);
+		const float wall = max(rm_gb_relief_deep(shapes.sample(rm_gb_dsmp, uv + tangent * line, gradient2d(uvx, uvy)).a, dt), 0.0f) * near;
+
+		if (wall <= line)
+		{
+			/* between this look and the one before it, where the two lines meet */
+			const float over = line - wall, under = last;
+
+			deep = (i > 0) ? line - each * over / max(over + under, 1.0e-4f) : 0.0f;
+			break;
+		}
+
+		last = wall - line;
+		deep = line;
+	}
+
+	return tangent * deep;
+}
+
+/* what the place is made of by its shape: darker behind the face and in a corner, rubbed on an edge, rusty and dirty in a pit */
+static mtl_relief_shade_t
+rm_gb_relief(thread rm_gb_place &q, constant rm_detail &dt, float4 shape, float round, float near)
+{
+	const float2 lean = float2(mtl_detail_signed(shape.r), mtl_detail_signed(shape.g)) * MTL_RELIEF_STEEP;
+	const float deep = rm_gb_relief_deep(shape.a, dt);
+	const mtl_relief_shade_t s = mtl_relief_shade(deep, rm_gb_relief_deep(round, dt) - deep, lean.y);
+
+	q.slope = lean * near;
+	rm_gb_stain(q, dt, 0.5f * s.pit * near);
+	rm_gb_paint(q, dt, 1.25f, 0.5f * s.edge * (1.0f - 0.7f * q.rust) * near);
+	q.worn = s.edge * near;
+	q.dull = 0.7f * s.pit * near;
+	q.color *= mix(1.0f, s.light, near);
+	return s;
+}
+
+/*
  * TASK432: a wall's detail up close, on its texel t and its light. The
  * colour's change goes on the texel. The bumps' direction goes to what
  * lights the wall: in Ray traced (pack) as its tilt in the two alphas, which
@@ -644,7 +713,9 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 		light.a = 0.0f;   /* no tilt: the trace's light as ever */
 	}
 
-	if ((dt.on != 1) || !(abs(area) > 0.0f))   /* 1 a wall with detail; MTL_GB_SCREEN a screen, rm_gb_screen_px */
+	const bool relief = dt.on == MTL_RELIEF_ON;   /* TASK429 */
+
+	if (((dt.on != 1) && !relief) || !(abs(area) > 0.0f))   /* 1 a wall with detail; MTL_GB_SCREEN a screen, rm_gb_screen_px */
 	{
 		return;
 	}
@@ -655,18 +726,36 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	 * the slopes of the coordinate without the panel's shift, or its edges
 	 * would be read from the smallest mip.
 	 */
-	const float2 size = float2(dt.size_u, dt.size_v), cell = float2(in.uv.x, in.uv.y + 0.3f / size.y), which = floor(cell);
-	const float2 at = (cell - which) * size;
+	const float2 size = float2(dt.size_u, dt.size_v), cell = float2(in.uv.x, in.uv.y + 0.3f / size.y), which = (relief && (dt.worn_width > 0.0f)) ? float2(0.0f) : floor(cell);
+	float2 at = (cell - which) * size;
 	/* the face's direction in the world, which the trace has too, and in the model's own space, which a turning door keeps */
 	const float3 wn = normalize(in.normal);
 	const float3 wall = float3(mtl_detail_back(m.nrm[0].x, m.nrm[0].y, m.nrm[0].z, wn.x, wn.y, wn.z),
 			mtl_detail_back(m.nrm[1].x, m.nrm[1].y, m.nrm[1].z, wn.x, wn.y, wn.z),
 			mtl_detail_back(m.nrm[2].x, m.nrm[2].y, m.nrm[2].z, wn.x, wn.y, wn.z));
 	const uint panel = mtl_detail_face(int(which.x), int(which.y), wall.x, wall.y, wall.z, dot(p + pl.eye.xyz, n));
-	const float2 flip = float2((mtl_detail_rand(panel, 0) < 0.5f) ? -1.0f : 1.0f, 1.0f);
+	const float2 flip = float2((!relief && (mtl_detail_rand(panel, 0) < 0.5f)) ? -1.0f : 1.0f, 1.0f);
 	const float2 move = float2(mtl_detail_rand(panel, 1), mtl_detail_rand(panel, 2));
-	const float2 uvx = dfdx(in.uv), uvy = dfdy(in.uv), own = in.uv * flip + move;
-	const float2 dx2 = dfdx(uv), dy2 = dfdy(uv), fine = uv * flip + move.yx * 7.0f;
+	const float2 uvx = dfdx(in.uv), uvy = dfdy(in.uv);
+	const float near = mtl_detail_fade(texels * 0.6f) * mtl_clamp01(dt.shape);
+	float2 own = in.uv * flip + move;
+
+	if (relief)
+	{
+		/* each bar is a little out of line, on each panel in its own way, and at the panel's edges all are in line */
+		const float2 in_from = min(at, size - at) * (1.0f / 12.0f);
+		const float line = (dt.worn_width > 0.0f) ? 1.0f : mtl_clamp01(min(in_from.x, in_from.y));
+		const float bend = mtl_detail_signed(det.sample(rm_gb_dsmp, in.uv * float2(0.13f, 0.29f) + move.yx, level(4.0f)).a) * line * dt.worn_stain;
+		const float3 see = normalize(p);
+		const float2 tangent = float2(dot(rm_gb_along(in.uv.x, r1, r2, area), see), dot(rm_gb_along(in.uv.y, r1, r2, area), see)) *
+			mtl_relief_slant(-dot(see, n));
+
+		own = in.uv + float2(0.0f, 3.0f * bend * near / size.y);
+		own += rm_gb_relief_look(own, tangent, dt, shapes, uvx, uvy, near);
+		at += (own - in.uv) * size;
+	}
+
+	const float2 dx2 = dfdx(uv), dy2 = dfdy(uv), fine = uv * flip + move.yx * 7.0f + (relief ? (own - in.uv) * float2(dt.tile_s, dt.tile_t) : float2(0.0f));
 	const float pixel = max(length(dfdx(in.uv * size)), length(dfdy(in.uv * size)));
 	/* from nearly clean to heavily rusted */
 	const float share = 0.3f - 0.55f * mtl_detail_rand(panel, 3);
@@ -678,9 +767,9 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	const float slow = det.sample(rm_gb_dsmp, in.uv * float2(0.021f, 0.033f) + move, level(0.0f)).a;
 	const float fray = mtl_detail_signed(det.sample(rm_gb_dsmp, in.uv * float2(0.5f, 0.35f) + move, level(3.0f)).a);
 
-	const float near = mtl_detail_fade(texels * 0.6f) * mtl_clamp01(dt.shape);
 	const float apart = mtl_detail_fade(texels * 1.6f);
-	const float field = MTL_DETAIL_FIELD_BACK(shape.b), wide = mix(0.35f, 0.08f, apart);
+	/* TASK429: the places of a shape's rust are those of its picture, so each panel has more and less of it at places of its own */
+	const float field = MTL_DETAIL_FIELD_BACK(shape.b) + (relief ? 0.8f * (det.sample(rm_gb_dsmp, in.uv * float2(0.11f, 0.13f) + move, level(1.0f)).a - 128.0f / 255.0f) : 0.0f), wide = mix(0.35f, 0.08f, apart);
 	rm_gb_place q;
 
 	/* the surface: rust by the panel's share. Far away the picture's own rust stays, more or less of it */
@@ -693,10 +782,23 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	q.worn = 0.0f;
 	q.dull = 0.0f;
 
-	/* far away the picture's own seams and rivets come back */
-	q.color = mix(q.color, t.rgb, frame * (1.0f - near));
-	rm_gb_panel_marks(q, dt, panel, at, fray, pixel, near);
-	rm_gb_seam(q, dt, at, near);
+	if (relief)
+	{
+		/* far away the wall is its own picture, with this panel's rust on it */
+		const float3 stained = t.rgb * pow(float3(dt.ratio), float3(1.8f * (q.rust - mtl_detail_rust(MTL_DETAIL_FIELD_BACK(shape.b), 0.0f, wide))));
+
+		rm_gb_relief(q, dt, shape, shapes.sample(rm_gb_dsmp, own, level(max(MTL_RELIEF_ROUND, log2(max(pixel * MTL_DETAIL_DENSITY, 1.0f)) + 1.5f))).a, near);
+		q.color = mix(stained, q.color, near);
+		rm_gb_panel_marks(q, dt, panel, at, fray, pixel, near * dt.worn_level);
+	}
+	else
+	{
+		/* far away the picture's own seams and rivets come back */
+		q.color = mix(q.color, t.rgb, frame * (1.0f - near));
+		rm_gb_panel_marks(q, dt, panel, at, fray, pixel, near);
+		rm_gb_seam(q, dt, at, near);
+	}
+
 	rm_gb_rivets(q, dt, det, panel, at, fray, pixel, near);
 
 	/* the whole panel lighter or darker, warmer or colder; this and the share of rust do not fade */
