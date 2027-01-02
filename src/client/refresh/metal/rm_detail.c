@@ -102,6 +102,18 @@ static const struct
 		bolts, sizeof(bolts) / sizeof(bolts[0]), 1, RM_RELIEF_METL5B_1 },
 	{ "e1u1/metal2_4", 10980, 0xa5ead682049598b5ull, RM_DETAIL_RUST, 64, 128, { 26.0f, 44.0f },
 		metal2_4_rivets, sizeof(metal2_4_rivets) / sizeof(metal2_4_rivets[0]), 1, RM_RELIEF_NONE },
+	{ "e1u1/grate1_4", 5540, 0x33824e9427fb8b7dull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_GRATE1_4 },
+	{ "e1u1/grate1_2", 5540, 0x3779b7910f553c5cull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_GRATE1_2 },
+	{ "e1u1/grate1_1", 5540, 0x30e68847714c5c3aull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_GRATE1_1 },
+	{ "e1u1/grate2_7", 5540, 0x49fec59dc1ef0d3aull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_GRATE2_7 },
+	{ "e1u1/grnx2_7", 5540, 0xae6bbb4b6da52b63ull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_GRNX2_7 },
+	{ "e1u1/metal3_2", 5540, 0x83228a17389c4dedull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_METAL3_2 },
+	{ "e1u1/metal3_3", 5540, 0xbe90b813dbdcaacfull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_METAL3_3 },
+	{ "e1u1/rocks19_1", 43620, 0xd628b744bcb215b0ull, RM_DETAIL_RUST, 256, 128, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_ROCKS19_1 },
+	{ "e2u3/blum12_1", 21860, 0x359ace5a2f8a8337ull, RM_DETAIL_RUST, 128, 128, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_BLUM12_1 },
+	{ "e2u3/blume6_2", 21860, 0xc286b4b5d490efcfull, RM_DETAIL_RUST, 128, 128, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_BLUME6_2 },
+	{ "e2u3/green3_3", 10980, 0xe960b61d5e52e208ull, RM_DETAIL_RUST, 64, 128, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_GREEN3_3 },
+	{ "e2u3/floor2_7", 5540, 0x4ada6d8a2de74d56ull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_DIAMONDS },
 };
 
 int
@@ -593,7 +605,7 @@ detail_told(int row, int keeps, int later, rm_detail_t *d)
 	d->worn[1] = r->high;
 	d->worn[2] = r->bend;
 	d->worn[3] = r->plate;
-	d->worn[4] = r->whole ? 1.0f : 0.0f;
+	d->worn[4] = (float)r->whole;
 	d->worn[5] = r->rivet;
 }
 

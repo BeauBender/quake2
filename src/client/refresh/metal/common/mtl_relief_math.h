@@ -28,6 +28,10 @@
 /* rm_detail_t's on for a wall with a worked shape; 1 is a plate with rivets, MTL_GB_SCREEN a screen */
 #define MTL_RELIEF_ON 3
 
+/* rm_detail_t's worn[4] for a wall that runs on without a seam is 1, and for one of stone this: no steel shows on its edges and nothing of it shines */
+#define MTL_RELIEF_STONE 2
+#define MTL_RELIEF_OPEN 0.3f   /* and a fold in it is no hole: it is as dark as one that is this part of it deep */
+
 /* a lean of the shape, units of height for a unit along the wall, is kept in a byte as this part of it: no more than it is kept */
 #define MTL_RELIEF_STEEP 3.0f
 

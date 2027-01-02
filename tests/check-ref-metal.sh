@@ -992,6 +992,14 @@ folds-inside-out~rm_relief.c~s/^		const float v = 2\.2f \* (light/		const float 
 paler~rm_relief.c~s/^#define RM_RELIEF_MORE 1\.0f$/#define RM_RELIEF_MORE 2.0f/~check failed: (most <= 78) && (most >= 50)
 slant-unbounded~common/mtl_relief_math.h~s/^	return (facing > 0\.25f) ? /	return (facing > 0.001f) ? /~check failed: mtl_relief_slant(0.01f) == 4.0f
 rust-is-moss~common/mtl_relief_math.h~s/mtl_detail_step(0\.86f, 0\.98f, g \/ all)/mtl_detail_step(0.3f, 0.4f, g \/ all)/~check failed: mtl_relief_moss(0.35f, 0.18f, 0.07f) == 0.0f
+half-slot-alone~rm_relief.c~s/{ RM_RELIEF_FLAT, -2\.9f, 1\.6f, 2\.9f, 4\.0f, /{ RM_RELIEF_FLAT, 0.1f, 1.6f, 2.9f, 4.0f, /~check failed: (t_at(z, w, w, 0.5f, slot) < -3.6f)
+last-bar-missing~rm_relief.c~s/^	{ RM_RELIEF_RIB, 5\.8f, 4\.0f, 59\.0f, 7\.9f, 0\.3f, -1\.1f, 0\.3f, 1, 10, /	{ RM_RELIEF_RIB, 5.8f, 4.0f, 59.0f, 7.9f, 0.3f, -1.1f, 0.3f, 1, 9, /~check failed: t_at(z, 64, 64, 32.0f, 5.9f + 6.45f * (float)i) > 0.0f
+stone-without-faces~rm_relief.c~s/0\.6f \* relief_face(low, w, h, 16, /0.0f * relief_face(low, w, h, 16, /;s/0\.25f \* relief_face(low, w, h, 8, /0.0f * relief_face(low, w, h, 8, /~check failed: edges > n / 100
+stone-is-steel~rm_relief.c~s/0\.0f, 0\.0f, MTL_RELIEF_STONE, /0.0f, 0.0f, 1, /~check failed: rm_relief(RM_RELIEF_ROCKS19_1)->whole == MTL_RELIEF_STONE
+no-shade-beside~rm_relief.c~s/^#define RM_RELIEF_SHADOW 0\.75f$/#define RM_RELIEF_SHADOW 0.0f/~check failed: under < open * 0.9f
+light-from-below~rm_relief.c~s/^	static const float part\[8\] = { 2\.0f, 2\.0f, 2\.0f, 1\.0f, 1\.0f, 0\.5f, 0\.5f, 0\.5f };$/	static const float part[8] = { 0.1f, 0.1f, 0.1f, 1.0f, 1.0f, 4.0f, 4.0f, 4.0f };/~check failed: under < over
+moss-everywhere~rm_relief.c~s/^			moss = fall > 0\.2f - wet;$/			moss = fall > -99.0f - wet;/~check failed: upper * 4 < lower
+moss-gone~rm_relief.c~s/^			moss = fall > 0\.2f - wet;$/			moss = fall > 99.0f - wet;/~check failed: lower > 200
 EOF
 fi
 seg 3.17 "; worked walls ${rel:-host test}, $rel_mutants mutants refused"

@@ -30,10 +30,10 @@
 #include "../../src/client/refresh/metal/common/mtl_relief_math.h"
 
 #define D ((int)MTL_DETAIL_DENSITY)
-#define ROWS 13    /* of the table of rm_detail.c: a new one is counted here */
+#define ROWS 25    /* of the table of rm_detail.c: a new one is counted here */
 
-/* a wall for rm_relief.c alone: of one colour, or with a light disc round each rivet, or light in its left half */
-enum { T_EVEN, T_DISCS, T_HALF };
+/* a wall for rm_relief.c alone: of one colour, or with a light disc round each rivet, or light in its left half, or with upright stripes of moss */
+enum { T_EVEN, T_DISCS, T_HALF, T_MOSS };
 
 typedef struct
 {
@@ -67,6 +67,12 @@ t_color(void *arg, float u, float v, float *rgb)
 	rgb[0] = c;
 	rgb[1] = 0.8f * c;
 	rgb[2] = 0.6f * c;
+
+	if ((t->how == T_MOSS) && (fmodf(u, 4.0f) < 2.0f))
+	{
+		rgb[1] = 1.1f * c;
+		rgb[2] = 0.1f * c;
+	}
 }
 
 /* the heights and the plain picture of row of rm_relief.c on a wall of w x h; the caller frees them */
@@ -232,7 +238,7 @@ TEST(rm_relief_a_draw_is_told_its_shape_and_off_stays_off)
 		if (r)
 		{
 			T_CHECK((d.worn[0] == r->deep) && (d.worn[1] == r->high) && (d.worn[2] == r->bend));
-			T_CHECK((d.worn[3] == r->plate) && (d.worn[4] == (r->whole ? 1.0f : 0.0f)) && (d.worn[5] == r->rivet));
+			T_CHECK((d.worn[3] == r->plate) && (d.worn[4] == (float)r->whole) && (d.worn[5] == r->rivet));
 		}
 		else
 		{
@@ -372,6 +378,158 @@ TEST(rm_relief_slots_go_on_in_the_next_texture)
 	free(plate);
 }
 
+/* half a slot at a wall's left edge and half at its right one are one slot, and the two are the same in each of the textures that stand beside each other */
+TEST(rm_relief_half_slots_meet_over_the_edge)
+{
+	static const int rows[] = { RM_RELIEF_GRATE2_7, RM_RELIEF_GRATE1_2, RM_RELIEF_BLUM12_1 };
+	int i, k;
+
+	for (k = 0; k < 3; k++)
+	{
+		const int w = (k == 2) ? 128 : 64;
+		float *z = t_heights(rows[k], w, w, T_EVEN, NULL);
+
+		for (i = 0; i < w / 64 * 10; i++)
+		{
+			const float slot = 2.8f + ((k == 2) ? 6.4f : 6.45f) * (float)i;
+
+			T_CHECK((t_at(z, w, w, 0.5f, slot) < -3.6f) && (t_at(z, w, w, (float)w - 0.5f, slot) < -3.6f));
+			T_CHECK((t_at(z, w, w, 0.5f, slot + 3.2f) > -0.4f) && (t_at(z, w, w, (float)w - 0.5f, slot + 3.2f) > -0.4f));
+		}
+
+		free(z);
+	}
+}
+
+/* between the bars of a grate there is nothing, and the last bar is there as the first is: grate1_4, and the floor whose bars lie close */
+TEST(rm_relief_grates_are_open_between_their_bars)
+{
+	float *z = t_heights(RM_RELIEF_GRATE1_4, 64, 64, T_EVEN, NULL);
+	int i, k;
+
+	for (i = 0; i < 10; i++)
+	{
+		T_CHECK(t_at(z, 64, 64, 32.0f, 2.8f + 6.45f * (float)i) < -3.6f);
+		T_CHECK(t_at(z, 64, 64, 32.0f, 5.9f + 6.45f * (float)i) > 0.0f);
+	}
+
+	free(z);
+	z = t_heights(RM_RELIEF_GRNX2_7, 64, 64, T_EVEN, NULL);
+
+	for (k = 0; k < 4; k++)
+	{
+		const float u = 32.0f * (float)(k & 1), v = 32.0f * (float)(k >> 1);
+
+		for (i = 0; i < 7; i++)
+		{
+			T_CHECK(t_at(z, 64, 64, u + 7.0f, v + 3.9f + 4.0f * (float)i) < -3.0f);
+			T_CHECK((i > 5) || (t_at(z, 64, 64, u + 7.0f, v + 5.95f + 4.0f * (float)i) > 0.0f));
+			T_CHECK(t_at(z, 64, 64, u + 12.0f, v + 3.9f + 4.0f * (float)i) > -0.8f);
+		}
+	}
+
+	free(z);
+}
+
+/* a wall of stone, of a picture that says nothing of it: flat faces that lean, and between them edges that break off. Hardly any of it stands out from the wall: the eye's line goes in, never out */
+TEST(rm_relief_stone_is_broken_into_faces)
+{
+	const int W = 256 * D, H = 128 * D;
+	float *z = t_heights(RM_RELIEF_ROCKS19_1, 256, 128, T_EVEN, NULL);
+	int edges = 0, flat = 0, lean = 0, out = 0, n = 0, x, y;
+
+	for (y = 2; y < H - 2; y += 2)
+	{
+		for (x = 2; x < W - 2; x += 2)
+		{
+			const float a = z[y * W + x], right = z[y * W + x + 2] - a, left = a - z[y * W + x - 2], step = fabsf(z[y * W + x + 1] - a);
+
+			n++;
+			edges += step > 0.15f;
+			flat += fabsf(right - left) < 0.02f;
+			lean += fabsf(right) > 0.02f;
+			out += a >= 0.0f;
+		}
+	}
+
+	T_CHECK(edges > n / 100);
+	T_CHECK(edges < n / 8);
+	T_CHECK(flat > n / 2);
+	T_CHECK(lean > n / 4);
+	T_CHECK(out < n / 50);
+	T_CHECK(rm_relief(RM_RELIEF_ROCKS19_1)->whole == MTL_RELIEF_STONE);
+	free(z);
+}
+
+/* the mean red of a plain picture of w units across, from u0 to u1 and two rows at v */
+static float
+t_red(const unsigned char *plain, int w, int u0, int u1, float v)
+{
+	float sum = 0.0f;
+	int x, y;
+
+	for (y = 0; y < 2; y++)
+	{
+		for (x = u0 * 2; x < u1 * 2; x++)
+		{
+			sum += plain[(((int)(v * 2.0f) + y) * w * 2 + x) * 4];
+		}
+	}
+
+	return sum / (float)((u1 - u0) * 4);
+}
+
+/* what stands out takes light from what is beside it, and more of it from what is under it: the sheet under the beam of blume6_2, and the plates round the one of blum12_1 */
+TEST(rm_relief_shapes_shade_what_is_beside_them)
+{
+	unsigned char *plain;
+	float *z = t_heights(RM_RELIEF_BLUM12_1, 128, 128, T_EVEN, &plain);
+	const float under = t_red(plain, 128, 30, 100, 38.3f), over = t_red(plain, 128, 30, 100, 30.3f), open = t_red(plain, 128, 30, 100, 52.0f);
+
+	T_CHECK(under < open * 0.9f);
+	T_CHECK(over < open * 0.99f);
+	T_CHECK(under < over);
+	free(plain);
+	free(z);
+}
+
+/* the moss of the mossy grate is on the lower half of its bars, and hardly any on the upper one; another wall keeps what it has */
+TEST(rm_relief_moss_is_where_the_wet_stays)
+{
+	int k, i, x;
+
+	for (k = 0; k < 2; k++)
+	{
+		unsigned char *plain;
+		float *z = t_heights(k ? RM_RELIEF_GGRAT4_2 : RM_RELIEF_GGRAT4_1, 128, 128, T_MOSS, &plain);
+		int upper = 0, lower = 0;
+
+		for (i = 0; i < 13; i++)
+		{
+			for (x = 40; x < 216; x++)
+			{
+				const unsigned char *a = &plain[((64 + i * 12) * 256 + x) * 4], *b = &plain[((69 + i * 12) * 256 + x) * 4];
+
+				upper += mtl_relief_moss(a[0] / 255.0f, a[1] / 255.0f, a[2] / 255.0f) > 0.5f;
+				lower += mtl_relief_moss(b[0] / 255.0f, b[1] / 255.0f, b[2] / 255.0f) > 0.5f;
+			}
+		}
+
+		if (!k)
+		{
+			T_CHECK(lower > 200);
+			T_CHECK(upper * 4 < lower);
+		}
+		else
+		{
+			T_CHECK(upper > 200);
+		}
+
+		free(plain);
+		free(z);
+	}
+}
+
 /* the slats of a grate do not all stand out as far: the mean height of each, over most of its length */
 TEST(rm_relief_slats_stand_out_more_and_less)
 {
@@ -457,16 +615,23 @@ TEST(rm_relief_light_places_stand_out)
 /* no wall is paler for its shape: nowhere is its plain picture lighter than the game's */
 TEST(rm_relief_makes_no_wall_paler)
 {
+	rm_detail_row_t row;
 	int i, x;
 
-	for (i = RM_RELIEF_GGRAT4_2; i <= RM_RELIEF_DIAMONDS; i++)
+	for (i = 0; rm_detail_row(i, &row); i++)
 	{
-		const int w = (i <= RM_RELIEF_GGRAT4_1) ? 128 : 64;
 		unsigned char *plain;
-		float *z = t_heights(i, w, w, T_EVEN, &plain);
+		float *z;
 		int most = 0;
 
-		for (x = 0; x < w * w * 4; x++)
+		if (row.relief == RM_RELIEF_NONE)
+		{
+			continue;
+		}
+
+		z = t_heights(row.relief, row.w, row.h, T_EVEN, &plain);
+
+		for (x = 0; x < row.w * row.h * 4; x++)
 		{
 			most = (plain[x * 4] > most) ? plain[x * 4] : most;
 		}

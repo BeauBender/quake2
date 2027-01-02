@@ -1323,7 +1323,7 @@ TEST(rm_material_scene_lists_each_wall_of_the_level_once)
 	T_CHECK(!t_load("textures/e1u1/rocks16_2.wal", it_wall, 1, 0));
 	T_CHECK(!t_load("textures/e1u1/zzz9_9.wal", it_wall, 1, 0));
 	T_CHECK(!t_load("models/monsters/soldier/skin.pcx", it_skin, 1, 0));
-	T_CHECK(!t_load("textures/e1u1/grate1_1.wal", it_wall, 1, 0));
+	T_CHECK(!t_load("textures/e1u1/grate2_1.wal", it_wall, 1, 0));
 	gltextures[0].registration_sequence = gltextures[1].registration_sequence = gltextures[2].registration_sequence = 4;
 	gltextures[3].registration_sequence = 4;
 	gltextures[4].registration_sequence = 3;   /* the level before's */
@@ -1345,7 +1345,7 @@ TEST(rm_material_scene_lists_each_wall_of_the_level_once)
 	t_classed(1, 0);
 	t_classed(1, 0);
 	T_EQ_INT(t_lists, 4);
-	T_EQ_STR(t_listed, "r_material: textures/e1u1/grate1_1.wal: grate\n");
+	T_EQ_STR(t_listed, "r_material: textures/e1u1/grate2_1.wal: grate\n");
 	t_end();
 }
 
