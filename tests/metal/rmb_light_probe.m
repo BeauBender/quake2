@@ -47,7 +47,9 @@
  *
  * Then the light in the air (air, TASK426): a lamp, and then the sun, over
  * a view with a roof above its right half: light in the air on the left and
- * none on the right, and what a view keeps of the one before it.
+ * none on the right, and what a view keeps of the one before it; and a
+ * view of the sky alone, where the air's light is not added to a sky
+ * brighter than itself and the albedo is made what the picture is.
  *
  * Then the Ray traced look's brightness and its returned light (rooms,
  * TASK433): the small map of the counts traced with the head room and
@@ -372,6 +374,7 @@ rm_rtfx_trace(rmb_rtfx_io_t *io)
 /* ---- the view -------------------------------------------------------------------------- */
 
 static double tilt_a = 1, tilt_l = 1;   /* the two alphas that hold a pixel's tilt and polish (TASK430), 1 for none */
+static double sky_at = -1;   /* 0 and more: the view shows nothing but the sky (depth 1), this bright in the picture (TASK426) */
 
 /* the G-buffer of a floor facing +z, the world's or opaque water: depth 0.5, light v, albedo a, no motion, in the raster's order; its pass is left open for the marks */
 static void
@@ -401,7 +404,7 @@ gbuffer(double v, double al)
 
 	rp.depthAttachment.texture = t_depth;
 	rp.depthAttachment.loadAction = MTLLoadActionClear;
-	rp.depthAttachment.clearDepth = 0.5;
+	rp.depthAttachment.clearDepth = (sky_at >= 0) ? 1 : 0.5;
 	rp.depthAttachment.storeAction = MTLStoreActionStore;
 	raster_enc = pass_enc = [cmdbuf renderCommandEncoderWithDescriptor:rp];
 }
@@ -1379,16 +1382,21 @@ counts_threads(void)
 
 /* ---- the light in the air (TASK426) ---------------------------------------------------- */
 
-/* the pass over the lit picture, black here: what the air adds is what is read */
+static float air_albedo[2];   /* the albedo after a view of the sky, as mean[] of air_view */
+
+/* the pass over the lit picture, black here or the sky's own: what the air adds is what is read */
 static int
 air_open(rmb_rtfx_io_t *io)
 {
 	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+	const double sky = (sky_at > 0) ? sky_at : 0;
 
 	rp.colorAttachments[0].texture = io->target;
 	rp.colorAttachments[0].loadAction = MTLLoadActionClear;
+	rp.colorAttachments[0].clearColor = MTLClearColorMake(sky, sky, sky, 1);
 	rp.colorAttachments[0].storeAction = MTLStoreActionStore;
-	io->enc = [cmdbuf renderCommandEncoderWithDescriptor:rp];
+	rmb_frame_close_pass();
+	io->enc = pass_enc = [cmdbuf renderCommandEncoderWithDescriptor:rp];
 	return io->enc != nil;
 }
 
@@ -1427,11 +1435,13 @@ air_view(float lamp, float sun, float x, unsigned show, float mean[2])
 	rmb_rtdir_set_view(&v, styles);
 	rmb_rtdir_lend();
 	rmb_rtair_set_view(&a, mvp, vp, eye);
-	gbuffer(0.5, 0.5);
+	gbuffer(0.5, (sky_at >= 0) ? sky_at : 0.5);
 	rmb_frame_close_pass();
 	io.depth = t_depth;
+	io.albedo = t_albedo;
 	io.target = target;
 	io.open = air_open;
+	passes = 0;   /* the pass over the albedo is the one that rmb_frame_open_pass opens here */
 	rmb_rtair_fx_trace(&io);
 	rmb_rtair_fx_post(&io);
 
@@ -1440,8 +1450,33 @@ air_view(float lamp, float sun, float x, unsigned show, float mean[2])
 		(void)air_open(&io);   /* nothing was drawn: black */
 	}
 
-	[io.enc endEncoding];
-	light_read(target, SIDE, out);
+	rmb_frame_close_pass();
+	air_albedo[0] = air_albedo[1] = 0;
+
+	if (sky_at >= 0)
+	{
+		id<MTLBuffer> buf = [rmb_device newBufferWithLength:SIDE * SIDE * 4 options:MTLResourceStorageModeShared];
+		id<MTLBlitCommandEncoder> be = [cmdbuf blitCommandEncoder];
+
+		[be copyFromTexture:t_albedo sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
+				sourceSize:MTLSizeMake(SIDE, SIDE, 1) toBuffer:buf destinationOffset:0 destinationBytesPerRow:SIDE * 4
+				destinationBytesPerImage:SIDE * SIDE * 4];
+		[be endEncoding];
+		light_read(target, SIDE, out);
+
+		for (i = 0; i < SIDE * SIDE; i++)
+		{
+			if (((i % SIDE) < SIDE / 2 - 1) || ((i % SIDE) > SIDE / 2))
+			{
+				air_albedo[(i % SIDE) >= SIDE / 2] += (float)((const unsigned char *)buf.contents)[4 * i] / (255.0f * SIDE * (SIDE / 2 - 1));
+			}
+		}
+	}
+	else
+	{
+		light_read(target, SIDE, out);
+	}
+
 	mean[0] = mean[1] = 0;
 
 	for (i = 0; i < SIDE * SIDE; i++)
@@ -1460,7 +1495,7 @@ air(void)
 	static const rm_rtdir_light_t lamp = { { 0, 0, 30, 6000 }, { 1, 1, 1, 0 }, { 0, 0, 0, MTL_RTDIR_NOSPOT } };
 	MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:SIDE
 		height:SIDE mipmapped:NO];
-	float lit[2], dark[2], after[2], jumped[2], sun[2], near[2], shown[2];
+	float lit[2], dark[2], after[2], jumped[2], sun[2], near[2], shown[2], haze[2], sky[2], guide;
 	char err[256] = "";
 
 	what = "the light in the air";
@@ -1496,6 +1531,23 @@ air(void)
 	CHECK((sun[0] > 0.01f) && (sun[1] < 0.25f * sun[0]));
 	printf("rmb_light_probe: the light in the air: a lamp %.4f, behind the roof %.4f, gone out %.4f, after a jump %.4f; the sun %.4f and %.4f, a sun of 1 %.5f\n",
 			lit[0], lit[1], after[0], jumped[0], sun[0], sun[1], near[0]);
+
+	/*
+	 * The sky behind the air: before a black sky the air's light is what is seen, and the
+	 * albedo is made the same as the picture; a sky brighter than the air's light stays as it is, in both.
+	 */
+	sky_at = 0;
+	air_view(1, 0, 1000, 0, haze);
+	CHECK((haze[0] > 0.02f) && (haze[0] < 0.6f) && (fabsf(air_albedo[0] - haze[0]) < 0.005f) && (fabsf(air_albedo[1] - haze[1]) < 0.005f));
+	guide = air_albedo[0];
+	sky_at = 0.75;
+	air_view(1, 0, 1000, 0, sky);
+	CHECK((fabsf(sky[0] - 0.75f) < 0.002f) && (fabsf(sky[1] - 0.75f) < 0.002f) && (fabsf(air_albedo[0] - 0.75f) < 0.005f) &&
+			(fabsf(air_albedo[1] - 0.75f) < 0.005f));
+	sky_at = -1;
+	printf("rmb_light_probe: the sky behind the air: the air's light %.4f before a black sky, its albedo then %.4f; a sky of 0.75 is %.4f, its albedo %.4f\n",
+			haze[0], guide, sky[0], air_albedo[0]);
+
 	rmb_rtair_close();
 	rmb_rtdir_close();
 	target = nil;
@@ -1679,7 +1731,7 @@ room_view(float lamp, int live, float lightmap, unsigned show, float k, float me
 		rmb_rtair_fx_trace(&io);
 		rmb_rtair_fx_post(&io);
 		CHECK(io.enc != nil);
-		[io.enc endEncoding];
+		rmb_frame_close_pass();
 	}
 
 	light_read(io.light, SIDE, out);
