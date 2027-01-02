@@ -319,6 +319,13 @@ extern keyfate_t	key_fate;
 qboolean IN_NumpadIsOn();
 void Char_Event(int key);
 void Key_Event(int key, qboolean down, qboolean special);
+
+/*
+ * Who takes a press that types a character, the key or the character
+ * (FIX580): true where it is the key, in a menu, but for one whose cursor is
+ * on a text field (field, M_TextFieldActive). dest is where keys go, cls's.
+ */
+qboolean Key_IsTheAnswer(int dest, qboolean field);
 void Key_Init(void);
 void Key_Shutdown(void);
 void Key_WriteBindings(FILE *f);

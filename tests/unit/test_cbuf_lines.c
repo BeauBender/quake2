@@ -55,8 +55,8 @@ int abort_cinematic;
 qboolean joy_altselector_pressed;
 qboolean touch_in_use;
 gamepad_labels_t joy_current_lbls;
-static qboolean menu_takes_keys;   /* a test lets Key_Event hand the menu one */
-void M_Keydown(int key) { if (!menu_takes_keys) { UNREACHED; } }
+void (*kbd_menu_key)(int key);   /* a test with real menus (test_menu_press.c) has menu.c's here */
+void M_Keydown(int key) { if (kbd_menu_key) { kbd_menu_key(key); } else { UNREACHED; } }
 
 #define MSG_FULL "No room in the command buffer, not run: "
 #define QUOTED "\"c; t_cl_po; d\""
@@ -592,10 +592,15 @@ fate_of(int key, qboolean down, qboolean special)
 }
 
 static void
+key_fate_menu(int key)
+{
+}
+
+static void
 key_fate_child(void *arg)
 {
 	ln_setup();
-	menu_takes_keys = true;
+	kbd_menu_key = key_fate_menu;
 	Key_MarkAllUp();
 	Key_SetBinding('w', "+forward");
 	Key_SetBinding('e', "invuse");
@@ -620,9 +625,10 @@ key_fate_child(void *arg)
 	T_EQ_INT(fate_of('w', true, false), KEYFATE_RUNS);
 	T_EQ_INT(fate_of('w', false, false), KEYFATE_ENDS);
 
-	/* the menu, its key bindings page too: a letter is left to its character, a cursor key is the menu's */
+	/* the menu, its key bindings page too: a letter is the menu's as a cursor key is, and once */
 	cls.key_dest = key_menu;
-	T_EQ_INT(fate_of('w', true, false), KEYFATE_TEXT);
+	T_EQ_INT(fate_of('w', true, false), KEYFATE_MENU);
+	T_EQ_INT(fate_of('w', true, false), KEYFATE_REPEAT);
 	T_EQ_INT(fate_of('w', false, false), KEYFATE_ENDS);
 	T_EQ_INT(fate_of(K_UPARROW, true, true), KEYFATE_MENU);
 	T_EQ_INT(fate_of(K_UPARROW, false, true), KEYFATE_ENDS_NOTHING);
