@@ -51,6 +51,7 @@
 #include "header/rm_rtair.h"
 #include "header/rm_gloss.h"
 #include "header/rm_screenlight.h"
+#include "header/rm_caustic.h"
 #include "common/mtl_mood_math.h"
 
 static cvar_t *r_rt_direct;
@@ -130,6 +131,7 @@ RM_RTDir_Init(const rmb_caps_t *caps)
 	r_rt_live_smooth = ri.Cvar_Get("r_rt_live_smooth", "1", CVAR_ARCHIVE);
 	r_rt_stats_ref = ri.Cvar_Get("r_rt_stats", "0", 0);
 	RM_ScreenLight_Init();   /* TASK455 */
+	RM_Caustic_Init();   /* TASK440 */
 	dir_adapt.k = dir_adapt.wait = dir_adapt_goal = 0;
 	dir_count = 0;
 	dir_device = caps->raytracing != 0;
@@ -530,6 +532,7 @@ RM_RTDir_Lights(void)
 
 	RM_RTDir_Bounce(wm);
 	RM_Gloss_Map(wm);   /* TASK430: what its triangles are to r_rt_gloss, and where its floors are damp */
+	RM_Caustic_Map();   /* TASK440 */
 	dir_nscreens = -1;
 }
 
@@ -1057,5 +1060,6 @@ RM_RTDir_View(const rm_view_t *view)
 	 */
 	rmb_rtdir_temporal(RM_RTT_ViewFor(view), (unsigned long)w, (unsigned long)h);
 	dir_bright = adapt;
+	RM_Caustic_View(view);   /* TASK440 */
 	dir_viewed = 1;
 }

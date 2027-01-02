@@ -50,6 +50,7 @@
 #include "header/rm_rtao.h"
 #include "header/rm_rthit.h"   /* TASK442: rmb_rt_bind_hits */
 #include "header/rm_gloss.h"
+#include "header/rm_caustic.h"
 #include "header/rmb_internal.h"
 
 #if !__has_feature(objc_arc)
@@ -174,6 +175,7 @@ static float plain_exposure, plain_sun[3], plain_bright;
 static id<MTLTexture> air_light;
 static float air_strength;
 static int toned;                       /* this view's light is in t_tone */
+static id<MTLTexture> shown;           /* TASK440: the light the resolve reads, with the ripples under water where it has some: one of the textures above or rmb_rtcaustic.m's, held so that a new size cannot free it under rmb_rtdir_frame */
 
 /*
  * TASK433: the mean log light of the view (rmb_rtdir_meter), made at the
@@ -362,6 +364,8 @@ rmb_rtdir_close(void)
 	tone_refused = toned = 0;
 	tone_contrast = 0;
 	rmb_rtdir_set_air(nil, 0);
+	rmb_caustic_close();
+	shown = nil;
 	plain_set = 0;
 	meter_refused = 0;
 	meter_k = 0;
@@ -1572,6 +1576,8 @@ rmb_rtdir_fx_trace(rmb_rtfx_io_t *io)
 {
 	id<MTLTexture> dl = rmb_rtdir_trace(io->depth, io->normal, io->material, io->lightmap, io->light, io->albedo);
 
+	shown = nil;
+
 	if (dl)
 	{
 		@autoreleasepool
@@ -1589,7 +1595,10 @@ rmb_rtdir_fx_trace(rmb_rtfx_io_t *io)
 
 		@autoreleasepool
 		{
+			const id<MTLTexture> was = io->light;
+
 			io->light = rmb_rtdir_tone(io->light, io->material);   /* TASK433 */
+			io->light = shown = rmb_caustic_light(io, was, io->light, toned);   /* TASK440: the ripples under water */
 			io->light_max = toned ? MTL_RTEXP_WHITE : 0.0f;
 		}
 	}
@@ -1660,7 +1669,7 @@ rmb_rtdir_frame(rmb_rtdir_frame_t *f)
 		f->key_in = acc ? t_key[1 - hist_cur] : nil;
 		f->hist_out = acc ? t_hist[hist_cur] : nil;
 		f->key_out = acc ? t_key[hist_cur] : nil;
-		f->acc = acc ? (toned ? t_tone : t_acc) : nil;   /* the light the resolve reads */
+		f->acc = acc ? (shown ? shown : (toned ? t_tone : t_acc)) : nil;   /* the light the resolve reads */
 		f->tview = tbound;
 	}
 

@@ -469,6 +469,9 @@ static const char *const rtg_cvars[] = {
 	"r_rt_ao_show",
 	/* TASK194's read-only report of the gate's path for the menu: the renderer sets it, it traces nothing */
 	"r_rt_available",
+	/* TASK440: the ripples of light under water, a ray a light for each pixel under it: read only while the direct
+	   light runs */
+	"r_rt_caustics",
 	/* TASK113: the denoiser's selection (off, RT7's bilateral, MetalFX): it overlays r_rt_temporal and
 	   r_metalfx and traces no ray itself */
 	"r_rt_denoiser",

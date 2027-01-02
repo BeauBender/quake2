@@ -92,6 +92,9 @@ void Com_Printf(const char *msg, ...) { (void)msg; }
 /* no mood (TASK446), no screens (TASK455) and no map to stand in: none of them is what is asked here */
 float R_MoodStrength(void) { return 0; }
 void RM_ScreenLight_Init(void) { }
+void RM_Caustic_Init(void) { }
+void RM_Caustic_Map(void) { }
+void RM_Caustic_View(const rm_view_t *view) { (void)view; }
 void RM_Gloss_Map(const model_t *wm) { (void)wm; }
 void RM_Gloss_View(float head, float top) { (void)head; (void)top; }
 int RM_ScreenLight_On(void) { return 0; }
