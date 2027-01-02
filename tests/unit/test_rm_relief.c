@@ -612,8 +612,168 @@ TEST(rm_relief_light_places_stand_out)
 	free(z);
 }
 
-/* no wall is paler for its shape: nowhere is its plain picture lighter than the game's */
-TEST(rm_relief_makes_no_wall_paler)
+/* what a place of a wall has of the height round it, over reach texels of the shapes each way; the shader reads a smaller mip for it */
+static float
+t_round(const rm_detail_wall_t *o, int x, int y, int reach)
+{
+	float sum = 0.0f;
+	int a, b;
+
+	for (b = -2; b <= 2; b++)
+	{
+		for (a = -2; a <= 2; a++)
+		{
+			sum += o->shapes[(((y + b * reach / 2 + o->sh) % o->sh) * o->sw + (x + a * reach / 2 + o->sw) % o->sw) * 4 + 3];
+		}
+	}
+
+	return sum / (25.0f * 255.0f);
+}
+
+/* the mean colour of a panel of a wall close up, in levels, as rm_gb_detail_px colours it, without its scratches, its seam and its rivets */
+static void
+t_panel(const rm_detail_wall_t *o, const rm_detail_t *d, unsigned panel, float *rgb)
+{
+	const int relief = d->on == MTL_RELIEF_ON, later = relief || (d->worn[1] > 0.0f), stone = relief && (d->worn[4] == (float)MTL_RELIEF_STONE);
+	const float all = d->worn[0] + d->worn[1], wide = (relief && (d->worn[2] > 0.0f)) ? 0.2f : 0.08f;
+	const mtl_relief_own_t own = mtl_relief_own(panel, later);
+	int i, k, n = 0;
+
+	rgb[0] = rgb[1] = rgb[2] = 0.0f;
+
+	for (i = 0; i < o->pw * o->ph; i += 3)
+	{
+		const int x = (i % o->pw) * (D / 2) + D / 4, y = (i / o->pw) * (D / 2) + D / 4;
+		const unsigned char *s = &o->shapes[(y * o->sw + x) * 4], *t = &o->plain[i * 4];
+		const float field = MTL_DETAIL_FIELD_BACK(s[2] / 255.0f), level = mtl_detail_rust(field, 0.0f, wide);
+		const float moss = later ? mtl_relief_moss(t[0] / 255.0f, t[1] / 255.0f, t[2] / 255.0f) : 0.0f;
+		const float stain = mtl_detail_rust(field, own.share, wide), rust = stain + moss * (1.0f - stain);
+		const float warm[3] = { 1.0f + own.warm, 1.0f, 1.0f - own.warm };
+		mtl_relief_shade_t shade = { 1.0f, 0.0f, 0.0f };
+
+		if (relief)
+		{
+			const float high = s[3] / 255.0f;
+
+			shade = mtl_relief_shade((d->worn[0] - high * all) * (stone ? MTL_RELIEF_OPEN : 1.0f), (high - t_round(o, x, y, 8)) * all,
+					(high - t_round(o, x, y, 3)) * all, mtl_detail_signed(s[1] / 255.0f) * MTL_RELIEF_STEEP);
+		}
+
+		for (k = 0; k < 3; k++)
+		{
+			const float ratio = o->tone[3 + k];
+			float c = t[k];
+
+			if (!stone)
+			{
+				c *= powf(ratio, 1.8f * (stain - level)) * (1.0f - 0.28f * stain * (1.0f - stain));
+				c += moss * (0.8f * t[k] - c);
+				c *= powf(0.85f * ratio, 0.5f * shade.pit * (1.0f - rust)) * own.tone * warm[k];
+			}
+
+			rgb[k] += c * shade.light;
+		}
+
+		n++;
+	}
+
+	for (k = 0; k < 3; k++)
+	{
+		rgb[k] /= (float)n;
+	}
+}
+
+/*
+ * Every wall and floor of the table is as light as the game's picture of it,
+ * and of its colour: the mean of each, within four levels. So is every single
+ * panel, but those of the first row: that wall's plates differ on purpose.
+ */
+TEST(rm_relief_every_wall_has_the_mean_of_its_picture)
+{
+	rm_detail_row_t row;
+	int i, k, q;
+
+	for (i = 0; rm_detail_row(i, &row); i++)
+	{
+		unsigned char *rgba = malloc((size_t)row.w * (size_t)row.h * 4);
+		float game[3] = { 0.0f, 0.0f, 0.0f }, mean[3] = { 0.0f, 0.0f, 0.0f };
+		rm_detail_wall_t out;
+		rm_detail_t d;
+		char name[64];
+
+		T_REQUIRE(rgba != NULL);
+		snprintf(name, sizeof(name), "textures/%s", row.name);
+
+		for (k = 0; k < row.w * row.h; k++)
+		{
+			/* as dark as the game's walls: steel, and rust in patches */
+			const float c = 30.0f + 30.0f * mtl_detail_rand((unsigned)k, 1);
+			const float rust = (mtl_detail_rand((unsigned)(k / row.w / 8 * 64 + k % row.w / 8), 2) < 0.5f) ? 0.45f : 0.95f;
+
+			rgba[k * 4] = (unsigned char)c;
+			rgba[k * 4 + 1] = (unsigned char)(c * (0.35f + 0.6f * rust));
+			rgba[k * 4 + 2] = (unsigned char)(c * rust);
+			rgba[k * 4 + 3] = 255;
+
+			for (q = 0; q < 3; q++)
+			{
+				game[q] += (float)rgba[k * 4 + q] / (float)(row.w * row.h);
+			}
+		}
+
+		T_REQUIRE(rm_detail_wall(name, rgba, row.w, row.h, &out));
+		memset(&d, 0, sizeof(d));
+		d.on = 1;
+		rm_detail_plate(name, &d);
+
+		for (q = 0; q < 16; q++)
+		{
+			float panel[3];
+
+			t_panel(&out, &d, mtl_detail_hash((unsigned)q + 77u), panel);
+
+			for (k = 0; k < 3; k++)
+			{
+				mean[k] += panel[k] / 16.0f;
+				T_CHECK((i == 0) || (fabsf(panel[k] - game[k]) < 4.0f));
+			}
+		}
+
+		for (k = 0; k < 3; k++)
+		{
+			T_CHECK(fabsf(mean[k] - game[k]) < 4.0f);
+		}
+
+		free(out.plain);
+		free(out.shapes);
+		free(rgba);
+	}
+}
+
+/* what a panel has of its own: the first wall's as they always were, and for a later one so little that two beside each other are one floor */
+TEST(rm_relief_panels_of_a_floor_are_alike)
+{
+	float least = 9.0f, most = 0.0f;
+	unsigned i;
+
+	for (i = 0; i < 4096; i++)
+	{
+		const unsigned panel = mtl_detail_hash(i);
+		const mtl_relief_own_t first = mtl_relief_own(panel, 0), o = mtl_relief_own(panel, 1);
+
+		T_REQUIRE((fabsf(o.share) <= 0.0401f) && (fabsf(o.tone - 1.0f) <= 0.0251f) && (fabsf(o.warm) <= 0.0101f) && (o.slow <= 0.2f));
+		T_REQUIRE((first.share == 0.3f - 0.55f * mtl_detail_rand(panel, 3)) && (first.slow == 1.0f));
+		T_REQUIRE((first.tone == 0.81f + 0.38f * mtl_detail_rand(panel, 4)) && (first.warm == 0.16f * mtl_detail_rand(panel, 5) - 0.08f));
+		least = (o.tone < least) ? o.tone : least;
+		most = (o.tone > most) ? o.tone : most;
+	}
+
+	/* and yet not one as the next */
+	T_CHECK(most - least > 0.04f);
+}
+
+/* a wall is as light as its picture, so its bars are lighter as its gaps are darker, but never by more than eight tenths */
+TEST(rm_relief_makes_no_place_glare)
 {
 	rm_detail_row_t row;
 	int i, x;
@@ -636,7 +796,7 @@ TEST(rm_relief_makes_no_wall_paler)
 			most = (plain[x * 4] > most) ? plain[x * 4] : most;
 		}
 
-		T_CHECK((most <= 78) && (most >= 50));   /* 0.3 is 77 */
+		T_CHECK((most <= 138) && (most >= 50));   /* 0.3 is 77 */
 		free(plain);
 		free(z);
 	}

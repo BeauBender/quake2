@@ -30,8 +30,15 @@
 #include "common/mtl_relief_math.h"
 #include "header/rm_relief.h"
 
-/* the wall is made no lighter than this for what its shapes take: a grate with real gaps is a darker wall, and no paler one */
+/*
+ * No place is made lighter than this for what the shapes beside it take, or a
+ * hole would have a pale ring. Then all of the picture is, by one number for
+ * each colour, so that the wall is as light as the game's: its bars are
+ * lighter as its gaps are darker. That number is no more than RM_RELIEF_LIFT.
+ */
 #define RM_RELIEF_MORE 1.0f
+#define RM_RELIEF_LIFT 1.8f
+#define RM_RELIEF_DIRT 0.3f    /* what the dirt in a corner takes, which the shader puts there */
 
 /* and how much of the light a place loses to what stands round it, of all that those hide */
 #define RM_RELIEF_SHADOW 0.75f
@@ -684,6 +691,7 @@ rm_relief_plain(const rm_relief_t *r, const rm_relief_wall_t *wall, const float 
 	const int w = wall->w, h = wall->h, W = w * 2, H = h * 2, n = W * H, k = DENSITY / 2;
 	float *room = malloc(((size_t)n * 17 + (size_t)(W + H)) * sizeof(*room));
 	float *own = room, *far = room + n * 4, *round = room + n * 8, *shade = room + n * 9, *want = room + n * 10, *have = room + n * 13, *open = room + n * 16, *row = room + n * 17;
+	float game[3] = { 0.0f, 0.0f, 0.0f }, made[3] = { 0.0f, 0.0f, 0.0f };
 	int i, x, y, c;
 
 	if (!room)
@@ -736,6 +744,7 @@ rm_relief_plain(const rm_relief_t *r, const rm_relief_wall_t *wall, const float 
 		{
 			far[i * 4 + c] = own[i * 4 + c] * lends;
 			want[i * 3 + c] = own[i * 4 + c];
+			game[c] += own[i * 4 + c];
 		}
 
 		far[i * 4 + 3] = lends;
@@ -761,10 +770,12 @@ rm_relief_plain(const rm_relief_t *r, const rm_relief_wall_t *wall, const float 
 			for (x = 0; x < k; x++)
 			{
 				const float z = heights[(y0 + y) * w * DENSITY + x0 + x];
+				mtl_relief_shade_t s;
 				float right, down;
 
 				relief_lean(heights, w * DENSITY, h * DENSITY, x0 + x, y0 + y, &right, &down);
-				shade[i] += mtl_relief_shade((r->whole == MTL_RELIEF_STONE) ? -z * MTL_RELIEF_OPEN : -z, z - round[i], 0.0f, down).light / (float)(k * k);
+				s = mtl_relief_shade((r->whole == MTL_RELIEF_STONE) ? -z * MTL_RELIEF_OPEN : -z, z - round[i], 0.0f, down);
+				shade[i] += s.light * ((r->whole == MTL_RELIEF_STONE) ? 1.0f : 1.0f - RM_RELIEF_DIRT * s.pit) / (float)(k * k);
 			}
 		}
 
@@ -798,7 +809,18 @@ rm_relief_plain(const rm_relief_t *r, const rm_relief_wall_t *wall, const float 
 
 		for (c = 0; c < 3; c++)
 		{
-			plain[i * 4 + c] = (unsigned char)(255.0f * mtl_clamp01(own[i * 4 + c] * more) + 0.5f);
+			own[i * 4 + c] *= more;
+			made[c] += own[i * 4 + c] * shade[i];
+		}
+	}
+
+	for (c = 0; c < 3; c++)
+	{
+		const float f = (made[c] > 0.001f) ? game[c] / made[c] : 1.0f, lift = (f < 0.8f) ? 0.8f : (f > RM_RELIEF_LIFT) ? RM_RELIEF_LIFT : f;
+
+		for (i = 0; i < n; i++)
+		{
+			plain[i * 4 + c] = (unsigned char)(255.0f * mtl_clamp01(own[i * 4 + c] * lift) + 0.5f);
 		}
 	}
 
