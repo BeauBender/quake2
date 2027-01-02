@@ -53,6 +53,7 @@ root=${1:-.}
 #allow src/client/cl_cin.c | src/client/input/header/input.h | the input layer's API, called by the client's frame and key code
 #allow src/client/cl_cinsize.c | src/client/refresh/files/imgdecode.h | the shared image loaders (decision 0010), pure code any client file may call
 #allow src/client/cl_console.c | src/client/sound/header/local.h | the S_* calls of the sound layer, whose one header the client files share
+#allow src/client/cl_entities.c | src/client/refresh/metal/common/rm_pres_table.h | the Metal renderer's pure table of the looks, so that the client hands the player's own body to the look that takes it, as the renderer reads r_rt_body (TASK448)
 #allow src/client/cl_image.c | src/client/refresh/files/imgdecode.h | the shared image loaders (decision 0010), pure code any client file may call
 #allow src/client/cl_input.c | src/client/input/header/input.h | the input layer's API, called by the client's frame and key code
 #allow src/client/cl_keyboard.c | src/client/input/header/keypreset.h | the keyboard layouts' API: Key_Init registers their command bind_wasd (TASK400)
