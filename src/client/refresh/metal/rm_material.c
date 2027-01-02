@@ -35,11 +35,11 @@ static const struct
 	rm_material_shine_t shine;
 } material_classes[RM_MATERIAL_CLASSES] = {
 	{ "unknown", { 0.0f, 0.0f, 0.0f, MTL_MATERIAL_WIDE } },
-	{ "bare metal", { 0.5f, 0.35f, 0.7f, MTL_MATERIAL_MIDDLE } },
+	{ "bare metal", { 0.5f, 0.35f, 0.85f, MTL_MATERIAL_MIDDLE } },
 	{ "painted metal", { 0.32f, 0.22f, 0.0f, MTL_MATERIAL_MIDDLE } },
-	{ "pipe", { 0.55f, 0.3f, 0.5f, MTL_MATERIAL_NARROW } },
-	{ "grate", { 0.42f, 0.38f, 0.6f, MTL_MATERIAL_MIDDLE } },
-	{ "worn floor", { 0.4f, 0.4f, 0.6f, MTL_MATERIAL_WIDE } },
+	{ "pipe", { 0.55f, 0.3f, 0.6f, MTL_MATERIAL_NARROW } },
+	{ "grate", { 0.42f, 0.38f, 0.9f, MTL_MATERIAL_MIDDLE } },
+	{ "worn floor", { 0.4f, 0.4f, 0.7f, MTL_MATERIAL_WIDE } },
 	{ "concrete", { 0.14f, 0.1f, 0.0f, MTL_MATERIAL_WIDE } },
 	{ "rock", { 0.0f, 0.0f, 0.0f, MTL_MATERIAL_WIDE } },
 	{ "flesh", { 0.0f, 0.0f, 0.0f, MTL_MATERIAL_WIDE } },
@@ -194,7 +194,7 @@ rm_material_wall(const char *name, int units_w, int units_h, int upload_w, int u
 
 	worn[0] = s->mid * k;
 	worn[1] = s->spread * k;
-	worn[2] = s->rust;
+	worn[2] = s->stain;
 	worn[3] = rm_material_level((upload_w > upload_h) ? upload_w : upload_h, (upload_w > upload_h) ? units_w : units_h);
 	worn[4] = (float)s->width;
 }

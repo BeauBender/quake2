@@ -1329,7 +1329,60 @@ if [ -n "$rtdir" ] && [ "$mskip" != 1 ]; then
 		fi
 	done
 fi
-seg 7.6 ", $rtdir_detail detail mutants, $rtdir_rivets rivet mutants, $rtdir_mutants fit mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
+# TASK451: a wall's shine by its class (common/mtl_material_math.h), each mutant refused by the line of test_material
+# that is its own: a wall by its class sending a mirror ray, a class's code that is a tilt's, the wear past its
+# limits, grey steel taken for a stain, a stain that shines as the steel, a shine that never fades with the
+# distance, a place without polish that shines, one width for every class, a worn edge darker than its plate, a
+# slant that is not 1 straight on, and a highlight past the picture's limit
+rtdir_material=0
+if [ -n "$rtdir" ] && [ "$mskip" != 1 ]; then
+	mkdir -p "${tmp:?}/dirm/incm/common"
+	for dm in class-mirrors code-a-tilt wear-unheld steel-stained stain-shines never-fades dirt-shines widths-alike \
+		edge-darker slant-none top-none; do
+		case $dm in
+			class-mirrors) dline="material: a wall by its class sends a mirror ray"
+				sed 's/return !classed && (polish \* 3\.0f/return (classed >= 0) \&\& (polish * 3.0f/' ;;
+			code-a-tilt) dline="material: a class's code is a tilt's or none"
+				sed 's/return (float)(1 + ((width > 0)/return (float)(4 + ((width > 0)/' ;;
+			wear-unheld) dline="material: the wear leaves its limits"
+				sed 's/return !(w > -1\.0f) ? -1\.0f : (w > 1\.0f) ? 1\.0f : w;/return w;/' ;;
+			steel-stained) dline="material: grey steel is stained or rust is not"
+				sed 's/#define MTL_MATERIAL_GREY 0\.2f/#define MTL_MATERIAL_GREY 0.0f/' ;;
+			stain-shines) dline="material: a stain shines as the steel"
+				sed 's/ \* (1\.0f - mtl_clamp01(dulls) \* mtl_clamp01(stained));/ * (1.0f - 0.0f * mtl_clamp01(dulls) * mtl_clamp01(stained));/' ;;
+			never-fades) dline="material: the shine does not fade with the distance"
+				sed 's/return (f > 0\.0f) ? ((f < 1\.0f) ? f : 1\.0f) : 0\.0f;/return (f > 0.0f) ? 1.0f : 0.0f;/' ;;
+			dirt-shines) dline="material: a place without polish shines"
+				sed 's/return MTL_MATERIAL_GAIN \* p \* p;/return MTL_MATERIAL_GAIN * (0.25f + 0.75f * p);/' ;;
+			widths-alike) dline="material: a rough class's highlight is no wider than a smooth one's"
+				sed 's/((width >= MTL_MATERIAL_NARROW) ? 0\.48f : (width == MTL_MATERIAL_MIDDLE) ? 0\.62f : 0\.75f)/((width >= MTL_MATERIAL_NARROW) ? 0.62f : 0.62f)/' ;;
+			edge-darker) dline="material: a worn edge is darker than its plate"
+				sed 's/((p < MTL_MATERIAL_DARKEST) ? p : MTL_MATERIAL_DARKEST)/p/' ;;
+			slant-none) dline="material: the slant is not 1 straight on and more along the face"
+				sed 's/return (s > 0\.0f) ? 1\.0f + MTL_MATERIAL_SLANT \* (s \* s \* s) : 1\.0f;/return 1.0f + MTL_MATERIAL_SLANT * (s * s * s);/' ;;
+			top-none) dline="material: a class's highlight passes the picture's limit"
+				sed 's/return (classed && (lim > MTL_MATERIAL_TOP)) ? MTL_MATERIAL_TOP : lim;/return (classed \&\& (lim > 1.0e9f)) ? MTL_MATERIAL_TOP : lim;/' ;;
+		esac < "$rm_dir/common/mtl_material_math.h" > "${tmp:?}/dirm/incm/common/mtl_material_math.h"
+		if cmp -s "$rm_dir/common/mtl_material_math.h" "${tmp:?}/dirm/incm/common/mtl_material_math.h"; then
+			bad "the material's mutant ($dm) changed nothing"
+		# shellcheck disable=SC2086 # flags is a word list
+		elif ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"${tmp:?}/dirm/incm" -I"$rm_dir" \
+			-o "${tmp:?}/dirm/t" tests/metal/rm_rtdir_test.c "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtgate.c" \
+			"$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
+			"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/dirm.out" 2>&1; then
+			cat "${tmp:?}/dirm.out"
+			bad "the material's mutant ($dm) does not compile"
+		elif "${tmp:?}/dirm/t" > "${tmp:?}/dirm.out" 2>&1; then
+			bad "tests/metal/rm_rtdir_test.c passes the material's mutant ($dm)"
+		elif ! grep -qxF "$dline" "${tmp:?}/dirm.out"; then
+			cat "${tmp:?}/dirm.out"
+			bad "tests/metal/rm_rtdir_test.c refuses the material's mutant ($dm) for another reason"
+		else
+			rtdir_material=$((rtdir_material + 1))
+		fi
+	done
+fi
+seg 7.6 ", $rtdir_detail detail mutants, $rtdir_rivets rivet mutants, $rtdir_material material mutants, $rtdir_mutants fit mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
 
 # TASK435: work that TASK414 and TASK419 leave out, counted on the host (test_counts of rm_rtdir_test.c, which ran with the
 # rest above; "-counts" runs it alone): the cells tried and the lights listed when a map loads, and the shadow rays of a

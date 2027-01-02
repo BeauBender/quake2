@@ -56,13 +56,13 @@ const char *rm_material_name(int klass);
 
 /*
  * How a class shines: the middle polish, how far a worn or a grimed place
- * leaves it, and the share of the polish that rust takes
- * (mtl_material_polish). All 0 for a class that never shines and for what
- * is no class.
+ * leaves it, and the share of the polish that a stain takes: rust, moss
+ * (mtl_material_polish). The first two are 0 for a class that never shines
+ * and for what is no class.
  */
 typedef struct
 {
-	float mid, spread, rust;
+	float mid, spread, stain;
 	int width;               /* of its highlights: MTL_MATERIAL_WIDE, _MIDDLE or _NARROW */
 } rm_material_shine_t;
 

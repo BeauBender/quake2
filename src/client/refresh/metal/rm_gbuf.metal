@@ -294,7 +294,7 @@ struct rm_detail
 	packed_float3 ratio;
 	int nrivets;
 	packed_float2 rivets[32];
-	float worn_mid, worn_spread, worn_rust, worn_level, worn_width;   /* TASK451: rm_material_wall's numbers */
+	float worn_mid, worn_spread, worn_stain, worn_level, worn_width;   /* TASK451: rm_material_wall's numbers */
 };
 
 static_assert(sizeof(rm_detail) == 348, "rm_detail_t's 348 bytes");
@@ -742,7 +742,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
  * TASK451: a wall without detail of its own, in Ray traced: how polished
  * its place is, from its class's numbers and its own picture. A texel that
  * is lighter than the blurred level of the picture is an edge or a worn
- * place and shines more, a darker one is dirt, and rust is dull. The wall is
+ * place and shines more, a darker one is dirt, and a stain is dull. The wall is
  * level, so the light's alpha says only that it is one of these, and the
  * albedo's has the polish (common/mtl_material_math.h). A place without
  * polish packs nothing, and the trace sees the wall that it ever saw.
@@ -756,8 +756,8 @@ rm_gb_material_px(rm_varying_gb in, constant rm_detail &dt, texture2d<float> tex
 	}
 
 	const float blurred = rm_gb_lum(tex.sample(rm_gb_dsmp, in.uv, level(dt.worn_level)).rgb);
-	const float polish = mtl_material_pack(mtl_material_polish(dt.worn_mid, dt.worn_spread, dt.worn_rust,
-				mtl_material_wear(rm_gb_lum(t.rgb), blurred), mtl_material_rusty(t.r, t.b)) * mtl_material_far(length(in.pt.xyz)));
+	const float polish = mtl_material_pack(mtl_material_polish(dt.worn_mid, dt.worn_spread, dt.worn_stain,
+				mtl_material_wear(rm_gb_lum(t.rgb), blurred), mtl_material_stained(t.r, t.g, t.b)) * mtl_material_far(length(in.pt.xyz)));
 
 	if (polish > 0.0f)
 	{

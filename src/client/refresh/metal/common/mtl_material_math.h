@@ -83,27 +83,34 @@ mtl_material_wear(float lum, float level)
 }
 
 /*
- * How rusty a texel is by its colour, 0 to 1: by how much of its red its
- * blue lacks. The game's steel is brown all over, and lacks up to
- * MTL_MATERIAL_BROWN of it without being rust; from twice that it is rust.
+ * How stained a texel is by its colour, 0 to 1: steel is grey, and what has
+ * a colour on it is rust, moss or slime. By how much of its strongest
+ * channel its weakest lacks: the game's steel is a little brown all over
+ * and lacks up to MTL_MATERIAL_GREY of it; at MTL_MATERIAL_STAIN it is
+ * stained through. Black is not stained.
  */
-#define MTL_MATERIAL_BROWN 0.3f
+#define MTL_MATERIAL_GREY 0.2f
+#define MTL_MATERIAL_STAIN 0.45f
 
 static inline float
-mtl_material_rusty(float r, float b)
+mtl_material_stained(float r, float g, float b)
 {
-	return mtl_clamp01((r - b) / ((r + 0.004f) * MTL_MATERIAL_BROWN) - 1.0f);
+	const float most = (r > g) ? ((r > b) ? r : b) : ((g > b) ? g : b);
+	const float least = (r < g) ? ((r < b) ? r : b) : ((g < b) ? g : b);
+
+	return mtl_clamp01((most - least) / (most + 0.004f) * (1.0f / (MTL_MATERIAL_STAIN - MTL_MATERIAL_GREY)) -
+			MTL_MATERIAL_GREY / (MTL_MATERIAL_STAIN - MTL_MATERIAL_GREY));
 }
 
 /*
  * A place's polish, 0 to 1: its class's middle, moved by the spread as the
- * place is worn, and less by the share of it that rust takes on this class
- * (dulls). A class whose middle and spread are 0 has none anywhere.
+ * place is worn, and less by the share of it that a stain takes on this
+ * class (dulls). A class whose middle and spread are 0 has none anywhere.
  */
 static inline float
-mtl_material_polish(float mid, float spread, float dulls, float wear, float rusty)
+mtl_material_polish(float mid, float spread, float dulls, float wear, float stained)
 {
-	return mtl_clamp01(mid + spread * wear) * (1.0f - mtl_clamp01(dulls) * mtl_clamp01(rusty));
+	return mtl_clamp01(mid + spread * wear) * (1.0f - mtl_clamp01(dulls) * mtl_clamp01(stained));
 }
 
 /*
@@ -128,7 +135,7 @@ mtl_material_far(float dist)
  * light of the same lamp: none at 0, so that dirt beside a worn edge is
  * dull.
  */
-#define MTL_MATERIAL_GAIN 6.0f
+#define MTL_MATERIAL_GAIN 6.5f
 
 static inline float
 mtl_material_gain(float polish)
@@ -136,6 +143,22 @@ mtl_material_gain(float polish)
 	const float p = mtl_clamp01(polish);
 
 	return MTL_MATERIAL_GAIN * p * p;
+}
+
+/*
+ * A face that is looked along shines more than one that is looked at: what
+ * the strength is multiplied by, from the cosine of the face's direction
+ * and the way to the eye. 1 straight on, 1 + MTL_MATERIAL_SLANT along it,
+ * and 1 for what is no number.
+ */
+#define MTL_MATERIAL_SLANT 1.5f
+
+static inline float
+mtl_material_slant(float nv)
+{
+	const float s = 1.0f - mtl_clamp01(nv);
+
+	return (s > 0.0f) ? 1.0f + MTL_MATERIAL_SLANT * (s * s * s) : 1.0f;
 }
 
 /*
@@ -147,7 +170,7 @@ mtl_material_gain(float polish)
 static inline float
 mtl_material_rough(int width, float polish)
 {
-	return ((width >= MTL_MATERIAL_NARROW) ? 0.46f : (width == MTL_MATERIAL_MIDDLE) ? 0.62f : 0.75f) - 0.22f * mtl_clamp01(polish);
+	return ((width >= MTL_MATERIAL_NARROW) ? 0.48f : (width == MTL_MATERIAL_MIDDLE) ? 0.62f : 0.75f) - 0.22f * mtl_clamp01(polish);
 }
 
 static inline float
@@ -157,15 +180,33 @@ mtl_material_as_polish(int width, float polish)
 }
 
 /*
- * What a polished place keeps of its dull light: metal that shines is
- * darker beside its highlight, and the room is no lighter for the shine.
+ * What a polished place keeps of its lamps' dull light: metal that shines
+ * is darker beside its highlight, and the room is no lighter for the shine.
+ * A worn edge keeps as much as the plate round it, from
+ * MTL_MATERIAL_DARKEST on: it was painted light, and stays so.
  */
-#define MTL_MATERIAL_DARKER 0.35f
+#define MTL_MATERIAL_DARKER 0.55f
+#define MTL_MATERIAL_DARKEST 0.5f
 
 static inline float
 mtl_material_keep(float polish)
 {
-	return 1.0f - MTL_MATERIAL_DARKER * mtl_clamp01(polish);
+	const float p = mtl_clamp01(polish);
+
+	return 1.0f - MTL_MATERIAL_DARKER * ((p < MTL_MATERIAL_DARKEST) ? p : MTL_MATERIAL_DARKEST);
+}
+
+/*
+ * The most light that a highlight of a class brings a place to, in the
+ * light attachment's units: what the picture shows without HDR, with it
+ * too. The look was judged there, and old steel has no spark.
+ */
+#define MTL_MATERIAL_TOP 1.0f
+
+static inline float
+mtl_material_top(int classed, float lim)
+{
+	return (classed && (lim > MTL_MATERIAL_TOP)) ? MTL_MATERIAL_TOP : lim;
 }
 
 /*

@@ -958,7 +958,7 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 	{
 		t.bent = normalize(nn.xyz * 2.0f - 1.0f);
 		t.polish = mtl_material_as_polish(width, worn);
-		t.gain = shine * mtl_material_gain(worn);
+		t.gain = shine * mtl_material_gain(worn) * mtl_material_slant(dot(t.bent, normalize(v.eye.xyz - rm_rtdir_position(v, px, d))));
 	}
 #endif
 
@@ -985,8 +985,12 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 		{
 #ifdef RM_RTDIR_DETAIL_TU
 			/* TASK430: the highlights and the mirror join the light, so they have the wall's colour, as metal has them; more of it at a slant */
-			/* TASK451: a polished place of a wall by its class keeps less of its lamps' dull light */
-			const float4 dull = rm_rtdir_out_open(rm_rtdir_out(classed ? raw * mtl_material_keep(worn) : raw, v.exposure, v.sun.w),
+			/*
+			 * TASK451: a polished place of a wall by its class keeps less of its lamps' dull light. Of that light as it is
+			 * under the limit: taken off before, a light that is cut there had changed its colour and lost nothing.
+			 */
+			const float4 lamps = rm_rtdir_out(raw, v.exposure, v.sun.w);
+			const float4 dull = rm_rtdir_out_open(classed ? float4(lamps.rgb * mtl_material_keep(worn), lamps.a) : lamps,
 					open + bounce, v.show, v.sun.w);
 			float3 gloss = t.lamps * (MTL_RTDIR_UNIT * v.exposure) + t.sun;
 
@@ -1003,7 +1007,7 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 			}
 
 			/* made to fit as a whole: cut channel by channel, a bright red in it turned yellow, and green on blue-grey steel */
-			const float3 room = max(float3(v.sun.w) - dull.rgb, 0.0f) / max(gloss, 0.0001f);
+			const float3 room = max(float3(mtl_material_top(classed, v.sun.w)) - dull.rgb, 0.0f) / max(gloss, 0.0001f);
 
 			light_out.write(float4(dull.rgb + gloss * min(1.0f, min(room.r, min(room.g, room.b))), dull.a), px);
 #else
