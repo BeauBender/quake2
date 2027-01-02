@@ -423,6 +423,9 @@ TEST(rm_detail_tilt_and_polish_go_through_eight_bits)
 
 	T_CHECK(!mtl_detail_packed(0.0f));
 	T_CHECK(!mtl_detail_packed(1.0f));
+
+	/* and a shine of 0 is still a view whose alphas are codes */
+	T_CHECK(mtl_detail_told(0.0f) && mtl_detail_told(4.0f) && !mtl_detail_told(MTL_DETAIL_UNTOLD) && !mtl_detail_told(NAN));
 }
 
 TEST(rm_detail_shines_on_metal_and_hardly_on_rust)

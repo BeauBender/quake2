@@ -496,6 +496,18 @@ mtl_detail_axis(mtl_detail_v3 n)
 	return MTL_DETAIL_UNIT(MTL_DETAIL_CROSS(up, n));
 }
 
+/*
+ * TASK430: what the trace is told in the shine's place when no wall of the view packed a tilt: the lightmap's alpha is
+ * then the map's own, and no code. mtl_detail_told: whether the two alphas are codes.
+ */
+#define MTL_DETAIL_UNTOLD -1.0f
+
+static inline int
+mtl_detail_told(float shine)
+{
+	return shine >= 0.0f;
+}
+
 /* the tilt of the bump b (a unit) on the wall n along one of its axes: what mtl_detail_pack takes */
 static inline float
 mtl_detail_tilt(mtl_detail_v3 n, mtl_detail_v3 b, int second)
