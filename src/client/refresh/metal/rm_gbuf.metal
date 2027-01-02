@@ -641,7 +641,7 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 		light.a = 0.0f;   /* no tilt: the trace's light as ever */
 	}
 
-	if (!dt.on || !(abs(area) > 0.0f))
+	if ((dt.on != 1) || !(abs(area) > 0.0f))   /* 1 a wall with detail; MTL_GB_SCREEN a screen, rm_gb_screen_px */
 	{
 		return;
 	}
@@ -786,6 +786,30 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	}
 }
 
+/*
+ * TASK449: a pixel of a screen (dt.on MTL_GB_SCREEN). Inside one of the
+ * rectangles of its glass, which rm_screen_glass wrote as pairs of corners
+ * in parts of the picture, it has the material of the glass and the colour
+ * that the screen has by itself (mtl_gb_screen): the resolve and the traced
+ * passes multiply no light of the room into a material they do not know.
+ * Outside them it is the wall it was, its frame.
+ */
+static void
+rm_gb_screen_px(float2 uv, constant rm_detail &dt, thread float4 &albedo, thread uint &material)
+{
+	for (int i = 0; i + 1 < min(dt.nrivets, 32); i += 2)
+	{
+		const float2 a = float2(dt.rivets[i]), b = float2(dt.rivets[i + 1]);
+
+		if (mtl_gb_screen_in(uv.x, uv.y, a.x, a.y, b.x, b.y))
+		{
+			albedo = rm_gb_f4(mtl_gb_screen(rm_gb_rgba(albedo)));
+			material = MTL_GB_MAT_GLASS;
+			return;
+		}
+	}
+}
+
 fragment rm_gb_out
 rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 		constant rm_uniforms_lm &l [[buffer(1), function_constant(rm_gb_lm)]],
@@ -839,6 +863,12 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 	if (rm_gb_surf)
 	{
 		out.surface = in.surf;
+	}
+
+	/* TASK449: the glass of a screen */
+	if (rm_gb_detail && (dt.on == MTL_GB_SCREEN))
+	{
+		rm_gb_screen_px(in.uv, dt, out.albedo, out.material);
 	}
 
 	return out;

@@ -582,7 +582,8 @@ R_GlowEntity(const entity_t *e)
 		/* the range is inside the world's surfaces (Mod_CheckNodes), as R_DrawInlineBModel has it */
 		for (i = 0; !cover && (i < m->nummodelsurfaces); i++)
 		{
-			if (mtl_glow_surface(r_worldmodel->surfaces[m->firstmodelsurface + i].texinfo->flags))
+			if (mtl_glow_surface(r_worldmodel->surfaces[m->firstmodelsurface + i].texinfo->flags) ||
+				RM_Screens_Glows(R_TextureAnimation(e, r_worldmodel->surfaces[m->firstmodelsurface + i].texinfo)))   /* TASK449: a screen's display */
 			{
 				return MTL_GLOW_SOURCE;
 			}

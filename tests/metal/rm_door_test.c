@@ -99,6 +99,10 @@ RM_Detail_Wall(const image_t *image)
 	(void)image;
 }
 
+/* TASK449: no screen of the game's is here */
+int RM_Screens_Glows(const image_t *image) { (void)image; return 0; }
+int RM_Screens_Light(const image_t *image) { (void)image; return 0; }
+
 int
 rmb_draw_world_dyn(const rm_wvert_t *v, unsigned nv, const unsigned *idx, unsigned long ni, const rmb_dyn_t *d,
 		const float *mvp, const rm_viewport_t *vp, int cull)

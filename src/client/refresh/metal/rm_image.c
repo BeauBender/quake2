@@ -250,6 +250,12 @@ R_Upload32(image_t *image, unsigned *data, int width, int height, qboolean mipma
 	/* TASK432: asked before anything changes the picture */
 	detailed = !retro && RM_Detail_Its(image, data, width, height);
 
+	/* TASK449: and whether it is a screen */
+	if (!retro)
+	{
+		RM_Screens_Its(image, data, width, height);
+	}
+
 	/* from gl1_image.c, R_Upload32: optimize 8bit images only when we forced such logic */
 	if (r_scale8bittextures->value)
 	{
