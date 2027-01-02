@@ -8133,7 +8133,12 @@ seg 21.58 "; the marks' host test, $marks_mut mutant refused"
 # white after the flash; a thick young skin; a flash that never ends; full size at once; forty samples far away; no
 # thinning before the level; no column, no stem and no cap; a depth that is not mtl_soft_dist's; a depth when the burst
 # is no longer whole, and one wider than what is opaque; a depth behind the eye for an eye inside the burst; a depth that
-# reaches to where the fire is thin; a column judged by one of its two widths.
+# reaches to where the fire is thin; a column judged by one of its two widths. The repairs after the first review: a
+# mod's file under the game's name taken for the game's; a file known by its size alone, and by its sum alone; the bursts
+# of a view drawn from near to far; two at one distance swapped; a face counted as in the way with both ends on one of
+# its sides, and with the way passing beside it; a burst behind a see-through face drawn after it. And read in the
+# source, since no host test draws: the traced scene leaves out a model the fire stands in for (no mirror shows the ball
+# under the fire), and the view draws the bursts that wait before its see-through faces and after them.
 burst="" burst_mut=0
 burst_from="rm_burstpure.c common/mtl_shader_math.h common/mtl_burst_math.h"
 burst_copy() { for f in $burst_from; do cp "$rm_dir/$f" "${tmp:?}/burstm/$f" || return 1; done; }
@@ -8169,7 +8174,15 @@ rm_burstpure@s/return look && (value != 0.0f) && (value == value);/return (look 
 rm_burstpure@s/return look && (value != 0.0f) && (value == value);/return look \&\& (value != 0.0f);/
 rm_burstpure@s/if (!(flags & RM_RF_FULLBRIGHT) || has_skin ||/if (has_skin ||/
 rm_burstpure@s/(flags & (RM_RF_WEAPONMODEL | RM_RF_DEPTHHACK/(flags \& (RM_RF_DEPTHHACK/
-rm_burstpure@s/return rm_burst_model(name);/return name != NULL;/
+rm_burstpure@s/return own && rm_burst_model(name);/return own \&\& (name != NULL);/
+rm_burstpure@s/return own && rm_burst_model(name);/return rm_burst_model(name);/
+rm_burstpure@s/if ((f->size == size) && (f->sum == sum) && !strcmp(f->name, name))/if ((f->size == size) \&\& !strcmp(f->name, name))/
+rm_burstpure@s/if ((f->size == size) && (f->sum == sum) && !strcmp(f->name, name))/if ((f->sum == sum) \&\& !strcmp(f->name, name))/
+rm_burstpure@s/if (before >= d)/if (before <= d)/
+rm_burstpure@s/if (before >= d)/if (before > d)/
+rm_burstpure@s/if (!(((d0 > 0.0) && (d1 < 0.0)) || ((d0 < 0.0) && (d1 > 0.0))))/if (d0 == d1)/
+rm_burstpure@s/(e\[0\] \* w\[1\] - e\[1\] \* w\[0\]) \* nrm\[2\] < 0.0)/(e[0] * w[1] - e[1] * w[0]) * nrm[2] < -1.0e30)/
+rm_burstpure@s/return (crossed > 0) ? RM_BURST_BEHIND : RM_BURST_BEFORE;/return (crossed > 0) ? RM_BURST_BEFORE : RM_BURST_BEHIND;/
 rm_burstpure@s/return \*count > 1;/return 1;/
 rm_burstpure@s/return (n > 0) && (n == rm_burst_stem(b))/return (n == rm_burst_stem(b))/
 rm_burstpure@s/(half > RM_BURST_MAX_HALF) || (fabsf/(fabsf/
@@ -8212,6 +8225,11 @@ rm_burstpure@s/u->col = mtl_burst_column((b->half\[0\] > b->half\[1\]) ? b->half
 EOT
 	fi
 fi
+grep -q 'if (R_BurstTakes(e))' "$rm_dir/rm_rtscene.c" ||
+	bad "rm_rtscene.c keeps a model that r_burst takes in the traced scene: a mirror shows the ball under the fire"
+awk '/R_BurstFlush\(&r_view, 0\);/ { a = NR } /R_DrawAlphaSurfaces\(&r_view\);/ { s = NR } /R_BurstFlush\(&r_view, 1\);/ { b = NR }
+	END { exit !(a && b && (a < s) && (s < b)) }' "$rm_dir/rm_main.c" ||
+	bad "rm_main.c does not draw the bursts that wait before the see-through faces of a G-buffer view and after them"
 seg 21.58 "; burst ${burst:-host test}, $burst_mut mutants refused"
 
 # what the settings from the OpenGL 3.2 renderer draw (TASK382): tests/metal/rmb_look_probe.m, on the GPU with no window
