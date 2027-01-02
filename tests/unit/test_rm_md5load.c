@@ -281,8 +281,8 @@ static int l_fat;
 
 /* the arm's joint is named "Head", and a ball of twenty faces hangs on it: what r_md5_round makes round (TASK438) */
 static int l_ball;
-#define L_BALL_VERTS 15
-#define L_BALL_TRIS 21
+#define L_BALL_VERTS 20
+#define L_BALL_TRIS 24
 #define L_BALL_FIRST 8  /* its first vertex in the model */
 
 /* the animation: the root at x = the frame's number, the arm 20 to 23 above it, so no two frames 33 apart are alike */
@@ -344,12 +344,12 @@ l_files(void)
 		static const float g = 1.618034f;
 		static const float v[L_BALL_VERTS][3] = { { -1, g, 0 }, { 1, g, 0 }, { -1, -g, 0 }, { 1, -g, 0 }, { 0, -1, g },
 			{ 0, 1, g }, { 0, -1, -g }, { 0, 1, -g }, { g, 0, -1 }, { g, 0, 1 }, { -g, 0, -1 }, { -g, 0, 1 } };
-		static const int t[L_BALL_TRIS][3] = { { 0, 11, 5 }, { 0, 5, 1 }, { 0, 1, 7 }, { 0, 7, 10 }, { 0, 10, 11 },
+		static const int t[20][3] = { { 0, 11, 5 }, { 0, 5, 1 }, { 0, 1, 7 }, { 0, 7, 10 }, { 0, 10, 11 },
 			{ 1, 5, 9 }, { 5, 11, 4 }, { 11, 10, 2 }, { 10, 7, 6 }, { 7, 1, 8 }, { 3, 9, 4 }, { 3, 4, 2 }, { 3, 2, 6 },
 			{ 3, 6, 8 }, { 3, 8, 9 }, { 4, 9, 5 }, { 2, 4, 11 }, { 6, 2, 10 }, { 8, 6, 7 }, { 9, 8, 1 } };
 
-		/* its last three vertices are at the places of 0, 5 and 11, and make the first face's other side: a sheet */
-		static const int fin[3] = { 0, 5, 11 };
+		/* beside the ball a flat sheet of four points with a vertex for each side: its sides part (rm_md5_sides) */
+		static const float sheet[4][3] = { { 4, 0, 0 }, { 5, 0, 0 }, { 5, 1, 0 }, { 4, 1, 0 } };
 
 		L_PUT(l_mesh, "mesh {\nshader \"a\"\nnumverts %d\n", L_BALL_VERTS);
 
@@ -360,17 +360,17 @@ l_files(void)
 
 		L_PUT(l_mesh, "numtris %d\n", L_BALL_TRIS);
 
-		for (k = 0; k < L_BALL_TRIS - 1; k++)
+		for (k = 0; k < 20; k++)
 		{
 			L_PUT(l_mesh, "tri %d %d %d %d\n", k, t[k][0], t[k][1], t[k][2]);
 		}
 
-		L_PUT(l_mesh, "tri %d 12 13 14\n", L_BALL_TRIS - 1);
+		L_PUT(l_mesh, "tri 20 12 13 14\ntri 21 12 14 15\ntri 22 16 18 17\ntri 23 16 19 18\n");
 		L_PUT(l_mesh, "numweights %d\n", L_BALL_VERTS);
 
 		for (k = 0; k < L_BALL_VERTS; k++)
 		{
-			const float *p = v[(k < 12) ? k : fin[k - 12]];
+			const float *p = (k < 12) ? v[k] : sheet[k % 4];
 
 			L_PUT(l_mesh, "weight %d 1 1 ( %g %g %g )\n", k, 3 * p[0], 3 * p[1], 3 * p[2]);
 		}
@@ -1039,7 +1039,6 @@ l_round_frames(struct rm_md5_s *md5)
 {
 	static float file[6 * (8 + L_BALL_VERTS)];
 	static unsigned char fold[RM_ALIAS_MAX_VERTS];
-	static const int face[3] = { L_BALL_FIRST + 0, L_BALL_FIRST + 5, L_BALL_FIRST + 11 };
 	const rm_md5_round_t *r = &md5->round;
 	const long nfile = r->nfile;
 	const float *pos, *nrm;
@@ -1047,18 +1046,15 @@ l_round_frames(struct rm_md5_s *md5)
 	long i, n = 0;
 	int l, k, f;
 
-	/* the first face of the ball has another face on its back: its three sides have three triangles each, and stay */
+	/* the sheet beside the ball: its sides have parted for the light, and are one point still for the cut, which
+	   finds four triangles at the side across it and leaves it whole; cut by the parted sides it would come apart */
+	T_CHECK((md5->fsame[L_BALL_FIRST + 16] == L_BALL_FIRST + 16) && (r->pt[L_BALL_FIRST + 16] == L_BALL_FIRST + 12));
+
 	for (i = 0; i < r->level[0].nout - r->level[0].nin; i++)
 	{
 		const unsigned short *q = r->level[0].mid[i];
-		int on = 0;
 
-		for (k = 0; k < 3; k++)
-		{
-			on += (q[0] == face[k]) + (q[1] == face[k]);
-		}
-
-		T_CHECK(on < 2);
+		T_CHECK((q[0] < L_BALL_FIRST + 12) || (q[1] < L_BALL_FIRST + 12));
 	}
 
 	T_CHECK(rm_md5_round_fold(r, scale, fold) >= L_BALL_VERTS);
