@@ -820,9 +820,9 @@ RM_RTDir_Lift(float *pos, const float *lift)
 	}
 }
 
-/* TASK454: the view's lasers behind its k moving lights in dl, where there is a place left; how many there are then */
+/* TASK454: the view's lasers, each as strong as power, behind its k moving lights in dl, where there is a place left; how many there are then */
 static int
-RM_RTDir_Beams(rm_rtdir_dlight_t *dl, int k)
+RM_RTDir_Beams(rm_rtdir_dlight_t *dl, int k, float power)
 {
 	static rm_rtdir_dlight_t beams[RM_MAX_ENTITIES];
 	const int ne = (r_drawentities->value && r_newrefdef.entities) ? rm_entity_count(r_newrefdef.num_entities) : 0;
@@ -834,7 +834,7 @@ RM_RTDir_Beams(rm_rtdir_dlight_t *dl, int k)
 		rm_rtdir_dlight_t *b = &beams[n];
 
 		if (!(e->flags & RF_BEAM) || !rm_rtdir_live_beam(e->origin, e->oldorigin, e->frame, d_8to24table, e->skinnum,
-				RM_Effect(r_rt_live_dlights), b))
+				power, b))
 		{
 			continue;
 		}
@@ -924,6 +924,10 @@ RM_RTDir_View(const rm_view_t *view)
 	{
 		rm_rtdir_dlight_t dl[MTL_RTDIR_MAX_DLIGHTS];
 		const int nd = r_newrefdef.dlights ? rm_dlight_count(r_newrefdef.num_dlights) : 0;
+		const float stretch = RM_Effect(r_rt_live_reach), strength = RM_Effect(r_rt_live_dlights);
+		/* TASK446: with the mood every moving light, an explosion, a shot and a laser, is weaker and reaches less far */
+		const float reach = (mood > 0.0f) ? 1.0f + (stretch - 1.0f) * mtl_mood_mix(1.0f, MTL_MOOD_FLASH_REACH, mood) : stretch;
+		const float power = (mood > 0.0f) ? strength * mtl_mood_share(MTL_MOOD_FLASH, mood) : strength;
 		float lift[3];
 		int k = 0;
 
@@ -936,23 +940,19 @@ RM_RTDir_View(const rm_view_t *view)
 				continue;
 			}
 
-			if (live && rm_rtdir_live_fire(&dl[k], RM_Effect(r_rt_live_reach), RM_Effect(r_rt_live_dlights), r_newrefdef.time, lift))
+			if (live && rm_rtdir_live_fire(&dl[k], reach, power, r_newrefdef.time, lift))
 			{
 				RM_RTDir_Lift(dl[k].pos, lift);
 			}
 			else if (live)
 			{
-				/* TASK446: with the mood a moving light is weaker and reaches less far */
-				rm_rtdir_live_dlight(&dl[k],
-					(mood > 0.0f) ? 1.0f + (RM_Effect(r_rt_live_reach) - 1.0f) * mtl_mood_mix(1.0f, MTL_MOOD_FLASH_REACH, mood) :
-						RM_Effect(r_rt_live_reach),
-					RM_Effect(r_rt_live_dlights) * ((mood > 0.0f) ? mtl_mood_share(MTL_MOOD_FLASH, mood) : 1.0f));
+				rm_rtdir_live_dlight(&dl[k], reach, power);
 			}
 
 			k++;
 		}
 
-		rmb_rtdir_set_dlights(dl, live ? RM_RTDir_Beams(dl, k) : k);
+		rmb_rtdir_set_dlights(dl, live ? RM_RTDir_Beams(dl, k, power) : k);
 	}
 	/* r_rt_direct_exposure's, else the map's fit (TASK188 slice 3c) */
 	exposure = rm_rtdir_exposure(RM_Effect(r_rt_direct_exposure), dir_fit, &dir_fixed);

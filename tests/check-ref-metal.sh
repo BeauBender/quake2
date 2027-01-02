@@ -5600,7 +5600,9 @@ seg 12.1 "; who has the air ${airwho:-host test}, $airwho_mut mutants refused"
 # what the direct light's view is handed over with (TASK433): tests/metal/rm_rtdirscene_test.c over rm_rtdirscene.c
 # whole and the real rm_rtdir.c. The mutants: without the tone pass the live light, or the brightness, stays; the
 # measures of before the switches went off are kept; nothing is said when the air cannot have the direct light; the
-# particles get the brightness of a view before, or the one that the tone pass refused
+# particles get the brightness of a view before, or the one that the tone pass refused; with the mood (TASK446) an
+# explosion, a shot or a laser keeps its whole light, or an explosion or a shot its whole reach, or the mood's strength
+# does not count
 dirsc_test() { # <rm_rtdirscene.c>: builds and runs it; 99 when it does not compile
 	# shellcheck disable=SC2086 # flags and san are word lists
 	cco $flags $san '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -I"$rm_dir/header" -o "${tmp:?}/rm_rtdirscene_test" \
@@ -5637,6 +5639,14 @@ RM_RTDir_View~RM_RTDir_Measure(0, 0);~;
 RM_RTDir_Lend~if (dir_refused)~if (0)
 RM_RTDir_Bright~dir_viewed ? dir_bright : 0~dir_bright
 RM_RTDir_View~	dir_bright = adapt;~	dir_bright = dir_adapt.k;
+RM_RTDir_View~rm_rtdir_live_fire(&dl[k], reach, power~rm_rtdir_live_fire(&dl[k], stretch, power
+RM_RTDir_View~rm_rtdir_live_fire(&dl[k], reach, power~rm_rtdir_live_fire(&dl[k], reach, strength
+RM_RTDir_View~rm_rtdir_live_dlight(&dl[k], reach, power)~rm_rtdir_live_dlight(&dl[k], stretch, power)
+RM_RTDir_View~rm_rtdir_live_dlight(&dl[k], reach, power)~rm_rtdir_live_dlight(&dl[k], reach, strength)
+RM_RTDir_View~RM_RTDir_Beams(dl, k, power)~RM_RTDir_Beams(dl, k, strength)
+RM_RTDir_Beams~				power, b))~				(power > 0) ? 1.0f : 0.0f, b))
+RM_RTDir_View~mtl_mood_mix(1.0f, MTL_MOOD_FLASH_REACH, mood)~MTL_MOOD_FLASH_REACH
+RM_RTDir_View~strength * mtl_mood_share(MTL_MOOD_FLASH, mood)~strength * MTL_MOOD_FLASH
 EOT
 	fi
 fi

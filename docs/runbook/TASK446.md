@@ -38,7 +38,10 @@ still read. The cold comes from the light more than from colour taken away: rust
   (`mtl_mood_back`): of light with the luma y, `share + (1 - share) * knee / (y + knee)` is left, with a share of 0.12
   and a knee of 0.25, after `r_rt_live_scale`. So it is never more than without the mood, an explosion does not make a
   vault glow, and a corner that only such light reaches keeps walls that can be read. A moving light (an explosion, a
-  muzzle flash) is half as strong and takes 0.3 of the reach that `r_rt_live_reach` adds to it.
+  shot, a laser) is half as strong, and an explosion and a shot take 0.3 of the reach that `r_rt_live_reach` adds to
+  them; a laser's reach is its own (`MTL_RTBEAM_REACH`). The two numbers are worked out once for a view, in
+  `RM_RTDir_View`, and all three kinds of light get them: an explosion and a laser have functions of their own
+  (TASK453, TASK454), and for a while the mood did not reach them.
 - **With `r_rt_adapt`** the brightness follows the view by numbers between the settings' own and the mood's: a mean of
   0.32 (the setting: 0.6), 0.35 of the way, within 0.8 and 1.6, a contrast of 1.2. At full strength a dark room is
   lifted by two thirds of a stop at most.
@@ -153,6 +156,9 @@ with and without the mood; with it the dark is grey where it was brown, and the 
   the display shows above white cannot be read from a file and was not judged.
 - **The arithmetic** has `tests/metal/rm_mood_test.c` (18,973 checks) and thirty-two mutants of the header in
   `tests/check-ref-metal.sh`, each refused.
+- **The moving lights**: `tests/metal/rm_rtdirscene_test.c` sends an explosion, a shot and a laser through
+  `RM_RTDir_View` without the mood and at 0.75, and holds the strength and the reach of each; eight mutants of
+  `rm_rtdirscene.c` in the same check.
 
 ## What is open
 
