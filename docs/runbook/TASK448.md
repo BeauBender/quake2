@@ -84,8 +84,8 @@ to find the effect.
   rays go up and away from the player; only who stands in the water, or leans
   over it, is mirrored. The body's shadow lies on the rim before the feet.
 - **Polished metal** (the wall at `-106 -616 -79`): no shape could be told
-  apart from the picture of before in the first round. The sheen is faint
-  there; since the second round the body has its skin in it.
+  apart from the picture of before, in the first round and in the second,
+  where the body has its row in the table of models: the sheen is faint there.
 - **A lamp behind, and the player's own shot**: with the flash the floor is
   lit all over at `2` as at `0`; the body throws no shadow of the flash. The
   lamp's own shadow at the feet is hard to see in that corridor.
