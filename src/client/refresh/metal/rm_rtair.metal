@@ -43,6 +43,7 @@
 #define rm_fragment_rtdir_show rm_rta_unused_show
 #include "rm_rtdir.metal"
 #include "common/mtl_rtair_math.h"
+#include "common/mtl_mood_math.h"
 
 /* the distance from the eye to what pixel px shows, at most reach (the sky: reach), and the way there */
 static float
@@ -276,6 +277,14 @@ rm_fragment_rta(rm_fs_varying in [[stage_in]],
 	}
 
 	sum *= a.strength / total;
+
+	/* TASK446: with the mood, the air's light has lost warmth: a shaft under a red sky is pale, and a lamp's glow is still the lamp's */
+	if (a.cool > 0.0f)
+	{
+		const mtl_mood_rgb_t o = mtl_mood_light(sum.r, sum.g, sum.b, a.cool);
+
+		sum = float3(o.r, o.g, o.b);
+	}
 
 	{
 		const float most = max(sum.r, max(sum.g, sum.b)), t = mtl_rta_tone(most);

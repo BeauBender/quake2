@@ -49,6 +49,7 @@
 #include "header/rm_rtaoscene.h"
 #include "header/rm_gbufscene.h"
 #include "header/rm_rtair.h"
+#include "common/mtl_mood_math.h"
 
 static cvar_t *r_rt_direct;
 static cvar_t *r_rt_direct_exposure;
@@ -711,7 +712,8 @@ RM_RTDir_Measure(float k, float traced)
 		return;
 	}
 
-	goal = mtl_rtexp_goal(mean, RM_Effect(r_rt_adapt_goal), RM_Effect(r_rt_adapt_amount), RM_Effect(r_rt_adapt_min),
+	goal = R_MoodOn() ? mtl_rtexp_goal(mean, R_MoodLight(4, 0.30f), R_MoodLight(5, 0.35f), R_MoodLight(11, 0.5f), R_MoodLight(6, 2.0f)) :
+		mtl_rtexp_goal(mean, RM_Effect(r_rt_adapt_goal), RM_Effect(r_rt_adapt_amount), RM_Effect(r_rt_adapt_min),
 			RM_Effect(r_rt_adapt_max));
 	dir_adapt_goal = (goal > 0) ? goal : dir_adapt_goal;
 
@@ -722,13 +724,25 @@ RM_RTDir_Measure(float k, float traced)
 	}
 }
 
+/* TASK446: a light's colour c with the mood: the share k of its warmth out (mtl_mood_light), and scale of its strength left */
+static void
+RM_RTDir_MoodLight(float *c, float k, float scale)
+{
+	const mtl_mood_rgb_t o = mtl_mood_light(c[0], c[1], c[2], k);
+
+	c[0] = o.r * scale;
+	c[1] = o.g * scale;
+	c[2] = o.b * scale;
+}
+
 void
 RM_RTDir_View(const rm_view_t *view)
 {
 	float st[MAX_LIGHTSTYLES][3], exposure, adapt, plain_sun[3];
 	/* TASK433, for the Ray traced look alone: a view that is lent to the air (TASK426, Enhanced) is none of it */
 	const int live = !dir_lent && RM_Effect(r_rt_live);
-	const float contrast = RM_Effect(r_rt_adapt) ? RM_Effect(r_rt_adapt_contrast) : 1.0f;
+	const int mood = !dir_lent && R_MoodOn();   /* TASK446 */
+	const float contrast = !RM_Effect(r_rt_adapt) ? 1.0f : mood ? R_MoodLight(7, 1.35f) : RM_Effect(r_rt_adapt_contrast);
 	rm_rtdir_view_t v;
 	int w, h, i, n = 0;
 
@@ -806,6 +820,12 @@ RM_RTDir_View(const rm_view_t *view)
 		has_sky = rm_rtl_sky_mean((const float (*)[3])means, have, 5, sky);
 		RM_RTSun_Primary(sun_dir, sun);
 
+		if (mood)
+		{
+			RM_RTDir_MoodLight(sky, R_MoodLight(0, 0.85f), R_MoodLight(1, 0.6f));
+			RM_RTDir_MoodLight(sun, R_MoodLight(2, 0.5f), R_MoodLight(3, 1.0f));
+		}
+
 		rm_rtdir_view_open(&v, has_sky ? sky : NULL, RM_Effect(r_rt_direct_sky), sun_dir, sun, frame);
 		memcpy(plain_sun, v.sun, sizeof(plain_sun));
 
@@ -835,9 +855,11 @@ RM_RTDir_View(const rm_view_t *view)
 		rmb_rtdir_set_view(&v, dir_styles);
 		rmb_rtdir_set_tone(contrast, (unsigned long)w, (unsigned long)h);
 		RM_RTDir_Measure(adapt, traced);
-		rmb_rtdir_set_live((live && rm_rtdir_live(v.show, bounce, traced, RM_Effect(r_rt_live_scale),
-				RM_Effect(r_rt_live_lightmap), RM_Effect(r_rt_live_rays), RM_Effect(r_rt_live_smooth), &k)) ? &k : NULL, (unsigned long)w,
-				(unsigned long)h);
+		memset(&k, 0, sizeof(k));
+		i = live && rm_rtdir_live(v.show, bounce, traced, RM_Effect(r_rt_live_scale) * (mood ? R_MoodLight(8, 0.5f) : 1.0f),
+				RM_Effect(r_rt_live_lightmap), RM_Effect(r_rt_live_rays), RM_Effect(r_rt_live_smooth), &k);
+		k.cool = mood ? R_MoodLight(9, 0.6f) : 0.0f;
+		rmb_rtdir_set_live(i ? &k : NULL, (unsigned long)w, (unsigned long)h);
 	}
 	else
 	{

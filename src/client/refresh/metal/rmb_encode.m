@@ -864,6 +864,23 @@ rmb_ripple_pass(int x, int y, int w, int h, float time)
 	return rmb_post_pass(color, &retro_src, rmb_ripple_pipe, x, y, w, h, r, sizeof(r));
 }
 
+/* TASK446: said once, when the first view got its mood */
+static int mood_said;
+
+int
+rmb_mood_pass(int x, int y, int w, int h, const void *k, unsigned long len)
+{
+	const int ok = k && len && rmb_post_pass(color, &retro_src, rmb_mood_pipe, x, y, w, h, k, (size_t)len);
+
+	if (ok && !mood_said)
+	{
+		mood_said = 1;
+		fprintf(stderr, "ref_metal: mood: drawn over the view, through a copy\n");
+	}
+
+	return ok;
+}
+
 /*
  * TASK425: the bloom's pictures, the largest first, and the shares as they
  * are read from the sources' picture, the size of the first; made at the

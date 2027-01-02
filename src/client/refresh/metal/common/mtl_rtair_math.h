@@ -108,12 +108,14 @@ typedef struct
 	float strength;
 	float reach;
 	float keep;         /* the history's share of the next picture, 0 to start anew */
+	float cool;         /* TASK446: the share of its warmth that the air's light loses (mtl_mood_light), 0 without the mood */
+	float pad[3];
 } mtl_rta_view_t;
 
 #ifdef __METAL_VERSION__
-static_assert(sizeof(mtl_rta_view_t) == 96, "mtl_rta_view_t's 96 bytes");
+static_assert(sizeof(mtl_rta_view_t) == 112, "mtl_rta_view_t's 112 bytes");
 #else
-_Static_assert(sizeof(mtl_rta_view_t) == 96, "mtl_rta_view_t's 96 bytes");
+_Static_assert(sizeof(mtl_rta_view_t) == 112, "mtl_rta_view_t's 112 bytes");
 #endif
 
 /* v between lo and hi; lo for a value that is not a number */

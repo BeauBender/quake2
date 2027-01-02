@@ -41,6 +41,7 @@
 #define rm_fragment_rtdir_show rm_rtlive_unused_show
 #include "rm_rtdir.metal"
 #include "common/mtl_rtlive_math.h"
+#include "common/mtl_mood_math.h"
 
 /* a map triangle's unit normal, on the side that a ray of direction dir meets; 0 for a triangle outside the buffers */
 static float3
@@ -312,6 +313,15 @@ rm_rtlive_trace(depth2d<float, access::read> depth [[texture(0)]],
 			}
 
 			sum *= k.scale / float(max(k.rays, 1u));
+
+			/* TASK446: with the mood, light that a wall gives back has lost warmth */
+			if (k.cool > 0.0f)
+			{
+				const mtl_mood_rgb_t o = mtl_mood_light(sum.r, sum.g, sum.b, k.cool);
+
+				sum = float3(o.r, o.g, o.b);
+			}
+
 			c = float4(sum, 1.0f);
 		}
 	}
