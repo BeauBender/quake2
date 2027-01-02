@@ -101,7 +101,7 @@ struct rm_rtdir_view
 	uint nself;
 	uint frame;
 	uint nbrec;
-	float4 sun_dir;
+	float4 sun_dir;     /* w: the tangent of half the sun's width (TASK447), 0 for one ray */
 	float4 sun;         /* w: the light's limit (HD6) */
 	float4 sky;
 	float4 bounce;      /* x: the bounce's scale; y: the exposure the light is shown at, 0 where it is exposure (TASK433) */
@@ -563,6 +563,29 @@ rm_rtdir_sky_hit(ray r, instance_acceleration_structure ias, device const uint *
 }
 
 /*
+ * TASK447: the direction of pixel px's sun ray: a point of the sun's disc
+ * (v.sun_dir.w the tangent of half its width, r_rt_sun_soft's) by the sky
+ * ray's two numbers, taken half a tile away from them, so that the two
+ * rays of a pixel are not drawn alike; v.sun_dir itself at 0.
+ */
+static float3
+rm_rtdir_sun_ray(constant rm_rtdir_view &v, uint2 px, device const ushort *tile)
+{
+	const uint h = MTL_RTAO_TILE / 2;
+
+	if (!(v.sun_dir.w > 0.0f))
+	{
+		return v.sun_dir.xyz;
+	}
+
+	const float u = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x + h, px.y + h, 0u)], v.frame, 0u);
+	const float w = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x + h, px.y + h, 1u)], v.frame, 1u);
+	const mtl_rtao_v3_t d = mtl_rtdir_sun_dir(mtl_rtao_v3(v.sun_dir.x, v.sun_dir.y, v.sun_dir.z), v.sun_dir.w, u, w);
+
+	return float3(d.x, d.y, d.z);
+}
+
+/*
  * TASK189, the sky light and the sun of RT-primary's light model at the
  * world point p of unit normal n (pixel px), in the light attachment's
  * units (mtl_rtsky_light adds them after the exposure): the sky's colour
@@ -600,7 +623,7 @@ rm_rtdir_open(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, instance_
 
 		if (nl > 0.0f)
 		{
-			const float vis = rm_rtdir_sky_hit(ray(o, v.sun_dir.xyz, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris);
+			const float vis = rm_rtdir_sky_hit(ray(o, rm_rtdir_sun_ray(v, px, tile), 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris);
 
 			t.sun_rays++;
 			t.sun_lit += (vis > 0.5f) ? 1u : 0u;

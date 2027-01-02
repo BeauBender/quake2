@@ -119,16 +119,17 @@ typedef struct
 {
 	char map[RM_RTSUN_MAPNAME + 1];
 	float pitch, yaw;
+	int low;            /* TASK447: a row that ends in "low", which r_rt_sun_low takes (rm_rtsun_table_find_low) */
 } rm_rtsun_entry_t;
 
 /*
  * The table scripts/rt/sun-angles.txt (its header comment is the format):
- * one map a line, "<map> <pitch> <yaw>", the map the bare name (base1 for
+ * one map a line, "<map> <pitch> <yaw>", then "low" or nothing, the map the bare name (base1 for
  * maps/base1.bsp: letters, digits, '_' and '-', at most RM_RTSUN_MAPNAME,
  * compared without case); '#' starts a comment to the line's end; blank
  * lines are skipped. A line that breaks a rule (a bad name, a missing or
  * extra field, a number that is not one or is out of bounds, a map named
- * twice: the later line) is left out and counted in *nbad, the first such
+ * twice alike, with "low" or without: the later line) is left out and counted in *nbad, the first such
  * line's number (from 1) in *first_bad (0 when none). Fills at most cap
  * entries of out; a good line past cap counts as bad. The number of
  * entries.
@@ -137,6 +138,9 @@ int rm_rtsun_table_parse(const char *text, rm_rtsun_entry_t *out, int cap, int *
 
 /* the entry of map (a bare name, compared without case); NULL when the table has none */
 const rm_rtsun_entry_t *rm_rtsun_table_find(const rm_rtsun_entry_t *t, int n, const char *map);
+
+/* TASK447: the map's row of the low sun (the rows that rm_rtsun_table_find never gives), NULL when it has none */
+const rm_rtsun_entry_t *rm_rtsun_table_find_low(const rm_rtsun_entry_t *t, int n, const char *map);
 
 /*
  * A world model's name as the table keys it: "maps/base1.bsp" gives
