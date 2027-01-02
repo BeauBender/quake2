@@ -20,6 +20,9 @@
  *   either entry point and the analog input is closed, so a person at
  *   the keyboard cannot open the menu, pause the demo or quit.
  *
+ * - A push of the left stick in a menu moves its cursor, and in a pin run
+ *   it does not (FIX580; the rest of it is in test_key_layouts.c).
+ *
  * - The touch pad's Menu button (TASK335) with the touch controls off opens
  *   the menu, whatever layout the server keeps up, and ends an intermission;
  *   with them on it is Esc.
@@ -34,6 +37,7 @@
 #include "test.h"
 #include "stub_client.h"
 #include "../../src/client/header/client.h"
+#include "../../src/client/menu/header/qmenu.h"
 #include "../../src/client/input/header/input.h"
 
 static void
@@ -83,6 +87,44 @@ TEST(ingate_in_a_pin_run_no_event_reaches_the_client)
 	T_CHECK(IN_InputOpen());
 	T_EQ_INT(stub_keys.n, 6);
 	T_EQ_INT(stub_keys.chars, 1);
+}
+
+void tm_Init(void);	/* menu.c's, in test_menu_saved.c */
+
+static void
+t_stick_child(void *arg)
+{
+	menuframework_s *page;
+
+	tm_Init();
+	cls.state = ca_active;
+	cls.key_dest = key_game;
+	M_ForceMenuOff();
+	Cbuf_AddText("menu_keys\n");
+	Cbuf_Execute();
+	page = M_GetActiveMenu();
+	T_REQUIRE(page != NULL);
+	T_EQ_INT(page->cursor, 0);
+
+	stub_pins_run = 1;
+	IN_MenuKey(K_DOWNARROW);
+	T_EQ_INT(page->cursor, 0);
+	stub_pins_run = 0;
+	IN_MenuKey(K_DOWNARROW);
+	T_EQ_INT(page->cursor, 1);
+
+	/* and only the menu gets it */
+	cls.key_dest = key_console;
+	IN_MenuKey(K_DOWNARROW);
+	T_EQ_INT(page->cursor, 1);
+	exit(7);
+}
+
+TEST(ingate_the_stick_is_a_menus_key)
+{
+	static char out[1 << 16];
+
+	T_EQ_INT(t_expect_exit(t_stick_child, NULL, out, sizeof(out)), 7);
 }
 
 /* One press and release of the touch pad's Menu button; whether it counted as any key while it was down. */

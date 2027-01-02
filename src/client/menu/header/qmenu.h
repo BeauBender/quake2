@@ -191,8 +191,6 @@ menuframework_s *M_GetActiveMenu(void);
 void M_SetArmed(int *flag, int on);
 /* a message box over the open page, for videomenu.c; the text is not copied */
 void M_ShowMessage(const char *text);
-/* one is open */
-qboolean M_BoxOpen(void);
 /* the rows of upscale_textures (menu.c) on the page "Textures and models" (videomenu.c): added, as they are now, and
    the line of a download */
 int M_UpscaleRows(int y);

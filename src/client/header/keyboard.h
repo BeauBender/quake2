@@ -288,6 +288,7 @@ extern int		chat_cursorpos;
 extern qboolean	chat_team;
 
 qboolean IN_NumpadIsOn();
+qboolean IN_TextInputOn(void);	/* the character that a key types comes behind the key */
 void Char_Event(int key);
 void Key_Event(int key, qboolean down, qboolean special);
 
@@ -340,6 +341,7 @@ void Key_PadDefaultsFill(qboolean physical);
 void Key_PadDefaultsFirstStart(qboolean *done);
 void Key_PadDefaultsUnbound(void);
 void Key_MarkAllUp(void);
+void Key_LetGo(void);
 void Controller_Rumble(const char *name, vec3_t source, qboolean from_player,
 				unsigned int duration, unsigned short int volume);
 void Haptic_Feedback(const char *name, int effect_volume, int effect_duration,

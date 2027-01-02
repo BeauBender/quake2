@@ -33,9 +33,13 @@ extern char key_lines[NUM_KEY_LINES][MAXCMDLINE];
 extern int edit_line;
 extern qboolean stub_key_names;
 extern int cmd_wait;  /* src/common/cmdparser.c */
+extern char *bindnames[][2], *multiplayer_key_bindnames[][2], *controller_bindnames[][2], *controller_alt_bindnames[][2];   /* menu.c */
+void keys_first_start(const char *home);   /* this and the next: test_config_kept.c */
+void keys_next_start(void);
 void M_ShowMessage(const char *text);
 
 static qboolean mp_text;   /* text input is on: the character comes too */
+qboolean IN_TextInputOn(void) { return mp_text; }   /* sdl3.c's */
 
 static void
 mp_line(const char *text)
@@ -200,11 +204,33 @@ TEST(menu_press_a_page_that_waits_binds_the_key_of_the_game)
 	mp_both(mp_bind_child);
 }
 
+/* every key of the number pad that types */
+static const struct { int key, ch; } mp_pad[] = {
+	{K_KP_INS, '0'}, {K_KP_END, '1'}, {K_KP_DOWNARROW, '2'}, {K_KP_PGDN, '3'}, {K_KP_LEFTARROW, '4'}, {K_KP_5, '5'},
+	{K_KP_RIGHTARROW, '6'}, {K_KP_HOME, '7'}, {K_KP_UPARROW, '8'}, {K_KP_PGUP, '9'}, {K_KP_DEL, '.'}, {K_KP_SLASH, '/'},
+	{K_KP_STAR, '*'}, {K_KP_MINUS, '-'}, {K_KP_PLUS, '+'}, {K_KP_EQUALS, '='}
+};
+
+/* what a key of the number pad and of the rest types, 0 for none */
+static int
+mp_types(int key)
+{
+	for (int i = 0; i < (int)ARRLEN(mp_pad); i++)
+	{
+		if (mp_pad[i].key == key)
+		{
+			return mp_pad[i].ch;
+		}
+	}
+
+	return (key >= 32 && key <= 126) ? key : 0;
+}
+
 /* what "bind" refuses ends the wait, leaves the old keys and is said on the page; Esc says nothing */
 static void
 mp_refused(const char *page, const char *command)
 {
-	static const int keys[] = {'^', '~', '`', K_ESCAPE};
+	static const int keys[] = {'^', '~', '`', K_CONSOLE, K_ESCAPE};
 	const char *bar;
 
 	for (int i = 0; i < (int)ARRLEN(keys); i++)
@@ -215,7 +241,7 @@ mp_refused(const char *page, const char *command)
 		mp_open(page);
 		bar = M_GetActiveMenu()->statusbar;
 		mp_press(K_ENTER, 0);
-		mp_press(keys[i], keys[i] == K_ESCAPE ? 0 : keys[i]);
+		mp_press(keys[i], mp_types(keys[i]));
 		T_REQUIRE(M_GetActiveMenu() != NULL);
 		T_EQ_STR(mp_keys(command), va("%d %d ", 'g', 'h'));
 		T_EQ_INT(strstr(M_GetActiveMenu()->statusbar, "cannot be bound") != NULL, keys[i] != K_ESCAPE);
@@ -545,4 +571,636 @@ mp_rest_child(void *arg)
 TEST(menu_press_the_game_and_the_chat_are_as_they_were)
 {
 	mp_both(mp_rest_child);
+}
+
+/* ---- every action of every page (part 2) ---- */
+
+typedef struct
+{
+	const char *open;
+	char *(*binds)[2];
+	int first;                 /* the item of the first action */
+	int enter, clear;
+	int from, to;              /* the keys that the page takes */
+} mp_page_t;
+
+static const mp_page_t mp_pages[] = {
+	{"menu_keys", bindnames, 0, K_ENTER, K_BACKSPACE, 1, K_JOY_FIRST_BTN},
+	{"menu_multiplayer_keys", multiplayer_key_bindnames, 0, K_ENTER, K_DEL, 1, K_LAST},
+	{"menu_buttons", controller_bindnames, 1, K_BTN_SOUTH, K_BTN_NORTH, K_JOY_FIRST_BTN, K_JOY_FIRST_BTN_ALT},
+	{"menu_altbuttons", controller_alt_bindnames, 1, K_BTN_SOUTH, K_BTN_NORTH, K_JOY_FIRST_BTN_ALT, K_LAST},
+};
+
+/* Whether the player has such a key. The ones left out: what "bind" refuses and Esc (menu_press_a_key_that_cannot_be_bound_is_said),
+   a capital letter, which no key is (test_key_layouts.c), and a number that no key has: it has no name either. Start of a
+   controller is Esc, and its two numbers have none. */
+static qboolean
+mp_is_key(int key)
+{
+	const char *name = Key_KeynumToString(key);
+
+	return name[0] && name[0] != '<' && !(key >= 'A' && key <= 'Z') && key != '^' && key != '~' && key != '`' && key != K_ESCAPE;
+}
+
+/* a key goes down or up; one of a controller's second set is the button with the one for the set held */
+static void
+mp_move(int key, qboolean down)
+{
+	joy_altselector_pressed = key >= K_JOY_FIRST_BTN_ALT;
+
+	if (joy_altselector_pressed)
+	{
+		key -= K_JOY_FIRST_BTN_ALT - K_JOY_FIRST_BTN;
+	}
+
+	if (down)
+	{
+		mp_down(key, mp_types(key));
+		mp_line("");
+	}
+	else
+	{
+		mp_up(key);
+	}
+
+	joy_altselector_pressed = false;
+}
+
+static void
+mp_tap(int key)
+{
+	mp_move(key, true);
+	mp_move(key, false);
+}
+
+static char mp_ran[1024];
+
+/* of a button's command the number of the key, and not the time behind it */
+static void
+mp_record(void)
+{
+	const char *name = Cmd_Argv(0);
+	const qboolean button = *name == '+' || *name == '-';
+
+	Q_strlcat(mp_ran, va("[%s%s%s]", name, Cmd_Argc() > 1 ? " " : "", button ? Cmd_Argv(1) : Cmd_Args()), sizeof(mp_ran));
+}
+
+static void
+mp_take(const char *name)
+{
+	Cmd_RemoveCommand(name);
+	Cmd_AddCommand(strdup(name), mp_record);
+}
+
+/* the actions of the page, whose commands only say from now on that they ran */
+static int
+mp_actions(const mp_page_t *p)
+{
+	int n;
+
+	mp_open(p->open);
+	n = M_GetActiveMenu()->nitems - p->first;
+
+	for (int a = 0; a < n; a++)
+	{
+		char name[MAX_TOKEN_CHARS];
+		const menuaction_s *item = (const menuaction_s *)M_GetActiveMenu()->items[p->first + a];
+
+		T_EQ_STR(item->generic.name, p->binds[a][1]);
+		Q_strlcpy(name, p->binds[a][0], sizeof(name));
+		name[strcspn(name, " ")] = 0;
+		mp_take(name);
+
+		if (*name == '+')
+		{
+			*name = '-';
+			mp_take(name);
+		}
+	}
+
+	return n;
+}
+
+/* one action: a key that did something else is bound to it, cleared, and bound again */
+static void
+mp_bind_twice(const mp_page_t *p, int action, int key)
+{
+	const char *const command = p->binds[action][0];
+
+	Key_SetBinding(key, "t_mp_before");
+	mp_open(p->open);
+	M_GetActiveMenu()->cursor = p->first + action;
+	mp_tap(p->enter);
+	mp_tap(key);
+	T_EQ_STR(mp_keys(command), va("%d ", key));
+	T_EQ_STR(mp_keys("t_mp_before"), "");
+	mp_tap(p->clear);
+	T_EQ_STR(mp_keys(command), "");
+	mp_tap(p->enter);
+
+	/* the page for the second set takes the button without the one for the set held, too */
+	if (p->from == K_JOY_FIRST_BTN_ALT)
+	{
+		mp_press(key - (K_JOY_FIRST_BTN_ALT - K_JOY_FIRST_BTN), 0);
+	}
+	else
+	{
+		mp_tap(key);
+	}
+
+	T_EQ_STR(mp_keys(command), va("%d ", key));
+	T_EQ_STR(Key_PlayerBinding(key), command);
+}
+
+/* and in the game: one press, one release */
+static void
+mp_play(const mp_page_t *p, int action, int key)
+{
+	const char *const command = p->binds[action][0];
+
+	T_EQ_STR(mp_keys(command), va("%d ", key));
+	mp_ran[0] = 0;
+	mp_move(key, true);
+	T_EQ_STR(mp_ran, command[0] == '+' ? va("[%s %d]", command, key) : va("[%s]", command));
+	mp_ran[0] = 0;
+	mp_move(key, false);
+	T_EQ_STR(mp_ran, command[0] == '+' ? va("[-%s %d]", command + 1, key) : "");
+}
+
+static void
+mp_walk_child(void *arg)
+{
+	const mp_page_t *p = arg;
+	static int keys[K_LAST];
+	int nkeys = 0, n;
+
+	keys_first_start("mp");
+	tm_Init();
+	kbd_menu_key = M_Keydown;
+	n = mp_actions(p);
+	T_CHECK(n > 0);
+
+	for (int k = p->from; k < p->to; k++)
+	{
+		if (mp_is_key(k))
+		{
+			keys[nkeys++] = k;
+		}
+	}
+
+	T_CHECK(nkeys >= n);
+
+	/* every action in each round, with other keys, until each key had its turn */
+	for (int at = 0; at < nkeys; at += n)
+	{
+		mp_unbind();
+
+		for (int a = 0; a < n; a++)
+		{
+			mp_bind_twice(p, a, keys[(at + a) % nkeys]);
+		}
+
+		M_ForceMenuOff();
+		keys_next_start();
+		T_CHECK(M_GetActiveMenu() == NULL);
+		cls.state = ca_active;
+		cls.key_dest = key_game;
+
+		for (int a = 0; a < n; a++)
+		{
+			mp_play(p, a, keys[(at + a) % nkeys]);
+		}
+	}
+
+	exit(7);
+}
+
+TEST(menu_press_every_action_of_every_page)
+{
+	static char out[1 << 16];
+
+	/* every number of the enum has a name that config.cfg can hold, but for the key that opens the console */
+	stub_key_names = true;
+
+	for (int k = K_BACKSPACE; k < K_JOY_FIRST_BTN; k++)
+	{
+		T_EQ_INT(mp_is_key(k), k != K_CONSOLE);
+	}
+
+	stub_key_names = false;
+
+	for (int i = 0; i < 2 * (int)ARRLEN(mp_pages); i++)
+	{
+		int status;
+
+		mp_text = i & 1;
+		status = t_expect_exit(mp_walk_child, (void *)&mp_pages[i / 2], out, sizeof(out));
+
+		if (status != 7)
+		{
+			printf("%.4000s", out);
+			t_fail(__FILE__, __LINE__, "%s, text input %s: exit status %d", mp_pages[i / 2].open, mp_text ? "on" : "off", status);
+		}
+	}
+}
+
+/* an action has two keys: the page draws both, a second one is added, and a third takes the place of the two */
+static void
+mp_two_child(void *arg)
+{
+	char drawn[8192] = "";
+
+	mp_begin();
+	viddef.width = 640;
+	viddef.height = 480;
+
+	for (int i = 0; i < 2; i++)
+	{
+		const mp_page_t *p = &mp_pages[i];
+		const char *const command = p->binds[0][0];
+
+		mp_unbind();
+		mp_open(p->open);
+		mp_tap(K_ENTER);
+		mp_tap('h');
+		mp_tap(K_ENTER);
+		mp_tap('g');
+		T_EQ_STR(mp_keys(command), va("%d %d ", 'g', 'h'));
+		stub_drawn = drawn;
+		stub_drawn_size = sizeof(drawn);
+		drawn[0] = 0;
+		M_GetActiveMenu()->draw(M_GetActiveMenu());
+		stub_drawn = NULL;
+		T_CHECK(strstr(drawn, "gorh") != NULL);
+
+		mp_tap(K_ENTER);
+		mp_tap('j');
+		T_EQ_STR(mp_keys(command), va("%d ", 'j'));
+
+		/* the same key again is one key */
+		mp_tap(K_ENTER);
+		mp_tap('j');
+		T_EQ_STR(mp_keys(command), va("%d ", 'j'));
+	}
+
+	exit(7);
+}
+
+TEST(menu_press_an_action_has_two_keys)
+{
+	mp_both(mp_two_child);
+}
+
+/* F1 to F12 run what they are bound to over a menu, but where a page waits for a key they are the answer. So is the key
+   under Esc, which opens the console else: it cannot be bound, and the page says so. */
+static void
+mp_wanted_child(void *arg)
+{
+	mp_begin();
+
+	for (int i = 0; i < (int)ARRLEN(mp_pages); i++)
+	{
+		const mp_page_t *p = &mp_pages[i];
+		const char *const command = p->binds[1][0];
+		const qboolean pad = p->from == K_JOY_FIRST_BTN || p->from == K_JOY_FIRST_BTN_ALT;
+		menuframework_s *page;
+
+		for (int key = K_F1; key <= K_F12; key++)
+		{
+			mp_unbind();
+			Key_SetBinding(key, "set t_mp_f 1");
+			Cvar_Set("t_mp_f", "0");
+			mp_open(p->open);
+			page = M_GetActiveMenu();
+			page->cursor = p->first + 1;
+			mp_tap(p->enter);
+			mp_tap(key);
+			T_EQ_STR(Cvar_VariableString("t_mp_f"), "0");
+			T_EQ_STR(mp_keys(command), pad ? "" : va("%d ", key));
+
+			/* that was the answer */
+			Key_SetBinding(key, "set t_mp_f 1");
+			mp_tap(key);
+			T_EQ_STR(Cvar_VariableString("t_mp_f"), "1");
+			T_CHECK(M_GetActiveMenu() == page);
+		}
+
+		mp_unbind();
+		mp_open(p->open);
+		page = M_GetActiveMenu();
+		page->cursor = p->first + 1;
+		mp_tap(p->enter);
+		kbd_Key_Event(K_CONSOLE, true, true);
+		kbd_Key_Event(K_CONSOLE, false, true);
+		T_EQ_INT(cls.key_dest, key_menu);
+		T_REQUIRE(M_GetActiveMenu() == page);
+		T_EQ_INT(strstr(page->statusbar, "cannot be bound") != NULL, !pad);
+
+		for (int k = 0; k < K_LAST; k++)
+		{
+			T_EQ_STR(keybindings[k] ? keybindings[k] : "", "");
+		}
+
+		kbd_Key_Event(K_CONSOLE, true, true);
+		kbd_Key_Event(K_CONSOLE, false, true);
+		T_EQ_INT(cls.key_dest, key_console);
+	}
+
+	exit(7);
+}
+
+TEST(menu_press_a_page_that_waits_has_every_key)
+{
+	mp_both(mp_wanted_child);
+}
+
+/* ---- keys held, and what comes in another order ---- */
+
+static void
+mp_held_out_child(void *arg)
+{
+	mp_begin();
+
+	/* Esc held on a text field closes the menu, and does not open the main menu */
+	mp_open("menu_addressbook");
+	T_CHECK(M_TextFieldActive());
+	mp_down(K_ESCAPE, 0);
+	T_CHECK(M_GetActiveMenu() == NULL);
+	stub_keys.menus = 0;
+	mp_down(K_ESCAPE, 0);
+	mp_down(K_ESCAPE, 0);
+	T_EQ_INT(stub_keys.menus, 0);
+	mp_up(K_ESCAPE);
+	mp_press(K_ESCAPE, 0);
+	T_EQ_INT(stub_keys.menus, 1);
+
+	/* Backspace held there clears the text */
+	mp_open("menu_addressbook");
+	kbd_Key_Event('a', true, false);
+	kbd_Char_Event('a');
+	kbd_Char_Event('a');
+	kbd_Char_Event('a');
+	mp_up('a');
+
+	for (int i = 0; i < 4; i++)
+	{
+		mp_down(K_BACKSPACE, 0);
+	}
+
+	mp_up(K_BACKSPACE);
+	T_EQ_STR(((const menufield_s *)M_GetActiveMenu()->items[0])->buffer, "");
+
+	/* a key that opens a page closes it too, and held it does not open it again */
+	M_ForceMenuOff();
+	Key_SetBinding(K_F5, "menu_keys");
+	mp_press(K_F5, 0);
+	T_REQUIRE(M_GetActiveMenu() != NULL);
+
+	for (int n = 0; n < 4; n++)
+	{
+		mp_down(K_F5, 0);
+		mp_line("");
+		T_CHECK(M_GetActiveMenu() == NULL);
+	}
+
+	mp_up(K_F5);
+	mp_press(K_F5, 0);
+	T_CHECK(M_GetActiveMenu() != NULL);
+	Key_SetBinding(K_F5, "");
+
+	/* a modifier that is down when a menu closes changes no key behind it, as ever */
+	mp_down(K_SHIFT, 0);
+	M_ForceMenuOff();
+	stub_keys.menus = 0;
+	mp_press(K_ESCAPE, 0);
+	T_EQ_INT(stub_keys.menus, 1);
+	T_EQ_INT(cls.key_dest, key_game);
+	mp_up(K_SHIFT);
+
+	/* the key of the console held, from the menu, the game and the console, and Shift with Esc */
+	for (int i = 0; i < 4; i++)
+	{
+		const int key = (i & 1) ? K_ESCAPE : K_CONSOLE;
+		const int to = (i & 2) ? key_console : key_game;
+
+		mp_open("menu_keys");
+
+		if (to == key_console)
+		{
+			M_ForceMenuOff();
+		}
+		else
+		{
+			cls.key_dest = key_console;
+		}
+
+		stub_keys.menus = 0;
+
+		if (key == K_ESCAPE)
+		{
+			mp_down(K_SHIFT, 0);
+		}
+
+		for (int n = 0; n < 4; n++)
+		{
+			mp_down(key, 0);
+			T_EQ_INT(cls.key_dest, to);
+		}
+
+		mp_up(key);
+		mp_up(K_SHIFT);
+		T_EQ_INT(stub_keys.menus, 0);
+		mp_press(K_CONSOLE, 0);
+		T_EQ_INT(cls.key_dest, to == key_console ? key_game : key_console);
+	}
+
+	exit(7);
+}
+
+TEST(menu_press_a_held_key_does_not_come_back)
+{
+	mp_both(mp_held_out_child);
+}
+
+/* a message over a page whose cursor is on a text field: each key closes it and types nothing, in the order of a Mac
+   and in the one of the on-screen keyboard of iOS, which lets the key go before it sends the character; and so for "n"
+   on the page that asks whether to quit */
+static void
+mp_over_field_child(void *arg)
+{
+	static const int keys[] = {'w', '1', K_SPACE, K_ENTER, K_KP_ENTER, K_KP_NUMLOCK};
+
+	mp_begin();
+
+	for (int i = 0; i < 2 * (int)(ARRLEN(keys) + ARRLEN(mp_pad)); i++)
+	{
+		const int n = i / 2 - (int)ARRLEN(keys);
+		const int key = n < 0 ? keys[i / 2] : mp_pad[n].key;
+		menuframework_s *page;
+
+		mp_open("menu_addressbook");
+		page = M_GetActiveMenu();
+		M_ShowMessage("a message");
+
+		if (i & 1)
+		{
+			mp_press(key, 0);
+
+			if (mp_text && mp_types(key))
+			{
+				kbd_Char_Event(mp_types(key));
+			}
+		}
+		else
+		{
+			mp_press(key, mp_types(key));
+		}
+
+		T_CHECK(!M_BoxOpen());
+		T_CHECK(M_GetActiveMenu() == page);
+		T_EQ_STR(mp_field(), "");
+	}
+
+	mp_open("menu_addressbook");
+	mp_line("menu_quit\n");
+	mp_press('n', 0);
+	kbd_Char_Event('n');
+	T_CHECK(M_TextFieldActive());
+	T_EQ_STR(mp_field(), "");
+
+	/* the next key is typed, in that order too, and so is what comes later with no key, as a dictated word */
+	mp_press('m', 0);
+	kbd_Char_Event('m');
+	T_EQ_STR(mp_field(), "m");
+	mp_line("menu_quit\n");
+	mp_press('n', 'n');
+	T_EQ_STR(mp_field(), "m");
+	cls.realtime += 16;
+	kbd_Char_Event('d');
+	T_EQ_STR(mp_field(), "md");
+	exit(7);
+}
+
+TEST(menu_press_over_a_text_field_types_nothing)
+{
+	mp_both(mp_over_field_child);
+}
+
+/* a number typed on the number pad: with text input its keys type and do nothing else, without it they move the cursor */
+static void
+mp_numpad_child(void *arg)
+{
+	char typed[ARRLEN(mp_pad) + 1] = "";
+	menuframework_s *page;
+
+	mp_begin();
+	mp_open("menu_addressbook");
+	page = M_GetActiveMenu();
+
+	if (mp_text)
+	{
+		for (int i = 0; i < (int)ARRLEN(mp_pad); i++)
+		{
+			mp_press(mp_pad[i].key, mp_pad[i].ch);
+			typed[i] = mp_pad[i].ch;
+			T_EQ_STR(mp_field(), typed);
+			T_CHECK(M_GetActiveMenu() == page);
+			T_EQ_INT(page->cursor, 0);
+		}
+
+		mp_press(K_LEFTARROW, 0);
+		mp_press(K_BACKSPACE, 0);
+		typed[ARRLEN(mp_pad) - 2] = typed[ARRLEN(mp_pad) - 1];
+		typed[ARRLEN(mp_pad) - 1] = 0;
+		T_EQ_STR(mp_field(), typed);
+	}
+	else
+	{
+		const menufield_s *f = (const menufield_s *)page->items[0];
+
+		kbd_Key_Event('a', true, false);
+		kbd_Char_Event('a');
+		kbd_Char_Event('b');
+		mp_up('a');
+		mp_press(K_KP_LEFTARROW, 0);
+		T_EQ_INT(f->cursor, 1);
+		mp_press(K_KP_DEL, 0);
+		T_EQ_STR(mp_field(), "a");
+		mp_press(K_KP_DOWNARROW, 0);
+		T_EQ_INT(page->cursor, 1);
+	}
+
+	exit(7);
+}
+
+TEST(menu_press_the_number_pad_types_or_moves)
+{
+	mp_both(mp_numpad_child);
+}
+
+static int mp_released;
+
+/* what a press does may read the events: "reset to defaults" runs the lines that wait, and a level's start is one */
+static void
+mp_reads_release(int key)
+{
+	M_Keydown(key);
+
+	if (mp_released)
+	{
+		mp_released = 0;
+		kbd_Key_Event(key, false, true);
+	}
+}
+
+static void
+mp_released_child(void *arg)
+{
+	mp_begin();
+	kbd_menu_key = mp_reads_release;
+	mp_open("menu_keys");
+	mp_released = 1;
+	mp_down(K_ENTER, 0);
+	mp_press(K_ENTER, 0);
+	T_EQ_STR(mp_keys("+attack"), va("%d ", K_ENTER));
+	exit(7);
+}
+
+TEST(menu_press_released_meanwhile_is_over)
+{
+	mp_both(mp_released_child);
+}
+
+/* a key that is down when a level ends and a demo of the attract loop plays: its release ends its action. A press
+   there is Esc, which opens the menu, and no action. */
+static void
+mp_attract_child(void *arg)
+{
+	mp_begin();
+	mp_take("+attack");
+	mp_take("-attack");
+	Key_SetBinding('w', "+attack");
+	mp_ran[0] = 0;
+	mp_down('w', 'w');
+	mp_line("");
+	T_EQ_STR(mp_ran, va("[+attack %d]", 'w'));
+	cl.attractloop = true;
+	mp_ran[0] = 0;
+	mp_up('w');
+	T_EQ_STR(mp_ran, va("[-attack %d]", 'w'));
+
+	stub_keys.menus = 0;
+	mp_ran[0] = 0;
+	mp_down('w', 'w');
+	mp_line("");
+	T_EQ_INT(stub_keys.menus, 1);
+	T_EQ_STR(mp_ran, "");
+	mp_press(K_ESCAPE, 0);
+	T_EQ_INT(stub_keys.menus, 2);
+	exit(7);
+}
+
+TEST(menu_press_a_key_let_go_in_the_attract_loop_ends_its_action)
+{
+	mp_both(mp_attract_child);
 }
