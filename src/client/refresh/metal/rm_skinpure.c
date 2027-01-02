@@ -18,11 +18,56 @@
 #include "header/rm_skin.h"
 #include "header/rm_md5.h"
 
+#define HAND(x0, y0, x1, y1) { x0, y0, x1, y1, RM_SKIN_SOFT | RM_SKIN_WARM }
+#define CLOTH(x0, y0, x1, y1) { x0, y0, x1, y1, RM_SKIN_SOFT }
+#define END { 0, 0, 0, 0, -1 }
+#define V "models/weapons/v_"
+
+/* TASK460: where the hands and arms are, in each skin's own texels (docs/runbook/TASK460.md): the skins of 1997 hold them twice. In a hand's box skin's colours are skin; in a cloth's box, a sleeve, every colour stays as it is painted. A glow picture of a skin that is baked has no row: it is drawn as it is */
+static const rm_skin_box_t blast_97[] = { HAND(4, 57, 147, 130), HAND(151, 57, 295, 130), END };
+static const rm_skin_box_t blast_rr[] = { HAND(0, 183, 160, 255), HAND(3, 27, 33, 62), HAND(165, 234, 205, 249), END };
+static const rm_skin_box_t shotg_97[] = { HAND(0, 138, 125, 179), HAND(132, 138, 257, 178), HAND(168, 43, 202, 60), END };
+static const rm_skin_box_t shotg_rr[] = { HAND(0, 6, 71, 162), END };
+static const rm_skin_box_t shotg2_97[] = { HAND(0, 122, 106, 190), HAND(146, 123, 253, 191), END };
+static const rm_skin_box_t shotg2_rr[] = { HAND(117, 23, 171, 102), HAND(150, 300, 255, 508), HAND(23, 295, 58, 322), END };
+static const rm_skin_box_t machn_97[] = { HAND(10, 58, 135, 191), HAND(159, 58, 299, 191), END };
+static const rm_skin_box_t machn_rr[] = { HAND(0, 110, 178, 255), END };
+static const rm_skin_box_t launch_97[] = { HAND(3, 23, 54, 152), HAND(126, 23, 177, 152), HAND(9, 153, 110, 190), HAND(132, 153, 231, 190), END };
+static const rm_skin_box_t launch_rr[] = { HAND(0, 6, 68, 169), HAND(0, 173, 160, 255), HAND(165, 230, 205, 249), END };
+static const rm_skin_box_t hyperb_97[] = { HAND(82, 3, 145, 120), HAND(220, 3, 295, 122), END };
+static const rm_skin_box_t hyperb_rr[] = { HAND(62, 120, 135, 255), END };
+static const rm_skin_box_t bfg_97[] = { HAND(14, 93, 98, 188), HAND(122, 94, 209, 188), END };
+static const rm_skin_box_t bfg_rr[] = { HAND(0, 93, 84, 255), CLOTH(218, 91, 249, 252), END };
+static const rm_skin_box_t handgr_97[] = { HAND(0, 0, 61, 194), HAND(159, 0, 215, 194), HAND(208, 48, 265, 194), CLOTH(54, 90, 111, 191), END };
+static const rm_skin_box_t handgr_rr[] = { HAND(14, 5, 39, 28), HAND(88, 16, 100, 45), HAND(0, 93, 204, 168), HAND(0, 169, 157, 267),
+	HAND(216, 184, 237, 224), HAND(0, 271, 157, 511), HAND(204, 355, 242, 384), HAND(158, 435, 246, 511), CLOTH(9, 93, 93, 267),
+	CLOTH(207, 280, 241, 302), CLOTH(152, 353, 200, 428), CLOTH(184, 8, 207, 33), END };
+
 const rm_skin_row_t rm_skin_rows[] = {
-	{ "models/weapons/v_rail/skin.pcx", 308, 181, 0x65effd2a3d63b19full, NULL },
-	{ "models/weapons/v_rail/md5/skin.png", 256, 256, 0xf179d9790cace20full, NULL },
-	{ "models/weapons/v_rail/md5/skin_glow.png", 256, 256, 0xceffd5341e8cb6a9ull, "models/weapons/v_rail/md5/skin.png" },
-	{ NULL, 0, 0, 0ull, NULL }
+	{ V "rail/skin.pcx", 308, 181, 0x65effd2a3d63b19full, NULL, NULL, 0 },
+	{ V "rail/md5/skin.png", 256, 256, 0xf179d9790cace20full, NULL, NULL, 0 },
+	{ V "rail/md5/skin_glow.png", 256, 256, 0xceffd5341e8cb6a9ull, V "rail/md5/skin.png", NULL, 0 },
+	{ V "blast/skin.pcx", 296, 164, 0xa2cdf8e92d99b32full, NULL, blast_97, 1 },
+	{ V "blast/md5/skin.png", 256, 256, 0x93acdd57b07a57b6ull, NULL, blast_rr, 1 },
+	{ V "shotg/skin.pcx", 264, 180, 0xa928d59a9aef1be2ull, NULL, shotg_97, 1 },
+	{ V "shotg/md5/skin.png", 256, 256, 0x2377fb4985fe45ecull, NULL, shotg_rr, 1 },
+	{ V "shotg2/skin.pcx", 296, 194, 0x9434e526ea62392aull, NULL, shotg2_97, 1 },
+	{ V "shotg2/md5/skin.png", 256, 512, 0x1863e3c911c4766cull, NULL, shotg2_rr, 1 },
+	{ V "machn/skin.pcx", 300, 194, 0xf8746bc3785c733eull, NULL, machn_97, 1 },
+	{ V "machn/md5/skin.png", 256, 256, 0x6d40247c0acc3985ull, NULL, machn_rr, 1 },
+	{ V "chain/skin.pcx", 264, 164, 0xc54f9ecac56cddd3ull, NULL, NULL, 1 },
+	{ V "chain/md5/skin.png", 256, 256, 0x1cd1021f67769198ull, NULL, NULL, 1 },
+	{ V "launch/skin.pcx", 248, 194, 0x4b10715b9f3799d4ull, NULL, launch_97, 1 },
+	{ V "launch/md5/skin.png", 256, 256, 0xf1f17ec27d38f0eeull, NULL, launch_rr, 1 },
+	{ V "rocket/md5/skin.png", 256, 256, 0x67bd147bb78d7e33ull, NULL, NULL, 1 },
+	{ V "rocket/skin.pcx", 252, 194, 0x1edfd5db030ab91eull, NULL, NULL, 1 },
+	{ V "hyperb/skin.pcx", 296, 194, 0x9f2d649fa172f0caull, NULL, hyperb_97, 1 },
+	{ V "hyperb/md5/skin.png", 256, 256, 0x7344ec74c73fe64bull, NULL, hyperb_rr, 1 },
+	{ V "bfg/skin.pcx", 216, 195, 0x8318577a7b21a173ull, NULL, bfg_97, 1 },
+	{ V "bfg/md5/skin.png", 256, 256, 0x1391e35911b19f76ull, NULL, bfg_rr, 1 },
+	{ V "handgr/skin.pcx", 308, 195, 0x0c8d2d1941bce4a5ull, NULL, handgr_97, 1 },
+	{ V "handgr/md5/skin.png", 256, 512, 0x0f43e68fd09591e5ull, NULL, handgr_rr, 1 },
+	{ NULL, 0, 0, 0ull, NULL, NULL, 0 }
 };
 
 const rm_skin_row_t *

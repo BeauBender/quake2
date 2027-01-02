@@ -288,7 +288,11 @@ R_Upload32(image_t *image, unsigned *data, int width, int height, qboolean mipma
 		}
 	}
 
-	R_LightScaleTexture(data, width, height, !mipmap, (image->type == it_pic) ? gammatable2d : gammatable);
+	/* TASK460: a baked skin's slopes are no colours */
+	if (!RM_Skin_Slopes())
+	{
+		R_LightScaleTexture(data, width, height, !mipmap, (image->type == it_pic) ? gammatable2d : gammatable);
+	}
 
 	/* then RGB565 for an opaque image and ARGB4444 for one with alpha, dithered by the texel's place in the image */
 	if (retro)
