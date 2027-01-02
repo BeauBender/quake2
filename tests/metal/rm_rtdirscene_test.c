@@ -232,6 +232,7 @@ frame(float adapt, float live, float contrast)
 	RM_RTDir_Frame(&r_newrefdef, 1);
 	CHECK(RM_RTDir_Active());
 	CHECK(RM_RTDir_Bright() == 0);   /* not before this frame has a view: the one before it is no longer in force */
+	CHECK(RM_RTDir_LiveLift() == 0);   /* FIX585: nor the scale of the light that walls gave back in it */
 	RM_RTDir_View(&view);
 	return got;
 }
@@ -381,9 +382,14 @@ main(void)
 	/* the live light alone has no brightness to follow; and a view that is lent to the air (Enhanced) has none, whatever is set */
 	h = frame(0, 1, 1.2f);
 	CHECK(h.live && (RM_RTDir_Bright() == 0));
+	/* FIX585: what a model's view asks for: with r_rt_live the returned light's scale over the stock bounce's, r_rt_live_scale */
+	CHECK(near_to(RM_RTDir_LiveLift(), t_cvar("r_rt_live_scale", "5", 0)->value) && (RM_RTDir_LiveLift() > 1));
 	mood_moving(&lent);   /* a view of the Ray traced look: the direct light is still on, and it is lent to nobody */
+	frame(0, 0, 1.2f);
+	CHECK(RM_RTDir_LiveLift() == 0);   /* FIX585: a view with neither switch keeps none of the scale of the one before */
 	frame(1, 0, 1.2f);
 	CHECK(RM_RTDir_Bright() > 0);
+	CHECK(RM_RTDir_LiveLift() == 0);   /* FIX585: without r_rt_live there is none, and the one of the view before is gone */
 	t_cvar("r_rt_direct", "0", 0)->value = 0;
 	RM_RTDir_Frame(&r_newrefdef, 1);
 	CHECK(!RM_RTDir_Active() && RM_RTDir_Lend());

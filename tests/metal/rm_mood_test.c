@@ -298,13 +298,12 @@ test_model_rule(void)
 		CHECK(fabsf(t.flash * mtl_mood_share(MTL_MOOD_FLASH, s) - 1.0f) < 1e-6f);
 		CHECK(t.share == mtl_mood_share(MTL_MOOD_LIVE, s));
 		CHECK(t.cool == mtl_mood_cool(MTL_MOOD_BACK, s));
-		/* the lift grows with the strength, from 1 to the share of the walls' scale */
-		CHECK((t.lift >= last) && (t.lift >= 1.0f) && (t.lift <= 5.0f));
+		/* the lift grows with the strength, in a straight line from 1 to the walls' scale */
+		CHECK((t.lift > last) && (fabsf(t.lift - (1.0f + 4.0f * s)) < 1e-5f));
 		last = t.lift;
 	}
 
-	CHECK(fabsf(last - (1.0f + 4.0f * MTL_MOOD_MODEL_LIFT)) < 1e-6f);
-	CHECK((MTL_MOOD_MODEL_LIFT >= 0.0f) && (MTL_MOOD_MODEL_LIFT <= 1.0f));
+	CHECK(last == 5.0f);
 	/* walls whose returned light is weaker than the stock bounce take nothing from a model */
 	CHECK(mtl_mood_traced(0.75f, 0.5f).lift == 1.0f);
 

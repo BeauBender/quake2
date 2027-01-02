@@ -106,11 +106,10 @@
  * down and turns cold.
  *
  * A traced model has the two apart. Under r_rt_live its bounce first takes
- * the share MTL_MOOD_MODEL_LIFT of the scale that the walls' returned light
- * has over the stock bounce (r_rt_live_scale), which lifts the walls and
- * did not lift a model; then the walls' strength and cold (mtl_mood_room).
- * Without r_rt_live the walls lose nothing, and a traced model loses
- * nothing.
+ * the scale that the walls' returned light has over the stock bounce
+ * (r_rt_live_scale), which lifts the walls and did not lift a model; then
+ * the walls' strength and cold (mtl_mood_room). Without r_rt_live the
+ * walls lose nothing, and a traced model loses nothing.
  *
  * A model drawn with the stock light has one light for the room and its
  * lamps, the lightmap's under it: of that MTL_MOOD_MODEL_DIM is left
@@ -118,7 +117,6 @@
  * (mtl_mood_model_lit).
  */
 #define MTL_MOOD_MODEL_DIM 0.45f
-#define MTL_MOOD_MODEL_LIFT 1.0f
 
 /* r_rt_mood_strength's default: three quarters of the mood */
 #define MTL_MOOD_STRENGTH 0.75f
@@ -425,9 +423,10 @@ typedef struct
  * walls' returned light has `scale` times the stock bounce's strength
  * (r_rt_live_scale; 0 or less: no r_rt_live). Without the mood or without
  * r_rt_live: 1, 1, 0, 1, with which the model's light is not touched. With
- * both: the walls' share and cold, the lift by the strength, and a moving
- * light as much stronger as the walls' is weaker (MTL_MOOD_FLASH). The
- * host's alone.
+ * both: the walls' share and cold; the lift, from 1 to the walls' scale in
+ * a straight line with the strength, and never under 1; and a moving light
+ * as much stronger as the walls' is weaker (MTL_MOOD_FLASH). The host's
+ * alone.
  */
 static inline mtl_mood_traced_t
 mtl_mood_traced(float s, float scale)
@@ -436,7 +435,7 @@ mtl_mood_traced(float s, float scale)
 
 	if ((s > 0.0f) && (scale > 0.0f))
 	{
-		o.lift = (scale > 1.0f) ? mtl_mood_mix(1.0f, 1.0f + (scale - 1.0f) * MTL_MOOD_MODEL_LIFT, s) : 1.0f;
+		o.lift = (scale > 1.0f) ? mtl_mood_mix(1.0f, scale, s) : 1.0f;
 		o.share = mtl_mood_share(MTL_MOOD_LIVE, s);
 		o.cool = mtl_mood_cool(MTL_MOOD_BACK, s);
 		o.flash = 1.0f / mtl_mood_share(MTL_MOOD_FLASH, s);

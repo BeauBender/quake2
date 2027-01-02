@@ -1054,7 +1054,7 @@ RM_RTDir_View(const rm_view_t *view)
 		memset(&k, 0, sizeof(k));
 		i = live && rm_rtdir_live(v.show, bounce, traced, RM_Effect(r_rt_live_scale),
 				RM_Effect(r_rt_live_lightmap), RM_Effect(r_rt_live_rays), RM_Effect(r_rt_live_smooth), &k);
-		dir_live_lift = (i && (bounce > 0.0f)) ? k.scale / bounce : 0.0f;
+		dir_live_lift = (bounce > 0.0f) ? k.scale / bounce : 0.0f;   /* k is all 0 without r_rt_live */
 		k.cool = mtl_mood_cool(MTL_MOOD_BACK, mood);
 		k.share = (mood > 0.0f) ? mtl_mood_share(MTL_MOOD_LIVE, mood) : 1.0f;
 		k.knee = MTL_MOOD_LIVE_KNEE;

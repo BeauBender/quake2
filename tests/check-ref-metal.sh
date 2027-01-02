@@ -94,7 +94,7 @@
 #     tests/metal/rm_mood_test.c, the mood of the Ray traced look: what keeps
 #     its colour, the dark that is cold and still read, the light that loses
 #     warmth and not brightness, and the limits of the brightness with it
-#     (common/mtl_mood_math.h, TASK446, FIX585; forty-three mutants of the header must
+#     (common/mtl_mood_math.h, TASK446, FIX585; forty-four mutants of the header must
 #     fail it),
 #     tests/metal/rm_rtdirscene_test.c, what the direct light's view is
 #     handed over with when the tone pass is refused (rm_rtdirscene.c whole,
@@ -2360,7 +2360,8 @@ s/	if ((s > 0.0f) \&\& (scale > 0.0f))/	if (s > 0.0f)/
 s/o.flash = 1.0f \/ mtl_mood_share(MTL_MOOD_FLASH, s);/o.flash = 1.0f;/
 s/o.share = mtl_mood_share(MTL_MOOD_LIVE, s);/o.share = MTL_MOOD_LIVE;/
 s/o.cool = mtl_mood_cool(MTL_MOOD_BACK, s);/o.cool = mtl_mood_cool(MTL_MOOD_MODEL, s);/
-s/o.lift = (scale > 1.0f) ? mtl_mood_mix(1.0f, 1.0f + (scale - 1.0f) \* MTL_MOOD_MODEL_LIFT, s) : 1.0f;/o.lift = scale;/
+s/o.lift = (scale > 1.0f) ? mtl_mood_mix(1.0f, scale, s) : 1.0f;/o.lift = scale;/
+s/o.lift = (scale > 1.0f) ? mtl_mood_mix(1.0f, scale, s) : 1.0f;/o.lift = (scale > 1.0f) ? scale : 1.0f;/
 EOT
 seg 7.22 "; mood ${math_said:-host test}, $math_mut mutants refused"
 
@@ -6025,7 +6026,8 @@ seg 12.1 "; who has the air ${airwho:-host test}, $airwho_mut mutants refused"
 # particles get the brightness of a view before, or the one that the tone pass refused; with the mood (TASK446) an
 # explosion, a shot or a laser keeps its whole light, or an explosion or a shot its whole reach, or the mood's strength
 # does not count; the glass of a monitor (TASK450) mirrors in a lent view, is handed no brightness, or another strength
-# than the setting's
+# than the setting's; the scale of the returned light that a model's view asks for (FIX585) is the one of a view before,
+# or there is one without r_rt_live, or it is not r_rt_live_scale, or it is there before the frame has a view
 dirsc_test() { # <rm_rtdirscene.c>: builds and runs it; 99 when it does not compile
 	# shellcheck disable=SC2086 # flags and san are word lists
 	cco $flags $san '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -I"$rm_dir/header" -o "${tmp:?}/rm_rtdirscene_test" \
@@ -6078,6 +6080,9 @@ RM_RTDir_View~v.sky[3] = RM_RT_HitsModels() ? 1.0f : 0.0f;~;
 RM_RTDir_View~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);~rmb_rtdir_set_glass(RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);
 RM_RTDir_View~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), 1.0f);
 RM_RTDir_View~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);~rmb_rtdir_set_glass(dir_lent ? 0.0f : 1.0f, (adapt > 0) ? adapt : 1.0f);
+RM_RTDir_View~	dir_live_lift = 0.0f;~	;
+RM_RTDir_View~(bounce > 0.0f) ? k.scale / bounce : 0.0f;~i ? 1.0f : 0.0f;
+RM_RTDir_LiveLift~dir_viewed ? dir_live_lift : 0.0f~dir_live_lift
 EOT
 	fi
 fi
