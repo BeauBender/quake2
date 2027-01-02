@@ -117,11 +117,11 @@ rm_rtm_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		t.own = ((f & MTL_RTM_WEAPON) != 0u) ? 1u : 0u;
 
 		/* the world's terms at the model's point and normal, as rm_rtm_trace's */
-		const float3 raw = rm_rtdir_direct(v, pt, n, styles, ias, inst, tmat, ntris, lights, grid, dl, self, t) +
-				rm_rtm_flash(v, p, pt, n, ias, inst, tmat, ntris, dl, t);
+		const float3 raw = rm_rtdir_direct(v, pt, n, styles, ias, inst, tmat, ntris, lights, grid, dl, self, t);
 		const float3 open = rm_rtdir_open(v, px, pt, n, ias, inst, tmat, ntris, tile, t);
-		const float3 bounce = rm_rtm_room(rm_rtdir_bounce(v, px, pt, n, ias, inst, tmat, ntris, tile, atlas, verts, idx, g, brec, t), p);
-		const float4 l = rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w);
+		const float3 bounce = rm_rtdir_bounce(v, px, pt, n, ias, inst, tmat, ntris, tile, atlas, verts, idx, g, brec, t);
+		const float4 plain = rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w);
+		const float4 l = rm_rtm_mood(plain, v, p, pt, n, raw, open, bounce, ias, inst, tmat, ntris, dl, t);   /* FIX585 */
 
 		/* the history where the pixel was, under the model's key and its shading point's distance */
 		const uint k = mtl_rtmt_key(f);

@@ -208,39 +208,40 @@ rm_rtm_out(float3 l, uint f, constant rm_rtm_params &p, constant uchar *tabs)
 	return float4(float(tabs[256 + tabs[i.r]]), float(tabs[256 + tabs[i.g]]), float(tabs[256 + tabs[i.b]]), 255.0f) / 255.0f;
 }
 
-/* FIX585: what walls give back to a model: with the mood at the walls' scale, strength and cold (mtl_mood_room); else as it came */
-static float3
-rm_rtm_room(float3 b, constant rm_rtm_params &p)
+/*
+ * FIX585: a model's light with the mood, by the walls' rule. l is the
+ * light as the kernel made it of the direct light raw, the sky's and the
+ * sun's (open) and what walls give back (bounce), and without the mood
+ * (p.cool 0) it is handed back as it came, so that picture is the one of
+ * before to the bit: nothing is added to it or multiplied into it there.
+ * With the mood the light is made once more: the bounce at the walls'
+ * scale, strength and cold (mtl_mood_room), and what is missing of the
+ * moving lights (a shot, an explosion, a bolt), which the mood makes
+ * weaker for the walls and not for a model. The tally comes by value:
+ * those rays are counted once, in the direct light.
+ */
+static float4
+rm_rtm_mood(float4 l, constant rm_rtdir_view &v, constant rm_rtm_params &p, float3 pt, float3 n, float3 raw, float3 open,
+		float3 bounce, instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
+		constant rm_rtdir_dlight *dl, rm_rtdir_tally t)
 {
 	if (p.cool > 0.0f)
 	{
-		const mtl_mood_rgb_t o = mtl_mood_room(b.r, b.g, b.b, p.lift, p.share, p.cool);
+		const mtl_mood_rgb_t room = mtl_mood_room(bounce.r, bounce.g, bounce.b, p.lift, p.share, p.cool);
+		float3 flash = float3(0.0f);
 
-		return float3(o.r, o.g, o.b);
+		if ((p.flash > 1.0f) && (v.ndlights > 0u))
+		{
+			const float3 o = pt + n * mtl_rtao_bias(distance(pt, v.eye.xyz), v.bias_k);
+
+			flash = rm_rtdir_dyn(v, pt, n, o, ias, inst, tmat, ntris, dl, t) * ((p.flash - 1.0f) * MTL_RTDIR_UNIT);
+		}
+
+		return rm_rtdir_out_open(rm_rtdir_out(raw + flash, v.exposure, v.sun.w), open + float3(room.r, room.g, room.b),
+				v.show, v.sun.w);
 	}
 
-	return b;
-}
-
-/*
- * FIX585: with the mood a moving light (a shot, an explosion, a bolt) is
- * weaker for the walls and not for a model: what is missing of it at the
- * model's point, to add to the direct light; nothing without the mood. The
- * tally comes by value: these rays are counted once, in the direct light.
- */
-static float3
-rm_rtm_flash(constant rm_rtdir_view &v, constant rm_rtm_params &p, float3 pt, float3 n,
-		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
-		constant rm_rtdir_dlight *dl, rm_rtdir_tally t)
-{
-	if ((p.flash > 1.0f) && (v.ndlights > 0u))
-	{
-		const float3 o = pt + n * mtl_rtao_bias(distance(pt, v.eye.xyz), v.bias_k);
-
-		return rm_rtdir_dyn(v, pt, n, o, ias, inst, tmat, ntris, dl, t) * ((p.flash - 1.0f) * MTL_RTDIR_UNIT);
-	}
-
-	return float3(0.0f);
+	return l;
 }
 
 kernel void
@@ -301,11 +302,11 @@ rm_rtm_trace(depth2d<float, access::read> depth [[texture(0)]],
 		t.own = ((f & MTL_RTM_WEAPON) != 0u) ? 1u : 0u;
 
 		/* the world's terms at the model's point and normal, from their rays alone (no texture reaches them) */
-		const float3 raw = rm_rtdir_direct(v, pt, n, styles, ias, inst, tmat, ntris, lights, grid, dl, self, t) +
-				rm_rtm_flash(v, p, pt, n, ias, inst, tmat, ntris, dl, t);
+		const float3 raw = rm_rtdir_direct(v, pt, n, styles, ias, inst, tmat, ntris, lights, grid, dl, self, t);
 		const float3 open = rm_rtdir_open(v, px, pt, n, ias, inst, tmat, ntris, tile, t);
-		const float3 bounce = rm_rtm_room(rm_rtdir_bounce(v, px, pt, n, ias, inst, tmat, ntris, tile, atlas, verts, idx, g, brec, t), p);
-		const float4 l = rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w);
+		const float3 bounce = rm_rtdir_bounce(v, px, pt, n, ias, inst, tmat, ntris, tile, atlas, verts, idx, g, brec, t);
+		const float4 plain = rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w);
+		const float4 l = rm_rtm_mood(plain, v, p, pt, n, raw, open, bounce, ias, inst, tmat, ntris, dl, t);   /* FIX585 */
 
 		light_out.write(rm_rtm_out(l.rgb, f, p, tabs), px);
 		vis_out.write(rm_rtdir_vis(v.show, t), px);
