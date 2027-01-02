@@ -1054,7 +1054,7 @@ TEST(rm_md5load_round_is_the_games_infantry_when_on)
 	static unsigned short idx[RM_ALIAS_MAX_INDICES];
 	static const float light[3] = { 1, 1, 1 };
 	static byte table[256];
-	static cvar_t round;
+	static cvar_t round, lerp;
 	const long nfile = 8 + L_BALL_VERTS;
 	size_t i;
 	int f;
@@ -1064,6 +1064,7 @@ TEST(rm_md5load_round_is_the_games_infantry_when_on)
 	l_noskin = 0;
 	l_ball = 1;
 	r_md5_round = &round;
+	r_lerpmodels = &lerp;
 
 	for (i = 0; i < sizeof(c) / sizeof(c[0]); i++)
 	{
@@ -1182,5 +1183,6 @@ TEST(rm_md5load_round_is_the_games_infantry_when_on)
 
 	l_ball = 0;
 	r_md5_round = NULL;
+	r_lerpmodels = NULL;
 	l_unknown();
 }

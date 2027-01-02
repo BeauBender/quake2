@@ -648,6 +648,8 @@ static const char *const speed_free[][2] = {
 	{ "r_presentation", "held apart (Opt_SpeedLook): at Stock or Enhanced as it is, else at Enhanced" },
 	{ "r_md5 r_retexturing r_scale8bittextures r_validation r_nolerp_list r_lerp_list r_fixsurfsky gl1_intensity flushmap",
 		"read as files load; the first two made no difference in the table's rates" },
+	{ "r_md5_round", "read as a model loads, as r_md5 is, so holding it in a run changes nothing; a trial that is off by "
+		"default, and its cost is not measured yet (TASK438, with #1805)" },
 	{ "r_mode r_customwidth r_customheight vid_fullscreen", "read as the renderer starts; the size measured is the one drawn" },
 	{ "r_retro_filter r_retro_gamma", "Retro alone" },
 	{ "r_rt_direct_exposure r_rt_direct_sky r_rt_direct_seed r_rt_direct_bounce r_rt_direct_models", "Ray traced alone" },
