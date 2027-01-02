@@ -273,7 +273,7 @@ mood_moving(const rm_view_t *view)
 	int i, k;
 
 	CHECK((a.ndl == 3) && (b.ndl == 3) && (reach > 1.5f));
-	CHECK((a.dls[0].color[3] > 0) && (a.dls[1].color[3] == 0) && (a.dls[2].color[3] < 0));   /* a ball of fire, a point, a tube */
+	CHECK((a.dls[0].color[3] > 0) && (a.dls[1].color[3] == MTL_RTSHOT) && (a.dls[2].color[3] < 0));   /* a ball of fire, a point, a tube */
 
 	for (i = 0; i < 3; i++)
 	{
@@ -347,6 +347,10 @@ main(void)
 		CHECK(!h.live && (h.bright == 1) && (h.metered == 1) && (h.meter_k == 0) && (h.exposure == plain.exposure));
 		CHECK(RM_RTDir_Bright() == 0);
 	}
+
+	/* a shot has gl1's light to the bit with both off, and one that ends softly (TASK433) with either on */
+	h = frame(1, 0, 1.2f);
+	CHECK((plain.dl.color[3] == 0) && (h.dl.color[3] == MTL_RTSHOT) && (h.dl.pos[3] == plain.dl.pos[3]) && !memcmp(h.dl.color, plain.dl.color, 3 * sizeof(float)));
 
 	/* the live light alone has no brightness to follow; and a view that is lent to the air (Enhanced) has none, whatever is set */
 	h = frame(0, 1, 1.2f);

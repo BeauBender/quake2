@@ -152,6 +152,50 @@ test_add(void)
 	CHECK(mtl_rtmove_return(0) == 1 && mtl_rtmove_return(16) == MTL_RTFIRE_RETURN);
 }
 
+/* TASK433: a shot's light, whose brightness may be lifted four times, ends without an edge, and is gl1's near by */
+static void
+test_shot(void)
+{
+	const mtl_rts_v3_t up = mtl_rts_v3(0, 0, 1), at = mtl_rts_v3(0, 0, 0);
+	float was = mtl_rtmove_add(at, up, mtl_rts_v3(0, 0, 20), at, 200, MTL_RTSHOT), stock = mtl_rtdir_dlight_add(at, up, mtl_rts_v3(0, 0, 20), 200);
+	float step = 0, stock_step = 0, sum = 0, stock_sum = 0;
+	int i;
+
+	CHECK(was == stock && was == 180);
+
+	for (i = 1; i <= 250; i++)
+	{
+		const mtl_rts_v3_t o = mtl_rts_v3((float)i, 0, 20);
+		const float v = mtl_rtmove_add(at, up, o, at, 200, MTL_RTSHOT), g = mtl_rtdir_dlight_add(at, up, o, 200);
+
+		CHECK(v >= 0 && v <= was);
+		step = fmaxf(step, was - v);
+		stock_step = fmaxf(stock_step, stock - g);
+		sum += v * (float)i;
+		stock_sum += g * (float)i;
+		was = v;
+		stock = g;
+	}
+
+	/* no step like gl1's of 64 at its edge; the face has about as much light as with gl1's rule */
+	CHECK(stock_step > 60 && step < 2 && was == 0);
+	CHECK(sum > 0.8f * stock_sum && sum < 1.25f * stock_sum);
+	/* nor a step where the face is too far before the light for gl1 */
+	CHECK(mtl_rtmove_add(at, up, mtl_rts_v3(0, 0, 136), at, 200, MTL_RTSHOT) - mtl_rtmove_add(at, up, mtl_rts_v3(0, 0, 137), at, 200, MTL_RTSHOT) < 2);
+	/* round: as strong at 45 degrees as along an axis */
+	CHECK(fabsf(mtl_rtmove_add(at, up, mtl_rts_v3(60, 80, 20), at, 200, MTL_RTSHOT) - mtl_rtmove_add(at, up, mtl_rts_v3(100, 0, 20), at, 200, MTL_RTSHOT)) < 0.01f);
+	/* nothing from behind, or for no number; and the walls give it back whole, its shadow ray goes to its middle */
+	CHECK(mtl_rtmove_add(at, up, mtl_rts_v3(0, 0, -5), at, 200, MTL_RTSHOT) == 0 && mtl_rtmove_add(at, up, mtl_rts_v3(NAN, 0, 5), at, 200, MTL_RTSHOT) == 0);
+	CHECK(mtl_rtmove_return(MTL_RTSHOT) == 1);
+	CHECK(mtl_rtmove_at(at, up, mtl_rts_v3(3, 4, 5), at, MTL_RTSHOT).y == 4);
+
+	/* no ball of fire that gives light is that small */
+	for (i = 0; i < 130; i++)
+	{
+		CHECK(mtl_rtfire(0.1f * (float)i).size > 2 * MTL_RTSHOT);
+	}
+}
+
 /* the same sum with the line cut in n pieces */
 static float
 pieces(mtl_rts_v3_t p, mtl_rts_v3_t n, mtl_rts_v3_t o, mtl_rts_v3_t e, float thick, int count)
@@ -249,6 +293,7 @@ main(void)
 	test_curve();
 	test_wave();
 	test_add();
+	test_shot();
 	test_beam();
 	printf("rm_rtmove_test: %d checks, %d failed\n", checks, failed);
 	return failed ? 1 : 0;

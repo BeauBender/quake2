@@ -1906,7 +1906,15 @@ s/ \* (1.0f - x) \* (1.0f - x);/;/
 s/ \/ (d2 + size \* size) / \/ (100.0f * MTL_RTS_SQRT(d2) + size * size) /
 s/((h + soft) \/ /((MTL_RTS_SQRT(d2) + soft) \/ /
 s/return (size > 0.0f) ? mtl_rtfire_add/return (size < 0.0f) ? mtl_rtfire_add/
-s/return (size > 0.0f) ? MTL_RTFIRE_RETURN : 1.0f;/return (size > 0.0f) ? MTL_RTFIRE_RETURN : MTL_RTFIRE_RETURN;/
+s/if ((size > 0.0f) \&\& (size <= MTL_RTSHOT))/if (size < 0.0f)/
+s/return (size > MTL_RTSHOT) ? MTL_RTFIRE_RETURN/return (size > 0.0f) ? MTL_RTFIRE_RETURN/
+s/#define MTL_RTSHOT 0.25f/#define MTL_RTSHOT 90.0f/
+s/#define MTL_RTSHOT_WHOLE 128.0f/#define MTL_RTSHOT_WHOLE 1.0f/
+s/#define MTL_RTSHOT_WHOLE 128.0f/#define MTL_RTSHOT_WHOLE 190.0f/
+s/left \* t \* t \* (3.0f - 2.0f \* t)/left * (float)(t >= 0.5f)/
+s/MTL_RTS_SQRT((along > 0.0f) ? along : 0.0f)/mtl_rts_octagon((int)q.x, (along > 0.0f) ? (int)q.y : 0)/
+s/return ((h >= 0.0f) \&\& (left > 0.0f))/return (left > 0.0f)/
+s/return (size > MTL_RTSHOT) ? MTL_RTFIRE_RETURN : 1.0f;/return (size > MTL_RTSHOT) ? MTL_RTFIRE_RETURN : MTL_RTFIRE_RETURN;/
 s/if (s.ok \&\& !(ha > 0.0f))/if (s.ok \&\& (ha < -1.0e9f))/
 s/else if (s.ok \&\& !(hb > 0.0f))/else if (s.ok \&\& (hb < -1.0e9f))/
 s/(to \/ rb - from \/ ra)/(to \/ rb + from \/ ra)/
@@ -5661,6 +5669,9 @@ RM_RTDir_View~rm_rtdir_live_fire(&dl[k], reach, power~rm_rtdir_live_fire(&dl[k],
 RM_RTDir_View~rm_rtdir_live_fire(&dl[k], reach, power~rm_rtdir_live_fire(&dl[k], reach, strength
 RM_RTDir_View~rm_rtdir_live_dlight(&dl[k], reach, power)~rm_rtdir_live_dlight(&dl[k], stretch, power)
 RM_RTDir_View~rm_rtdir_live_dlight(&dl[k], reach, power)~rm_rtdir_live_dlight(&dl[k], reach, strength)
+RM_RTDir_View~else if (live || (adapt > 0))~else if (live)
+RM_RTDir_View~else if (live || (adapt > 0))~else
+RM_RTDir_View~dl[k].color[3] = MTL_RTSHOT;~;
 RM_RTDir_View~RM_RTDir_Beams(dl, k, power)~RM_RTDir_Beams(dl, k, strength)
 RM_RTDir_Beams~				power, b))~				(power > 0) ? 1.0f : 0.0f, b))
 RM_RTDir_View~mtl_mood_mix(1.0f, MTL_MOOD_FLASH_REACH, mood)~MTL_MOOD_FLASH_REACH

@@ -944,9 +944,14 @@ RM_RTDir_View(const rm_view_t *view)
 			{
 				RM_RTDir_Lift(dl[k].pos, lift);
 			}
-			else if (live)
+			else if (live || (adapt > 0))
 			{
-				rm_rtdir_live_dlight(&dl[k], reach, power);
+				if (live)
+				{
+					rm_rtdir_live_dlight(&dl[k], reach, power);
+				}
+
+				dl[k].color[3] = MTL_RTSHOT;   /* TASK433: its end is soft, gl1's would be an edge once it is made brighter */
 			}
 
 			k++;

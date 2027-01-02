@@ -53,6 +53,11 @@
  */
 #define MTL_RTFIRE_RETURN 0.25f
 
+/* in the place of a ball of fire's radius: a shot's light, whose end is soft (mtl_rtshot_add); far under the smallest ball */
+#define MTL_RTSHOT 0.25f
+/* what is left of a shot's strength from which it counts whole, in the lightmap's units: twice gl1's DLIGHT_CUTOFF */
+#define MTL_RTSHOT_WHOLE 128.0f
+
 #ifndef __METAL_VERSION__
 
 /* one place of the curve */
@@ -272,13 +277,38 @@ mtl_rtbeam_add(mtl_rts_v3_t p, mtl_rts_v3_t n, mtl_rts_v3_t o, mtl_rts_v3_t e, f
 	return (sum > 0.0f) ? MTL_RTBEAM_POWER * sum * (1.0f - x) * (1.0f - x) : 0.0f;
 }
 
-/* a moving light at a point: a laser's (size below 0, its glow), a ball of fire's (above 0, its radius), else gl1's */
+/*
+ * A shot's light, or any other that is no ball of fire, while the
+ * brightness follows the view or r_rt_live is on (TASK433): gl1's rule
+ * stops at 64 of 255, along straight lines, which nobody saw beside the
+ * stock light, and which stood as a patch with hard edges on a dark floor
+ * once it was made brighter. Here the strength less the two distances
+ * counts whole from 128 on and runs out to 0, half of gl1's last step
+ * being where gl1's edge is, and the distance along the face is a circle's.
+ */
+static inline float
+mtl_rtshot_add(mtl_rts_v3_t p, mtl_rts_v3_t n, mtl_rts_v3_t o, float reach)
+{
+	const mtl_rts_v3_t q = mtl_rts_v3(o.x - p.x, o.y - p.y, o.z - p.z);
+	const float h = mtl_rts_dot(q, n), along = mtl_rts_dot(q, q) - h * h;
+	const float left = reach - h - MTL_RTS_SQRT((along > 0.0f) ? along : 0.0f);
+	const float t = (left < MTL_RTSHOT_WHOLE) ? left / MTL_RTSHOT_WHOLE : 1.0f;
+
+	return ((h >= 0.0f) && (left > 0.0f)) ? left * t * t * (3.0f - 2.0f * t) : 0.0f;
+}
+
+/* a moving light at a point: a laser's (size below 0, its glow), a ball of fire's (its radius), a shot's (MTL_RTSHOT), else (0) gl1's */
 static inline float
 mtl_rtmove_add(mtl_rts_v3_t p, mtl_rts_v3_t n, mtl_rts_v3_t o, mtl_rts_v3_t e, float reach, float size)
 {
 	if (size < 0.0f)
 	{
 		return mtl_rtbeam_add(p, n, o, e, reach, -size);
+	}
+
+	if ((size > 0.0f) && (size <= MTL_RTSHOT))
+	{
+		return mtl_rtshot_add(p, n, o, reach);
 	}
 
 	return (size > 0.0f) ? mtl_rtfire_add(p, n, o, reach, size) : mtl_rtdir_dlight_add(p, n, o, reach);
@@ -311,7 +341,7 @@ mtl_rtmove_at(mtl_rts_v3_t p, mtl_rts_v3_t n, mtl_rts_v3_t o, mtl_rts_v3_t e, fl
 static inline float
 mtl_rtmove_return(float size)
 {
-	return (size > 0.0f) ? MTL_RTFIRE_RETURN : 1.0f;
+	return (size > MTL_RTSHOT) ? MTL_RTFIRE_RETURN : 1.0f;
 }
 
 #endif

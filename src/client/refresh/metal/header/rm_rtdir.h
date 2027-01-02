@@ -94,7 +94,7 @@ int rm_rtdir_show(float v);
 typedef struct
 {
 	float pos[4];       /* origin, intensity */
-	float color[4];     /* the refdef's rgb; the radius of a ball of fire (TASK453), a laser's glow below 0 (TASK454), 0 for any other light */
+	float color[4];     /* the refdef's rgb; the radius of a ball of fire (TASK453), a laser's glow below 0 (TASK454), MTL_RTSHOT for a light with a soft end (TASK433), 0 for gl1's */
 	float end[4];       /* a laser's other end, 0; zero for any other light */
 } rm_rtdir_dlight_t;
 
