@@ -54,7 +54,6 @@
 #include "common/mtl_hdr_math.h"
 #include "common/mtl_bloom_math.h"
 #include "common/mtl_refract_math.h"   /* TASK439 */
-#include "header/rm_rtshadow.h"        /* TASK439: rm_rts_invert */
 #include <time.h>
 
 refimport_t ri;
@@ -1574,7 +1573,7 @@ R_RefractView(const rm_view_t *view)
 
 	memset(&v, 0, sizeof(v));
 
-	if (!rm_rts_invert(view->mvp, v.inv))
+	if (!mtl_mat_invert(view->mvp, v.inv))
 	{
 		(void)R_RefractFaces(0);
 		return;
