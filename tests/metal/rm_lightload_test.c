@@ -183,6 +183,7 @@ void R_FreeUnusedImages(void) { }
 int RM_SubdivideSurface(model_t *m, rm_world_t *w, msurface_t *fa) { (void)m; (void)w; (void)fa; return 1; }
 void RM_FX_Reset(void) { }
 void RM_FX_MapLoaded(void) { }
+void RM_Detail_MapLoaded(void) { }
 void RM_GB_Reset(void) { }
 int RM_RT_MapLoaded(void) { return 0; }
 void RM_RT_ModelFree(const struct model_s *m) { (void)m; }
@@ -193,6 +194,7 @@ void RM_MD5_Free(struct rm_md5_s *m) { (void)m; }
 void RM_MD5_Map(void) { }
 void rmb_keep_drop(void) { }
 void RM_Marks_NewMap(void) { }
+int R_BurstFile(const char *name, const void *file, int len) { (void)name; (void)file; (void)len; return 0; }   /* TASK457: no model here is an explosion's */
 void RM_MD5_Register(const model_t *m) { (void)m; }
 int rmb_buffer_static(const void *data, size_t size) { (void)data; (void)size; return 1; }
 void rmb_buffer_free(int id) { (void)id; }

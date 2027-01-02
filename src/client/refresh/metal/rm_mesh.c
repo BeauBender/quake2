@@ -42,6 +42,7 @@
 #include "header/rm_md5draw.h"
 #include "header/rm_skin.h"
 #include "common/rm_pres_table.h"
+#include "common/mtl_mood_math.h"   /* TASK446: a model's light with the mood */
 #include "common/mtl_matrix.h"
 
 /* gl1's s_lerped, and one draw's vertices and indices (the ring region's contents) */
@@ -289,6 +290,19 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 		return 0;
 	}
 
+	/* TASK448: the viewer's own body is for the traced mirrors and shadows alone: no draw, no plain shadow, no glow.
+	   It has the client's mark; an entity that a server flags RF_VIEWERMODEL is drawn, as it always was */
+	if (currententity->flags & RM_RT_RF_BODY)
+	{
+		return 1;
+	}
+
+	/* r_burst: the fire of an explosion in the place of its model, where the pass that is open can draw it */
+	if ((s_pass_mode != RM_ALIAS_SHADOW) && R_BurstDraw(currententity, currentmodel, view))
+	{
+		return 1;
+	}
+
 	e = *currententity;
 
 	if (!(e.flags & RF_WEAPONMODEL))
@@ -321,6 +335,16 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 	}
 
 	rm_alias_shade(e.flags, r_newrefdef.rdflags, point, r_newrefdef.time, gl1_overbrightbits->value, shadelight);
+
+	/* TASK446: with the mood a model's light loses warmth as the walls' does, and has a floor; a shell and what gives light keep theirs */
+	if ((R_MoodStrength() > 0.0f) && rm_alias_lit(e.flags) && !(e.flags & RM_RF_SHELLS))
+	{
+		const mtl_mood_rgb_t o = mtl_mood_model(shadelight[0], shadelight[1], shadelight[2], R_MoodStrength());
+
+		shadelight[0] = o.r;
+		shadelight[1] = o.g;
+		shadelight[2] = o.b;
+	}
 	row = rm_shadedot_row(e.angles[1]);
 
 	/* R_RotateForEntity with the pitch turned, as gl1 calls it */

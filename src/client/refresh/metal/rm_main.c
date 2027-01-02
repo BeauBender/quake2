@@ -48,12 +48,15 @@
 #include "header/rm_rtmodelscene.h"
 #include "header/rm_md5draw.h"
 #include "header/rm_skin.h"
+#include "header/rm_gloss.h"
 #include "common/mtl_matrix.h"
 #include "common/mtl_iq_math.h"   /* TASK110 slice 3a: the region view's forward codes */
 #include "common/mtl_rate.h"
 #include "common/mtl_retro_math.h"
 #include "common/mtl_hdr_math.h"
 #include "common/mtl_bloom_math.h"
+#include "common/mtl_mood_math.h"   /* TASK446: the mood's strength */
+#include "common/mtl_refract_math.h"   /* TASK439 */
 #include <time.h>
 
 refimport_t ri;
@@ -101,6 +104,8 @@ cvar_t *r_2d_brightness;
 cvar_t *gl1_waterwarp;
 cvar_t *r_water_ripple;
 static cvar_t *r_bloom;   /* TASK425 */
+static cvar_t *r_rt_mood; /* TASK446 */
+static cvar_t *r_rt_mood_strength;
 cvar_t *r_modulate;
 cvar_t *gl1_minlight;
 cvar_t *gl3_colorlight;
@@ -128,6 +133,8 @@ cvar_t *metal_particle_cap;
 cvar_t *gl1_pointparameters;
 cvar_t *r_particle_fade;
 cvar_t *r_particle_soft;
+cvar_t *r_refract;
+cvar_t *r_burst;
 
 unsigned long rm_noop_calls;
 
@@ -502,6 +509,8 @@ R_Register(void)
 	gl1_waterwarp = ri.Cvar_Get("gl1_waterwarp", "1.0", CVAR_ARCHIVE);
 	r_water_ripple = ri.Cvar_Get("r_water_ripple", "1", CVAR_ARCHIVE);
 	r_bloom = ri.Cvar_Get("r_bloom", "0", CVAR_ARCHIVE);
+	r_rt_mood = ri.Cvar_Get("r_rt_mood", "0", CVAR_ARCHIVE);
+	r_rt_mood_strength = ri.Cvar_Get("r_rt_mood_strength", "0.75", CVAR_ARCHIVE);
 	r_lightlevel = ri.Cvar_Get("r_lightlevel", "0", 0);
 	gl1_overbrightbits = ri.Cvar_Get("gl1_overbrightbits", "0", CVAR_ARCHIVE);
 	r_modulate = ri.Cvar_Get("r_modulate", "1", CVAR_ARCHIVE);
@@ -532,6 +541,8 @@ R_Register(void)
 	gl1_pointparameters = ri.Cvar_Get("gl1_pointparameters", "1", CVAR_ARCHIVE);
 	r_particle_fade = ri.Cvar_Get("r_particle_fade", "1.2", CVAR_ARCHIVE);
 	r_particle_soft = ri.Cvar_Get("r_particle_soft", "0", CVAR_ARCHIVE);
+	r_refract = ri.Cvar_Get("r_refract", "0", CVAR_ARCHIVE);
+	r_burst = ri.Cvar_Get("r_burst", "0", CVAR_ARCHIVE);   /* off: the explosions' models; read each frame (docs/runbook/TASK457.md) */
 
 	ri.Cmd_AddCommand("screenshot", R_ScreenShot);
 	ri.Cmd_AddCommand("imagelist", R_ImageList_f);
@@ -849,6 +860,7 @@ RI_Init(void)
 	RM_RT_Init(&rtcaps); /* the r_rt_* cvars (TASK53); builds nothing */
 	RM_GB_Init();        /* the G-buffer's development cvars (TASK54) */
 	RM_Detail_Init();    /* r_detail and its strengths (TASK432); makes nothing */
+	RM_Gloss_Init();     /* r_rt_gloss (TASK430); makes nothing */
 	RM_Marks_Init();     /* r_marks and the command r_mark (TASK427) */
 	RM_FX_Init(&caps);   /* the MetalFX cvars and what the device supports (TASK111); makes no scaler */
 	RM_RTG_Init();       /* the effect switches read 0 where there is no ray tracing (TASK60) */
@@ -882,6 +894,7 @@ RI_Shutdown(void)
 	ri.Cmd_RemoveCommand("metal_hdr_info");
 	ri.Cmd_RemoveCommand("metal_hdr_probe");
 	RM_Marks_Shutdown();   /* r_mark and the marks' picture (TASK427) */
+	R_BurstShutdown();     /* r_burst's pipeline */
 	Mod_FreeAll();
 	RM_ShutdownDraw();
 	RM_Detail_Shutdown();
@@ -1478,6 +1491,12 @@ R_EntitySplit(const entity_t *e)
 		kind = (m->type == mod_alias) ? RM_GB_KIND_ALIAS : (m->type == mod_brush) ? RM_GB_KIND_BRUSH : RM_GB_KIND_OTHER;
 	}
 
+	/* r_burst: the fire that stands in for an explosion's model is the forward pass's */
+	if (R_BurstTakes(e))
+	{
+		return RM_GB_ENT_FORWARD;
+	}
+
 	/* TASK191 slice 2: under RT-primary's traced models, the models that keep gl1's light go forward */
 	if (RM_TracedModels())
 	{
@@ -1551,6 +1570,48 @@ R_DrawEntitiesSplit(int raster)
 }
 
 /*
+ * r_refract (TASK439, docs/runbook/TASK439.md), 0 by default: before the
+ * translucent surfaces of a GBUFFER view's forward pass. In the looks
+ * Enhanced and Ray traced, and in a view that has such a surface, the back
+ * end copies the picture and its depth, and rm_surf.c's faces then bend
+ * what is behind them (R_RefractFaces). Off, and in Stock and Retro,
+ * nothing is copied and every draw is the stock one.
+ */
+void
+R_RefractView(const rm_view_t *view)
+{
+	rm_refract_view_t v;
+
+	/* the picture is copied only for a view that has a see-through face */
+	if (!r_refract || !mtl_rfr_on(R_BloomLook(), RM_Effect(r_refract)) || !R_RefractFaces(1))
+	{
+		(void)R_RefractFaces(0);
+		return;
+	}
+
+	memset(&v, 0, sizeof(v));
+
+	if (!mtl_mat_invert(view->mvp, v.inv))
+	{
+		(void)R_RefractFaces(0);
+		return;
+	}
+
+	memcpy(v.mvp, view->mvp, sizeof(v.mvp));
+	v.eye[0] = r_origin[0];
+	v.eye[1] = r_origin[1];
+	v.eye[2] = r_origin[2];
+	v.eye[3] = r_newrefdef.time;
+	v.rect[0] = (float)view->vp.x;
+	v.rect[1] = (float)view->vp.y;
+	v.rect[2] = (float)view->vp.w;
+	v.rect[3] = (float)view->vp.h;
+	v.set[1] = (r_newrefdef.rdflags & RDF_UNDERWATER) ? 1.0f : 0.0f;
+	v.set[2] = (RM_PresentationMode() == RM_PRES_RTPRIMARY) ? 1.0f : 0.0f;
+	(void)R_RefractFaces(rmb_gbuf_set_refract(&v));
+}
+
+/*
  * A world view on the MOTION or GBUFFER path (RT2, TASK54; design
  * section 3): the G-buffer raster of the world and the raster's
  * entities, the lighting resolve, then the forward pass of the other
@@ -1593,6 +1654,7 @@ R_RenderViewGB(refdef_t *fd, int stencil)
 	R_DrawEntitiesSplit(1);
 	RM_Marks_Draw(&r_view, fd);   /* TASK427: the shot marks, into the albedo before it is lit */
 	R_SoftView(&r_view);   /* TASK428 */
+	R_BurstView(&r_view);  /* r_burst */
 	RM_GB_Resolve();
 	rm_rtfx_drawn();        /* the effects' passes are encoded: what drew is known (FIX362) */
 	r_dlight_term = true;   /* nothing after the resolve is resolved: a lightmap built from here keeps gl1's term */
@@ -1601,11 +1663,14 @@ R_RenderViewGB(refdef_t *fd, int stencil)
 	if (!rm_rtfx_show_only())
 	{
 		R_DrawEntitiesSplit(0);
+		R_BurstFlush(&r_view, 0);   /* r_burst: the bursts behind a see-through face, from far to near (TASK457) */
 		/* TASK110 slice 3a: the region view's marks; the translucent surfaces set theirs, the screen blend none */
 		rmb_gbuf_set_forward(MTL_IQ_FWD_OTHER);
 		R_RenderDlights(&r_view);
 		R_DrawParticles(&r_view);
+		R_RefractView(&r_view);   /* TASK439 */
 		R_DrawAlphaSurfaces(&r_view);
+		R_BurstFlush(&r_view, 1);   /* r_burst: and those on the eye's side of them */
 		rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);
 		R_PolyBlend();
 		R_DrawGlow(&r_view);
@@ -1694,6 +1759,37 @@ R_Bloom(const refdef_t *fd)
 	rmb_bloom_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h, strength);
 }
 
+/* TASK446: how much of its mood the Ray traced look has, 0 to 1: 0 in every other look, whatever r_rt_mood says */
+float
+R_MoodStrength(void)
+{
+	return mtl_mood_strength((rm_presentation == RM_PRES_RTPRIMARY) && (RM_Effect(r_rt_mood) > 0.0f),
+			RM_Effect(r_rt_mood_strength));
+}
+
+/*
+ * r_rt_mood (TASK446; common/mtl_mood_math.h, docs/runbook/TASK446.md),
+ * off by default: the pass over the view fd just drawn, after the bloom
+ * and before the tone map and the 2D layer, which so keeps its colours.
+ * Never for the menu's player model or under a development view.
+ */
+static void
+R_Mood(const refdef_t *fd)
+{
+	const float s = R_MoodStrength();
+	rm_viewport_t vp;
+	int tw = 0, th = 0;
+
+	if (!(s > 0.0f) || (fd->rdflags & RDF_NOWORLDMODEL) || rm_rtfx_show_asked() || RM_GB_Show())
+	{
+		return;
+	}
+
+	rmb_target_size(&tw, &th);
+	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, &rm_place, fd->rdflags, th, &vp);
+	rmb_mood_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h, s);
+}
+
 /*
  * TASK196 (HD3): under r_hdr 1, the tone map over the rectangle of the
  * view fd just drawn, at the Retro pass's seat (R_RetroFinish): after the
@@ -1738,6 +1834,13 @@ R_ViewSize(const rm_viewport_t *in, const rm_viewport_t *out)
 	{
 		ri.Cvar_Set("metal_view_size", text);
 	}
+}
+
+/* TASK443: the rows of the world view's rectangle in the frame, in pixels, whatever size a scaler draws it at */
+int
+RM_ViewOutRows(void)
+{
+	return (int)r_view_out.h;
 }
 
 _Static_assert(RM_HOLD_SETTLE == RM_FX_JITTER_PHASES, "a still view waits for one round of the scaler's jitter");
@@ -1811,6 +1914,7 @@ RI_RenderFrame(refdef_t *fd)
 	}
 
 	fd = &view;
+	RM_RT_BodyTake(&view);   /* TASK448: the player's own body leaves the list here; the traced scene alone takes it back */
 
 	RM_PresBelow(fd);
 	RM_MD5_View(fd);   /* before the scene and the raster ask what each entity is drawn from (TASK270) */
@@ -1874,6 +1978,7 @@ RI_RenderFrame(refdef_t *fd)
 	}
 
 	R_Bloom(fd);
+	R_Mood(fd);
 
 	if (rm_presentation == RM_PRES_RETRO)
 	{

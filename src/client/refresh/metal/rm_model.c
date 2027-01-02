@@ -386,6 +386,8 @@ Mod_ForName(const char *name, model_t *parent_model, qboolean crash)
 				ri.Sys_Error(ERR_DROP, "%s: Failed to load %s", __func__, mod->name);
 			}
 
+			mod->burst_own = R_BurstFile(mod->name, buf, modfilelen);   /* r_burst takes the game's own file alone (TASK457) */
+
 			/* the skins the loader would have found, now that a drop frees the hunk with the slot */
 			Mod_ReLoadSkins((struct image_s **)mod->skins, (findimage_t)R_FindImage, mod->extradata, mod->type);
 
@@ -1231,6 +1233,7 @@ RI_EndRegistration(void)
 	RM_GB_Reset();       /* no previous frame for the G-buffer's motion (TASK54) */
 	RM_FX_Reset();       /* nor for the MetalFX scaler's history (TASK111) */
 	RM_FX_MapLoaded();   /* the scaler made now, behind the loading plaque, not in the first view (FIX234) */
+	RM_Detail_MapLoaded();   /* and the walls' detail, with r_detail on (TASK429) */
 
 	if (Mod_HasFreeSpace() && R_ImageHasFreeSpace())
 	{

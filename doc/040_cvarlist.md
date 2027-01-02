@@ -1352,8 +1352,13 @@ every other line of the console is.
 * **r_detail**: A trial: a wall shows its material up close: bare metal with
   fine scratches, crusted rust with a few pits, worn rivets and clean seams,
   which take the light from the side it comes from. `0` (the
-  default) is off, `1` on. Only the wall texture `e1u1/metal2_1` has it so
-  far, and only the original game's picture of it or one that
+  default) is off, `1` on. Twenty-five textures have it: of `e1u1` `metal2_1`,
+  `metal2_4`, `metal3_2`, `metal3_3`, `metal3_5`, `ggrat4_1`, `ggrat4_2`, `grate1_1`,
+  `grate1_2`, `grate1_4`, `grate2_2`, `grate2_5`, `grate2_7`, `grnx2_7`, `floor3_1` and
+  `rocks19_1`, of `e2u3` `metal2_2`, `metl10_2`, `metl5b_1`, `lead1_2`, `blum12_1`,
+  `blume6_2`, `green3_3`, `floor1_6` and `floor2_7`. The grates
+  have room between their bars, holes are deep, the floor plates have
+  grooves, and the rock is broken into faces. A texture has it only with the original game's picture or one that
   `upscale_textures` made from that: a mod's own picture of that name is drawn
   as it is. Only the looks *Enhanced* and *Ray traced* of the Metal
   renderer have it; the others read it as `0`. It is made by the game's own
@@ -1375,8 +1380,9 @@ every other line of the console is.
 
 * **r_detail_shine**: With `r_detail 1`, how strongly the bare metal shines,
   `0` (not at all) to `4`. The default is `1`. In *Enhanced* lights leave
-  highlights on it that move with the view; in *Ray traced* it also mirrors the
-  room, blurred. Rust hardly shines, and far away nothing of it is left.
+  highlights on it that move with the view; in *Ray traced* that of
+  `e1u1/metal2_1` also mirrors the room, blurred, and the other walls have a
+  faint shine alone. Rust hardly shines, and far away nothing of it is left.
 
 * **r_detail_scale**: With `r_detail 1`, how fine the material is: `1` (the
   default) has 8 of its texels for each of the wall's, `2` has 16. Above
@@ -1398,6 +1404,97 @@ every other line of the console is.
   No preset turns it on and no menu has it. The
   count, size, colour and life of the particles are the same either way.
   Saved with the configuration; applies from the next frame.
+
+* **r_refract**: `0` (the default) is the picture as it was. `1` makes
+  the water and the glass of the Metal renderer bend what is behind
+  them: the floor of a pool is seen where the bent ray meets it and
+  moves with the water's own waves, and a pane seen at a slant shifts
+  what is behind it a little. Seen from above the rim of a pool is
+  clearer than before, and deep water takes light and colour away; at
+  a slant the water's own face, its foam and what it mirrors are as
+  before, and shallow water bends less. In *Ray traced* the water then
+  mirrors by the angle, a little seen from above and nearly all along
+  the surface, and what shines, a lamp or a lit sign, is seen in it
+  from every angle; in *Enhanced* the mirror is `r_rt_water`'s as
+  before. Only in the looks *Ray traced* (`r_presentation 3`) and
+  *Enhanced*: that is `r_presentation 1`, and also `0` with one or more
+  of `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` on, which is
+  how the menu and the presets write it. `0` with none of them, *Stock*,
+  and *Retro* never have it, whatever is set. It needs a GPU of Apple's
+  own design; on another the engine's log says once that it is off. No
+  preset turns it on and no menu has it. Saved with the configuration;
+  applies from the next frame.
+
+* **r_burst**: `0` (the default) is the picture as it was: the explosion
+  of a rocket, a grenade or a barrel is the game's own model, a ball of
+  264 faces with a painted skin. `1` draws fire and smoke in its place
+  in the Metal renderer: a flash that is white in its middle, then a
+  torn ball of fire with a hot core that burns for about 0.9 seconds,
+  then dark smoke with fire in its clefts that thins and is gone, with
+  no edge of a polygon and no two alike; a grenade's rises as a column
+  with a cap. It stands where the game's model stands and lasts as long,
+  frame for frame. At no moment is it denser than the model, and it
+  thins to nothing at its outline, but the outline is its own and mostly
+  wider than the ball: it hides a little more at the sides. The light an
+  explosion throws, its sparks and its sound are the same either way,
+  but sparks in front of the fire are under it. Only in the looks *Ray traced* (`r_presentation 3`) and
+  *Enhanced*: that is `r_presentation 1`, and also `0` with one or more
+  of `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` on, which is
+  how the menu and the presets write it. `0` with none of them, *Stock*,
+  and *Retro* never have it, whatever is set. The blaster's small burst
+  and the BFG's keep their own pictures, and so does a mod's own model
+  under the game's name: the fire takes the game's own file alone. Two
+  explosions in view are drawn from the farther to the nearer, and one
+  before water or glass is drawn over it. While the fire stands in for
+  the model, no mirror shows the explosion. No preset turns it on and no
+  menu has it. Saved with the configuration; applies from the next
+  frame.
+
+* **r_screens**: A trial: in the look *Ray traced* a monitor of the first
+  two units is dark glass with a display that shines by itself. `0` (the
+  default) is off, `1` on. The text or the picture on a screen is as bright
+  in a dark room as in a bright one, and `r_bloom` gives it its halo; the
+  glass round it is nearly black, with a cool trace of the game's picture
+  left in it; the frame is lit by the room as before. Only the screens of a
+  list in the renderer have it (`docs/runbook/TASK449.md`), and only the
+  original game's picture of one, or one that `upscale_textures` made from
+  that: a mod's own picture of that name is drawn as it is. A screen that
+  the map draws see-through stays as it is too. The other looks read it as
+  `0`. It applies from the next frame and is not saved.
+
+* **r_screens_sharp**: A trial: with `r_screens 1` in the look *Ray traced*,
+  the display of such a monitor is sharp when one stands before it. `0`
+  (the default) is off, `1` on. Where the game's picture has a row of lit
+  texels that stands for a line of text, there is a row of small signs in
+  the same colour and of the same length, which give the light that the
+  texels gave (a row that is all white gives about three quarters of it); a
+  bar, a plan, a map or a crest is the same one with a clean outline, and a
+  chart of shaded blots stays as blurred as it was; the display has a fine
+  raster of lines and a few dead spots. A sign is drawn while its strokes
+  are wider than a pixel and a half, and from there on, and from afar, a
+  screen is drawn as `r_screens` alone draws it. The larger pictures are made from the player's own game files
+  when the screens are first seen with the setting on, up to 40 MB of them
+  in a map (`docs/runbook/TASK452.md`). Without `r_screens` and in the
+  other looks it reads as `0`. It applies from the next frame and is not
+  saved.
+* **r_material**: A trial: in the *Ray traced* look of the Metal renderer
+  each wall takes the lamps' light by what it is made of. Bare metal,
+  painted metal, pipes, grates and worn floors get highlights that move
+  with the view, wide on a rough surface and narrow on a smooth one; the
+  worn, lighter places of a wall shine more than its rust, its moss and
+  its dirt, and what shines is a little darker beside its highlight.
+  On bare metal, pipes and grates a highlight has the metal's own colour:
+  a light speck of the picture does not shine towards white.
+  Concrete hardly shines; rock, flesh, wood and a texture whose name is in
+  no family stay as they are. `0` (the default) is off, `1` is on, and a
+  value up to `2` makes it stronger. The class comes from the texture's
+  name, by a table of name families in `rm_material.c`; with
+  `developer 1` the log has a line `r_material: <texture>: <class>` for
+  each wall texture of a level, at the first view with the setting on. The
+  wall that `r_detail` gives detail of its own keeps that. `r_detail_shine`
+  scales the highlights. The shine fades between 600 and 1200 units from
+  the eye, and it sends no ray. The other looks read the setting as `0`.
+  It applies from the next frame and is not saved.
 
 The `r_metalfx*` cvars choose the MetalFX upscaler of the Metal
 renderer's 3D view (decision 0011), a development option for comparing
@@ -2018,7 +2115,7 @@ is.
   compare two pictures. `0` (the default) keeps the one exposure of the
   map (`r_rt_direct_exposure`). While it or `r_rt_live` is on, light
   brighter than a lightmap's brightest ends in a gentle shoulder instead of
-  a cut. Saved with the configuration. Applies at once.
+  a cut, and the light of a shot fades out at its rim instead of stopping. Saved with the configuration. Applies at once.
 
 * **r_rt_adapt_amount**: How far `r_rt_adapt` goes toward the same
   brightness everywhere: `1` all the way, `0` not at all. Default `0.65`,
@@ -2051,6 +2148,33 @@ is.
   `nextserver` is), since the graphics presets go by it too. Under another
   renderer nothing sets it: it keeps its last value, and the menu ignores
   it because the renderer is checked first. Not saved with the configuration.
+
+* **r_rt_body**: In *Ray traced* (`r_presentation 3`) of the Metal
+  renderer, the player's own body, which the first person never draws,
+  is part of the world that mirrors and lamps see. With `1` mirrors show
+  it: the water of `r_rt_water` shows the soldier with the skin and the
+  weapon that other players see, where the player stands and as they
+  turn, and polished metal (`r_detail 1` or `r_rt_gloss`) and a
+  monitor's glass (`r_rt_glass`) show it in its skin. With `2` the
+  lamps, the sun and the light of other
+  shots throw its shadow as well. The eye never sees the body itself,
+  the weapon in the hand takes no shadow from it, and the flash of the
+  player's own shot does not throw it. `0` (the default) is the picture
+  without it. It counts in no other look. It applies from the next
+  frame and is not saved.
+
+* **r_rt_caustics**: `0` (the default) is the picture as it was. With `1`,
+  in the look *Ray traced*, the light of the sun and of the map's lamps
+  is gathered by the waves of the water that it goes through: thin bright
+  lines move over the floor and the walls of a pool, at the pace of the
+  water, and the stone between them is darker, in full sun by up to two
+  fifths, so that a sunlit floor as a whole is a little darker. They fade
+  with the depth. What no water covers, what is in shadow, and what lies in
+  slime, lava or mud has none. Another number is their strength, `0.5`
+  for half of it, `2` at most. Light that moves (a shot, an explosion, a
+  laser) and a monster or a player under water have no lines. The other
+  looks read it as `0`. No preset turns it on and no menu has it. Saved
+  with the configuration; applies from the next frame.
 
 * **r_rt_denoiser**: The denoiser of the Metal renderer's ray-traced
   effects (TASK113), saved with the configuration, `1` by default. Read
@@ -2273,6 +2397,26 @@ is.
   as `0`. The ray's noise moves each frame unless `r_rt_direct_seed`
   fixes it. Read each frame. Saved with the configuration.
 
+* **r_rt_dust**: Dust in the light in the air. With `r_rt_air 1`, small
+  specks drift slowly through the air and catch its light: they are seen
+  in a shaft of light and near a lamp, and hardly at all in the dark. The
+  air itself is a little thicker here and thinner there, in wide mild
+  clouds that move slowly. `0` (the default) is off, `1` on. It is a part
+  of `r_rt_air` and does nothing without it, so it is in the same looks
+  only: *Ray traced*, and *Enhanced* however it is written. A speck is
+  between 1/480 and 1/360 of the picture's height wide (6 to 8 pixels at
+  5120x2880, 1.5 to 2 at 1280x720), none is drawn nearer to the eye than 14 units or further
+  than 440, and a view has at most 6144 of them. There are none in water
+  and none for an eye under water, and under the open sky the sun lights
+  none, where they would be stars before the sky (a lamp there still
+  does). They are the renderer's alone: the game, the network and a
+  savegame know nothing of them, and the same place and time show the
+  same specks. Like `r_rt_dust_strength` it applies from the next frame
+  and is not saved.
+
+* **r_rt_dust_strength**: With `r_rt_dust 1`, how bright the specks are,
+  `0` (none, and the air stays uneven) to `8`. The default is `1`.
+
 * **r_rt_flatlight**: A preview and debug setting of the Metal renderer
   (TASK173): with a level from `0` to `1`, every lightmap sample of the
   world is replaced by that uniform grey, while every ray-traced term
@@ -2352,6 +2496,54 @@ is.
   it. Cheat-protected: reset to `0` in multiplayer. Applies from the next
   frame.
 
+* **r_rt_glass**: In *Ray traced* (`r_presentation 3`) of the Metal
+  renderer with `r_screens 1`, the black glass over a monitor's display
+  mirrors the room: the walls, the lamps, the monsters (in their skins
+  with `r_rt_mirror_models 1`, as dark shapes without) and, with
+  `r_rt_body 1`, the player who stands before it. One sharp ray a pixel:
+  the picture in the glass is flat and still and has no grain. With `1`
+  the glass gives back a twentieth of the room's light from the front
+  and more as the view leans, all of it along the glass; what is dim in
+  the room keeps more of itself than a lamp does, and nothing is
+  brighter in the glass than it is. A monster or the player comes back
+  whole, as bright as it is, and stands in at least half light, so that
+  it is seen at first glance in a dark corner too. A lit sign of the
+  display is as bright as without the mirror and hides what is mirrored
+  behind it; the black glass between the signs shows it. Where a shot
+  has broken the glass (`r_marks 1`), a crack mirrors nothing and the
+  dead spot three tenths. A larger value
+  mirrors that many times more of the room, never more than a full
+  mirror. `0` (the default) is the picture without it. It counts in no
+  other look and not in the development views of the light
+  (`r_rt_direct_show`); it works with each denoiser (`r_rt_denoiser`).
+  It applies from the next frame and is not saved.
+
+* **r_rt_gloss**: A trial: in the *Ray traced* look of the Metal renderer
+  (`r_presentation 3`), metal floors and walls answer the room's lamps.
+  Each lamp lays a long streak with no edge in it on a floor, toward the
+  player, longer the flatter the floor is looked along, and worn metal
+  shows a dim, blurred picture of the room. `0` (the default) is off and draws the
+  picture as it was; the value is the strength, at most `2`, and `1` is
+  the one it was tuned at. A negative value or one that is no number
+  counts as `0`. What answers is decided by a wall's class, which is
+  taken from its texture's name as `r_material` takes it, and it needs
+  neither `r_material` nor `r_detail`: bare metal, pipes, grates, worn
+  floors and painted metal. Rock, wood, flesh and a wall of no class
+  send no ray, and concrete sends one only from a damp floor. A stain or rust in the texture makes a place answer
+  a little less, and a wall answers about half as much as a floor. Near
+  water, under pipes and under gratings a floor may have damp patches, a
+  few metres wide with soft edges, darker and a clearer mirror; lava has
+  none, and rock and earth stay dry. With `developer 1` the console lists
+  the damp places of a level at its first view with it on. Looked at
+  straight a face mirrors next to nothing; it loses as much of its dull light as it
+  mirrors, so a room is no lighter for it. A monster or a thing is a dark
+  shape in the blurred picture, or stands there in its skin with
+  `r_rt_mirror_models 1`; water and glass are not its part
+  (`r_rt_water`), and the sun and a shot's flash draw no streak. The
+  other looks and a device without ray tracing have none of it. It is in
+  no graphics preset, the speed measure holds it at `0`, and it is read
+  each frame and not saved.
+
 * **r_rt_gunshadow**: When set to `1`, the view weapon is part of the
   ray-traced scene, so that later ray-traced effects shade it and let it
   cast shadows; with `0` (the default) it is left out, since from the
@@ -2381,9 +2573,13 @@ is.
   each), one moving light (a rocket, an explosion, a muzzle flash), the
   sun, the sky and the face's own glow, times the mean colour of the
   face's texture. The moving lights also reach further and are stronger,
-  an explosion's is orange, and the sun has the strength of
-  `r_rt_live_sun`. With `0` (the default) it is the stock lightmap's
-  (`r_rt_direct_bounce`, which scales both and at `0` turns both off).
+  and the sun has the strength of `r_rt_live_sun`. An explosion's light
+  is a ball of fire: nearly white at first, then orange, then a red that
+  dies, it rises and sways a little, so its shadows move, and its own
+  model casts none. A laser beam lights what is within 200 units of it,
+  along its whole length and in its own colour. With `0` (the default) it
+  is the stock lightmap's (`r_rt_direct_bounce`, which scales both and at
+  `0` turns both off).
   It lights the world; models keep the stock bounce, but take the stronger
   moving lights and the sun. Under `r_rt_direct_show 7` it is shown alone.
   Saved with the configuration. Applies at once.
@@ -2416,6 +2612,52 @@ is.
   sky's and half a warm white. `0` keeps the strength and the colour of
   `r_rt_sunscale`. A map whose sky has no sun gets none.
 
+* **r_rt_mirror_models**: With `1`, polished metal (`r_detail 1` or
+  `r_rt_gloss` in *Ray traced*) and water (`r_rt_water 1`) mirror the
+  monsters, the items, the rockets and the explosions too, also those
+  outside the view: each in its
+  own skin and in the light of the place where it stands. The weapon in
+  the hand is not mirrored, the player's own body is `r_rt_body`'s, and a
+  see-through
+  model is see-through in the mirror. On worn metal a monster is a dark,
+  coloured shape, as the room is there. `0`, the default, is the picture
+  without it: metal mirrors a model as black, and water mirrors only the
+  models that the view shows. A frame has room for 128 different skins;
+  a model past that is mirrored as with `0`. Not saved with the
+  configuration; applies from the next frame.
+
+* **r_rt_mood**: With `1`, the Ray traced look (`r_presentation 3`) has a
+  mood: a cold, hostile world in which lamps, fires and the sky are the
+  warm things. What gives light or warns keeps its colour (a lamp's
+  face, lava, a red warning lamp, blood, a display, the sky). Walls,
+  floors, monsters, items and the weapon lose a part of theirs, more in
+  the dark, where they are tinted cold and the darkest is lifted a
+  little, so that a shape in the dark is still seen; rust stays rust and
+  skin stays skin. The light of the sky, the sun and the sun in the air
+  (`r_rt_air`) loses most of its warmth (with `r_rt_live`, the sun's on
+  the walls about two fifths). Monsters, items and the weapon
+  are dimmer, so that a monster before a lit wall stays the darker
+  shape. With `r_rt_live`, the light that walls give back is cooler, and
+  weaker where it was strong, and a moving light is weaker and reaches
+  less far; with `r_rt_adapt`, a dark room is lifted less, toward a
+  darker mean. How much of all this there is, is `r_rt_mood_strength`;
+  the other numbers are constants. The status bar, the menus and the
+  console are not changed, and the other three looks are not either. `0`
+  (the default) is the picture without it. In no preset. Saved with the
+  configuration. Applies at once.
+
+* **r_rt_mood_strength**: How much of `r_rt_mood` there is, `0` to `1`,
+  default `0.75`. At `0` the picture is the one without the mood. At `1`
+  a wall loses three tenths of its colour in the light and six tenths in
+  the dark, a model has 0.45 of its brightness, strong returned light of
+  `r_rt_live` has about an eighth of its strength, a moving light half,
+  and `r_rt_adapt` follows the mood's own numbers (a mean of 0.32,
+  limits 0.8 and 1.6). Between them the colour, the cold, a model's
+  brightness and `r_rt_adapt`'s numbers go in a straight line, and the
+  strengths of the returned and the moving light by stops. A value
+  outside `0` to `1` is held to it. Does nothing while `r_rt_mood` is
+  `0` or in another look. Saved with the configuration. Applies at once.
+
 * **r_rt_motion**: A development switch of the Metal renderer. When set
   to anything but `0` (and `r_rt_gbuffer` is `0`), a view with the world
   is drawn as by default and also keeps its depth and how far each pixel
@@ -2429,6 +2671,18 @@ is.
   so that every pixel's motion is that of a known turn (shown with
   `r_rt_gbuffer_show 4`). `0` (the default) uses the real last frame.
   Applies from the next frame.
+
+* **r_rt_screens**: With `r_screens 1`, how much light a monitor gives
+  what stands right before it, in the look *Ray traced*: its own frame,
+  the floor at its foot and whoever stands there get a weak light in the
+  colour of its display, and nothing more than 104 units away gets any.
+  `0` (the default) is none, `1` the light it is made for, up to `4`. A
+  monitor whose picture is dark gives none, a sign that blinks fades with
+  its picture, and one that the map itself marks as a light is left as it
+  is. The light is as bright as the display, whatever `r_rt_adapt` makes of
+  the room's, and is not in the light in the air (`r_rt_air`) or in the
+  returned light (`r_rt_live`). The other looks read it as `0`. It applies
+  from the next frame and is not saved.
 
 * **r_rt_shadows**: When set to `1`, the Metal renderer gives the dynamic
   lights (muzzle flashes, explosions, rockets in flight) ray-traced shadows
@@ -2677,7 +2931,7 @@ is.
   is counted twice. The sky's colour is the mean of the sky box's five
   upper faces, scaled so its brightest channel is full. The sun's
   direction is the map's line of `scripts/rt/sun-angles.txt`, which the
-  renderer is built with, or else `r_rt_sun_angles`. A map whose sky
+  renderer is built with (its low one with `r_rt_sun_low`), or else `r_rt_sun_angles`. A map whose sky
   faces are under 2 % of its face area is drawn as with the setting off,
   and nothing is traced, built or kept for the sun on it (the renderer
   prints the map's share once). Needs a GPU with ray
@@ -2701,6 +2955,27 @@ is.
   the next frame.
   In the menu it is "sun height" and "sun direction" of "Ray tracing: amounts".
   In the menu it applies at once.
+
+* **r_rt_sun_low**: With `1` a map that has a row with the word `low` in
+  `scripts/rt/sun-angles.txt` takes that row's direction for the sun: a
+  sun that stands low, where the sky of the map shows one, so that light
+  falls in flat through the openings and the shadows are long. It counts
+  for the sun of *Ray traced* and for `r_rt_sun`, and for the shafts of
+  `r_rt_air`. Five maps have such a row: `base1`, `base2`, `base3`,
+  `ware1` and `ware2`; every other map stays as it is. `0` (the default)
+  reads no such row. It applies from the next frame and is not saved.
+
+* **r_rt_sun_soft**: In *Ray traced* (`r_presentation 3`) of the Metal
+  renderer, how wide the sun is, in degrees across, `0` to `12`. A wide
+  sun makes a shadow that is sharp where the thing stands and softer the
+  farther it falls: with `3` the edge is half a unit wide after 10 units
+  and 26 after 500. `0` (the default) is a sun without a width, whose
+  shadows are sharp everywhere. A pixel that faces the sun traces four
+  rays to it in place of one, to other points each frame, and the accumulation
+  (`r_rt_temporal`, or the denoised scaler, `r_rt_denoiser`) makes the
+  soft edge of them; with `r_rt_denoiser 0` the edge is grain. The sun of
+  the other looks (`r_rt_sun`) does not read it. It applies from the next
+  frame and is not saved.
 
 * **r_rt_sun_sky**: Read only, set by the Metal renderer: `1` when the map
   in view has enough sky for `r_rt_sun` (at least 2 % of the world's

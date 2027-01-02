@@ -128,6 +128,12 @@ int rmb_gbuf_bind_world(id<MTLRenderCommandEncoder> enc, int dynamic, unsigned n
 int rmb_gbuf_bind_alias(id<MTLRenderCommandEncoder> enc, int pipe, const rm_avert_t *v, unsigned nv);
 /* TASK428: after the stock state of a draw with soft above 0: its fading pipeline and the level's depth; 0 and nothing bound where the view has none */
 int rmb_gbuf_soft_bind(id<MTLRenderCommandEncoder> enc, int pipe, float range);
+/* TASK439: after the stock state of a draw with refract set: its bending pipeline, the picture's copy and its depth; 0 and nothing bound where the view has none */
+int rmb_gbuf_refract_bind(id<MTLRenderCommandEncoder> enc, int pipe, int kind);
+/* r_burst: that copy of the depth while the forward pass of a G-buffer view that made it is open, else nil */
+id<MTLTexture> rmb_gbuf_soft_depth(void);
+/* r_burst (rmb_burst.m): after the stock state of an alias draw with burst set, its pipeline (the depth's with depth_only), values and the level's depth; 0 and nothing bound where it cannot */
+int rmb_burst_bind(id<MTLRenderCommandEncoder> enc, int depth_only);
 void rmb_gbuf_frame_reset(void);
 void rmb_gbuf_release(void);
 

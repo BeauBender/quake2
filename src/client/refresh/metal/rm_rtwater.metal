@@ -66,6 +66,35 @@ using namespace metal::raytracing;
 #include "common/mtl_rtao_math.h"
 #include "common/mtl_rts_math.h"
 #include "common/mtl_rtw_math.h"
+#include "common/mtl_refract_math.h"   /* TASK439: rm_fragment_rtw_trans_refract */
+#include "common/mtl_rthit_math.h"   /* TASK442: rm_rthit_over, the colour where a ray meets a model */
+
+/*
+ * TASK442: the frame's table of its models and their skins, for the two
+ * kernels of r_rt_water_hits 1. The render stage's pass
+ * (rm_rtwater_rs.metal) has neither and passes a hidden model over.
+ */
+#ifdef RM_RTW_RS_TU
+#define RM_RTW_HITS_P
+#define RM_RTW_HITS_A
+#else
+#define RM_RTW_HITS_P , device const uint *hits, constant rm_rthit_skins &skins
+#define RM_RTW_HITS_A , hits, skins
+#endif
+
+/*
+ * TASK448: the reflection ray of those two kernels meets the player's own
+ * body too (its mask bit, common/mtl_rtbody_math.h), which the table
+ * colours as any model the picture does not show. The render stage's pass
+ * has no table and sends the ray of before.
+ */
+#include "common/mtl_rtbody_math.h"
+
+#ifdef RM_RTW_RS_TU
+#define RM_RTW_WS_MASK MTL_RTW_MASK
+#else
+#define RM_RTW_WS_MASK mtl_rtbody_mirror_ray(MTL_RTW_MASK)
+#endif
 
 /* rm_rtwater.h's rm_rtw_view_t */
 struct rm_rtw_view
@@ -1000,7 +1029,8 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 		texture2d<float, access::read> lit, texture2d_array<float> lm, constant rm_rtw_view &v, constant float *turb,
 		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, constant uint &ntris,
 		device const float4 *verts, device const uint *idx, constant rm_rtw_geom &g,
-		constant rm_rtw_texs &texs, constant rm_rtw_light *lights, device const uint *shade, constant uint &nshade)
+		constant rm_rtw_texs &texs, constant rm_rtw_light *lights, device const uint *shade, constant uint &nshade
+		RM_RTW_HITS_P)
 {
 	const float2 pc = float2(RM_RTW_AT(px)) + 0.5f;
 	const bool in_view = inside && (pc.x >= v.vp.x) && (pc.x < v.vp.x + v.vp.z) && (pc.y >= v.vp.y) &&
@@ -1127,7 +1157,7 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 
 			/* the first hit: every face stops it, the water and translucent faces too (design section 1); past an alias model the picture does not show it goes on, see TASK158 below */
 			isect.assume_geometry_type(geometry_type::triangle);
-			hit = isect.intersect(ray(o, r3, 0.0f, MTL_RTW_FAR), ias, MTL_RTW_MASK);
+			hit = isect.intersect(ray(o, r3, 0.0f, MTL_RTW_FAR), ias, RM_RTW_WS_MASK);
 
 			/*
 			 * TASK158: what is passed over is exactly this: an alias model the
@@ -1142,8 +1172,9 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 			 * it. A hidden brush model (a door, a plat) is not passed over: it
 			 * is a map face and is shaded in world space where it stands.
 			 */
-			uint qmask = MTL_RTW_MASK;
+			uint qmask = RM_RTW_WS_MASK;
 			int map = 0;
+			float4 acc = float4(0.0f, 0.0f, 0.0f, 1.0f);   /* TASK442: the models on the way, and what still gets through */
 
 			for (int layer = 0; ; layer++)
 			{
@@ -1205,6 +1236,24 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 
 				/* the picture where it shows the hit (cheaper and exact), else world space */
 				from = mtl_rtw_choose_ws(kind, on, qm, off, hd, face_ok, v.sky != 0);
+
+#ifndef RM_RTW_RS_TU
+				/*
+				 * TASK442: a model the picture does not show is what the frame's table says of it, where it
+				 * stands; the ray ends at a solid one and goes on behind a see-through one, as below. One the
+				 * table knows nothing of (r_rt_mirror_models 0: no rows) is passed over as ever.
+				 */
+				if ((from == MTL_RTW_MISS) && (kind == 2) && (b == 0xffffffffu) &&
+					rm_rthit_over(hits, skins, hit.instance_id, hit.primitive_id, hit.triangle_barycentric_coord,
+						(dist + hit.distance) * v.lod_k, acc))
+				{
+					if (rm_rthit_done(acc))
+					{
+						break;
+					}
+				}
+#endif
+
 				step = mtl_rtw_ws_next(kind, b == 0xffffffffu, from, layer, map);
 
 				if (step == MTL_RTW_NEXT_STOP)
@@ -1243,6 +1292,13 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 			{
 				rc = rm_rtw_shade_sky(v, texs, r3);
 			}
+
+			/* TASK442: the models the ray met, over what it found behind them */
+			if (acc.a < 1.0f)
+			{
+				rc = acc.rgb + acc.a * rc;
+				from = (from == MTL_RTW_MISS) ? (MTL_RTW_LIT | MTL_RTW_WS) : from;
+			}
 		}
 	}
 
@@ -1279,6 +1335,8 @@ rm_rtw_trace_ws_lo(constant rm_rtw_lo &lo [[buffer(17)]],
 		device const uint *shade [[buffer(14)]],
 		constant uint &nshade [[buffer(15)]],
 		device const uint *list [[buffer(16)]],
+		device const uint *hits [[buffer(18)]],           /* TASK442: the frame's table of its models (rmb_rt_bind_hits) */
+		constant rm_rthit_skins &skins [[buffer(19)]],    /* and their skins */
 		uint tid [[thread_position_in_grid]])
 {
 	const uint w = RM_RTW_PIC(refl, depth).get_width(), h = RM_RTW_PIC(refl, depth).get_height();
@@ -1286,7 +1344,7 @@ rm_rtw_trace_ws_lo(constant rm_rtw_lo &lo [[buffer(17)]],
 	const uint2 px = live ? uint2(list[tid] & 0xffffu, list[tid] >> 16) : uint2(0xffffu);
 	const bool inside = live && (px.x < RM_RTW_OUT(w, refl.get_width())) && (px.y < RM_RTW_OUT(h, refl.get_height()));
 	const rm_rtw_px s = rm_rtw_ws_px(RM_RTW_LO_A px, inside, w, h, depth, normal, mat, lit, lm, v, turb, ias, inst,
-			tmat, ntris, verts, idx, g, texs, lights, shade, nshade);
+			tmat, ntris, verts, idx, g, texs, lights, shade, nshade RM_RTW_HITS_A);
 
 	if (inside)
 	{
@@ -1411,6 +1469,94 @@ rm_fragment_rtw_trans(rm_varying3d in [[stage_in]],
 	}
 
 	return float4(c.r, c.g, c.b, c.a);
+}
+
+/*
+ * r_refract (TASK439) while the view traced: rm_fragment_rtw_trans for a
+ * face that bends what is behind it (rm_shaders.metal's
+ * rm_fragment_world_color_refract has the words on the walk). In Enhanced
+ * the mirror is the one of today, mixed into the face's colour by
+ * r_rt_water_reflect before the walk, over the bent picture. Where rv.set.z
+ * is set (Ray traced) and the eye is above the water, the water mirrors by
+ * the angle in its place (mtl_rfr_mirror): next to nothing from above, so
+ * that the bottom is seen, and all of it along the surface.
+ */
+fragment float4
+rm_fragment_rtw_trans_refract(rm_varying3d in [[stage_in]],
+		float4 dst [[color(0)]],
+		texture2d<float> tex [[texture(0)]],
+		sampler smp [[sampler(0)]],
+		constant rm_rtw_view &v [[buffer(6)]],
+		texture2d<float> refl [[texture(6)]],
+		texture2d<float> wdist [[texture(7)]],
+		constant mtl_rfr_view &rv [[buffer(9)]],
+		texture2d<float> scene [[texture(9)]],
+		depth2d<float> zcopy [[texture(10)]])
+{
+	mtl_rgba_t c = mtl_world_color(rm_rtw_rgba(saturate(in.color)), rm_rtw_rgba(tex.sample(smp, in.uv)));
+	const uint2 px = uint2(in.position.xy);
+	const bool angle = (rv.set.z > 0.5f) && !(rv.set.y > 0.5f);
+	float3 mirror = float3(0.0f), glint = float3(0.0f);
+	bool has = false;
+	mtl_rfr_seen o;
+
+	if ((px.x < refl.get_width()) && (px.y < refl.get_height()))
+	{
+		const float4 r = refl.read(px);
+		const uint cls = rm_rtw_cls(r.a);
+
+		if ((cls & MTL_RTW_CLASS_TRANS) && ((cls & MTL_RTW_CLASS_FROM) != MTL_RTW_MISS) &&
+			mtl_rtw_is_trans_water(cls, wdist.read(px).r,
+				distance(rm_rtw_unproject(v, in.position.xy, in.position.z), v.eye.xyz)))
+		{
+			has = true;
+			mirror = r.rgb;
+
+			{
+				/* what today's mirror makes of the face's colour */
+				const mtl_rgba_t m = mtl_rtw_blend(c, r.r, r.g, r.b, v.reflect, cls & MTL_RTW_CLASS_FROM);
+
+				/* the light that it adds to the pixel, at the face's stock share: the bend takes none of it away */
+				glint = max(float3(m.r - c.r, m.g - c.g, m.b - c.b), 0.0f) * c.a;
+
+				/* and where it mirrors what is dark the face is as dark as today's, in both looks: its foam is no lighter than it was */
+				c.r = min(c.r, m.r);
+				c.g = min(c.g, m.g);
+				c.b = min(c.b, m.b);
+			}
+		}
+	}
+
+	o = mtl_rfr_look(rv, in.position, float4(c.r, c.g, c.b, c.a), dst.rgb, scene, zcopy);
+
+	if (has && angle)
+	{
+		/* the mirror's picture where the waves move it to, if that pixel is the water's too */
+		const uint2 mp = uint2(o.mirror);
+		const float3 plain = o.rgb;
+
+		if ((mp.x < refl.get_width()) && (mp.y < refl.get_height()))
+		{
+			const float4 r2 = refl.read(mp);
+			const uint c2 = rm_rtw_cls(r2.a);
+
+			if ((c2 & MTL_RTW_CLASS_WATER) && (c2 & MTL_RTW_CLASS_TRANS) && ((c2 & MTL_RTW_CLASS_FROM) != MTL_RTW_MISS))
+			{
+				mirror = r2.rgb;
+			}
+		}
+
+		/* by the angle, and what shines from every angle */
+		o.rgb = mix(o.rgb, mirror, mtl_rfr_glint(mtl_rfr_mirror(o.cosi), mtl_rfr_luma(mirror.r, mirror.g, mirror.b)));
+		/* and at a slant the mirror adds no less light than today's does */
+		o.rgb = max(o.rgb, plain + glint * mtl_rfr_veil(o.cosi));
+	}
+	else if (has)
+	{
+		o.rgb += glint;
+	}
+
+	return float4(o.rgb, 1.0f);
 }
 
 #elif !defined(RM_RTW_RS_TU)

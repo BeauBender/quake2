@@ -83,6 +83,7 @@ void RM_MD5_View(const refdef_t *fd);
 void RM_MD5_ViewEnd(void);
 const struct rm_md5_s *RM_MD5_Pick(const entity_t *e, const model_t *mod, const image_t **skin);
 const unsigned short *RM_MD5_Triangles(const struct rm_md5_s *md5, long *nverts, long *ntris);
+const float (*RM_MD5_UVs(const struct rm_md5_s *md5))[2];   /* TASK442: the place in the skin of each of those vertices */
 void RM_MD5_Release(const entity_t *e, int shadow);
 /* TASK424: the glow picture of the skin image RM_MD5_Pick gave, or NULL; the ring's bytes of its draw (the model's vertices and indices) */
 const image_t *RM_MD5_Glow(const struct rm_md5_s *md5, const image_t *skin);

@@ -254,6 +254,26 @@ rm_rtsun_same_name(const char *a, const char *b, size_t n)
 	return a[n] == 0;
 }
 
+/* TASK447: 1 when [s, *end) ends in the word "low" after a blank, which is then taken off it */
+static int
+rm_rtsun_take_low(const char *s, const char **end)
+{
+	const char *e = *end;
+
+	while ((e > s) && rm_rtsun_blank(e[-1]))
+	{
+		e--;
+	}
+
+	if ((e - s < 4) || memcmp(e - 3, "low", 3) || !rm_rtsun_blank(e[-4]))
+	{
+		return 0;
+	}
+
+	*end = e - 3;
+	return 1;
+}
+
 /* one line [s, end) without its newline or comment: -1 blank, 1 an entry in *e, 0 bad */
 static int
 rm_rtsun_line(const char *s, const char *end, rm_rtsun_entry_t *e)
@@ -280,6 +300,7 @@ rm_rtsun_line(const char *s, const char *end, rm_rtsun_entry_t *e)
 	}
 
 	n = (size_t)(s - name);
+	e->low = rm_rtsun_take_low(s, &end);
 
 	if ((n < 1) || (n > RM_RTSUN_MAPNAME) || !rm_rtsun_angles_in(s, end, &e->pitch, &e->yaw))
 	{
@@ -319,8 +340,8 @@ rm_rtsun_table_parse(const char *text, rm_rtsun_entry_t *out, int cap, int *nbad
 		end = hash ? hash : end;
 		r = rm_rtsun_line(s, end, &e);
 
-		/* a map named twice: the later line is bad */
-		if ((r == 1) && rm_rtsun_table_find(out, n, e.map))
+		/* a map named twice (once with "low" and once without is no such): the later line is bad */
+		if ((r == 1) && (e.low ? rm_rtsun_table_find_low(out, n, e.map) : rm_rtsun_table_find(out, n, e.map)))
 		{
 			r = 0;
 		}
@@ -341,8 +362,9 @@ rm_rtsun_table_parse(const char *text, rm_rtsun_entry_t *out, int cap, int *nbad
 	return n;
 }
 
-const rm_rtsun_entry_t *
-rm_rtsun_table_find(const rm_rtsun_entry_t *t, int n, const char *map)
+/* the map's row whose low is low */
+static const rm_rtsun_entry_t *
+rm_rtsun_table_row(const rm_rtsun_entry_t *t, int n, const char *map, int low)
 {
 	int i;
 
@@ -353,13 +375,25 @@ rm_rtsun_table_find(const rm_rtsun_entry_t *t, int n, const char *map)
 
 	for (i = 0; i < n; i++)
 	{
-		if (rm_rtsun_same_name(t[i].map, map, strlen(map)))
+		if ((t[i].low == low) && rm_rtsun_same_name(t[i].map, map, strlen(map)))
 		{
 			return &t[i];
 		}
 	}
 
 	return NULL;
+}
+
+const rm_rtsun_entry_t *
+rm_rtsun_table_find(const rm_rtsun_entry_t *t, int n, const char *map)
+{
+	return rm_rtsun_table_row(t, n, map, 0);
+}
+
+const rm_rtsun_entry_t *
+rm_rtsun_table_find_low(const rm_rtsun_entry_t *t, int n, const char *map)
+{
+	return rm_rtsun_table_row(t, n, map, 1);
 }
 
 int

@@ -39,6 +39,8 @@ using namespace metal;
 #include "common/mtl_hdr_math.h"
 #include "common/mtl_bloom_math.h"
 #include "common/mtl_skin_math.h"   /* TASK437: rm_fragment_glow_sharp */
+#include "common/mtl_mood_math.h"   /* TASK446: rm_fragment_mood */
+#include "common/mtl_refract_math.h"   /* TASK439: rm_fragment_world_color_refract */
 
 constant int rm_texenv [[function_constant(0)]];       /* rm_texenv_t */
 constant bool rm_alpha_test [[function_constant(1)]];
@@ -487,6 +489,32 @@ rm_fragment_world_color_soft(rm_varying3d in [[stage_in]],
 }
 
 /*
+ * r_refract (TASK439): a translucent face of a G-buffer view's forward
+ * pass that bends what is behind it, water by its depth and its own warp,
+ * glass as a pane. rm_fragment_world_color's colour, then the walk of
+ * common/mtl_refract_math.h (mtl_rfr_look), whose rule the host test
+ * holds: scene and zcopy are the picture and its depth from before the
+ * translucent faces (rmb_gbuf.m copies them), dst the picture as it stands.
+ * The alpha written is 1, so the pipeline's blend, the stock one, leaves
+ * the colour as it is computed here. The stock functions above are not
+ * touched: with the setting off this one is in no pipeline that is made
+ * or bound.
+ */
+fragment float4
+rm_fragment_world_color_refract(rm_varying3d in [[stage_in]],
+		float4 dst [[color(0)]],
+		constant mtl_rfr_view &v [[buffer(9)]],
+		texture2d<float> tex [[texture(0)]],
+		texture2d<float> scene [[texture(9)]],
+		depth2d<float> zcopy [[texture(10)]],
+		sampler smp [[sampler(0)]])
+{
+	const mtl_rgba_t c = mtl_world_color(rm_rgba(saturate(in.color)), rm_rgba(tex.sample(smp, in.uv)));
+
+	return float4(mtl_rfr_look(v, in.position, float4(c.r, c.g, c.b, c.a), dst.rgb, scene, zcopy).rgb, 1.0f);
+}
+
+/*
  * FIX53: the alpha pass of a layer that is not opaque. One triangle over
  * the whole target, alpha 1 (the pipeline masks the colour channels).
  */
@@ -680,6 +708,20 @@ rm_fragment_ripple(float4 pos [[position]], texture2d<float> src [[texture(0)]],
 	const float2 at = pos.xy + float2(d.u, -d.v) * r.rect.zw;
 
 	return src.sample(s, clamp(at, r.rect.xy + 0.5f, r.rect.xy + r.rect.zw - 0.5f));
+}
+
+/*
+ * TASK446: r_rt_mood, over the 3D view's rectangle at the output size,
+ * after the bloom and before the tone map and the 2D layer: each pixel by
+ * itself (common/mtl_mood_math.h), its alpha as it is.
+ */
+fragment float4
+rm_fragment_mood(float4 pos [[position]], texture2d<float, access::read> src [[texture(0)]], constant float4 &m [[buffer(0)]])
+{
+	const float4 c = src.read(uint2(pos.xy));
+	const mtl_mood_rgb_t o = mtl_mood_grade(c.r, c.g, c.b, m.x);   /* m.x: the mood's strength */
+
+	return float4(o.r, o.g, o.b, c.a);
 }
 
 /*

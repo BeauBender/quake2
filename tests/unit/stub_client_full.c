@@ -360,7 +360,7 @@ void CL_AddTEnts(void) { }
 void CL_BfgParticles(entity_t *ent) { }
 void CL_BlasterTrail(vec3_t s, vec3_t e) { }
 void CL_BlasterTrail2(vec3_t s, vec3_t e) { }
-void CL_DiminishingTrail(vec3_t s, vec3_t e, centity_t *o, int f) { }
+void CL_DiminishingTrail(vec3_t s, vec3_t e, centity_t *o, int f) { stub_calls.trails++; }
 void CL_EntityEvent(entity_state_t *ent) { stub_not_reachable("CL_EntityEvent"); }
 void CL_FlagTrail(vec3_t s, vec3_t e, int c) { }
 void CL_FlyEffect(centity_t *ent, vec3_t o) { }
@@ -368,7 +368,7 @@ void CL_IonripperTrail(vec3_t s, vec3_t e) { }
 void CL_ParseTEnt(void) { stub_not_reachable("CL_ParseTEnt"); }
 struct model_s *CL_PowerScreenModel(void) { return NULL; }
 void CL_RegisterTEntSounds(void) { }
-void CL_RocketTrail(vec3_t s, vec3_t e, centity_t *o) { }
+void CL_RocketTrail(vec3_t s, vec3_t e, centity_t *o) { stub_calls.trails++; }
 void CL_SetLightstyle(int i) { stub_not_reachable("CL_SetLightstyle"); }
 void CL_TagTrail(vec3_t s, vec3_t e, int c) { }
 void CL_TeleporterParticles(entity_state_t *ent) { }
@@ -389,6 +389,16 @@ V_AddEntity(entity_t *ent)
 	if (stub_calls.watch_model && ((const void *)ent->model == stub_calls.watch_model))
 	{
 		stub_calls.watch_hits++;
+	}
+
+	if (ent->flags & RF_VIEWERMODEL)
+	{
+		stub_calls.viewer_ents++;
+	}
+
+	if (ent->flags & CL_RF_VIEWERBODY)
+	{
+		stub_calls.body_ents++;
 	}
 }
 void CL_FixUpGender(void) { }

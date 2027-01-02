@@ -114,6 +114,20 @@ R_FindImage(const char *name, imagetype_t type)
 }
 
 void R_BeginImageRegistration(void) {}
+
+/* r_burst's word on an alias model's file (rm_burst.c, TASK457): what the loader asked it with is kept */
+static char t_burst_name[MAX_QPATH];
+static int t_burst_len;
+
+int
+R_BurstFile(const char *name, const void *file, int len)
+{
+	(void)file;
+	Q_strlcpy(t_burst_name, name, sizeof(t_burst_name));
+	t_burst_len = len;
+	return 1;
+}
+
 void RM_MD5_Map(void) {}
 void rmb_keep_drop(void) {}
 void RM_Marks_NewMap(void) {}
@@ -333,8 +347,13 @@ TEST(rm_model_a_refused_load_leaves_no_slot)
 		.ofs_glcmds = LittleLong(offsetof(__typeof__(md2), glcmds)), .ofs_end = LittleLong(sizeof(md2))};
 	md2.glcmds[0] = LittleLong(3);	/* a strip of the one vertex three times, and the end */
 	strcpy(md2.skin, "models/m/skin.pcx");
+	t_burst_len = 0;
 	t_refused_load("models/m/tris.md2", &md2, sizeof(md2), "no room for models/m/skin.pcx");
 	t_find_drops = false;
+
+	/* TASK457: the loader asked whether the file is the game's own explosion, with its name and the whole of it */
+	T_CHECK(!strcmp(t_burst_name, "models/m/tris.md2"));
+	T_EQ_INT(t_burst_len, (int)sizeof(md2));
 
 	/* and the same file loads once nothing ends it: one slot, found again without a read */
 	t_file = &sprite;

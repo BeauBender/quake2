@@ -1,0 +1,223 @@
+/*
+ * Copyright (C) 2027 Portmanbeau Quake II contributors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or (at
+ * your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ *
+ * See the GNU General Public License for more details.
+ *
+ * =======================================================================
+ *
+ * r_burst (docs/runbook/TASK457.md), 0 by default: in the looks Enhanced and
+ * Ray traced the explosions of rockets, grenades, barrels and dying
+ * machines are fire and smoke made by arithmetic, in the place of the
+ * game's model, which is a few balls of 264 faces. The place, the size,
+ * the moment and the life stay the model's: each frame's box is read and
+ * an ellipsoid stands in it. Stock and Retro never change, and with 0 no
+ * draw differs.
+ *
+ * The rules are here (rm_burstpure.c, no engine in it, so the host test
+ * links it alone); rm_burst.c is the scene's side, rmb_burst.m the back
+ * end's, rm_burst.metal the shaders, common/mtl_burst_math.h their
+ * arithmetic.
+ *
+ * =======================================================================
+ */
+
+#ifndef RM_BURST_H
+#define RM_BURST_H
+
+#include "rmb.h"
+
+/* the depth the burst's box is drawn at: where the view weapon's range ends (rm_alias_depth), so the weapon hides it and the level never does */
+#define RM_BURST_DEPTH 0.3
+
+/* a frame's box larger than this on a side is no burst of the game's: the model is drawn as it is */
+#define RM_BURST_MAX_HALF 1024.0f
+
+/* the most corners and indices of a burst's draw: five faces of its box are seen from outside, six from inside */
+#define RM_BURST_VERTS 24
+#define RM_BURST_INDICES 36
+
+/* what the fragment function reads (rm_burst.metal's rm_burst_u) */
+typedef struct
+{
+	float m0[4], m1[4], m2[4];   /* the rows that take a place from the burst's middle into its ellipsoid, whose rim is at 1 */
+	float eye[4];                /* the eye from the middle; [3]: the age in seconds */
+	float fwd[4];                /* the view's direction; [3]: the life in seconds */
+	float light[4];              /* the light of the room at the burst; [3]: how strong the fire's light is */
+	float a, b;                  /* the projection's depth row */
+	float col;                   /* how much the burst is a column (mtl_burst_column) */
+	unsigned seed;
+} rm_burst_u_t;
+
+/* a burst in the world */
+typedef struct
+{
+	float centre[3];
+	float axis[3][3];            /* the model's forward, left and up, each of length 1 */
+	float half[3];               /* half the ellipsoid's size along each */
+	float age, life;             /* seconds */
+	unsigned seed;
+} rm_burst_t;
+
+/* the setting in a look that has it (R_BloomLook's: Enhanced, Ray traced, and Stock with a ray-traced layer on); no number is off */
+int rm_burst_on(int look, float value);
+
+/* 1 for the models of the game's explosions, by name */
+int rm_burst_model(const char *name);
+
+/*
+ * 1 for the game's own file of such a model: its name, its size and the
+ * sum of its bytes (rm_md5_sum, 64-bit FNV-1a) are in the list. A mod's
+ * file under the same name is not, and keeps its picture.
+ */
+typedef struct
+{
+	const char *name;
+	long size;
+	unsigned long long sum;
+} rm_burst_file_t;
+
+extern const rm_burst_file_t rm_burst_files[];   /* the list, ended by a row without a name */
+int rm_burst_file(const char *name, long size, unsigned long long sum);
+
+/*
+ * 1 for an entity the fire stands in for: one of those models, the game's
+ * own file of it (own, rm_burst_file's word when the model was read), as
+ * the client draws an explosion (fullbright, not the view weapon, no
+ * shell, no beam, no skin of its own).
+ */
+int rm_burst_takes(int flags, int has_skin, const char *name, int own);
+
+/*
+ * The run of frames that frame f belongs to among n frames, whose names
+ * are the 16 bytes at names + i * stride: the frames around it whose name
+ * is the same up to its trailing digits (explode1 .. explode15). *index
+ * is f's place in the run from 0, *count the run's length. 0 when f is
+ * outside or the run is a single frame.
+ */
+int rm_burst_run(const unsigned char *names, long stride, int n, int f, int *index, int *count);
+
+/*
+ * The burst of an entity: the boxes of its frame and old frame (scale and
+ * translate as the model file has them, 255 steps of scale from
+ * translate), mixed by backlerp, around origin with the axes of its
+ * angles; age and life in frames of 0.1 s. 0 when a value is no number or
+ * the box is larger than RM_BURST_MAX_HALF.
+ */
+int rm_burst_shape(const float *scale, const float *translate, const float *oldscale, const float *oldtranslate,
+		float backlerp, const float *origin, const float (*axis)[3], float frames, float run, rm_burst_t *out);
+
+/* a number for a burst that stays for its life and differs between two bursts: from its place and its turn */
+unsigned rm_burst_seed(const float *origin, float yaw);
+
+/*
+ * The faces of the burst's box that look away from the eye (all six when
+ * the eye is inside), each pixel of the box covered once: up to
+ * RM_BURST_VERTS corners, whose color is the corner's place from the
+ * middle, and *ni indices. Returns the corners, 0 for none.
+ */
+int rm_burst_box(const rm_burst_t *b, const float *eye, rm_avert_t *v, unsigned short *idx, int *ni);
+
+/* the most bursts of a view that are drawn in one order; one more is drawn where the list has it, as it was */
+#define RM_BURST_MAX 64
+
+/*
+ * The order the bursts of a view are drawn in: order[0 .. n-1] are the
+ * places 0 .. n-1 from the farthest to the nearest by dist (each burst's
+ * distance from the eye, or its square), so that a nearer burst is
+ * painted over a farther one. Two at one distance keep the list's order;
+ * a distance that is no number counts as the farthest. Returns n, 0 for
+ * none or more than RM_BURST_MAX.
+ */
+int rm_burst_order(const float *dist, int n, int *order);
+
+/*
+ * Whether the straight way from one place to another goes through a flat
+ * face: a convex polygon of n corners, three floats each at verts + i *
+ * stride bytes (a see-through face of the level, water or glass). 1 only
+ * when the two places are on different sides of its plane and the way
+ * meets the plane within the polygon; 0 for fewer than three corners, a
+ * face without an area and a value that is no number.
+ */
+int rm_burst_crossed(const float *from, const float *to, const void *verts, long stride, int n);
+
+/*
+ * When a burst is drawn among the see-through faces of its view, which
+ * are drawn after every model: RM_BURST_BEHIND, before them, when the way
+ * from the eye to its middle goes through one of them (crossed, the
+ * count of such faces), so that the face is painted over it as over
+ * everything behind it; RM_BURST_BEFORE, after them, when it does not:
+ * the burst stands on the eye's side, and a face behind it is not painted
+ * over its thin rim.
+ */
+#define RM_BURST_BEHIND 0
+#define RM_BURST_BEFORE 1
+int rm_burst_side(int crossed);
+
+/*
+ * Under MetalFX's denoiser (docs/runbook/TASK457.md, "The scalers"): the
+ * denoiser is given the wall's colour, normal and depth at a burst's
+ * pixels, since the fire is in no G-buffer, and makes the wall's lines
+ * of the fire and keeps its smoke. So a burst on the eye's side of the
+ * see-through faces is not drawn into the small view then: it waits for
+ * the scaler and is drawn over the picture at its own size
+ * (rmb_burst_fx_late), as TASK443's specks are. rm_burst_when is the turn
+ * of a burst of side under a scaler that is the denoiser (denoised) or is
+ * not: its side, or RM_BURST_LATE. A burst behind a see-through face
+ * keeps its turn in the view: after the scaler the face could no longer
+ * be painted over it.
+ */
+#define RM_BURST_LATE 2
+int rm_burst_when(int side, int denoised);
+
+/* what the fragment function reads for b seen from eye along fwd, in a room of this light, the fire's light strength times */
+void rm_burst_uniform(const rm_burst_t *b, const float *eye, const float *fwd, const float *light, float strength,
+		rm_burst_u_t *u);
+
+/* ---- rmb_burst.m ---- */
+
+/* 1 while the pass that is open can draw a burst: the forward pass of a G-buffer view that has the level's depth, with the pipeline built */
+int rmb_burst_ready(void);
+
+/* the values of the burst's draws that come next (rmb_draw_alias with burst set) */
+void rmb_burst_set(const rm_burst_u_t *u);
+
+/* what rmb_alias_draw_t's burst says: the fire and the smoke, or the depth of the burst's opaque part for what is drawn after it */
+#define RM_BURST_DRAW_FIRE 1
+#define RM_BURST_DRAW_DEPTH 2
+
+/* forgets the bursts that wait for the scaler: each view begins with it, so none is left from a view whose scaler did not run */
+void rmb_burst_late_drop(void);
+
+/*
+ * Keeps a burst for after the scaler (rm_burst_when's RM_BURST_LATE): its
+ * values u, the ni corners of its box's faces (idx into v), the view's
+ * matrix mvp and rectangle vp (x, y, width, height), the screen's blend
+ * (rgba, NULL for none). 0 where it cannot be drawn there, no pipeline
+ * or no room: the caller draws it in the view, as without the denoiser.
+ */
+int rmb_burst_late_keep(const rm_burst_u_t *u, const rm_avert_t *v, const unsigned short *idx, int ni, const float *mvp,
+		const float *vp, const float *blend);
+
+#ifdef __OBJC__
+/*
+ * The bursts that were kept, over the frame, whose rectangle rect the
+ * scaler has just written, hidden by the small view's depth; (jx, jy) the
+ * scaler's jitter. From far to near, as they were kept. Nothing when none
+ * wait.
+ */
+void rmb_burst_fx_late(id<MTLTexture> frame, id<MTLTexture> depth, const float *rect, float jx, float jy);
+#endif
+
+/* frees the pipeline (the renderer's restart) */
+void rmb_burst_close(void);
+
+#endif

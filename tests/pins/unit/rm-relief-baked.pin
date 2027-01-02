@@ -1,0 +1,31 @@
+# Pin "rm-relief-baked", produced by test rm_relief_every_wall_is_baked_to_the_same_bytes (tests/unit/test_rm_bake.c).
+# Generated from real engine output by `make test UPDATE_PINS=1`
+# (build/<release|debug>/test/yq2test --update-pins). Do not edit by
+# hand: a change to the body below is a behaviour change and its commit
+# says why. The body starts after the separator line.
+# ---
+e1u1/metal2_1 64x128 shapes d43514ce5b52025f plain fbf7bf6ba6ee6904 tone 839bc8c30c7e8c82
+e1u1/ggrat4_2 128x128 shapes 1b011925031d721a plain 4d59415fccbabcd5 tone 2b7285f02dbd6f41
+e1u1/ggrat4_1 128x128 shapes 8dad3286a73cf621 plain a7f171b324cd2256 tone ed294a369a92f61e
+e1u1/metal3_5 64x64 shapes 9b94dbffb88c7287 plain 7112ca2984473a23 tone 11474e11affd3b99
+e1u1/grate2_5 64x64 shapes 7436b4b251bf3527 plain 7a7d9ed0e6802bc2 tone ec397f8826e41335
+e1u1/grate2_2 64x64 shapes 6e6a617d2ecd8e73 plain db42babaac69c694 tone 3e918fed967d6f16
+e1u1/floor3_1 64x64 shapes 1586d54d202c4565 plain 4fc1e7555e7f107f tone c3ad606562198bce
+e2u3/floor1_6 64x64 shapes e299ce4bc9337f95 plain aef6b787c58b3ce1 tone 538e4a639d9a2757
+e2u3/metal2_2 128x128 shapes f6d26833bce78a73 plain 261c944521bde8a9 tone d9ef7610cd42e0ad
+e2u3/metl10_2 128x128 shapes deaa27674895ede9 plain 52e1827d6ce41edf tone 2d0904b877ebccff
+e2u3/lead1_2 64x128 shapes 58732321fbb17d2d plain b888eae66e4dad3b tone 4ad5a89700a41365
+e2u3/metl5b_1 128x128 shapes f30e07f1468bbef9 plain ff0dd9f89e2f5104 tone a9e31c046c2471f5
+e1u1/metal2_4 64x128 shapes d5dde7ea2b5dc0a3 plain df0e7fa6f6d1583a tone 5e76430f584312d2
+e1u1/grate1_4 64x64 shapes e5ed1f213ef03ce9 plain 3e643d4251d0ec78 tone e171f19e0e0c1273
+e1u1/grate1_2 64x64 shapes 4709da6b712adb3a plain f781cdbffa963110 tone ff204fe88f8cf426
+e1u1/grate1_1 64x64 shapes e499355840c0d366 plain f0a9967918d5e1c4 tone 751da83befeea2c0
+e1u1/grate2_7 64x64 shapes dc858534632f81d0 plain 416299e51b532f14 tone d353387c12e1e706
+e1u1/grnx2_7 64x64 shapes d3ba3270e44c40d1 plain 43c8c1a7a3fd4e35 tone d2153884b647bc35
+e1u1/metal3_2 64x64 shapes 619f5ac402691326 plain 771b48d9e8114d94 tone ab5071bdd762daf4
+e1u1/metal3_3 64x64 shapes c1e04b06642bde64 plain 62de3bb40ceccd2c tone cf058c61b835c7da
+e1u1/rocks19_1 256x128 shapes f8acc02c37eb7b08 plain 13a4aae06f28dc1a tone 670ec6267b0b55a6
+e2u3/blum12_1 128x128 shapes 4ca4b8683037c766 plain b44d531ffb895daf tone ebd8bf6278bff7b9
+e2u3/blume6_2 128x128 shapes 4218d17985419351 plain b2c66b90596527a6 tone 3d70f4860af95a8a
+e2u3/green3_3 64x128 shapes 0f39f4ae26834e3a plain 38c037cd6da5da52 tone 6bf5858821a4fa16
+e2u3/floor2_7 64x64 shapes c257ff18e8bd6595 plain 46f30acac7253f1f tone f6998cffd77e861a

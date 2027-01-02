@@ -58,6 +58,10 @@
 # total 71.14% of 61331 lines, src/client 69.42% of 42887, so 69. The total's floor
 # is 70 all the same: 71.14% is 85 lines above 71, and a small change would be red
 # with no test lost, as with src/client on 2026-12-27.
+# Measured again on 2027-01-01 (the third batch of the looks: screens, mirrors,
+# ripples, dust, the shapes of the walls): total 72.14% of 63647 lines,
+# src/client 70.90% of 45203. The floors are 71 and 70: 72.14% is 88 lines above
+# 72, and a small change would be red with no test lost.
 # gcov: NOT measured. TASK29 was written on a host without gcc, and the
 # Linux CI job was removed (record 0008), so this floor is now measured
 # only when scripts/coverage.sh is run by hand on a host with gcc. 25 is a
@@ -66,8 +70,8 @@
 # so any gain over it is only printed. A run on a host with gcc prints the
 # line to write here; with a measured floor, let the two-point rule of
 # scripts/coverage-check.sh hold for gcov too, and add directory floors.
-llvm-cov 70
-llvm-cov src/client 69
+llvm-cov 71
+llvm-cov src/client 70
 llvm-cov src/client/cl_download.c 95
 llvm-cov src/client/cl_parse.c 62
 llvm-cov src/client/cl_tempentities.c 74

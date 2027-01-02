@@ -42,7 +42,25 @@ renderer's pure part of the MD5 models `src/client/refresh/metal/rm_md5pure.c`
 `tests/unit/test_rm_md5cache.c`), the pure part of a wall's detail up close
 `src/client/refresh/metal/rm_detail.c` (TASK432, the C library alone, tested in
 `tests/unit/test_rm_detail.c`; its part of the scene, `rm_detailscene.c`, is included whole by
-`tests/unit/test_rm_detailscene.c`, with a fake `ri` and back end), the pure part of its shot marks
+`tests/unit/test_rm_detailscene.c`, with a fake `ri` and back end), the worked shape of the other walls in its table
+`src/client/refresh/metal/rm_relief.c` (TASK429, the C library alone, tested in
+`tests/unit/test_rm_relief.c`, which `tests/check-ref-metal.sh` also builds alone for its mutants; what is baked for
+each row is pinned by its bytes, whatever the number of cores, in `tests/unit/test_rm_bake.c`), the table of the game's screens
+and the rule of their glass `src/client/refresh/metal/rm_screens.c` (TASK449, the C library alone, tested in
+`tests/unit/test_rm_screens.c`, which `tests/check-ref-metal.sh` also builds alone for its mutants; its part of
+the scene is in `rm_detailscene.c` and tested there), the larger picture of a screen's display
+`src/client/refresh/metal/rm_displays.c` (TASK452, the C library alone, tested in
+`tests/unit/test_rm_displays.c`, which `tests/check-ref-metal.sh` also builds alone for its mutants; its part of
+the scene is in `rm_detailscene.c` and tested there), the classes by which a wall shines
+`src/client/refresh/metal/rm_material.c` (TASK451, the C library alone, tested in
+`tests/unit/test_rm_material.c`; what a draw is told of them is `rm_detailscene.c`'s), the scene's side of the
+floors that answer the lamps `src/client/refresh/metal/rm_gloss.c` (TASK430, a map's table of its triangles
+and damp places; included whole by `tests/unit/test_rm_detailscene.c` beside `rm_detailscene.c`; its
+arithmetic is tested in `tests/metal/rm_gloss_test.c`), the light that a screen gives
+`src/client/refresh/metal/rm_screenlight.c` (TASK455, the C library alone, tested in
+`tests/unit/test_rm_screenlight.c`; its part of the scene, `rm_screenlightscene.c`, is included whole by
+`tests/unit/test_rm_screenlightscene.c`, with a fake `ri` and renderer, and `tests/check-ref-metal.sh` builds
+both alone for their mutants), the pure part of its shot marks
 `src/client/refresh/metal/rm_marks.c` (TASK427, the C library alone, tested in
 `tests/unit/test_rm_marks.c`) and the client's side of them `src/client/cl_marks.c`
 (tested in `tests/unit/test_cl_marks.c` on a line through a map that the test

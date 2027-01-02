@@ -34,6 +34,9 @@
  * the light, a second draw (rm_fragment_mark_level) adds the bowl's tilt
  * there, so that the lamp's light bends over the dent.
  *
+ * TASK449: on a screen's glass (the pixel's material, read beside its
+ * albedo) a mark is cracks and a dead spot in the display: rm_mark_glass.
+ *
  * =======================================================================
  */
 
@@ -44,6 +47,7 @@ using namespace metal;
 #include "common/mtl_shader_math.h"
 #include "common/mtl_marks_math.h"
 #include "common/mtl_detail_math.h"   /* TASK436: the tilt and the polish in the two alphas, which the trace reads */
+#include "common/mtl_gbuf_math.h"     /* TASK449: the material of a screen's glass, and its colour unlit */
 
 /* rm_mark_vert_t (header/rm_marks.h) */
 struct rm_mark_vert
@@ -109,6 +113,7 @@ rm_vertex_mark(uint vid [[vertex_id]],
 struct rm_mark_out
 {
 	float4 albedo [[color(0)]];
+	float4 light [[color(4)]];   /* TASK450: its alpha alone is written: what a shot glass has left of its mirror */
 };
 
 /* what a fragment reads of the picture: its colour t and its relief r, at the place uv */
@@ -192,9 +197,37 @@ rm_mark_at(rm_mark_varying in, rm_mark_texel p)
 	return o;
 }
 
+/* TASK449: a mark on a screen's glass: cracks, and the display dead behind them (mtl_mark_glass); soot is a blast's burn there.
+   TASK450: broken is how much of its mirror the place has lost (mtl_gb_glass_broken) */
+static mtl_rgba_t
+rm_mark_glass(rm_mark_varying in, float4 wall, float soot, thread float &broken)
+{
+	const float2 f = fract(in.uv * float2(RM_MARK_COLS, 8.0f));
+	const float2 q = float2(2.0f * f.x - 1.0f, 1.0f - 2.0f * f.y);
+	const float px = max(length(dfdx(q)) + length(dfdy(q)), 1.0e-5f);
+	const float seed = 16.0f * fract(in.turn.x * 13.7f + in.turn.y * 7.3f + in.light.x * 3.1f);
+	const bool blast = !(in.dent > 0.0f);
+	/* no crack is straight */
+	const float2 j = q + 0.02f * (float2(mtl_mark_grain(q.x * 9.0f + seed, q.y * 9.0f), mtl_mark_grain(q.x * 9.0f, q.y * 9.0f + seed)) - 0.5f);
+	/* a blast's second, shorter set lies between the first, turned by half the angle from one crack to the next */
+	const float d = blast ? min(mtl_mark_crack(j.x, j.y, seed, 1.0f), mtl_mark_crack(j.x * 0.901f - j.y * 0.434f, j.x * 0.434f + j.y * 0.901f, seed + 3.7f, 0.6f)) :
+		mtl_mark_crack(j.x, j.y, seed, MTL_MARK_CRACK_REACH);
+	const float wide = MTL_MARK_CRACK_WIDE * (blast ? 0.15f : 1.0f);
+	const mtl_rgba_t w = { wall.r, wall.g, wall.b, 1.0f }, g = { MTL_GB_SCREEN_GLASS_R, MTL_GB_SCREEN_GLASS_G, MTL_GB_SCREEN_GLASS_B, 1.0f };
+	const float dead = clamp(0.5f + mtl_mark_star(d, length(j), blast ? 0.5f : 1.0f) / px, 0.0f, 1.0f);
+	const float crack = clamp(0.75f - (d - wide) / px, 0.0f, 1.0f) * (1.0f - 0.5f * length(j));   /* fine, and finer to its end */
+	mtl_rgba_t c = mtl_mark_glass(w, g, dead, crack, blast ? soot : 0.0f);
+
+	broken = mtl_gb_glass_broken(dead, crack);
+	c.a = mtl_mark_inside(f.x, f.y);
+	return c;
+}
+
 fragment rm_mark_out
 rm_fragment_mark(rm_mark_varying in [[stage_in]],
 		float4 wall [[color(0)]],   /* the albedo under the mark, through framebuffer fetch */
+		uint mat [[color(2)]],      /* and its material: a screen's glass breaks (TASK449) */
+		float4 second [[color(4)]], /* and its light, whose alpha says how whole the glass is (TASK450) */
 		texture2d<float> tex [[texture(0)]],
 		sampler smp [[sampler(0)]])
 {
@@ -209,8 +242,13 @@ rm_fragment_mark(rm_mark_varying in [[stage_in]],
 	const float bright = (t.r + t.g + t.b) * shade / 3.0f;
 	const float solid = mtl_mark_solid(wall.r, wall.g, wall.b);
 	mtl_rgba_t c;
+	float broken = 0.0f;
 
-	if (in.dent > 0.0f)
+	if (mat == MTL_GB_MAT_GLASS)
+	{
+		c = rm_mark_glass(in, wall, t.a, broken);
+	}
+	else if (in.dent > 0.0f)
 	{
 		/* a dent (TASK436): bare metal where the picture has it, and the wall there shaded by the dent's form and its
 		   burnt edge, paint and metal alike. All of the pixel is written, so a dent over another is shaded as the first */
@@ -229,9 +267,11 @@ rm_fragment_mark(rm_mark_varying in [[stage_in]],
 			const mtl_rgba_t d = mtl_mark_plated(w, m, traced ? tm * MTL_MARK_TRACED : tm, o.calm * in.dent, o.core, o.edge, bend, traced ? 0.0f : mtl_mark_glint(lit) * o.core * in.dent,
 					traced ? MTL_MARK_BRUSH_TRACED : MTL_MARK_BRUSH);
 
-			c.r = wall.r + (d.r - wall.r) * o.inside;
-			c.g = wall.g + (d.g - wall.g) * o.inside;
-			c.b = wall.b + (d.b - wall.b) * o.inside;
+			const mtl_rgba_t x = mtl_mark_laid(w, d, o.inside);   /* a grate's gap stays a gap */
+
+			c.r = x.r;
+			c.g = x.g;
+			c.b = x.b;
 		}
 		else
 		{
@@ -258,6 +298,8 @@ rm_fragment_mark(rm_mark_varying in [[stage_in]],
 
 	c = mtl_mark_color(c, in.fade);
 	out.albedo = float4(c.r, c.g, c.b, c.a);
+	/* TASK450: every other pixel keeps the alpha it has, a wall's tilt among them */
+	out.light = float4(second.rgb, (mat == MTL_GB_MAT_GLASS) ? mtl_gb_glass_whole(second.a, broken, c.a) : second.a);
 	return out;
 }
 
@@ -279,13 +321,14 @@ fragment rm_mark_level_out
 rm_fragment_mark_level(rm_mark_varying in [[stage_in]],
 		float4 first [[color(0)]],    /* the wall's two alphas, through framebuffer fetch */
 		float4 second [[color(4)]],
+		uint mat [[color(2)]],        /* TASK450: a glass's alpha there is no tilt, and stays */
 		texture2d<float> tex [[texture(0)]],
 		sampler smp [[sampler(0)]])
 {
 	rm_mark_level_out out;
 	const rm_mark_texel p = rm_mark_read(in, tex, smp);
 
-	if (!(in.dent > 0.0f) || !((in.metal.x + in.metal.y + in.metal.z) > 0.0f) ||
+	if ((mat == MTL_GB_MAT_GLASS) || !(in.dent > 0.0f) || !((in.metal.x + in.metal.y + in.metal.z) > 0.0f) ||
 		!mtl_detail_packed(first.a) || !mtl_detail_packed(second.a))
 	{
 		discard_fragment();

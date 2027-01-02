@@ -886,6 +886,24 @@ rmb_ripple_pass(int x, int y, int w, int h, float time)
 	return rmb_post_pass(color, &retro_src, rmb_ripple_pipe, x, y, w, h, r, sizeof(r));
 }
 
+/* TASK446: said once, when the first view got its mood */
+static int mood_said;
+
+int
+rmb_mood_pass(int x, int y, int w, int h, float strength)
+{
+	const float r[4] = { strength, 0, 0, 0 };
+	const int ok = rmb_post_pass(color, &retro_src, rmb_mood_pipe, x, y, w, h, r, sizeof(r));
+
+	if (ok && !mood_said)
+	{
+		mood_said = 1;
+		fprintf(stderr, "ref_metal: mood: drawn over the view, through a copy\n");
+	}
+
+	return ok;
+}
+
 /*
  * TASK425: the bloom's pictures, the largest first, and the shares as they
  * are read from the sources' picture, the size of the first; made at the
@@ -2503,6 +2521,12 @@ rmb_draw_world_dyn(const rm_wvert_t *v, unsigned nv, const unsigned *idx, unsign
 			return 0;
 		}
 
+		/* TASK439: a see-through face that bends what is behind it, where the view has the picture's copy; else the stock pipeline stays */
+		if (d->refract)
+		{
+			(void)rmb_gbuf_refract_bind(frame_enc, pipes[d->kind], d->refract);
+		}
+
 		vat = mtl_ring_alloc(&ring, (size_t)nv * sizeof(*v));
 		iat = vat < 0 ? -1 : mtl_ring_alloc(&ring, (size_t)ni * sizeof(idx[0]));
 
@@ -2686,6 +2710,12 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 		if (d->soft > 0.0f)
 		{
 			(void)rmb_gbuf_soft_bind(frame_enc, pipe, d->soft);
+		}
+
+		/* r_burst: the burst's own pipeline over the stock state; where it cannot be bound the caller draws the model (0) */
+		if (d->burst && !rmb_burst_bind(frame_enc, d->burst == 2))
+		{
+			return 0;
 		}
 
 		if (!rm_alias_region(&ring, (long)nv, (long)ni, &r))

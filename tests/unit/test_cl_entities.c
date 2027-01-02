@@ -22,6 +22,10 @@
 #include "test.h"
 #include "../../src/client/header/client.h"
 #include "stub_client.h"
+#include "../../src/client/refresh/metal/header/rm_rtbody.h"   /* the renderer's copy of the body's mark */
+
+_Static_assert(CL_RF_VIEWERBODY == RM_RTBODY_RF_BODY, "the client's mark on the player's own body is the renderer's");
+_Static_assert(RF_VIEWERMODEL == RM_RTBODY_RF_VIEWERMODEL, "shared.h's flag is the renderer's copy");
 
 /* Public in cl_entities.c; cl_main.c declares it locally the same way. */
 void CL_AddPacketEntities(frame_t *frame);
@@ -459,4 +463,371 @@ TEST(cl_clock_pin_record_stall_keeps_trace_time)
 	T_EQ_INT(pin_record_time_after(101000), 4000);
 	T_EQ_INT(pin_record_time_after(105000), 4000);
 	T_EQ_INT(pin_record_time_after(450000), 4000);
+}
+
+/* ---- the player's own body for the Ray traced look (TASK448) ---- */
+
+/* Under every look but the Ray traced one the level is 0, whatever r_rt_body
+   holds; under it 0, 1 or 2 as r_rt_body says; a value that is no number is 0. */
+TEST(cl_viewer_body_level_by_look)
+{
+	static const float others[] = { 0.0f, 1.0f, 2.0f, 2.99f, 4.0f, -3.0f, 1e9f };
+	const float nan = strtof("nan", NULL), inf = strtof("inf", NULL);
+	size_t i;
+
+	for (i = 0; i < sizeof(others) / sizeof(others[0]); i++)
+	{
+		T_EQ_INT(CL_ViewerBodyLevel(others[i], 2.0f), 0);
+	}
+
+	T_EQ_INT(CL_ViewerBodyLevel(nan, 2.0f), 0);
+	T_EQ_INT(CL_ViewerBodyLevel(inf, 2.0f), 0);
+	T_EQ_INT(CL_ViewerBodyLevel(3.0f, 0.0f), 0);
+	T_EQ_INT(CL_ViewerBodyLevel(3.0f, 0.99f), 0);
+	T_EQ_INT(CL_ViewerBodyLevel(3.0f, -1.0f), 0);
+	T_EQ_INT(CL_ViewerBodyLevel(3.0f, nan), 0);
+	T_EQ_INT(CL_ViewerBodyLevel(3.0f, 1.0f), 1);
+	T_EQ_INT(CL_ViewerBodyLevel(3.5f, 1.0f), 1);   /* the look as the menu reads it: a fraction cut off */
+	T_EQ_INT(CL_ViewerBodyLevel(3.0f, 1.99f), 1);
+	T_EQ_INT(CL_ViewerBodyLevel(3.0f, 2.0f), 2);
+	T_EQ_INT(CL_ViewerBodyLevel(3.0f, 7.0f), 2);
+}
+
+/* The eye's place without the eyes' height, which is lerp of the way between the two frames' heights. */
+TEST(cl_viewer_body_origin_under_the_eye)
+{
+	const float eye[3] = { 100.0f, -40.0f, 46.0f }, old[3] = { 0.0f, 0.0f, 22.0f }, now[3] = { 2.0f, -4.0f, 10.0f };
+	float out[3];
+
+	CL_ViewerBodyOrigin(eye, old, now, 0.0f, out);
+	T_CHECK((out[0] == 100.0f) && (out[1] == -40.0f) && (out[2] == 24.0f));
+	CL_ViewerBodyOrigin(eye, old, now, 1.0f, out);
+	T_CHECK((out[0] == 98.0f) && (out[1] == -36.0f) && (out[2] == 36.0f));
+	CL_ViewerBodyOrigin(eye, old, now, 0.5f, out);
+	T_CHECK((out[0] == 99.0f) && (out[1] == -38.0f) && (out[2] == 30.0f));
+}
+
+static int body_model, body_skin, body_weapon, body_big_weapon, other_model;
+
+/*
+ * A frame of the viewer (entity 1: a player's model with its weapon) and
+ * n others after it, under the look pres with r_rt_body at body. The
+ * viewer's effects and render effects as given; its server place is
+ * (10, 20, 30) with the yaw 45, its view is predicted at (300, 200, 100)
+ * with the eyes 22 above, looking 30 down and to the yaw 170. What
+ * V_AddEntity got is in stub_calls.
+ */
+static int viewer_mid_fx, viewer_last_fx;   /* the render effects of the second other entity and of the last, as a server sets them */
+static int viewer_repeats;   /* how many of the others carry the viewer's own number and state, as a server may send them */
+
+static void
+viewer_frame(const char *pres, const char *body, unsigned effects, int renderfx, int n)
+{
+	static frame_t frame;
+	centity_t *cent;
+	int i;
+
+	stub_client_cvars();
+	Cvar_Set("r_presentation", (char *)pres);
+	Cvar_Set("r_rt_body", (char *)body);
+	Cvar_Set(cl_vwep->name, "1");
+	Cvar_Set(cl_predict->name, "1");
+	memset(&cl, 0, sizeof(cl));
+	memset(&frame, 0, sizeof(frame));
+	cl.playernum = 0;
+	cl.time = 1000;
+	cl.lerpfrac = 1.0f;
+	CL_AllocEntity(n + 1);
+	cl.clientinfo[0].model = (struct model_s *)&body_model;
+	cl.clientinfo[0].skin = (struct image_s *)&body_skin;
+	cl.clientinfo[0].weaponmodel[0] = (struct model_s *)&body_weapon;
+	cl.clientinfo[0].weaponmodel[3] = (struct model_s *)&body_big_weapon;
+	cl.model_draw[1] = (struct model_s *)&other_model;
+
+	for (i = 0; i <= n; i++)
+	{
+		entity_state_t *s = &cl_parse_entities[i];
+
+		memset(s, 0, sizeof(*s));
+		s->number = i + 1;
+		s->modelindex = 1;
+	}
+
+	if (n >= 2)
+	{
+		cl_parse_entities[2].renderfx = viewer_mid_fx;
+		cl_parse_entities[n].renderfx = viewer_last_fx;
+	}
+
+	cl_parse_entities[0].modelindex = 255;
+	cl_parse_entities[0].modelindex2 = 255;
+	cl_parse_entities[0].skinnum = 3 << 8;   /* the fourth weapon model of client 0 */
+	cl_parse_entities[0].frame = 7;
+	cl_parse_entities[0].effects = effects;
+	cl_parse_entities[0].renderfx = renderfx;
+
+	for (i = 1; (i <= viewer_repeats) && (i <= n); i++)
+	{
+		cl_parse_entities[i] = cl_parse_entities[0];
+	}
+
+	cent = &cl_entities[1];
+	memset(cent, 0, sizeof(*cent));
+	VectorSet(cent->current.origin, 10.0f, 20.0f, 30.0f);
+	VectorSet(cent->prev.origin, 10.0f, 20.0f, 30.0f);
+	cent->current.angles[YAW] = cent->prev.angles[YAW] = 45.0f;
+	cent->current.angles[ROLL] = cent->prev.angles[ROLL] = 2.0f;
+
+	VectorSet(cl.predicted_origin, 300.0f, 200.0f, 100.0f);
+	VectorSet(cl.predicted_angles, 30.0f, 170.0f, 0.0f);
+	cl.frame.playerstate.viewoffset[2] = 22.0f;
+	cl.frame.valid = true;
+	cl.frame.serverframe = 10;
+	frame.num_entities = n + 1;
+
+	memset(&stub_calls, 0, sizeof(stub_calls));
+	CL_CalcViewValues();
+	memset(&stub_calls, 0, sizeof(stub_calls));   /* the weapon in the hand is not what is counted */
+	CL_AddPacketEntities(&frame);
+}
+
+/* In the Ray traced look with r_rt_body on: the list gets the others alone, as before; the body and the weapon it
+   carries come behind the list, flagged, at the eye's place and in the view's turn. */
+TEST(cl_viewer_body_behind_the_list)
+{
+	static entity_t list[MAX_ENTITIES];
+	int level, n;
+
+	for (level = 1; level <= 2; level++)
+	{
+		viewer_frame("3", (level == 1) ? "1" : "2", 0, 0, 5);
+		T_EQ_INT(stub_calls.ents, 5);
+		T_EQ_INT(stub_calls.viewer_ents, 0);
+
+		memset(list, 0, sizeof(list));
+		n = CL_AddViewerBody(list, 5, MAX_ENTITIES);
+		T_EQ_INT(n, 7);
+		T_CHECK(list[5].model == (struct model_s *)&body_model);
+		T_CHECK(list[5].skin == (struct image_s *)&body_skin);
+		T_CHECK(list[6].model == (struct model_s *)&body_big_weapon);
+		T_CHECK(list[6].skin == NULL);
+		T_EQ_INT(list[5].flags, RF_VIEWERMODEL | CL_RF_VIEWERBODY);
+		T_EQ_INT(list[6].flags, RF_VIEWERMODEL | CL_RF_VIEWERBODY);
+		T_EQ_INT(list[5].frame, 7);
+		T_EQ_INT(list[6].frame, 7);
+
+		/* under the eye of this frame, not at the server's (10, 20, 30) */
+		T_CHECK((list[5].origin[0] == 300.0f) && (list[5].origin[1] == 200.0f) && (list[5].origin[2] == 100.0f));
+		T_CHECK(VectorCompare(list[5].origin, list[5].oldorigin) && VectorCompare(list[5].origin, list[6].origin));
+
+		/* the view's yaw and a third of its pitch, not the server's 45; the roll the server's */
+		T_CHECK((list[5].angles[YAW] == 170.0f) && (list[5].angles[PITCH] == 10.0f) && (list[5].angles[ROLL] == 2.0f));
+		T_CHECK(VectorCompare(list[5].angles, list[6].angles));
+	}
+}
+
+/* An entity that a server flags RF_VIEWERMODEL, in the middle of the list and as its last, is handed over in every look
+   as it always was, with that flag; and the client's own mark reaches the renderer on the body alone, whatever bits a
+   server sets: so no such entity is taken for the body. */
+TEST(cl_viewer_body_servers_flag_on_another_entity)
+{
+	static entity_t list[MAX_ENTITIES];
+	static const char *const looks[] = { "0", "1", "2", "3" };
+	int k, n;
+
+	for (k = 0; k < 4; k++)
+	{
+		viewer_mid_fx = RF_VIEWERMODEL;
+		viewer_last_fx = (int)0xffffffffu & ~(RF_BEAM | RF_TRANSLUCENT);   /* every bit a server can send, the mark's too */
+		viewer_frame(looks[k], "2", 0, 0, 5);
+		viewer_mid_fx = viewer_last_fx = 0;
+		T_EQ_INT(stub_calls.ents, 5);
+		T_EQ_INT(stub_calls.viewer_ents, 2);   /* the two are handed over with the server's flag */
+		T_EQ_INT(stub_calls.body_ents, 0);     /* and neither with the body's mark */
+
+		memset(list, 0, sizeof(list));
+		n = CL_AddViewerBody(list, 5, MAX_ENTITIES);
+		T_EQ_INT(n, (k == 3) ? 7 : 5);
+
+		if (k == 3)
+		{
+			T_EQ_INT(list[5].flags, RF_VIEWERMODEL | CL_RF_VIEWERBODY);
+			T_EQ_INT(list[6].flags, RF_VIEWERMODEL | CL_RF_VIEWERBODY);
+		}
+	}
+
+	/* the player's own entity with every bit set by the server: its body has the mark, and the list still none */
+	viewer_frame("3", "1", 0, (int)0xffffffffu & ~(RF_BEAM | RF_TRANSLUCENT), 5);
+	T_EQ_INT(stub_calls.body_ents, 0);
+	memset(list, 0, sizeof(list));
+	T_EQ_INT(CL_AddViewerBody(list, 5, MAX_ENTITIES), 7);
+	T_CHECK((list[5].flags & CL_RF_VIEWERBODY) && (list[6].flags == (RF_VIEWERMODEL | CL_RF_VIEWERBODY)));
+}
+
+/* A pitch above the horizon comes as an angle past 180: a third of it upward, as the game turns a player's model. */
+TEST(cl_viewer_body_pitch_upward)
+{
+	static entity_t list[4];
+
+	viewer_frame("3", "1", 0, 0, 0);
+	VectorSet(cl.predicted_angles, 330.0f, 10.0f, 0.0f);
+	{
+		static frame_t frame;
+
+		memset(&frame, 0, sizeof(frame));
+		frame.num_entities = 1;
+		CL_AddPacketEntities(&frame);
+	}
+	T_EQ_INT(CL_AddViewerBody(list, 0, 4), 2);
+	T_CHECK(list[0].angles[PITCH] == -10.0f);
+}
+
+/* No other entity loses its place: the body takes only the places that are left, and a full list none. */
+TEST(cl_viewer_body_takes_only_free_places)
+{
+	static entity_t list[MAX_ENTITIES + 2];
+	int i;
+
+	viewer_frame("3", "2", 0, 0, 1);
+
+	for (i = 0; i < MAX_ENTITIES + 2; i++)
+	{
+		list[i].frame = 1000 + i;
+	}
+
+	T_EQ_INT(CL_AddViewerBody(list, MAX_ENTITIES, MAX_ENTITIES), MAX_ENTITIES);
+	T_EQ_INT(CL_AddViewerBody(list, MAX_ENTITIES + 1, MAX_ENTITIES), MAX_ENTITIES + 1);
+	T_EQ_INT(CL_AddViewerBody(list, -1, MAX_ENTITIES), -1);
+	T_EQ_INT(CL_AddViewerBody(NULL, 0, MAX_ENTITIES), 0);
+
+	for (i = 0; i < MAX_ENTITIES + 2; i++)
+	{
+		T_EQ_INT(list[i].frame, 1000 + i);
+	}
+
+	/* one place left: the body without its weapon, and nothing written past the list */
+	T_EQ_INT(CL_AddViewerBody(list, MAX_ENTITIES - 1, MAX_ENTITIES), MAX_ENTITIES);
+	T_CHECK(list[MAX_ENTITIES - 1].model == (struct model_s *)&body_model);
+	T_EQ_INT(list[MAX_ENTITIES - 2].frame, 1000 + MAX_ENTITIES - 2);
+	T_EQ_INT(list[MAX_ENTITIES].frame, 1000 + MAX_ENTITIES);
+}
+
+/* A server may send the viewer's own entity as often as it likes: one body is kept and its weapon, none beside them,
+   and a later one does not take the first one's place. */
+TEST(cl_viewer_body_once_however_often_it_is_sent)
+{
+	static entity_t list[MAX_ENTITIES];
+	static const int times[] = { 1, 2, 60 };
+	size_t i;
+
+	for (i = 0; i < sizeof(times) / sizeof(times[0]); i++)
+	{
+		viewer_repeats = times[i];
+		viewer_frame("3", "1", 0, 0, 61);
+		viewer_repeats = 0;
+		T_EQ_INT(CL_AddViewerBody(list, 0, MAX_ENTITIES), 2);
+		T_CHECK(list[0].model == (struct model_s *)&body_model);
+		T_CHECK(list[1].model == (struct model_s *)&body_big_weapon);
+	}
+}
+
+/* The other looks and r_rt_body 0 hand nothing over, and the list is the same list. */
+TEST(cl_viewer_body_none_in_the_other_looks)
+{
+	static const char *const looks[][2] = { { "0", "2" }, { "1", "2" }, { "2", "2" }, { "3", "0" }, { "4", "1" } };
+	static entity_t list[8];
+	size_t i;
+
+	for (i = 0; i < sizeof(looks) / sizeof(looks[0]); i++)
+	{
+		viewer_frame(looks[i][0], looks[i][1], 0, 0, 5);
+		T_EQ_INT(stub_calls.ents, 5);
+		T_EQ_INT(stub_calls.viewer_ents, 0);
+		T_EQ_INT(CL_AddViewerBody(list, 5, 8), 5);
+	}
+}
+
+/* A body of one frame is not the next frame's: a frame without the viewer's entity has none. */
+TEST(cl_viewer_body_not_kept_over_a_frame)
+{
+	static entity_t list[8];
+	static frame_t frame;
+
+	viewer_frame("3", "1", 0, 0, 2);
+	memset(&frame, 0, sizeof(frame));
+	frame.num_entities = 2;
+	frame.parse_entities = 1;   /* the two others alone */
+	CL_AddPacketEntities(&frame);
+	T_EQ_INT(CL_AddViewerBody(list, 2, 8), 2);
+}
+
+/* Invisible (no model), see-through or a beam: no body, as the list shows no such player either. Its trails and the
+   lights of its effects are what they were without the body: none of the first, the flags' lights alone. */
+TEST(cl_viewer_body_invisible_and_trails_as_before)
+{
+	static entity_t list[8];
+	static const unsigned trails[] = { EF_ROCKET, EF_GIB, EF_GRENADE, EF_BLASTER, EF_HYPERBLASTER, EF_FLAG1 };
+	static const int nolight[] = { 0, 0, 0, 0, 0, 1 };
+	size_t i;
+
+	viewer_frame("3", "2", 0, RF_TRANSLUCENT, 1);
+	T_EQ_INT(CL_AddViewerBody(list, 1, 8), 1);
+	viewer_frame("3", "2", 0, RF_BEAM, 1);
+	T_EQ_INT(CL_AddViewerBody(list, 1, 8), 1);
+	viewer_frame("3", "2", EF_SPHERETRANS, 0, 1);
+	T_EQ_INT(CL_AddViewerBody(list, 1, 8), 1);
+
+	{
+		static frame_t frame;
+
+		viewer_frame("3", "2", 0, 0, 1);
+		cl_parse_entities[0].modelindex = 0;
+		memset(&frame, 0, sizeof(frame));
+		frame.num_entities = 2;
+		CL_AddPacketEntities(&frame);
+		T_EQ_INT(CL_AddViewerBody(list, 1, 8), 1);
+	}
+
+	for (i = 0; i < sizeof(trails) / sizeof(trails[0]); i++)
+	{
+		int lights;
+
+		viewer_frame("0", "0", trails[i], 0, 1);
+		lights = stub_calls.lights;
+		T_EQ_INT(stub_calls.trails, 0);
+		T_EQ_INT(lights, nolight[i]);
+
+		viewer_frame("3", "2", trails[i], 0, 1);
+		T_EQ_INT(stub_calls.trails, 0);
+		T_EQ_INT(stub_calls.lights, lights);
+		T_EQ_INT(stub_calls.ents, 1);
+		T_EQ_INT(CL_AddViewerBody(list, 1, 8), 3);
+	}
+}
+
+/* Dead or frozen (a cut scene, a demo), the server turns the view and the body: the body keeps the server's turn. */
+TEST(cl_viewer_body_dead_keeps_the_servers_turn)
+{
+	static entity_t list[8];
+	static frame_t frame;
+
+	viewer_frame("3", "1", 0, 0, 0);
+	cl.frame.playerstate.pmove.pm_type = PM_DEAD;
+	memset(&frame, 0, sizeof(frame));
+	frame.num_entities = 1;
+	CL_AddPacketEntities(&frame);
+	T_EQ_INT(CL_AddViewerBody(list, 0, 8), 2);
+	T_CHECK((list[0].angles[YAW] == 45.0f) && (list[0].angles[PITCH] == 0.0f) && (list[0].angles[ROLL] == 2.0f));
+	T_CHECK((list[0].origin[0] == 300.0f) && (list[0].origin[2] == 100.0f));
+}
+
+/* A quad's shell goes on a second entity of another player; the viewer's is never made, and the body itself has no shell. */
+TEST(cl_viewer_body_without_the_shell)
+{
+	static entity_t list[8];
+
+	viewer_frame("3", "1", EF_QUAD, 0, 0);
+	T_EQ_INT(stub_calls.ents, 0);
+	T_EQ_INT(CL_AddViewerBody(list, 0, 8), 2);
+	T_EQ_INT(list[0].flags, RF_VIEWERMODEL | CL_RF_VIEWERBODY);
 }

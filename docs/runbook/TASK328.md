@@ -72,7 +72,8 @@ rule does not look at them; neither is named in the check.
 
 ## What the check does not see
 
-- Two fields of one size swapped on one side: the size stays. All field orders agreed when they were measured. No
+- Two fields of one size swapped on one side: the size stays. Since FIX582 `tests/check-metal-struct-fields.sh` sees it
+  ([FIX582](FIX582.md)). All field orders agreed when they were measured. No
   offset was added for this, apart from `flat`'s: to cover the twelve scalars of `rm_rtw_view` alone would take 24
   assertions.
 - A new pair whose names differ in another way, until it has its rows in `ASSERTS`. It is passed over if its directory

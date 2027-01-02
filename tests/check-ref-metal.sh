@@ -25,6 +25,13 @@
 #     ships, TASK270: the raster and the ray-traced scene draw one set of
 #     positions, or both the MD2), with eight text pins of their callers,
 #     tests/metal/rm_gbuf_test.c, the pure part of the G-buffer
+#     tests/unit/test_rm_screens.c, the rule of a screen's glass (TASK449), built alone with a small runner
+#     tests/unit/test_rm_displays.c, the larger picture of a screen's display (TASK452), built alone the same way
+#     and so are test_rm_screenlight.c and test_rm_screenlightscene.c beside it, the light it gives (TASK455),
+#     tests/metal/rm_rtbody_test.c, the rule of the player's own body (TASK448: common/mtl_rtbody_math.h,
+#     header/rm_rtbody.h and rm_rt.c's instances), with a mutant of each of the three and the lines that use them,
+#     tests/metal/rm_rtglass_test.c, the rule of a monitor's glass as a mirror (TASK450: common/mtl_rtdir_math.h's
+#     and common/mtl_gbuf_math.h's glass), with mutants of the two and the lines that use them,
 #     (rm_gbuf.c and common/mtl_gbuf_math.h, RT2, TASK54),
 #     tests/metal/rm_rtshadow_test.c, the pure part of the dynamic-light
 #     shadows (rm_rtshadow.c and common/mtl_rts_math.h, RT3, TASK55),
@@ -82,6 +89,13 @@
 #     tests/metal/rm_rtexp_test.c, the brightness of the Ray traced look that
 #     follows the light in view and the choice of the live returned light's
 #     lights (common/mtl_rtexp_math.h, common/mtl_rtlive_math.h, TASK433),
+#     tests/metal/rm_rtmove_test.c, the moving lights of the live light
+#     (common/mtl_rtmove_math.h, TASK453, TASK454),
+#     tests/metal/rm_mood_test.c, the mood of the Ray traced look: what keeps
+#     its colour, the dark that is cold and still read, the light that loses
+#     warmth and not brightness, and the limits of the brightness with it
+#     (common/mtl_mood_math.h, TASK446; thirty-two mutants of the header must
+#     fail it),
 #     tests/metal/rm_rtdirscene_test.c, what the direct light's view is
 #     handed over with when the tone pass is refused (rm_rtdirscene.c whole,
 #     TASK433), with six mutants,
@@ -125,7 +139,8 @@
 #     rm_rtgate.c, TASK61 and TASK25; forty-five scratch mutants it must fail), and tests/metal/rm_retro_tex_test.c, Retro's texture upload and 480-line
 #     view (common/mtl_retro_tex.h, TASK185). tests/metal/rm_bloom_test.c holds the bloom's arithmetic
 #     (common/mtl_bloom_math.h, TASK425), tests/metal/rm_glow_test.c what the scene draws for it, and
-#     tests/metal/rmb_look_probe.m draws its pass on the GPU.
+#     tests/metal/rmb_look_probe.m draws its pass on the GPU, and a wall with r_detail in the raster look and a model's
+#     glow in its three views (FIX582, docs/runbook/FIX582.md).
 #     tests/metal/rm_msaa_test.c holds which view has how many samples (rm_msaa.c, TASK360), and
 #     tests/metal/rmb_msaa_probe.m draws with them on the GPU. The gate's
 #     table of the r_rt_* cvars is then held to the sources: every
@@ -561,6 +576,248 @@ else
 fi
 seg 2 "; ray tracing ${rt:-host test}"
 
+# TASK448: the player's own body in the Ray traced look (r_rt_body). tests/metal/rm_rtbody_test.c holds the level
+# and the two mask bits of common/mtl_rtbody_math.h, which the shaders share, the list's tail and the carried light's
+# box of header/rm_rtbody.h, and rm_rt.c's instances with the level. It names the three files
+# by -I, so a mutant, a copy of one of them in a directory named first, stands in its place, and must fail by the
+# check that is its own. The lines that put the rule to use (the rays' masks in the kernels, the instance's mask, the
+# list's tail taken off and handed over) are held by their text and count, and the first of each, removed, is refused.
+bd=""
+bd_mutants=0
+bd_pins=0
+bd_pmut=0
+bd_dir=${tmp:?}/bd
+mkdir -p "$bd_dir"
+bd_build() { # <directory named first>: the test built over the three files there; the compiler's messages in cc.out
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$1" -I"$rm_dir" -o "$bd_dir/t" tests/metal/rm_rtbody_test.c \
+		"$1/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" \
+		src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1
+}
+if ! bd_build "$rm_dir"; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/metal/rm_rtbody_test.c does not compile"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "$bd_dir/t" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_rtbody_test.c failed"
+else
+	bd=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_rtbody_test: //')
+	case $bd in [1-9]*" checks, 0 failed") ;; *) bad "tests/metal/rm_rtbody_test.c printed no result line"; bd="";; esac
+fi
+# a line a mutant: its name ~ the file (math, body or rt) ~ what sed does ~ the check that refuses it
+if [ -n "$bd" ] && [ "$mskip" != 1 ]; then
+	while IFS='~' read -r bm bf sed_it bline; do
+		case $bf in
+			math) bfile=common/mtl_rtbody_math.h ;;
+			body) bfile=header/rm_rtbody.h ;;
+			*) bfile=rm_rt.c ;;
+		esac
+		rm -rf "${bd_dir:?}/m"
+		mkdir -p "$bd_dir/m/common" "$bd_dir/m/header"
+		cp "$rm_dir/common/mtl_rtbody_math.h" "$bd_dir/m/common/"
+		cp "$rm_dir/header/rm_rtbody.h" "$bd_dir/m/header/"
+		cp "$rm_dir/rm_rt.c" "$bd_dir/m/"
+		sed "$sed_it" "$rm_dir/$bfile" > "$bd_dir/m/$bfile"
+		if cmp -s "$rm_dir/$bfile" "$bd_dir/m/$bfile"; then
+			bad "the mutant of the body's rule ($bm) changed nothing"
+		elif ! bd_build "$bd_dir/m"; then
+			cat "${tmp:?}/cc.out"
+			bad "the mutant of the body's rule ($bm) does not compile"
+		elif "$bd_dir/t" > "${tmp:?}/out" 2>&1; then
+			bad "tests/metal/rm_rtbody_test.c passes a mutant ($bm)"
+		elif ! grep -qF -- "$bline" "${tmp:?}/out"; then
+			cat "${tmp:?}/out"
+			bad "tests/metal/rm_rtbody_test.c refuses a mutant ($bm) for another reason"
+		else
+			bd_mutants=$((bd_mutants + 1))
+		fi
+	done <<'EOF'
+in-every-look~math~s,return (rt && (v >= 1\.0f)),return ((rt + 1u) \&\& (v >= 1.0f)),~mtl_rtbody_level(1.0f, 0) == 0
+shadow-at-1~math~s,(v >= 2\.0f) ? 2u : 1u,(v >= 1.0f) ? 2u : 1u,~mtl_rtbody_level(1.0f, 1) == 1
+mirror-bit-is-ao's~math~s,MTL_RTBODY_MASK_MIRROR 0x40u,MTL_RTBODY_MASK_MIRROR 0x04u,~((MTL_RTBODY_MASK_MIRROR | MTL_RTBODY_MASK_SHADOW) & T_OLD) == 0
+shadow-bit-is-the-water's~math~s,MTL_RTBODY_MASK_SHADOW 0x80u,MTL_RTBODY_MASK_SHADOW 0x08u,~((MTL_RTBODY_MASK_MIRROR | MTL_RTBODY_MASK_SHADOW) & T_OLD) == 0
+one-bit-for-both~math~s,MTL_RTBODY_MASK_SHADOW 0x80u,MTL_RTBODY_MASK_SHADOW 0x40u,~MTL_RTBODY_MASK_MIRROR != MTL_RTBODY_MASK_SHADOW
+level-1-shadows~math~s,((level == 1u) ? MTL_RTBODY_MASK_MIRROR : 0u),((level == 1u) ? 0xc0u : 0u),~mtl_rtbody_inst_mask(1) == MTL_RTBODY_MASK_MIRROR
+weapon-takes-the-shadow~math~s,return own ? mask,return (own \& 0u) ? mask,~(mtl_rtbody_shadow_ray(MTL_RTAO_MASK, 1) & m) == 0
+walk-keeps-the-wide-mask~math~s,return models ? mask : narrow;,return (models | 1u) ? mask : narrow;,~mtl_rtbody_walk(0x08u, 0, 0x04u) == 0x04u
+walk-never-wide~math~s,return models ? mask : narrow;,return (models \& 0u) ? mask : narrow;,~mtl_rtbody_walk(0x08u, 1, 0x04u) == 0x08u
+mirror-sees-the-body-alone~math~s,return mask | MTL_RTBODY_MASK_MIRROR;,return (mask \& 0u) | MTL_RTBODY_MASK_MIRROR;,~mtl_rtbody_mirror_ray(old) == (old | MTL_RTBODY_MASK_MIRROR)
+own-shot-throws-it~math~s,MTL_RTBODY_REACH 40\.0f,MTL_RTBODY_REACH 20.0f,~hypotf(18.0f, 16.0f) + 30.0f < 16.0f + MTL_RTBODY_REACH
+lamps-carried~math~s,MTL_RTBODY_REACH 40\.0f,MTL_RTBODY_REACH 400.0f,~MTL_RTBODY_REACH <= 48.0f
+tail-of-three~body~s,(k < MTL_RTBODY_MAX) &&,(k < MTL_RTBODY_MAX + 1) \&\&,~rm_rtbody_tail(&e[0].flags, sizeof(e[0]), 8) == MTL_RTBODY_MAX
+another-flag~body~s,RM_RTBODY_RF_VIEWERMODEL 0x2,RM_RTBODY_RF_VIEWERMODEL 0x4,~RM_RTBODY_RF_VIEWERMODEL == RM_RT_RF_VIEWERMODEL
+box-shrunk~body~s,mins\[i\] -= MTL_RTBODY_REACH,mins[i] += MTL_RTBODY_REACH,~(mins[0] == -16.0f - MTL_RTBODY_REACH)
+brush-is-a-body~rt~s,((e->flags & RM_RT_RF_BODY) && (e->kind == RM_RT_ENT_ALIAS)) ? body : 0;,(e->flags \& RM_RT_RF_BODY) ? body : 0;,~(b[i].noao == a[i].noao) && (b[i].body == 0)
+servers-flag-is-the-body~rt~s,((e->flags & RM_RT_RF_BODY) && (e->kind,((e->flags \& RM_RT_RF_VIEWERMODEL) \&\& (e->kind,~(b[i].noao == a[i].noao) && (b[i].body == 0)
+servers-flag-meets-the-corner-shade~rt~s,(RM_RF_WEAPONMODEL | RM_RT_RF_VIEWERMODEL)) ? 1 : 0;,(RM_RF_WEAPONMODEL | RM_RT_RF_BODY)) ? 1 : 0;,~(a[5].noao == 0) && (a[6].noao == 1)
+servers-flag-is-a-tail~body~s,stride) & RM_RTBODY_RF_BODY)),stride) \& RM_RTBODY_RF_VIEWERMODEL)),~rm_rtbody_tail(&e[0].flags, sizeof(e[0]), RM_MAX_ENTITIES) == 0
+world-without-a-level~rt~/out\[count\]\.body = 0;/d~(b[i].noao == a[i].noao) && (b[i].body == 0)
+level-lost~rt~s,(e->kind == RM_RT_ENT_ALIAS)) ? body : 0;,(e->kind == RM_RT_ENT_ALIAS)) ? body * 0u : 0;,~b[i].body == level
+EOF
+fi
+bd_pin() { # <root> <file> <count> <text>: 0 when the file under root has the text on that many lines
+	[ "$(grep -cF -- "$4" "$1/$2")" = "$3" ]
+}
+# a line a pin: the file under src/client ~ the count ~ the text
+while IFS='~' read -r pf pn ptext; do
+	if ! bd_pin src/client "$pf" "$pn" "$ptext"; then
+		bad "src/client/$pf has not $pn lines with: $ptext"
+		continue
+	fi
+	bd_pins=$((bd_pins + 1))
+	[ "$mskip" != 1 ] || continue
+	awk -v t="$ptext" 'index($0, t) && !done { done = 1; next } { print }' "src/client/$pf" > "$bd_dir/pin"
+	if bd_pin "$bd_dir" pin "$pn" "$ptext"; then
+		bad "the pin of the body's rule in src/client/$pf passes without its first line: $ptext"
+	else
+		bd_pmut=$((bd_pmut + 1))
+	fi
+done <<'EOF'
+refresh/metal/rm_rtdir.metal~4~mtl_rtbody_shadow_ray(MTL_RTAO_MASK, t.own)
+refresh/metal/rm_rtdir.metal~1~isect.intersect(way, ias, mtl_rtbody_mirror_ray(mtl_rtbody_walk(mask, (uint)(v.sky.w > 0.0f), MTL_RTAO_MASK)));
+refresh/metal/rm_rtdirscene.c~1~v.sky[3] = RM_RT_HitsModels() ? 1.0f : 0.0f;
+refresh/metal/rm_rtmodel.metal~1~t.own = ((f & MTL_RTM_WEAPON) != 0u) ? 1u : 0u;
+refresh/metal/rm_rtmtemporal.metal~1~t.own = ((f & MTL_RTM_WEAPON) != 0u) ? 1u : 0u;
+refresh/metal/rm_rtwater.metal~1~#define RM_RTW_WS_MASK mtl_rtbody_mirror_ray(MTL_RTW_MASK)
+refresh/metal/rm_rtwater.metal~1~ias, RM_RTW_WS_MASK);
+refresh/metal/rm_rtwater.metal~1~uint qmask = RM_RTW_WS_MASK;
+refresh/metal/rm_rtscene.c~1~own |= (inst[i].body != 0);
+refresh/metal/rm_rtscene.c~1~if ((inst[i].body ? 0 : (!all || (inst[i].noao & 1u))) || (l->mid <= 0))
+refresh/metal/rmb_rt.m~1~desc[j].mask = mtl_rtbody_inst_mask(inst[i].body);
+refresh/metal/rm_main.c~1~RM_RT_BodyTake(&view);
+refresh/metal/rm_mesh.c~1~if (currententity->flags & RM_RT_RF_BODY)
+refresh/metal/rm_rtscene.c~1~rm_rtbody_reach(mins, maxs);
+refresh/metal/rm_rtscene.c~1~mtl_rtbody_level(RM_Effect(r_rt_body), RM_PresentationMode() == RM_PRES_RTPRIMARY)
+cl_view.c~1~CL_AddViewerBody(r_entities, cl.refdef.num_entities, MAX_ENTITIES)
+cl_entities.c~1~CL_ViewerBody(s1, &ent, effects, renderfx);
+EOF
+seg 2.05 "; the player's own body ${bd:-host test}, $bd_mutants rule mutants refused, $bd_pins lines held and $bd_pmut refused without one"
+
+# TASK450: the glass of a monitor as a mirror in the Ray traced look (r_rt_glass). tests/metal/rm_rtglass_test.c
+# holds how much the glass gives back by the angle of the view, the colour the trace writes for what it mirrors and
+# the light of a model in it (common/mtl_rtdir_math.h), and how a pixel of the glass adds that to its own colour
+# (common/mtl_gbuf_math.h). It names the two files by -I, so a mutant, a copy of the common headers in a directory
+# named first with one of the two changed, stands in its place, and must fail by the check that is its own. The lines
+# that put the rule to use (the one sharp ray and the part in the kernel's file, the glass's light left at nothing by
+# the raster and added by the resolve, the pass after the trace and its switch) are held by their text and count,
+# and the first of each, removed, is refused.
+gl=""
+gl_mutants=0
+gl_pins=0
+gl_pmut=0
+gl_dir=${tmp:?}/gl
+mkdir -p "$gl_dir"
+gl_build() { # <directory named first>: the test built over the two files there; the compiler's messages in cc.out
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$1" -I"$rm_dir" -o "$gl_dir/t" tests/metal/rm_rtglass_test.c \
+		-lm > "${tmp:?}/cc.out" 2>&1
+}
+if ! gl_build "$rm_dir"; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/metal/rm_rtglass_test.c does not compile"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "$gl_dir/t" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_rtglass_test.c failed"
+else
+	gl=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_rtglass_test: //')
+	case $gl in [1-9]*" checks, 0 failed") ;; *) bad "tests/metal/rm_rtglass_test.c printed no result line"; gl="";; esac
+fi
+# a line a mutant: its name ~ the file (rtdir or gbuf) ~ what sed does ~ the check that refuses it
+if [ -n "$gl" ] && [ "$mskip" != 1 ]; then
+	while IFS='~' read -r gm gf sed_it gline; do
+		case $gf in
+			rtdir) gfile=common/mtl_rtdir_math.h ;;
+			*) gfile=common/mtl_gbuf_math.h ;;
+		esac
+		rm -rf "${gl_dir:?}/m"
+		mkdir -p "$gl_dir/m/common"
+		cp "$rm_dir"/common/*.h "$gl_dir/m/common/"
+		sed "$sed_it" "$rm_dir/$gfile" > "$gl_dir/m/$gfile"
+		if cmp -s "$rm_dir/$gfile" "$gl_dir/m/$gfile"; then
+			bad "the mutant of the glass's rule ($gm) changed nothing"
+		elif ! gl_build "$gl_dir/m"; then
+			cat "${tmp:?}/cc.out"
+			bad "the mutant of the glass's rule ($gm) does not compile"
+		elif "$gl_dir/t" > "${tmp:?}/out" 2>&1; then
+			bad "tests/metal/rm_rtglass_test.c passes a mutant ($gm)"
+		elif ! grep -qF -- "$gline" "${tmp:?}/out"; then
+			cat "${tmp:?}/out"
+			bad "tests/metal/rm_rtglass_test.c refuses a mutant ($gm) for another reason"
+		else
+			gl_mutants=$((gl_mutants + 1))
+		fi
+	done <<'EOF'
+front-a-tenth~rtdir~s,MTL_RTDIR_GLASS_FRONT 0\.05f,MTL_RTDIR_GLASS_FRONT 0.1f,~NEAR(MTL_RTDIR_GLASS_FRONT, 1.0f / 20.0f, 1.0e-6f)
+no-slant~rtdir~s,lean \* lean \* lean \* lean \* lean,0.0f * lean,~mtl_rtdir_glass(0.001f, 1.0f) > 0.99f
+slant-from-the-front~rtdir~s,lean \* lean \* lean \* lean \* lean,lean,~mtl_rtdir_glass(0.70710678f, 1.0f) < MTL_RTDIR_GLASS_FRONT + 0.005f
+more-than-all~rtdir~s,return (part < 1\.0f) ? part : 1\.0f;,return part;,~mtl_rtdir_glass(1.0f, 50.0f) == 1.0f
+from-behind~rtdir~s,if (!(cosv > 0\.0f) || !(strength > 0\.0f)),if (!(strength > 0.0f)),~mtl_rtdir_glass(-0.5f, 1.0f) == 0.0f
+light-not-rooted~rtdir~s,return (part >= top) ? c : c \* MTL_SQRT(part / top);,return c * part;,~NEAR(mtl_rtdir_glass_light(1.0f, 1.0f, front), sqrtf(front), 1.0e-6f)
+brighter-than-it-is~rtdir~s,return (part >= top) ? c : c \* MTL_SQRT(part / top);,return c * MTL_SQRT(part / top);,~mtl_rtdir_glass_light(0.04f, 0.04f, front) == 0.04f
+model-in-stock-light~rtdir~s,return want / ((stock > 1\.0f / 256\.0f) ? stock : (1\.0f / 256\.0f));,return 1.0f;,~NEAR(mtl_rtdir_glass_relit(0.5f, 0.6f, 0.15f), 1.5f, 1.0e-6f)
+model-in-the-dark~rtdir~s,want = (want > MTL_RTDIR_GLASS_LEAST) ? want : MTL_RTDIR_GLASS_LEAST;,,~NEAR(mtl_rtdir_glass_relit(0.5f, 0.2f, 0.05f), 2.0f * MTL_RTDIR_GLASS_LEAST, 1.0e-6f)
+model-as-the-room~rtdir~s,part \*= MTL_RTDIR_GLASS_MODEL;,,~mtl_rtdir_glass_model(mtl_rtdir_glass(1.0f, 1.0f)) == 1.0f
+blast-lit-anew~rtdir~s,return (r < 0\.99f) || (g < 0\.99f) || (b < 0\.99f);,return (r < 9.0f) || (g < 0.99f) || (b < 0.99f);,~!mtl_rtdir_glass_lit(1.0f, 1.0f, 1.0f)
+room-is-warm~rtdir~s,(0\.3f \* r + 0\.59f \* g + 0\.11f \* b),(0.59f * r + 0.3f * g + 0.11f * b),~NEAR(mtl_rtdir_glass_grey(0.0f, 1.0f, 0.0f), 0.59f * MTL_RTDIR_GLASS_ROOM, 1.0e-6f)
+glass-adds-colours~gbuf~s,MTL_SQRT(own \* own + mirror \* mirror),(own + mirror),~NEAR(o.r, sqrtf(0.25f * 0.25f + 0.025f * 0.025f), 1.0e-6f)
+crack-mirrors-on~gbuf~s,return (crack > dead) ? crack : dead;,return dead;,~mtl_gb_glass_broken(0.0f, 1.0f) == 1.0f
+dead-spot-mirrors-nothing~gbuf~s,dead \*= 1\.0f - MTL_GB_GLASS_DEAD;,,~NEAR(mtl_gb_glass_broken(1.0f, 0.0f), 1.0f - MTL_GB_GLASS_DEAD, 1.0e-6f)
+dead-spot-mirrors-on~gbuf~s,MTL_GB_GLASS_DEAD 0\.3f,MTL_GB_GLASS_DEAD 0.9f,~(MTL_GB_GLASS_DEAD > 0.1f) && (MTL_GB_GLASS_DEAD < 0.6f)
+faded-mark-still-breaks~gbuf~s,return had \* (1\.0f - broken \* much);,return had * (1.0f - broken);,~mtl_gb_glass_whole(1.0f, 1.0f, 0.0f) == 1.0f
+marks-do-not-add-up~gbuf~s,return had \* (1\.0f - broken \* much);,return 1.0f - broken * much;,~NEAR(mtl_gb_glass_whole(mtl_gb_glass_whole(1.0f, 0.5f, 1.0f), 0.5f, 1.0f), 0.25f, 1.0e-6f)
+sign-lets-the-mirror-through~gbuf~s,return (1\.0f - top) \* (1\.0f - top);,return 1.0f;,~mtl_gb_glass_through(1.0f) == 0.0f
+off-not-the-bits~gbuf~s,return (mirror > 0\.0f) ? MTL_SQRT(own \* own + mirror \* mirror) : own;,return MTL_SQRT(own * own + mirror * mirror);,~mtl_gb_glass1(a, t_nan()) == a
+EOF
+fi
+gl_pin() { # <root> <file> <count> <text>: 0 when the file under root has the text on that many lines
+	[ "$(grep -cF -- "$4" "$1/$2")" = "$3" ]
+}
+# a line a pin: the file under src/client ~ the count ~ the text
+while IFS='~' read -r pf pn ptext; do
+	if ! gl_pin src/client "$pf" "$pn" "$ptext"; then
+		bad "src/client/$pf has not $pn lines with: $ptext"
+		continue
+	fi
+	gl_pins=$((gl_pins + 1))
+	[ "$mskip" != 1 ] || continue
+	awk -v t="$ptext" 'index($0, t) && !done { done = 1; next } { print }' "src/client/$pf" > "$gl_dir/pin"
+	if gl_pin "$gl_dir" pin "$pn" "$ptext"; then
+		bad "the pin of the glass's rule in src/client/$pf passes without its first line: $ptext"
+	else
+		gl_pmut=$((gl_pmut + 1))
+	fi
+done <<'EOF'
+refresh/metal/rm_rtdir.metal~1~const float part = mtl_rtdir_glass(dot(n, eye), glass.x);
+refresh/metal/rm_rtdir.metal~1~const float3 dir = reflect(-eye, n);
+refresh/metal/rm_rtdir.metal~1~float3 seen = back * rm_rtdir_mirror_walk(v, ray(p + n * mtl_rtao_bias(from, v.bias_k), dir, 0.0f, MTL_RTSUN_RANGE), from, 0.0f,
+refresh/metal/rm_rtdir.metal~1~const float back = ((v.bounce.y > 0.0f) && (v.exposure > 0.0f)) ? v.bounce.y / v.exposure : 1.0f;
+refresh/metal/rm_rtdir.metal~3~mtl_rtdir_glass_light(seen.
+refresh/metal/rm_rtdir.metal~3~mtl_rtdir_glass_light(model.
+refresh/metal/rm_rtdir.metal~1~const float mpart = mtl_rtdir_glass_model(part);
+refresh/metal/rm_rtdir.metal~1~if (row.known && mtl_rtdir_glass_lit(row.r, row.g, row.b))
+refresh/metal/rm_rtdir.metal~1~if ((px.x >= light_out.get_width()) || (px.y >= light_out.get_height()) || (mat.read(px).r != MTL_GB_MAT_GLASS) ||
+refresh/metal/rm_rtdir.metal~1~return rm_rtdir_mirror_walk(v, way, from, lean, lit, glow, 1.0f, styles, ias, inst, tmat, ntris, self, atlas, verts, idx, g,
+refresh/metal/rm_rtdir.metal~1~return rm_rtdir_under(acc, c * wall);
+refresh/metal/rm_gbuf.metal~1~if (out.material == MTL_GB_MAT_GLASS)
+refresh/metal/rm_gbuf.metal~1~return rm_gb_f4(mtl_gb_glass(rm_gb_rgba(albedo.read(px)), rm_gb_rgba(light.read(px))));
+refresh/metal/rmb_rtdir.m~1~rmb_rtdir_glass(ce, fno, w, h, material);   /* TASK450 */
+refresh/metal/rmb_rtdir.m~1~if (!(glass_part[0] > 0.0f))
+refresh/metal/rmb_rtdir.m~1~[ce setBytes:glass_part length:sizeof(glass_part) atIndex:22];
+refresh/metal/rm_rtdirscene.c~1~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);
+refresh/metal/rm_gbuf.metal~1~o_alb.write(float4(glass ? saturate(color.read(gid).rgb) : alb.read(gid).rgb, 1.0f), gid);
+refresh/metal/rm_marks.metal~1~broken = mtl_gb_glass_broken(dead, crack);
+refresh/metal/rm_marks.metal~1~out.light = float4(second.rgb, (mat == MTL_GB_MAT_GLASS) ? mtl_gb_glass_whole(second.a, broken, c.a) : second.a);
+refresh/metal/rm_marks.metal~1~if ((mat == MTL_GB_MAT_GLASS) || !(in.dent > 0.0f) ||
+refresh/metal/rmb_marks.m~2~d.colorAttachments[4].writeMask = MTLColorWriteMaskAlpha;
+refresh/metal/rm_rtdir.metal~1~const float whole = mtl_gb_glass_whole(base.read(px).a, 0.0f, 0.0f);
+refresh/metal/rm_rtdir.metal~1~light_out.write(float4(whole * rm_rtdir_glass(v, px, d,
+refresh/metal/rmb_rtdir.m~1~rmb_fx_set_glass(material);   /* the MetalFX denoiser is told the glass's whole colour (rm_fx_dn_inputs_glass) */
+refresh/metal/rmb_metalfx.m~1~id<MTLComputePipelineState> glass = rmb_fx_dn_glass(s, color);
+refresh/metal/rm_rtdirscene.c~1~r_rt_glass = ri.Cvar_Get("r_rt_glass", "0", 0);
+refresh/metal/rm_rtgate.c~1~"r_rt_glass",
+EOF
+seg 2.06 "; a monitor's glass ${gl:-host test}, $gl_mutants rule mutants refused, $gl_pins lines held and $gl_pmut refused without one"
+
 # the MD5 models from the load to the raster's and the ray-traced scene's positions (TASK270): rm_md5.c as it
 # ships, with the parser, its pure parts, the cache and rm_rt.c's room for the vertices
 md5=""
@@ -680,6 +937,391 @@ else
 	case $gb in *", 0 failed") ;; *) bad "tests/metal/rm_gbuf_test.c printed no result line"; gb="";; esac
 fi
 seg 3 "; G-buffer ${gb:-host test}"
+
+# TASK449: the rule of a screen's glass: mtl_gb_screen, mtl_gb_screen_lit and mtl_gb_screen_in of
+# common/mtl_gbuf_math.h, the glass's region in common/mtl_iq_math.h, and rm_screens.c with its table.
+# tests/unit/test_rm_screens.c, which `make test` runs with the suite, is built here alone over a copy of what it
+# reads, with a runner of a few lines, and each mutant of the rule must fail it by the check that is its own.
+scr=""
+scr_mutants=0
+scr_root=${tmp:?}/scr
+mkdir -p "$scr_root/tests/unit" "$scr_root/src/client/refresh/files" "$scr_root/src/client/refresh/metal" "$scr_root/src/common"
+if ! { cp tests/unit/test.h tests/unit/test_rm_screens.c "$scr_root/tests/unit/" &&
+	cp -R "$rm_dir/common" "$rm_dir/header" "$scr_root/src/client/refresh/metal/" &&
+	cp "$rm_dir/rm_screens.c" "$scr_root/src/client/refresh/metal/" &&
+	cp src/client/refresh/files/imgsize.h "$scr_root/src/client/refresh/files/" &&
+	cp -R src/common/header "$scr_root/src/common/"; }; then
+	bad "the screens' test and what it reads could not be copied"
+fi
+cat > "$scr_root/run.c" <<'EOF'
+/* the runner of tests/unit/test.h in a few lines: every test, a line for each check that fails and for each test that did */
+#include <stdarg.h>
+#include <stdio.h>
+#include "tests/unit/test.h"
+static t_case_t *cases;
+static jmp_buf out;
+static int failed, now;
+void t_register(t_case_t *tc) { tc->next = cases; cases = tc; }
+void t_abort_test(void) { longjmp(out, 1); }
+void
+t_fail(const char *file, int line, const char *fmt, ...)
+{
+	va_list ap;
+
+	now = 1;
+	printf("%s:%d: ", file, line);
+	va_start(ap, fmt);
+	vprintf(fmt, ap);
+	va_end(ap);
+	printf("\n");
+}
+int
+main(void)
+{
+	t_case_t *c;
+	int n = 0;
+
+	for (c = cases; c; c = c->next)
+	{
+		now = 0;
+		n++;
+		if (!setjmp(out))
+		{
+			c->fn();
+		}
+		if (now)
+		{
+			failed++;
+			printf("not ok %s\n", c->name);
+		}
+	}
+	printf("rm_screens: %d tests, %d failed\n", n, failed);
+	return failed != 0;
+}
+EOF
+scr_build() { # the copy's test, built: 0 when it compiled; its messages in cc.out
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$scr_root" -o "$scr_root/t" "$scr_root/run.c" \
+		"$scr_root/tests/unit/test_rm_screens.c" "$scr_root/src/client/refresh/metal/rm_screens.c" -lm > "${tmp:?}/cc.out" 2>&1
+}
+if ! scr_build; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/unit/test_rm_screens.c does not compile alone"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "$scr_root/t" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/unit/test_rm_screens.c failed"
+else
+	scr=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_screens: //')
+	case $scr in [1-9]*" tests, 0 failed") ;; *) bad "tests/unit/test_rm_screens.c printed no result line"; scr="";; esac
+fi
+if [ -n "$scr" ] && [ "$mskip" != 1 ]; then
+	for sm in glass-a-hole glass-warm trace-gone glass-lit display-flat display-past-white frame-is-glass no-repeat \
+		glass-lit-by-the-room glass-no-region header-unchecked size-unchecked sum-unchecked any-picture \
+		no-screen-mark light-outside; do
+		# the file, and the check that refuses it
+		case $sm in
+			glass-a-hole) sf=common/mtl_gbuf_math.h sline='check failed: c.b >= 4.0f / 255.0f' ;;
+			glass-warm) sf=common/mtl_gbuf_math.h sline='check failed: (c.b > c.g) && (c.g > c.r)' ;;
+			trace-gone) sf=common/mtl_gbuf_math.h sline='check failed: mtl_gb_screen(t_texel(54, 38, 22)).b > mtl_gb_screen(t_texel(8, 4, 2)).b + 4.0f / 255.0f' ;;
+			glass-lit) sf=common/mtl_gbuf_math.h sline='check failed: t_max(c) <= 0.07f' ;;
+			display-flat) sf=common/mtl_gbuf_math.h sline='check failed: lit.r / dim.r > 174.0f / 102.0f * 1.2f' ;;
+			display-past-white) sf=common/mtl_gbuf_math.h sline='check failed: (top.r <= 1.000001f) && (top.r > 0.95f)' ;;
+			frame-is-glass) sf=common/mtl_gbuf_math.h sline='check failed: !mtl_gb_screen_in(u0, v0 - tv, a[0], a[1], b[0], b[1])' ;;
+			no-repeat) sf=common/mtl_gbuf_math.h sline='check failed: mtl_gb_screen_in(u0 + 3.0f, v1 - 2.0f, a[0], a[1], b[0], b[1])' ;;
+			glass-lit-by-the-room) sf=common/mtl_gbuf_math.h sline='&c and &glass differ in the first 16 bytes' ;;
+			glass-no-region) sf=common/mtl_iq_math.h sline='(int)mtl_iq_region(MTL_GB_MAT_GLASS, 0u) == MTL_GB_MAT_WORLD: got 0, want 1' ;;
+			header-unchecked) sf=rm_screens.c sline='check failed: rm_screen_header(row, file, s->size) == NULL' ;;
+			size-unchecked) sf=rm_screens.c sline='check failed: rm_screen_header(row, file, s->size) == NULL' ;;
+			sum-unchecked) sf=rm_screens.c sline='check failed: !rm_screen_listed(path, s->size, s->sum + 1)' ;;
+			any-picture) sf=rm_screens.c sline='check failed: !rm_screen_same(row, rgba, s->w, s->h, texels, palette)' ;;
+			no-screen-mark) sf=rm_screens.c sline='d.on == MTL_GB_SCREEN: got 1, want 2' ;;
+			light-outside) sf=rm_screens.c sline='check failed: !px[0] && !px[1] && !px[2]' ;;
+		esac
+		case $sm in
+			glass-a-hole) sed 's/^#define MTL_GB_SCREEN_GLASS_B 0\.018f$/#define MTL_GB_SCREEN_GLASS_B 0.0f/' ;;
+			glass-warm) sed 's/^#define MTL_GB_SCREEN_GLASS_R 0\.012f$/#define MTL_GB_SCREEN_GLASS_R 0.024f/' ;;
+			trace-gone) sed 's/^#define MTL_GB_SCREEN_TRACE 0\.2f$/#define MTL_GB_SCREEN_TRACE 0.0f/' ;;
+			glass-lit) sed 's/^#define MTL_GB_SCREEN_LO 0\.26f$/#define MTL_GB_SCREEN_LO 0.0f/' ;;
+			display-flat) sed 's/^#define MTL_GB_SCREEN_CURVE 0\.6f$/#define MTL_GB_SCREEN_CURVE 0.0f/' ;;
+			display-past-white) sed 's|gain = (m \* gain > 1\.0f) ? (1\.0f / m) : gain;|gain = (m * gain > 9.0f) ? (1.0f / m) : gain;|' ;;
+			frame-is-glass) sed 's/return (u >= x0) && (u < x1) && (v >= y0) && (v < y1);/return (u >= x0) \&\& (u < x1) \&\& (v >= 0.0f * y0) \&\& (v < 1.0f + y1);/' ;;
+			no-repeat) sed 's/^	u -= MTL_FLOOR(u);$/	u -= 0.0f * MTL_FLOOR(u);/' ;;
+			glass-lit-by-the-room) sed 's/^#define MTL_GB_MAT_GLASS 6\([^0-9].*\)\{0,1\}$/#define MTL_GB_MAT_GLASS MTL_GB_MAT_WORLD/' ;;
+			glass-no-region) sed 's/^	if (material == MTL_GB_MAT_GLASS)$/	if (material == MTL_GB_MAT_GLASS + 7)/' ;;
+			header-unchecked) sed 's/!IMGSIZE_BodyFits(len, (int64_t)ofs, s->w, s->h, 1))$/!IMGSIZE_BodyFits(len + 0x7fffffff, 1 + 0 * (int64_t)ofs, s->w, s->h, 1))/' ;;
+			size-unchecked) sed 's/(screen_le32(b + WAL_HEIGHT) != (unsigned long)s->h) ||$/(screen_le32(b + WAL_HEIGHT) == 0xfffffffful) ||/' ;;
+			sum-unchecked) sed 's/return s && (s->size == size) && (s->sum == sum);/return s \&\& (s->size == size) \&\& ((s->sum == sum) || 1);/' ;;
+			any-picture) sed 's/<= RM_DETAIL_APART;$/<= RM_DETAIL_APART * 1000.0;/' ;;
+			no-screen-mark) sed 's/^	d->on = MTL_GB_SCREEN;$/	d->on = 1;/' ;;
+			light-outside) sed 's/^			float lit = 0\.0f;$/			float lit = 1.0f;/' ;;
+		esac < "$rm_dir/$sf" > "$scr_root/src/client/refresh/metal/$sf"
+		if cmp -s "$rm_dir/$sf" "$scr_root/src/client/refresh/metal/$sf"; then
+			bad "the screens' mutant ($sm) changed nothing"
+		elif ! scr_build; then
+			cat "${tmp:?}/cc.out"
+			bad "the screens' mutant ($sm) does not compile"
+		elif "$scr_root/t" > "${tmp:?}/out" 2>&1; then
+			bad "tests/unit/test_rm_screens.c passes the screens' mutant ($sm)"
+		elif ! grep -qF -- "$sline" "${tmp:?}/out"; then
+			cat "${tmp:?}/out"
+			bad "tests/unit/test_rm_screens.c refuses the screens' mutant ($sm) for another reason"
+		else
+			scr_mutants=$((scr_mutants + 1))
+		fi
+		cp "$rm_dir/$sf" "$scr_root/src/client/refresh/metal/$sf"
+	done
+fi
+seg 3.1 "; screens ${scr:-host test}, $scr_mutants mutants refused"
+
+# TASK452: the display of a screen, sharp: rm_displays.c, which makes the larger picture, and the rule that
+# rm_gbuf.metal shares (common/mtl_display_math.h). tests/unit/test_rm_displays.c, which `make test` runs with the
+# suite, is built alone as the screens' test above, in the same copy, and each mutant must fail it by its own check.
+dsp=""
+dsp_mutants=0
+if ! { cp tests/unit/test_rm_displays.c "$scr_root/tests/unit/" && cp "$rm_dir/rm_displays.c" "$scr_root/src/client/refresh/metal/" &&
+	sed 's/rm_screens: %d tests/rm_displays: %d tests/' "$scr_root/run.c" > "$scr_root/run452.c"; }; then
+	bad "the displays' test and what it reads could not be copied"
+fi
+dsp_build() { # the copy's test, built: 0 when it compiled; its messages in cc.out
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$scr_root" -o "$scr_root/t452" "$scr_root/run452.c" \
+		"$scr_root/tests/unit/test_rm_displays.c" "$scr_root/src/client/refresh/metal/rm_displays.c" \
+		"$scr_root/src/client/refresh/metal/rm_screens.c" -lm > "${tmp:?}/cc.out" 2>&1
+}
+if ! dsp_build; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/unit/test_rm_displays.c does not compile alone"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "$scr_root/t452" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/unit/test_rm_displays.c failed"
+else
+	dsp=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_displays: //')
+	case $dsp in [1-9]*" tests, 0 failed") ;; *) bad "tests/unit/test_rm_displays.c printed no result line"; dsp="";; esac
+fi
+if [ -n "$dsp" ] && [ "$mskip" != 1 ]; then
+	for dm in far-still-sharp scaler-not-counted raster-beats letter-by-content word-is-a-bar stairs-stay edge-moves glare-is-lit \
+		faint-line-hard dim-edge-soft dead-by-frame no-dead-spot letters-touch no-glow told-the-wrong-place frame-bleeds \
+		light-is-lost no-band strokes-as-dim-as-the-ink both-are-seen raster-takes-light soft-is-outlined; do
+		# the file, and the check that refuses it
+		case $dm in
+			far-still-sharp) df=common/mtl_display_math.h dline='check failed: mtl_display_sharp(0.4f, 0.4f) == 0.0f' ;;
+			scaler-not-counted) df=common/mtl_display_math.h dline='check failed: mtl_display_frame(0.4f, 0.5f) == 0.2f' ;;
+			raster-beats) df=common/mtl_display_math.h dline='required: mtl_display_raster(v, 1.0f / (MTL_DISPLAY_LINES * 2.0f)) == 1.0f' ;;
+			letter-by-content) df=rm_displays.c dline='check failed: t_word(&p, 5, 8, 6, 1, 1, T_INK) == 0' ;;
+			word-is-a-bar) df=rm_displays.c dline='check failed: t_stroke_share(&p, 5, 8, 6, 1) < 0.6f' ;;
+			stairs-stay) df=rm_displays.c dline='check failed: stair <= K / 4' ;;
+			edge-moves) df=rm_displays.c dline='required: in == (x < 3 * K)' ;;
+			glare-is-lit) df=header/rm_detail.h dline='check failed: t_is(t_px(&p, 29, 16, 15, 8), T_BAR)' ;;
+			faint-line-hard) df=rm_displays.c dline='check failed: soft >= 3' ;;
+			dim-edge-soft) df=rm_displays.c dline='check failed: t_is(t_px(&p, 30, 22, 15, 8), T_DIM)' ;;
+			dead-by-frame) df=rm_displays.c dline='a.rgba and b.rgba differ in the first' ;;
+			no-dead-spot) df=rm_displays.c dline='check failed: dead >= 2 * 16' ;;
+			letters-touch) df=rm_displays.c dline='check failed: edge == 0' ;;
+			no-glow) df=header/rm_detail.h dline='check failed: halo * 2 >= lit' ;;
+			told-the-wrong-place) df=rm_displays.c dline='check failed: (d.size[0] == (float)x0) && (d.size[1] == (float)y0)' ;;
+			frame-bleeds) df=rm_displays.c dline='check failed: t_is(t_px(&p, 30, 8, 8, 0), T_BLACK)' ;;
+			light-is-lost) df=header/rm_detail.h dline='check failed: (bright >= 0.9f) && (bright <= 1.1f)' ;;
+			no-band) df=rm_displays.c dline='check failed: (bright >= 0.9f) && (bright <= 1.1f)' ;;
+			strokes-as-dim-as-the-ink) df=rm_displays.c dline='check failed: top > t_shown(T_INK2)[0] * 5 / 4' ;;
+			both-are-seen) df=common/mtl_display_math.h dline='check failed: mtl_display_sharp(0.2f, 0.4f) == 1.0f' ;;
+			raster-takes-light) df=common/mtl_display_math.h dline='check failed: fabsf(sum / (float)n - 1.0f) < 0.002f' ;;
+			soft-is-outlined) df=rm_displays.c dline='check failed: between >= p.k / 2' ;;
+		esac
+		case $dm in
+			far-still-sharp) sed 's/^#define MTL_DISPLAY_STROKE 1\.5f$/#define MTL_DISPLAY_STROKE 0.2f/' ;;
+			scaler-not-counted) sed 's/^	return texels \* (((view > 0\.0f) && (view < 1\.0f)) ? view : 1\.0f);$/	return texels * (((view > 0.0f) \&\& (view < 0.25f)) ? view : 1.0f);/' ;;
+			raster-beats) sed 's/^#define MTL_DISPLAY_RASTER_NONE 0\.0833333f$/#define MTL_DISPLAY_RASTER_NONE 0.6f/' ;;
+			letter-by-content) sed 's/const int glyph = rm_display_glyph(cx, ly, wide < st->cw);/const int glyph = rm_display_glyph(cx + p->texels[ly * p->s->w + cx], ly, wide < st->cw);/' ;;
+			word-is-a-bar) sed 's/^	nstrips = rm_display_strips(row, &strips);$/	nstrips = 0 * rm_display_strips(row, \&strips);/' ;;
+			stairs-stay) sed 's/const int rule = t < times - RM_DISPLAY_TOOTH;/const int rule = 0;/' ;;
+			edge-moves) sed 's/out\[0\] = (rule && (c == a) && (c != d) && (a != b)) ? a : p;/out[0] = (rule \&\& (c != d)) ? c : p;/' ;;
+			glare-is-lit) sed 's/^#define RM_DISPLAY_LIT 36$/#define RM_DISPLAY_LIT 8/' ;;
+			faint-line-hard) sed 's/^			if (lit == 1)$/			if (lit == 3)/' ;;
+			dim-edge-soft) sed 's/^						lit = 1;$/						lit = 0;/' ;;
+			dead-by-frame) sed 's/display_hash(n, (unsigned)(w \* 31 + h));/display_hash(n + (unsigned)row, (unsigned)(w * 31 + h));/' ;;
+			no-dead-spot) sed 's|^	spots = (unsigned)((x1 - x0) \* (y1 - y0)) / RM_DISPLAY_DEAD;$|	spots = 0;|' ;;
+			letters-touch) sed 's/const float bx = half + 0\.5f + 0\.07f \* w, by = half + 0\.5f + 0\.04f \* h;/const float bx = 0.0f * w, by = half + 0.5f + 0.04f * h;/' ;;
+			no-glow) sed 's/^#define RM_DISPLAY_GLOW 0\.35f /#define RM_DISPLAY_GLOW 0.0f /' ;;
+			told-the-wrong-place) sed 's/^	d->size\[0\] = (float)x0;$/	d->size[0] = 0.0f;/' ;;
+			frame-bleeds) sed 's/ && (p\.kind\[at\] & KIND_GLASS) && !(p\.kind\[at\] & KIND_TEXT))$/ \&\& !(p.kind[at] \& KIND_TEXT))/' ;;
+			light-is-lost) sed 's/^#define RM_DISPLAY_LIGHT 1\.0f /#define RM_DISPLAY_LIGHT 0.61f /' ;;
+			no-band) sed 's/^				band = (band > 0\.0f) ? ((band < RM_DISPLAY_BAND \* stroke) ? band : RM_DISPLAY_BAND \* stroke) : 0\.0f;$/				band = 0.0f * band;/' ;;
+			strokes-as-dim-as-the-ink) sed 's/^				stroke = (stroke < 1\.0f) ? stroke : 1\.0f;$/				stroke = (stroke < most) ? stroke : most;/' ;;
+			both-are-seen) sed 's/^#define MTL_DISPLAY_HAND 0\.25f$/#define MTL_DISPLAY_HAND 1.4f/' ;;
+			raster-takes-light) sed 's/^	return 1\.0f - depth \* 0\.5f \* MTL_SIN(/	return 1.0f - 0.5f * depth - depth * 0.5f * MTL_SIN(/' ;;
+			soft-is-outlined) sed 's/ && !rm_display_soft(row)) ? rm_display_lit(/ \&\& !(0 * rm_display_soft(row))) ? rm_display_lit(/' ;;
+		esac < "$rm_dir/$df" > "$scr_root/src/client/refresh/metal/$df"
+		if cmp -s "$rm_dir/$df" "$scr_root/src/client/refresh/metal/$df"; then
+			bad "the displays' mutant ($dm) changed nothing"
+		elif ! dsp_build; then
+			cat "${tmp:?}/cc.out"
+			bad "the displays' mutant ($dm) does not compile"
+		elif "$scr_root/t452" > "${tmp:?}/out" 2>&1; then
+			bad "tests/unit/test_rm_displays.c passes the displays' mutant ($dm)"
+		elif ! grep -qF -- "$dline" "${tmp:?}/out"; then
+			cat "${tmp:?}/out"
+			bad "tests/unit/test_rm_displays.c refuses the displays' mutant ($dm) for another reason"
+		else
+			dsp_mutants=$((dsp_mutants + 1))
+		fi
+		cp "$rm_dir/$df" "$scr_root/src/client/refresh/metal/$df"
+	done
+fi
+seg 3.15 "; displays ${dsp:-host test}, $dsp_mutants mutants refused"
+# TASK429, second part: the walls with detail, every row of the table in rm_detail.c, and the worked shape of most of
+# them: rm_relief.c, which makes it, and the rule that rm_gbuf.metal shares (common/mtl_relief_math.h).
+# tests/unit/test_rm_relief.c, which `make test` runs with the suite, is built alone as the screens' test above, in
+# the same copy, and each mutant must fail it by its own check.
+rel=""
+rel_mutants=0
+if ! { cp tests/unit/test_rm_relief.c "$scr_root/tests/unit/" &&
+	cp "$rm_dir/rm_detail.c" "$rm_dir/rm_relief.c" "$scr_root/src/client/refresh/metal/" &&
+	cp src/client/refresh/files/md5.h "$scr_root/src/client/refresh/files/" &&
+	sed -e 's/rm_screens: %d tests/rm_relief: %d tests/' -e 's/^#include <stdio.h>$/&\
+#include <stdlib.h>\
+#include <string.h>/' \
+		-e 's/^		now = 0;$/		if (getenv("T_LEAVE") \&\& strstr(getenv("T_LEAVE"), c->name)) { continue; }\
+&/' "$scr_root/run.c" > "$scr_root/run429.c"; }; then
+	bad "the worked walls' test and what it reads could not be copied"
+fi
+rel_build() { # the copy's test, built: 0 when it compiled; its messages in cc.out
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$scr_root" -O2 -o "$scr_root/t429" "$scr_root/run429.c" \
+		"$scr_root/tests/unit/test_rm_relief.c" "$scr_root/src/client/refresh/metal/rm_detail.c" \
+		"$scr_root/src/client/refresh/metal/rm_relief.c" -lm > "${tmp:?}/cc.out" 2>&1
+}
+if ! rel_build; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/unit/test_rm_relief.c does not compile alone"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "$scr_root/t429" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/unit/test_rm_relief.c failed"
+else
+	rel=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_relief: //')
+	case $rel in [1-9]*" tests, 0 failed") ;; *) bad "tests/unit/test_rm_relief.c printed no result line"; rel="";; esac
+fi
+# a line a mutant: its name ~ the file ~ what sed does ~ the check that refuses it. The slow test, which makes every
+# wall twice, is left out for them: none of them is refused by it. So is the one of the means, but for those it refuses
+if [ -n "$rel" ] && [ "$mskip" != 1 ]; then
+	while IFS='~' read -r em ef sed_it eline; do
+		rel_slow="rm_relief_every_wall_is_made_from_both_pictures rm_relief_every_wall_has_the_mean_of_its_picture"
+		case $eline in *"game[k]"*) rel_slow=${rel_slow% *} ;; esac
+		sed "$sed_it" "$rm_dir/$ef" > "$scr_root/src/client/refresh/metal/$ef"
+		if cmp -s "$rm_dir/$ef" "$scr_root/src/client/refresh/metal/$ef"; then
+			bad "the worked walls' mutant ($em) changed nothing"
+		elif ! rel_build; then
+			cat "${tmp:?}/cc.out"
+			bad "the worked walls' mutant ($em) does not compile"
+		elif T_LEAVE="$rel_slow" "$scr_root/t429" > "${tmp:?}/out" 2>&1; then
+			bad "tests/unit/test_rm_relief.c passes the worked walls' mutant ($em)"
+		elif ! grep -qF -- "$eline" "${tmp:?}/out"; then
+			cat "${tmp:?}/out"
+			bad "tests/unit/test_rm_relief.c refuses the worked walls' mutant ($em) for another reason"
+		else
+			rel_mutants=$((rel_mutants + 1))
+		fi
+		cp "$rm_dir/$ef" "$scr_root/src/client/refresh/metal/$ef"
+	done <<'EOF'
+rivet-33-first~rm_detail.c~s/^static const detail_at_t metal2_1_rivets\[\] = {$/&{ 5.0f, 5.0f }, { 5.0f, 6.0f }, { 5.0f, 7.0f }, { 5.0f, 8.0f },/~check failed: row.nrivets <= RM_DETAIL_RIVETS
+rivet-33-last~rm_detail.c~s/^static const detail_at_t metal2_4_rivets\[\] = {$/&{ 5.0f, 5.0f }, { 5.0f, 6.0f }, { 5.0f, 7.0f }, { 5.0f, 8.0f }, { 5.0f, 9.0f }, { 5.0f, 10.0f }, { 5.0f, 11.0f }, { 5.0f, 12.0f }, { 5.0f, 13.0f }, { 5.0f, 14.0f },/~check failed: row.nrivets <= RM_DETAIL_RIVETS
+rivet-off-the-plate~rm_detail.c~s/{ 117\.4f, 107\.6f },/{ 129.4f, 107.6f },/~(d.rivets[k][0] < d.size[0])
+wrong-size~rm_detail.c~s/{ "e2u3\/lead1_2", 10980, /{ "e2u3\/lead1_2", 21860, /~check failed: row.size == 100 + row.w * row.h * 85L / 64
+off-is-on~rm_detail.c~s/^	d->on = d->on ? MTL_RELIEF_ON : 0;$/	d->on = MTL_RELIEF_ON;/~check failed: d.on == 0
+first-wall-changed~rm_detail.c~s/^		d->worn\[1\] = later ? 1\.0f : 0\.0f;$/		d->worn[1] = (later >= 0) ? 1.0f : 0.0f;/~check failed: d.worn[1] == (i ? 1.0f : 0.0f)
+moss-shuffled~rm_detail.c~s/^		d->worn\[0\] = keeps ? 1\.0f : 0\.0f;$/		d->worn[0] = (keeps < 0) ? 1.0f : 0.0f;/~check failed: d.worn[0] == (strcmp(row.name, "e1u1/metal2_4") ? 0.0f : 1.0f)
+seam-at-the-edge~rm_relief.c~s/^	const int x0 = (int)floorf((px - round) \* MTL_DETAIL_DENSITY), x1 = /	const int x0 = (px < 1.0f) ? 0 : (int)floorf((px - round) * MTL_DETAIL_DENSITY), x1 = /~check failed: over <= in * 1.05f + 0.001f
+too-deep~rm_relief.c~s/^		z\[i\] = (z\[i\] < -r->deep) ? .*$/		z[i] = z[i] * 1.5f;/~required: (a >= -r->deep) && (a <= r->high)
+hole-filled~rm_relief.c~s/^	{ RM_RELIEF_FLAT, 1\.9f, -3\.2f, 4\.1f, 3\.2f, -4\.0f, /	{ RM_RELIEF_FLAT, 1.9f, -3.2f, 4.1f, 3.2f, -3.0f, /~check failed: t_at(z, 128, 128, 3.0f + 6.4f * (float)i, 0.5f) < -3.6f
+slots-out-of-step~rm_relief.c~s/0\.35f, 10, 1, 6\.4f, 0\.0f }/0.35f, 10, 1, 6.0f, 0.0f }/~check failed: fabsf(t_at(grate, 128, 128, slot, 127.5f) - t_at(plate, 64, 64, own, 0.5f)) < 0.3f
+hole-is-lit~common/mtl_relief_math.h~s/(1\.0f - mtl_detail_step(1\.6f, 3\.4f, d))/(1.0f - 0.85f * mtl_detail_step(1.6f, 3.4f, d))/~check failed: mtl_relief_shade(4.0f, 0.0f, 0.0f, 0.0f).light == 0.0f
+bars-alike~rm_relief.c~s/0\.3f \* (mtl_detail_rand(own, \([012]\)) - 0\.5f)/0.0f * (mtl_detail_rand(own, \1) - 0.5f)/~check failed: most - least > 0.1f
+grooves-elsewhere~rm_relief.c~s/{ RM_RELIEF_NET, 8\.4f, /{ RM_RELIEF_NET, 0.4f, /~check failed: plate / (float)n - groove / (float)n > 0.25f
+bolt-stays-painted~rm_relief.c~s/^		most = (in > most) ? in : most;$/		most = 0.0f * in;/~check failed: abs(bolt[0] - far[0]) < 25
+no-ring~rm_relief.c~s/^	if (r->collar > 0\.0f)$/	if (r->collar > 9.0f)/~check failed: t_at(z, 128, 128, 10.4f + 3.2f, 43.2f) - t_at(z, 128, 128, 10.4f + 7.0f, 43.2f) > 0.2f
+folds-inside-out~rm_relief.c~s/^		const float v = 2\.2f \* (light/		const float v = -2.2f * (light/~check failed: t_at(z, 64, 128, 6.8f
+glares~rm_relief.c~s/^#define RM_RELIEF_MORE 1\.0f$/#define RM_RELIEF_MORE 4.0f/~check failed: (most <= 138) && (most >= 50)
+grate-too-dark~rm_relief.c~s/^#define RM_RELIEF_LIFT 1\.8f$/#define RM_RELIEF_LIFT 1.0f/~check failed: fabsf(mean[k] - game[k]) < 4.0f
+floor-a-chessboard~common/mtl_relief_math.h~s/^#define MTL_RELIEF_TONE 0\.025f$/#define MTL_RELIEF_TONE 0.19f/~check failed: (i == 0) || (fabsf(panel[k] - game[k]) < 4.0f)
+floor-plates-of-rust~common/mtl_relief_math.h~s/^#define MTL_RELIEF_SHARE 0\.04f$/#define MTL_RELIEF_SHARE 0.27f/~required: (fabsf(o.share) <= 0.0401f)
+first-wall-even~common/mtl_relief_math.h~s/^	if (!later)$/	if (later < 0)/~required: (first.share == 0.3f - 0.55f * mtl_detail_rand(panel, 3))
+slant-unbounded~common/mtl_relief_math.h~s/^	return (facing > 0\.25f) ? /	return (facing > 0.001f) ? /~check failed: mtl_relief_slant(0.01f) == 4.0f
+rust-is-moss~common/mtl_relief_math.h~s/mtl_detail_step(0\.86f, 0\.98f, g \/ all)/mtl_detail_step(0.3f, 0.4f, g \/ all)/~check failed: mtl_relief_moss(0.35f, 0.18f, 0.07f) == 0.0f
+half-slot-alone~rm_relief.c~s/{ RM_RELIEF_FLAT, -2\.9f, 1\.6f, 2\.9f, 4\.0f, /{ RM_RELIEF_FLAT, 0.1f, 1.6f, 2.9f, 4.0f, /~check failed: (t_at(z, w, w, 0.5f, slot) < -3.6f)
+last-bar-missing~rm_relief.c~s/^	{ RM_RELIEF_RIB, 5\.8f, 4\.0f, 59\.0f, 7\.9f, 0\.3f, -1\.1f, 0\.3f, 1, 10, /	{ RM_RELIEF_RIB, 5.8f, 4.0f, 59.0f, 7.9f, 0.3f, -1.1f, 0.3f, 1, 9, /~check failed: t_at(z, 64, 64, 32.0f, 5.9f + 6.45f * (float)i) > 0.0f
+stone-without-faces~rm_relief.c~s/0\.6f \* relief_face(low, t->cell\[0\], w, h, 16, /0.0f * relief_face(low, t->cell[0], w, h, 16, /;s/0\.25f \* relief_face(low, t->cell\[1\], w, h, 8, /0.0f * relief_face(low, t->cell[1], w, h, 8, /~check failed: edges > n / 100
+stone-is-steel~rm_relief.c~s/0\.0f, 0\.0f, MTL_RELIEF_STONE, /0.0f, 0.0f, 1, /~check failed: rm_relief(RM_RELIEF_ROCKS19_1)->whole == MTL_RELIEF_STONE
+no-shade-beside~rm_relief.c~s/^#define RM_RELIEF_SHADOW 0\.75f$/#define RM_RELIEF_SHADOW 0.0f/~check failed: under < open * 0.9f
+light-from-below~rm_relief.c~s/^	static const float part\[8\] = { 2\.0f, 2\.0f, 2\.0f, 1\.0f, 1\.0f, 0\.5f, 0\.5f, 0\.5f };$/	static const float part[8] = { 0.1f, 0.1f, 0.1f, 1.0f, 1.0f, 4.0f, 4.0f, 4.0f };/~check failed: under < over
+moss-everywhere~rm_relief.c~s/^			moss = fall > 0\.2f - wet;$/			moss = fall > -99.0f - wet;/~check failed: upper * 4 < lower
+moss-gone~rm_relief.c~s/^			moss = fall > 0\.2f - wet;$/			moss = fall > 99.0f - wet;/~check failed: lower > 200
+EOF
+fi
+seg 3.17 "; worked walls ${rel:-host test}, $rel_mutants mutants refused"
+# TASK455: the light that a screen gives: rm_screenlight.c, which the first of the two tests calls, and
+# rm_screenlightscene.c, which the second includes whole (T_SCREENLIGHT_SCENE names the copy). `make test` runs both
+# with the suite; here they are built alone with the runner of the screens' test, and each mutant, a copy of one of
+# the two files, must fail them by the check that is its own.
+scl=""
+scl_mutants=0
+scl_dir=${tmp:?}/scl
+mkdir -p "$scl_dir"
+scl_build() { # <rm_screenlight.c> <rm_screenlightscene.c>: both tests built over them; the compiler's messages in cc.out
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' "-DT_SCREENLIGHT_SCENE=\"$2\"" -I"$rm_dir" -I"$scr_root" \
+		-o "$scl_dir/t" "$scr_root/run.c" tests/unit/test_rm_screenlight.c tests/unit/test_rm_screenlightscene.c \
+		"$1" "$rm_dir/rm_screens.c" "$rm_dir/rm_detail.c" "$rm_dir/rm_relief.c" -lm > "${tmp:?}/cc.out" 2>&1
+}
+scl_scene=$(cd "$rm_dir" && pwd -P)/rm_screenlightscene.c
+if ! scl_build "$rm_dir/rm_screenlight.c" "$scl_scene"; then
+	cat "${tmp:?}/cc.out"
+	bad "the tests of the screens' light do not compile alone"
+elif ! "$scl_dir/t" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "the tests of the screens' light failed"
+else
+	scl=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_screens: //')
+	case $scl in [1-9]*" tests, 0 failed") ;; *) bad "the tests of the screens' light printed no result line"; scl="";; esac
+fi
+# a line a mutant: its name ~ the file ~ what sed does ~ the check that refuses it
+if [ -n "$scl" ] && [ "$mskip" != 1 ]; then
+	while IFS='~' read -r sm sf sed_it sline; do
+		sed "$sed_it" "$rm_dir/$sf.c" > "$scl_dir/$sf.c"
+		scl_a=$rm_dir/rm_screenlight.c scl_b=$scl_scene
+		case $sf in
+			rm_screenlight) scl_a=$scl_dir/$sf.c ;;
+			rm_screenlightscene) scl_b=$scl_dir/$sf.c ;;
+		esac
+		if cmp -s "$rm_dir/$sf.c" "$scl_dir/$sf.c"; then
+			bad "the mutant of the screens' light ($sm) changed nothing"
+		elif ! scl_build "$scl_a" "$scl_b"; then
+			cat "${tmp:?}/cc.out"
+			bad "the mutant of the screens' light ($sm) does not compile"
+		elif "$scl_dir/t" > "${tmp:?}/out" 2>&1; then
+			bad "the tests of the screens' light pass a mutant ($sm)"
+		elif ! grep -qF -- "$sline" "${tmp:?}/out"; then
+			cat "${tmp:?}/out"
+			bad "the tests of the screens' light refuse a mutant ($sm) for another reason"
+		else
+			scl_mutants=$((scl_mutants + 1))
+		fi
+	done <<'EOF'
+dark-glass-glows~rm_screenlight~s/sum\[0\] += t\.r \* lit;/sum[0] += t.r;/~check failed: !rm_screenlight_glow(row, t_pic, (const unsigned *)t_pal, c)
+no-frame-light~rm_screenlight~s/{ 32\.0f, 6\.0f, 44\.0f, 4\.0f },/{ 32.0f, 6.0f, 44.0f, 0.1f },/~check failed: (frame > 0.2f) && (frame < 0.6f)
+no-floor-light~rm_screenlight~s/{ 96\.0f, 12\.0f, 104\.0f, 2\.3f },/{ 96.0f, 12.0f, 104.0f, 0.1f },/~check failed: (floor > 0.03f) && (floor < 0.3f)
+room-aglow~rm_screenlight~s/{ 96\.0f, 12\.0f, 104\.0f, 2\.3f },/{ 96.0f, 12.0f, 300.0f, 2.3f },/~t_lit(n, 32, -130, 40, 0, 1, 0) == 0.0f
+behind-the-glass~rm_screenlight~s/mid\[k\] + n\[k\] \* kind->front/mid[k] - n[k] * kind->front/~check failed: (t_l[i].pos[1] < -3.0f) && (t_l[i].pos[1] > -16.0f)
+large-is-a-lamp~rm_screenlight~s/area \/ sqrtf(whole)/area \/ SL_SIZE + 0.0f * whole/~check failed: (large > small) && (large < 2.5f * small)
+pane-not-cut~rm_screenlight~s/(y + 1) \/ (float)v, -1\.0f, b)/(y + 9) \/ (float)v, -1.0f, b)/~check failed: (fabsf(across - 32.0f) < 0.01f) && (fabsf(up - (64.0f - 31.5f)) < 0.01f)
+past-the-room~rm_screenlight~s/if (n >= cap)/if (n > cap)/~n == RM_SCREENLIGHT_MAX: got 513, want 512
+style-of-a-light~rm_screenlight~s/l\[i\]\.color\[3\] != (float)s/l[i].color[3] != (float)-s/~s == 253: got 255, want 253
+blink-jumps~rm_screenlight~s/part = (part < 1\.0f) ? .*/part = 1.0f;/~check failed: (was < 0.0f) || (fabsf(c[0] - was) < 0.25f * 0.4f)
+counted-twice~rm_screenlightscene~s/(SURF_LIGHT | SURF_SKY/(SURF_SKY/~RM_ScreenLight_Gather(&t_model, t_l, 0, RM_RTDIR_MAX_UPLOAD) > 0 == faces[i].lit: got 1, want 0
+dark-one-lights~rm_screenlightscene~s/style = lit ? /style = (lit | 1) ? /~RM_ScreenLight_Gather(&t_model, t_l, 0, RM_RTDIR_MAX_UPLOAD) > 0 == faces[i].lit: got 1, want 0
+with-the-exposure~rm_screenlightscene~s/SCREENLIGHT_MOST) \/ exposure/SCREENLIGHT_MOST)/~check failed: fabsf(styles[3 * s] - (want ? 4.0f * want[0] : 1.0f)) < 1e-5f
+off-is-on~rm_screenlightscene~s/SCREENLIGHT_MOST) > 0\.0f/SCREENLIGHT_MOST) > -2.0f/~check failed: !RM_ScreenLight_On()
+EOF
+fi
+seg 3.2 "; the screens' light ${scl:-host test}, $scl_mutants mutants refused"
 
 # the pure part of the dynamic-light shadows (RT3, TASK55): rm_rtshadow.c and common/mtl_rts_math.h,
 # held to gl1's falloff and lightmap store (rm_pure.c), with rm_rt.c for the material ids
@@ -1162,6 +1804,337 @@ s/const float m = (a < b) ? a : b;/const float m = a;/
 EOT
 seg 7.05 "; air ${math_said:-host test}, $math_mut mutants refused"
 
+# water and glass bend what is behind them (TASK439): the rule of the place a pixel looks at, and what the depth does
+math_plain rm_refract_test
+math_mutants rm_refract_test mtl_refract_math.h <<'EOT'
+s/return look \&\& mtl_rtt_finite(value)/return (look || 1) \&\& mtl_rtt_finite(value)/
+s/ || !(c > 0.0f) || !(k > 0.0f))/ || !(c > 0.0f))/
+s/ || !(c > 0.0f) || !(k > 0.0f))/ || !(k > 0.0f))/
+s/if (!mtl_rfr_ok(i) || !mtl_rfr_ok(n) || /if (!mtl_rfr_ok(i) || /
+s/!mtl_rtt_finite(eta) || !(eta > 0.0f) || /!mtl_rtt_finite(eta) || /
+s/eta \* c - MTL_SQRT(k), n);/eta * c + MTL_SQRT(k), n);/
+s/return (depth < limit) ? depth : limit;/return depth;/
+s/if (!(depth > 0.0f) || !(limit > 0.0f))/if (depth < 0.0f)/
+s/const float r = mtl_rfr_reach(depth, limit);/const float r = (depth > 0.0f) ? limit : 0.0f;/
+s/return side < -MTL_RFR_EDGE;/return side < MTL_RFR_EDGE;/
+s/return side < -MTL_RFR_EDGE;/return !(side >= -MTL_RFR_EDGE);/
+s/if (!mtl_rtt_finite(d) || !mtl_rtt_finite(at))/if (!mtl_rtt_finite(at))/
+s/d = (d > most) ? most : ((d < -most) ? -most : d);/d = (d > most) ? d : ((d < -most) ? d : d);/
+s/return at + d \* mtl_rfr_border(at, lo, hi, MTL_RFR_BORDER \* most);/return at + d * ((hi < lo) ? 0.0f : 1.0f);/
+s/return at + d \* mtl_rfr_border(at, lo, hi, MTL_RFR_BORDER \* most);/return (at + d < lo) ? lo : ((at + d > hi) ? hi : at + d);/
+s/mtl_rfr_01(((at - lo < hi - at) ? at - lo : hi - at) \/ width);/mtl_rfr_01(((hi < lo) ? hi : at - lo) \/ width);/
+s/mtl_rfr_01(((at - lo < hi - at) ? at - lo : hi - at) \/ width);/mtl_rfr_01(((hi < lo) ? lo : hi - at) \/ width);/
+s/^#define MTL_RFR_BORDER 6.0f/#define MTL_RFR_BORDER 2.0f/
+s/MTL_RFR_SIN(across \* 0.125f + time) +/MTL_RFR_SIN(across * 0.125f) +/
+s/if (!(amp > 0.0f) || !mtl_rtt_finite(ps) || !mtl_rtt_finite(pt))/if (!(amp > 0.0f))/
+s/return 1.0f - MTL_RFR_EXP(-depth \/ MTL_RFR_DEEP);/return depth \/ MTL_RFR_DEEP;/
+s/? a + (MTL_RFR_FULL - a) \* absorb : alpha;/? a + (MTL_RFR_FULL - a) * 0.0f * absorb : alpha;/
+s/const float a = alpha \* MTL_RFR_CLEAR;/const float a = alpha;/
+s/return 1.0f - (1.0f - MTL_RFR_DARK) \* absorb;/return 1.0f - 0.0f * absorb;/
+s/return MTL_RFR_F0 + (1.0f - MTL_RFR_F0) \* m \* m \* m;/return MTL_RFR_F0 + (1.0f - MTL_RFR_F0) * m;/
+s/return (cosi < 0.0f) ? 1.0f : 0.0f;/return 1.0f;/
+s/const float low = MTL_RFR_F0 + (MTL_RFR_SHINE - MTL_RFR_F0) \* k;/const float low = MTL_RFR_F0 + 0.0f * k;/
+s/return !(share > low) ? low : ((share < 1.0f) ? share : 1.0f);/return !(share > low) ? share : ((share < 1.0f) ? share : 1.0f);/
+s/return k \* k \* (3.0f - 2.0f \* k);/return 1.0f + 0.0f * k;/
+s/const float k = mtl_rfr_01(under \/ MTL_RFR_SHALLOW);/const float k = mtl_rfr_01(under);/
+s/return mtl_rfr_01((luma - MTL_RFR_FOAM_LO) \/ (MTL_RFR_FOAM_HI - MTL_RFR_FOAM_LO));/return mtl_rfr_01(luma \/ MTL_RFR_FOAM_HI);/
+s/return !(v > 0.0f) ? 0.0f : ((v < 1.0f) ? v : 1.0f);/return (v < 0.0f) ? 0.0f : ((v < 1.0f) ? v : 1.0f);/
+s/return !(cosi >= 0.0f) ? ((cosi < 0.0f) ? 1.0f : 0.0f) : k \* k \* (3.0f - 2.0f \* k);/return !(cosi >= 0.0f) ? ((cosi < 0.0f) ? 1.0f : 0.0f) : k;/
+s/return !(cosi >= 0.0f) ? ((cosi < 0.0f) ? 1.0f : 0.0f) : k \* k \* (3.0f - 2.0f \* k);/return k * k * (3.0f - 2.0f * k);/
+s/(1.0f - mtl_rfr_01(cosi) - MTL_RFR_VEIL_LO)/(1.0f - mtl_rfr_01(cosi))/
+s/return own + (alpha - own) \* veil;/return own + (alpha - own) * 0.0f * veil;/
+s/(((alpha > thin) ? alpha : thin) - thin) \* foam;/(alpha - thin) * foam;/
+s/return own + (1.0f - own) \* veil;/return own + (1.0f - own) * 0.0f * veil;/
+s/const float own = dim + (1.0f - dim) \* foam;/const float own = dim + (1.0f - dim) * 0.0f * foam;/
+EOT
+# the view's matrix back to the world: the inverse of common/mtl_matrix.h, which the same test holds
+math_mutants rm_refract_test mtl_matrix.h <<'EOT'
+s/if (fabs(a\[i\]\[k\]) > best)/if (fabs(a[i][k]) > best + 1.0e30)/
+s/a\[i\]\[j\] -= s \* a\[k\]\[j\];/a[i][j] += s * a[k][j];/
+s/if (!(best > MTL_MAT_TINY))/if (best < 0.0)/
+s/out\[j \* 4 + i\] = (float)a\[i\]\[j + 4\];/out[i * 4 + j] = (float)a[i][j + 4];/
+EOT
+seg 7.055 "; refraction ${math_said:-host test}, $math_mut mutants refused"
+
+# the ripples of light under water (TASK440): the pattern, its clock, what the depth, a pixel and a bright floor do to it, which faces make it
+math_plain rm_caustic_test
+math_mutants rm_caustic_test mtl_caustic_math.h <<'EOT'
+s/#define MTL_CTC_MEAN 0.030f/#define MTL_CTC_MEAN 0.080f/
+s/#define MTL_CTC_MEAN 0.030f/#define MTL_CTC_MEAN 0.0f/
+s/#define MTL_CTC_CAP 6.0f/#define MTL_CTC_CAP 60.0f/
+s/#define MTL_CTC_CAP 6.0f/#define MTL_CTC_CAP 1.5f/
+s/#define MTL_CTC_FOCUS 0.78f/#define MTL_CTC_FOCUS 1.6f/
+s/#define MTL_CTC_FOCUS 0.78f/#define MTL_CTC_FOCUS 0.2f/
+s/#define MTL_CTC_STEPS 4/#define MTL_CTC_STEPS 0/
+s/{ 40.0f, 10.0f, 163.0f,/{ 40.5f, 10.0f, 163.0f,/
+s/{ 40.0f, 10.0f, 163.0f,/{ 40.0f, 10.0f, 163.5f,/
+s/{ 9.0f, 40.0f, 167.0f,/{ 9.0f, 40.0f, 1670.0f,/
+s/#define MTL_CTC_FLOW 32.0f/#define MTL_CTC_FLOW 32.5f/
+s/ + t \* w.mt \/ MTL_CTC_LOOP + w.turn;/ + w.turn;/
+s/? t - MTL_CTC_LOOP \* MTL_CTC_FLOOR(t \/ MTL_CTC_LOOP) : 0.0f;/? t : 0.0f;/
+s/return mtl_rtt_finite(t) ? t - /return (t == t || t != t) ? t - /
+s/return (!mtl_rtt_finite(v) || !(v > 0.0f)) ? 0.0f : ((v < MTL_CTC_MOST) ? v : MTL_CTC_MOST);/return !(v > 0.0f) ? 0.0f : ((v < MTL_CTC_MOST) ? v : MTL_CTC_MOST);/
+s/return (!mtl_rtt_finite(v) || !(v > 0.0f)) ? 0.0f : ((v < MTL_CTC_MOST) ? v : MTL_CTC_MOST);/return (!mtl_rtt_finite(v) || !(v > 0.0f)) ? 0.0f : v;/
+s/return (depth > 0.0f) ? MTL_CTC_FOCUS \* depth \/ (depth + MTL_CTC_NEAR) : 0.0f;/return (depth > 0.0f) ? MTL_CTC_FOCUS : 0.0f;/
+s/return (depth > 0.0f) ? MTL_CTC_FOCUS \* depth \/ (depth + MTL_CTC_NEAR) : 0.0f;/return MTL_CTC_FOCUS * depth \/ (depth + MTL_CTC_NEAR);/
+s/MTL_CTC_EXP(-depth \/ MTL_CTC_DEEP) \* mtl_ctc_01(/mtl_ctc_01(/
+s/ \* mtl_ctc_01(2.0f - 2.0f \* depth \/ MTL_CTC_END) : 0.0f;/ : 0.0f;/
+s/const float k = (size >= 0.0f) ? mtl_ctc_01(/const float k = (size >= 0.0f || 1) ? mtl_ctc_01(/
+s/return k \* k \* (3.0f - 2.0f \* k);/return 1.0f + 0.0f * k;/
+s/const float w = mtl_ctc_01(s) \/ MTL_CTC_INDEX;/const float w = mtl_ctc_01(s) * 0.999f;/
+s/return w \/ MTL_SQRT(1.0f - w \* w);/return w;/
+s/if (!mtl_rtt_finite(x) || /if (/
+s/ || !mtl_rtt_finite(y) || / || /
+s/ || !mtl_rtt_finite(t) || / || /
+s/ || !(focus > 0.0f))/)/
+s/return !mtl_rtt_finite(f) ? 1.0f : ((f > 0.0f) ? f : 0.0f);/return (f > 0.0f) ? f : 0.0f;/
+s/return !mtl_rtt_finite(f) ? 1.0f : ((f > 0.0f) ? f : 0.0f);/return !mtl_rtt_finite(f) ? 1.0f : f;/
+s/return strength \* rest \* mtl_ctc_fade(depth) \* mtl_ctc_far(size);/return strength * mtl_ctc_fade(depth) * mtl_ctc_far(size) + 0.0f * rest;/
+s/return strength \* rest \* mtl_ctc_fade(depth) \* mtl_ctc_far(size);/return strength * rest * mtl_ctc_far(size) + 0.0f * depth;/
+s/return strength \* rest \* mtl_ctc_fade(depth) \* mtl_ctc_far(size);/return strength * rest * mtl_ctc_fade(depth) + 0.0f * size;/
+s/return 1.0f - MTL_CTC_GIVE \* r \* r \* mtl_ctc_01(contrast);/return 1.0f - MTL_CTC_GIVE * mtl_ctc_01(contrast) + 0.0f * r;/
+s/return 1.0f - MTL_CTC_GIVE \* r \* r \* mtl_ctc_01(contrast);/return 1.0f - MTL_CTC_GIVE * r * r + 0.0f * contrast;/
+s/mtl_ctc_01(lit \/ top)/mtl_ctc_01(lit)/
+s/if (!(z > 0.7f) || !below || above)/if ((z < -9.0f) || !below || above)/
+s/if (!(z > 0.7f) || !below || above)/if (!(z > 0.7f) || (below == -9) || above)/
+s/if (!(z > 0.7f) || !below || above)/if (!(z > 0.7f) || !below || (above == -9))/
+s/const float z = (nz < 0.0f) ? -nz : nz;/const float z = nz;/
+s/return MTL_CTC_STILL;/return MTL_CTC_NONE;/
+s/((unsigned)((fy \/ l + 1.0f)/((unsigned)((fx \/ l + 1.0f)/
+s/return ((word \& 15u) != MTL_CTC_FLOWS) ? 0.0f : /return /
+EOT
+seg 7.057 "; ripples ${math_said:-host test}, $math_mut mutants refused"
+
+# the ripples' scene side (TASK440): tests/metal/rm_causticscene_test.c over rm_caustic.c, the map and the back end stubbed.
+# The mutants: the switch not asked, each thing that leaves a face out not looked at, a file's numbers not checked, the
+# highest water wrong, the table made in every view or kept while off; of one water whose faces do not flow the same
+# way, one keeps its flow, or a water that flows one way loses it, or another model's or another height's is taken for it
+ctcsc="" ctcsc_mut=0
+ctcsc_test() { # <rm_caustic.c>: builds and runs it; 99 when it does not compile
+	# shellcheck disable=SC2086 # flags and san are word lists
+	cco $flags $san '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -o "${tmp:?}/rm_causticscene_test" tests/metal/rm_causticscene_test.c "$1" src/common/shared/shared.c -lm > "${tmp:?}/out" 2>&1 || return 99
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rm_causticscene_test" > "${tmp:?}/out" 2>&1
+}
+if ! ctcsc_test "$rm_dir/rm_caustic.c"; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_causticscene_test.c failed or does not compile"
+else
+	ctcsc=$(sed -n 's/^rm_causticscene_test: //p' "${tmp:?}/out" | tail -n 1)
+	case $ctcsc in *", 0 failed") ;; *) bad "tests/metal/rm_causticscene_test.c printed no result line"; ctcsc="";; esac
+	if [ -n "$ctcsc" ] && [ "$mskip" != 1 ]; then
+	mkdir "${tmp:?}/ctcsc"
+	while IFS= read -r ctcsc_m; do
+		sed "$ctcsc_m" "$rm_dir/rm_caustic.c" > "${tmp:?}/ctcsc/rm_caustic.c"
+		rc=0
+		ctcsc_test "${tmp:?}/ctcsc/rm_caustic.c" || rc=$?
+		if cmp -s "$rm_dir/rm_caustic.c" "${tmp:?}/ctcsc/rm_caustic.c" || [ "$rc" = 99 ]; then
+			bad "the mutant of the ripples' scene ($ctcsc_m) changes nothing or does not compile"
+		elif [ "$rc" = 0 ]; then
+			bad "tests/metal/rm_causticscene_test.c passes a mutant ($ctcsc_m)"
+		else
+			ctcsc_mut=$((ctcsc_mut + 1))
+		fi
+	done <<'EOT'
+s/ri.Cvar_Get("r_rt_caustics", "0", CVAR_ARCHIVE)/ri.Cvar_Get("r_rt_caustics", "1", CVAR_ARCHIVE)/
+s/ || !(fa->texinfo->flags & SURF_WARP)//
+s/strstr(fa->texinfo->image->name, "mud")/strstr(fa->texinfo->image->name, "slush")/
+s/(fa->num_vertices > (unsigned long)wm->world->size.verts - fa->first_vertex)/(fa->num_vertices > 1000000)/
+s/(under & MASK_WATER) == CONTENTS_WATER/(under \& CONTENTS_WATER)/
+s/(over & (MASK_WATER | CONTENTS_SOLID)) != 0/(over \& MASK_WATER) != 0/
+s/(over & (MASK_WATER | CONTENTS_SOLID)) != 0/(over \& CONTENTS_SOLID) != 0/
+s/at\[2\] = mid\[2\] - 2;/at[2] = mid[2] + 2;/
+s/if (fa->texinfo->flags & SURF_FLOWING)/if (0)/
+s/fy = fa->texinfo->vecs\[0\]\[1\];/fy = fa->texinfo->vecs[0][0];/
+s/(f >= wm->numsurfaces) || (f >= (long)w->size.surfs) ||/(f >= 1000000) ||/
+s/words\[tops\[i\].first + k\] = tops\[i\].word;/words[tops[i].first] = tops[i].word;/
+s/ctc_one_way(tops, ctc_faces);/ctc_one_way(tops, 0);/
+s/t\[k\].word = MTL_CTC_STILL;/t[k].word = MTL_CTC_NONE;/
+s/(t\[i\].model == t\[i - 1\].model) && //
+s/ && !(t\[i\].z - t\[i - 1\].z > CTC_LEVEL)//
+s/#define CTC_LEVEL 1.0f/#define CTC_LEVEL 0.0f/
+s/ways |= t\[k\].word != t\[from\].word;/ways |= t[k].word != MTL_CTC_STILL;/
+s/ways |= t\[k\].word != t\[from\].word;/ways |= (t[k].word ^ t[from].word) \& 15u;/
+s/qsort(t, (size_t)n, /qsort(t, 1, /
+s/^		from = i;$//
+s/z = m ? MTL_CTC_ANYWHERE : z;/z = z + 0.0f;/
+s/(!ctc_faces || (z > ctc_top)) ? z : ctc_top;/z;/
+s/(s < sub->nummodelsurfaces) && (head >= 0)/(s < sub->nummodelsurfaces) \&\& (head >= -1)/
+s/v.time = mtl_ctc_time(r_newrefdef.time);/v.time = r_newrefdef.time;/
+s/mtl_ctc_strength(RM_Effect(r_rt_caustics))/RM_Effect(r_rt_caustics)/
+s/if (!ctc_faces || RM_RTSun_ViewNoWater())/if (!ctc_faces)/
+s/if (!ctc_faces || RM_RTSun_ViewNoWater())/if (RM_RTSun_ViewNoWater())/
+s/^	if (!ctc_made)$/	if (1)/
+s/^		rmb_caustic_close();$/		;/
+EOT
+	rm -rf "${tmp:?}/ctcsc"
+	fi
+fi
+seg 7.058 "; ripples' scene ${ctcsc:-host test}, $ctcsc_mut mutants refused"
+
+# the dust in the air (TASK443): where the specks are, how wide and how bright one is drawn, how uneven the haze is
+math_plain rm_dust_test
+math_mutants rm_dust_test mtl_dust_math.h <<'EOT'
+s/if (solid \&\& solid(p, ctx))/if (solid \&\& solid(p, ctx) \&\& (n > max))/
+s/if (n >= max)/if (n >= 4u * max)/
+s/if (!(dist > MTL_DUST_NEAR) || !(dist < far) ||/if (!(dist > 0.0f) || !(dist < far) ||/
+s/if (!(dist > MTL_DUST_NEAR) || !(dist < far) ||/if (!(dist > MTL_DUST_NEAR) || !(dist < 2.0f * far) ||/
+s/if ((ml > far + slack) ||/if ((ml > far - slack) ||/
+s/< cosang \* ml - 2.0f \* slack))/< cosang * ml + slack))/
+s/c\[i\] = (int)MTL_FLOOR((eye\[i\] - wind\[i\]) \/ side);/c[i] = (int)MTL_FLOOR(eye[i] \/ side);/
+s/if (!(time >= 0.0f) || !(time < MTL_DUST_TIME_MAX))/if (time < 0.0f)/
+s/for (level = 0; level < MTL_DUST_LEVELS; level++)/for (level = 0; level < 1u; level++)/
+s/#define MTL_DUST_W1 0.12f/#define MTL_DUST_W1 0.5f/
+s/#define MTL_DUST_WIND_X 0.9f/#define MTL_DUST_WIND_X 9.0f/
+s/+ MTL_DUST_WIND_Z \* time + mtl_dust_wander(h, 2u, time);/+ mtl_dust_wander(h, 2u, time);/
+s/m.seed = (float)level + 0.999f \* mtl_dust_unit(h, 15u);/m.seed = (float)level + 0.999f * mtl_dust_unit(h + (unsigned)(time * 8.0f), 15u);/
+s/(unsigned)z \* 0xc2b2ae3du + 0x27d4eb2fu/(unsigned)(z \& 1) + 0x27d4eb2fu/
+s/const unsigned h = mtl_dust_hash(mtl_dust_cell(cx, cy, cz) + level \* 0x68bc21ebu);/const unsigned h = mtl_dust_hash(mtl_dust_cell(cx, cy, cz));/
+s/const float a = mtl_dust_01((dist - MTL_DUST_NEAR) \/ MTL_DUST_NEAR);/const float a = (dist > MTL_DUST_NEAR) ? 1.0f : 0.0f;/
+s/const float b = mtl_dust_01((far - dist) \/ (0.3f \* far));/const float b = (dist < far) ? 1.0f : 0.0f;/
+s/return (e > most) ? most : e;/return (e > 4.0f * most) ? most : e;/
+s/const float e = (d > fine) ? d : fine;/const float e = d;/
+s/const float f = MTL_DUST_THIN \* height;/const float f = 0.0f * height;/
+s/const float k = mtl_dust_01(((sharp > fine) ? sharp : fine) \/ width);/const float k = mtl_dust_01(((sharp > fine) ? sharp : 0.25f * fine) \/ width);/
+s/#define MTL_DUST_WIDE (1.0f \/ 360.0f)/#define MTL_DUST_WIDE (1.0f \/ 90.0f)/
+s/return (k > 0.0f) ? MTL_DUST_LENS \* focal \* k : 0.0f;/return MTL_DUST_LENS * focal * k;/
+s/return k \* MTL_SQRT(k);/return 1.0f + 0.0f * k;/
+s/return 0.25f + 0.75f \* s \* s;/return 1.0f + 0.0f * s;/
+s/return (w > MTL_DUST_FINE) ? w : MTL_DUST_FINE;/return (w > MTL_DUST_FINE) ? w : 2.0f * MTL_DUST_FINE;/
+s/const float k = mtl_dust_01(width \* scale \/ drawn);/const float k = mtl_dust_01(width * scale * scale \/ drawn);/
+s/return 0.65f + 0.35f \* MTL_SIN(time \* (0.6f + 1.4f \*/return 0.65f + 0.35f * MTL_SIN(time * (6.0f + 1.4f */
+s/return 1.0f + amount \* (1.3f \* (a - 0.5f) + 0.7f \* (b - 0.5f));/return 1.0f + amount * (1.3f * a + 0.7f * (b - 0.5f));/
+s/return 1.0f + amount \* (1.3f \* (a - 0.5f) + 0.7f \* (b - 0.5f));/return 1.1f + amount * (1.3f * (a - 0.5f) + 0.7f * (b - 0.5f));/
+s/const float fz = z - MTL_DUST_FLOW \* MTL_DUST_WIND_Z \* time;/const float fz = z - 40.0f * MTL_DUST_FLOW * time;/
+s/#define MTL_DUST_WISP 61.0f/#define MTL_DUST_WISP 3.0f/
+s/return !(v > 0.0f) ? 0.0f : ((v < MTL_DUST_STRENGTH_MAX) ? v : MTL_DUST_STRENGTH_MAX);/return (v < 0.0f) ? 0.0f : ((v < MTL_DUST_STRENGTH_MAX) ? v : MTL_DUST_STRENGTH_MAX);/
+s/const float g = (q2 < 1.0f) ? q2 : 1.0f;/const float g = 1.0f;/
+s/return q2 \/ (1.0f + q2) \* (g \* g \* g);/return q2 \/ (1.0f + q2) * g;/
+s/const float g = (q2 < 1.0f) ? q2 : 1.0f;/const float g = q2;/
+s/const float q2 = q \* q;/const float q2 = q;/
+s/const float q = (!(v > 0.0f) ? 0.0f : ((v < 1.0e6f) ? v : 1.0e6f)) \/ MTL_DUST_KNEE;/const float q = v \/ MTL_DUST_KNEE;/
+s/d->from\[0\] = vp\[0\] + jx;/d->from[0] = vp[0];/
+s/d->from\[1\] = vp\[1\] + jy;/d->from[1] = jy;/
+s/d->off\[0\] = -jx \/ k;/d->off[0] = jx \/ k;/
+s/d->off\[1\] = -jy \/ k;/d->off[1] = -jy;/
+s/^	d->scale \/= k;$//
+s/if (!(k > 0.0f))/if (k < 0.0f)/
+s/		vp\[i\] = rect\[i\];/		vp[i] = vp[i];/
+EOT
+seg 7.06 "; dust ${math_said:-host test}, $math_mut mutants refused"
+
+# the dust's scene side (TASK443): tests/metal/rm_dustscene_test.c over rm_dust.c, the map and the back end stubbed.
+# The mutants: the switch not asked, the air made uneven while off, water, the outside of the map and a wall's solid
+# not looked at, an eye under water, the strength not held, and no speck kept out at strength 0
+dustsc="" dustsc_mut=0
+dustsc_test() { # <rm_dust.c>: builds and runs it; 99 when it does not compile
+	# shellcheck disable=SC2086 # flags and san are word lists
+	cco $flags $san '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -o "${tmp:?}/rm_dustscene_test" tests/metal/rm_dustscene_test.c "$1" -lm > "${tmp:?}/out" 2>&1 || return 99
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rm_dustscene_test" > "${tmp:?}/out" 2>&1
+}
+if ! dustsc_test "$rm_dir/rm_dust.c"; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_dustscene_test.c failed or does not compile"
+else
+	dustsc=$(sed -n 's/^rm_dustscene_test: //p' "${tmp:?}/out" | tail -n 1)
+	case $dustsc in *", 0 failed") ;; *) bad "tests/metal/rm_dustscene_test.c printed no result line"; dustsc="";; esac
+	if [ -n "$dustsc" ] && [ "$mskip" != 1 ]; then
+	mkdir "${tmp:?}/dustsc"
+	while IFS= read -r dustsc_m; do
+		sed "$dustsc_m" "$rm_dir/rm_dust.c" > "${tmp:?}/dustsc/rm_dust.c"
+		rc=0
+		dustsc_test "${tmp:?}/dustsc/rm_dust.c" || rc=$?
+		if cmp -s "$rm_dir/rm_dust.c" "${tmp:?}/dustsc/rm_dust.c" || [ "$rc" = 99 ]; then
+			bad "the mutant of the dust's scene ($dustsc_m) changes nothing or does not compile"
+		elif [ "$rc" = 0 ]; then
+			bad "tests/metal/rm_dustscene_test.c passes a mutant ($dustsc_m)"
+		else
+			dustsc_mut=$((dustsc_mut + 1))
+		fi
+	done <<'EOT'
+s/(r_rt_dust->value == 0) || //
+s/^		return;$/		a->haze = MTL_DUST_HAZE;/
+s/(CONTENTS_SOLID | MASK_WATER)/(CONTENTS_SOLID)/
+s/(CONTENTS_SOLID | MASK_WATER)/(MASK_WATER)/
+s/(leaf->cluster == -1) || //
+s/ \&\& !(r_newrefdef.rdflags \& RDF_UNDERWATER)//
+s/strength = mtl_dust_strength(r_rt_dust_strength->value);/strength = r_rt_dust_strength->value;/
+s/if ((strength > 0.0f) \&\&/if ((strength >= 0.0f) \&\&/
+s/a->time = r_newrefdef.time;/a->time = 0.0f;/
+s/d.count = n;/d.count = n + 1u;/
+s/d.cool = a->cool;/d.cool = 0.0f;/
+s/d.scale = (float)view->vp.h \/ d.height;/d.scale = 1.0f;/
+s/const int rows = RM_ViewOutRows();/const int rows = 0;/
+s/r_rt_dust = ri.Cvar_Get("r_rt_dust", "0", 0);/r_rt_dust = ri.Cvar_Get("r_rt_dust", "1", 0);/
+EOT
+	rm -rf "${tmp:?}/dustsc"
+	fi
+fi
+seg 7.07 "; dust's scene ${dustsc:-host test}, $dustsc_mut mutants refused"
+
+# floors and metal that answer the room's lamps (TASK430, r_rt_gloss): tests/metal/rm_gloss_test.c over common/mtl_gloss_math.h, the
+# classes of rm_material.c (one unit with it) and the text of rm_rtgloss.h and of the kernel's lines that call it
+math_plain rm_gloss_test
+gloss_shader=$(sed -n 's/^rm_gloss_test: \([0-9][0-9]*\) shader mutants refused$/\1/p' "${tmp:?}/out" | tail -n 1)
+[ "${gloss_shader:-0}" = 28 ] || bad "tests/metal/rm_gloss_test.c refused ${gloss_shader:-no} shader mutants, not its 28"
+math_mutants rm_gloss_test mtl_gloss_math.h <<'EOT'
+s/return !(v > 0.0f) ? 0.0f : ((v < MTL_GLOSS_MOST) ? v : MTL_GLOSS_MOST);/return (v < MTL_GLOSS_MOST) ? v : MTL_GLOSS_MOST;/
+s/#define MTL_GLOSS_MOST 2.0f/#define MTL_GLOSS_MOST 4.0f/
+s/#define MTL_GLOSS_FLOOR 0x10000u/#define MTL_GLOSS_FLOOR 0x8000u/
+s/(mtl_gloss_byte(blur) << 8) | (floor ? MTL_GLOSS_FLOOR : 0u);/(mtl_gloss_byte(blur) << 8) | (floor ? 0u : 0u);/
+s/return (float)((w >> 8) \& 255u) \* (1.0f \/ 255.0f);/return (float)(w \& 255u) * (1.0f \/ 255.0f);/
+s/((v >= 1.0f) ? 255u : (unsigned)(v \* 255.0f + 0.5f));/((v >= 1.0f) ? 255u : (unsigned)(v * 255.0f));/
+s/#define MTL_GLOSS_STEP 0.25f/#define MTL_GLOSS_STEP 0.1f/
+s/#define MTL_GLOSS_FULL 0.6f/#define MTL_GLOSS_FULL 0.9f/
+s/^	return t \* t \* (3.0f - 2.0f \* t);/	return t;/
+s/const float t = mtl_clamp01((polish - MTL_GLOSS_STEP) \* (1.0f \/ (MTL_GLOSS_FULL - MTL_GLOSS_STEP)));/const float t = mtl_clamp01(polish * (1.0f \/ MTL_GLOSS_FULL));/
+s/#define MTL_GLOSS_BLUR_DULL 0.15f/#define MTL_GLOSS_BLUR_DULL 0.4f/
+s/return MTL_GLOSS_BLUR_DULL + (MTL_GLOSS_BLUR_FINE - MTL_GLOSS_BLUR_DULL) \* t;/return MTL_GLOSS_BLUR_DULL + 0.0f * t;/
+s/return (f < MTL_GLOSS_LEAST) ? MTL_GLOSS_LEAST : ((f > MTL_GLOSS_LIGHTEST) ? MTL_GLOSS_LIGHTEST : f);/return f;/
+s/#define MTL_GLOSS_LEAST 0.45f/#define MTL_GLOSS_LEAST 0.1f/
+s/const float o = !(own > 0.5f) ? 0.5f : ((own < 1.5f) ? own : 1.5f);/const float o = own;/
+s/(1.0f - (1.0f - MTL_GLOSS_STAINED) \* mtl_clamp01(stained));/(1.0f - 0.0f * mtl_clamp01(stained));/
+s/return (up > MTL_GLOSS_LIES) ? 1.0f : MTL_GLOSS_WALL;/return (up > -2.0f) ? 1.0f : MTL_GLOSS_WALL;/
+s/#define MTL_GLOSS_WALL 0.55f/#define MTL_GLOSS_WALL 1.0f/
+s/MTL_GLOSS_FRONT + (1.0f - MTL_GLOSS_FRONT) \* (s \* s) : MTL_GLOSS_FRONT;/MTL_GLOSS_FRONT + (1.0f - MTL_GLOSS_FRONT) * s : MTL_GLOSS_FRONT;/
+s/#define MTL_GLOSS_FRONT 0.04f/#define MTL_GLOSS_FRONT 0.4f/
+s/return !(f > 0.0f) ? 0.0f : ((f < MTL_GLOSS_SHARE_MOST) ? f : MTL_GLOSS_SHARE_MOST);/return !(f > 0.0f) ? 0.0f : f;/
+s/const float f = mtl_gloss_strength(strength) \* mtl_gloss_smooth(polish) \* worn/const float f = mtl_gloss_strength(1.0f + 0.0f * strength) * mtl_gloss_smooth(polish) * worn/
+s/const float f = mtl_gloss_strength(strength) \* mtl_gloss_smooth(polish) \* worn/const float f = mtl_gloss_strength(strength) * mtl_gloss_smooth(polish + 1.0f) * worn/
+s/mtl_gloss_smooth(polish) \* worn \* mtl_gloss_slant(nv);/mtl_gloss_smooth(polish) * (1.0f + 0.0f * worn) * mtl_gloss_slant(nv);/
+s/mtl_gloss_smooth(polish) \* worn \* mtl_gloss_slant(nv);/mtl_gloss_smooth(polish) * worn * mtl_gloss_slant(0.0f * nv);/
+s/return share > MTL_GLOSS_SHARE_LEAST;/return share >= 0.0f;/
+s/return 1.0f \/ ((mean > MTL_GLOSS_DARK) ? mean : MTL_GLOSS_DARK);/return 1.0f \/ mean;/
+s/const float k = (low \* MTL_GLOSS_LOW > 1.0f) ? 1.0f \/ low : MTL_GLOSS_LOW;/const float k = 1.0f \/ low;/
+s/return ((g > 0.0f) \&\& (nl > 0.0f) \&\& (a2 > 0.0f)) ? g \* g \* k \/ a2 : 0.0f;/return ((g > 0.0f) \&\& (a2 > 0.0f)) ? g * g * k \/ a2 : 0.0f;/
+s/(a2 > 0.0f)) ? g \* g \* k \/ a2 : 0.0f;/(a2 > 0.0f)) ? g * g * k : 0.0f;/
+s/(a2 > 0.0f)) ? g \* g \* k \/ a2 : 0.0f;/(a2 > 0.0f)) ? g * k \/ a2 : 0.0f;/
+s/#define MTL_GLOSS_LOW 8.0f/#define MTL_GLOSS_LOW 80.0f/
+s/return (steps > 1.0f) ? mtl_clamp01((steps - 1.0f) \* (1.0f \/ (MTL_GLOSS_FADE - 1.0f))) : 0.0f;/return (steps > 1.0f) ? 1.0f : 0.0f;/
+s/#define MTL_GLOSS_FADE 6.0f/#define MTL_GLOSS_FADE 1.5f/
+s/return (t < MTL_GLOSS_LEAN) ? t : MTL_GLOSS_LEAN;/return t;/
+s/#define MTL_GLOSS_LEAN 0.5f/#define MTL_GLOSS_LEAN 0.9f/
+s/t = blur \* MTL_SQRT(u \/ (1.0f - ((u < 0.96f) ? u : 0.96f)));/t = blur * MTL_SQRT(u);/
+s/return !(most > 0.0f) ? 0.0f : ((most > top) ? top \/ most : 1.0f);/return !(most > 0.0f) ? 0.0f : ((most > top) ? 1.0f : 1.0f);/
+s/const float top = MTL_GLOSS_TOP \* head;/const float top = MTL_GLOSS_TOP + 0.0f * head;/
+s/#define MTL_GLOSS_TOP 0.75f/#define MTL_GLOSS_TOP 4.0f/
+s/return (1.0f - MTL_GLOSS_TAKES \* s) \* (1.0f - MTL_GLOSS_DAMP_DARK \* d);/return (1.0f - MTL_GLOSS_TAKES * s) * (1.0f - 0.0f * d);/
+s/return (1.0f - MTL_GLOSS_TAKES \* s) \* (1.0f - MTL_GLOSS_DAMP_DARK \* d);/return (1.0f - 0.0f * s) * (1.0f - MTL_GLOSS_DAMP_DARK * d);/
+s/#define MTL_GLOSS_TAKES 0.6f/#define MTL_GLOSS_TAKES 1.1f/
+s/? 0.0f : room \/ (room + most);/? 0.0f : ((most > room) ? room \/ most : 1.0f);/
+s/return MTL_GLOSS_CEIL \* top - dull;/return top - dull;/
+s/return MTL_GLOSS_CEIL \* top - dull;/return MTL_GLOSS_CEIL * top - 0.0f * dull;/
+s/#define MTL_GLOSS_CEIL 0.7f/#define MTL_GLOSS_CEIL 1.0f/
+s/return (float)(h \& 0xffffffu) \* (1.0f \/ 16777216.0f);/return (float)(h \& 0xffu) * (1.0f \/ 16777216.0f);/
+s/const float sx = tx \* tx \* (3.0f - 2.0f \* tx), sy = ty \* ty \* (3.0f - 2.0f \* ty);/const float sx = tx, sy = ty;/
+s/return (near > 0.0f) ? t \* t \* (3.0f - 2.0f \* t) : 0.0f;/return (near > 0.0f) ? ((t > 0.5f) ? 1.0f : 0.0f) : 0.0f;/
+s/#define MTL_GLOSS_PATCH 150.0f/#define MTL_GLOSS_PATCH 15.0f/
+s/(n \* MTL_SQRT(mtl_clamp01(near)) - 0.36f)/(n * 1.0f - 0.36f)/
+s/return ((reach > 0.0f) \&\& (dist < reach)) ? 1.0f - dist \/ reach : 0.0f;/return (reach > 0.0f) ? 1.0f - dist \/ reach : 0.0f;/
+s/return polish + (MTL_GLOSS_WET - polish) \* mtl_clamp01(damp);/return polish + 0.0f * mtl_clamp01(damp);/
+s/return blur + (MTL_GLOSS_BLUR_WET - blur) \* mtl_clamp01(damp);/return blur + 0.0f * mtl_clamp01(damp);/
+EOT
+seg 7.08 "; gloss ${math_said:-host test}, ${gloss_shader:-0} shader mutants and $math_mut mutants refused"
+
 # what the sun and the water ask the map (TASK420): rm_rtsunscene.c whole, on small maps, over two starts of the
 # renderer. The mutants, "~" between the function, what is taken out and what is put in: the marks kept over a start,
 # the sky and the water of a brush entity not looked at, each term of the bound of the work, the visibility set, the
@@ -1183,6 +2156,9 @@ else
 	case $sunsc in *", 0 failed") ;; *) bad "tests/metal/rm_rtsunscene_test.c printed no result line"; sunsc="";; esac
 	cat > "${tmp:?}/sunsc" <<'EOF'
 RM_RTSun_Init~RM_RTSun_SkyForget();~
+RM_RTSun_Line~low && RM_Effect(r_rt_sun_low)~low && !RM_Effect(r_rt_sun_low)
+RM_RTSun_Primary~rm_rtsun_table_find_low(sun_table, sun_ntable, key)~NULL
+RM_RTSun_Measure~sun_entry_low = rm_rtsun_table_find_low(sun_table, sun_ntable, key);~
 RM_RTSun_NoSky~ || RM_RTSun_EntityHas(RM_RTSun_FaceSky)~
 RM_RTSun_ViewNoWater~RM_RTSun_EntityHas(RM_RTSun_FaceWarp)~0
 RM_RTSun_SkyBuild~(double)m->leafs[i].nummarksurfaces + ~
@@ -1253,6 +2229,84 @@ s/return (d < 0) ? -px : px;/return px;/
 s/return mtl_rtlive_next(x + mtl_rtlive_next(y + mtl_rtlive_next(f)));/return mtl_rtlive_next(x + y + mtl_rtlive_next(f));/
 EOT
 seg 7.2 "; brightness and returned light ${math_said:-host test}, $math_mut mutants refused"
+# the moving lights of the live light: an explosion is a ball of fire (TASK453)
+math_plain rm_rtmove_test
+math_mutants rm_rtmove_test mtl_rtmove_math.h <<'EOT'
+s/const float whole = (float)(int)((left > 0.0f) ? ((left < 17.0f) ? left + 0.5f : 17.0f) : 0.0f);/const float whole = left;/
+s/return (float)MTL_RTFIRE_STEPS - whole + /return whole + /
+s/	if ((r != 1.0f) || (g != 0.5f)/	if ((r != 1.0f) || (g < 0.0f)/
+s/!(whole <= (float)MTL_RTFIRE_STEPS)/(whole < 0.0f)/
+s/!(off > -0.01f)/!(off > -0.9f)/
+s/while ((i < 5) /while ((i < 4) /
+s/if (!(age >= 0.0f) ||/if (/
+s/	f.g = v\[1\] \* v\[2\];/	f.g = v[2];/
+s/sum += ((w \& 1) ? -bow : bow)/sum += bow/
+s/const float x = t \* \(.*\) + seed \* .*;/const float x = t * \1 + 0.0f * seed;/
+s/if (!(h > 0.0f) ||/if (!(h > -99.0f) ||/
+s/ \* (1.0f - x) \* (1.0f - x);/;/
+s/ \/ (d2 + size \* size) / \/ (100.0f * MTL_RTS_SQRT(d2) + size * size) /
+s/((h + soft) \/ /((MTL_RTS_SQRT(d2) + soft) \/ /
+s/return (size > 0.0f) ? mtl_rtfire_add/return (size < 0.0f) ? mtl_rtfire_add/
+s/if ((size > 0.0f) \&\& (size <= MTL_RTSHOT))/if (size < 0.0f)/
+s/return (size > MTL_RTSHOT) ? MTL_RTFIRE_RETURN/return (size > 0.0f) ? MTL_RTFIRE_RETURN/
+s/#define MTL_RTSHOT 0.25f/#define MTL_RTSHOT 90.0f/
+s/#define MTL_RTSHOT_WHOLE 128.0f/#define MTL_RTSHOT_WHOLE 1.0f/
+s/#define MTL_RTSHOT_WHOLE 128.0f/#define MTL_RTSHOT_WHOLE 190.0f/
+s/left \* t \* t \* (3.0f - 2.0f \* t)/left * (float)(t >= 0.5f)/
+s/MTL_RTS_SQRT((along > 0.0f) ? along : 0.0f)/mtl_rts_octagon((int)q.x, (along > 0.0f) ? (int)q.y : 0)/
+s/return ((h >= 0.0f) \&\& (left > 0.0f))/return (left > 0.0f)/
+s/return (size > MTL_RTSHOT) ? MTL_RTFIRE_RETURN : 1.0f;/return (size > MTL_RTSHOT) ? MTL_RTFIRE_RETURN : MTL_RTFIRE_RETURN;/
+s/if (s.ok \&\& !(ha > 0.0f))/if (s.ok \&\& (ha < -1.0e9f))/
+s/else if (s.ok \&\& !(hb > 0.0f))/else if (s.ok \&\& (hb < -1.0e9f))/
+s/(to \/ rb - from \/ ra)/(to \/ rb + from \/ ra)/
+s/ + mtl_rts_dot(n, u) \* (1.0f \/ ra - 1.0f \/ rb);/;/
+s/h2 = mtl_rts_dot(q, q) + thick \* thick;/h2 = mtl_rts_dot(q, q) + 0.0f * thick;/
+s/MTL_RTBEAM_POWER \* sum \* (1.0f - x) \* (1.0f - x)/MTL_RTBEAM_POWER * sum/
+s/return mtl_rtbeam_add(p, n, o, e, reach, -size);/return mtl_rtbeam_add(p, n, o, e, reach, -2.0f * size);/
+s/(t < 1.0f - end) ? t : 1.0f - end) : end/(t < 1.0f) ? t : 1.0f) : 0.0f/
+s/end = (len > 2.0f \* MTL_RTBEAM_END) ? MTL_RTBEAM_END \/ len : 0.5f;/end = MTL_RTBEAM_END \/ len;/
+s/	s = mtl_rtbeam_before(p, n, o, e);/	s.a = mtl_rts_v3(o.x - p.x, o.y - p.y, o.z - p.z); s.b = mtl_rts_v3(e.x - p.x, e.y - p.y, e.z - p.z); s.ok = (int)(0.0f * n.x);/
+EOT
+seg 7.3 "; moving lights ${math_said:-host test}, $math_mut mutants refused"
+
+# the mood of the Ray traced look (TASK446): common/mtl_mood_math.h. What keeps its colour, the cold dark that
+# is still read, the light that loses warmth and not brightness, and the limits of the brightness with the mood.
+math_plain rm_mood_test
+math_mutants rm_mood_test mtl_mood_math.h <<'EOT'
+s/return 0.06f \* r + 0.58f \* g + 0.36f \* b;/return 0.2126f * r + 0.7152f * g + 0.0722f * b;/
+s/#define MTL_MOOD_LIFT 2.0f/#define MTL_MOOD_LIFT 0.0f/
+s/#define MTL_MOOD_COLD_R 0.72f/#define MTL_MOOD_COLD_R 1.2f/
+s/#define MTL_MOOD_BROWN_LO 0.55f/#define MTL_MOOD_BROWN_LO 0.12f/
+s/return mtl_mood_step(MTL_MOOD_SAT_LO, MTL_MOOD_SAT_HI, (mx - mn) \/ mx) \*/return/
+s/o.b = b + (y \* 1.17f - b) \* k;/o.b = b + (y * 0.5f - b) * k;/
+s/#define MTL_MOOD_ADAPT_MAX 1.6f/#define MTL_MOOD_ADAPT_MAX 4.0f/
+s/	if (!(v > lo))/	if (v < lo)/
+s/#define MTL_MOOD_FADE_DARK 0.6f/#define MTL_MOOD_FADE_DARK 0.0f/
+s/const float dark = 1.0f - mtl_mood_step(0.0f, MTL_MOOD_DARK_END, y);/const float dark = 1.0f;/
+s/return n + MTL_MOOD_LIFT \* n \* q \* q;/return n + 12.0f * MTL_MOOD_LIFT * n * q * q;/
+s/float q = 1.0f - ((n < 1.0f) ? n : 1.0f);/float q = 1.0f - n;/
+s/ \* (1.0f - mtl_mood_step(0.78f, 0.96f, t));/;/
+s/#define MTL_MOOD_LIVE 0.12f/#define MTL_MOOD_LIVE 1.0f/
+s/#define MTL_MOOD_FLASH 0.5f/#define MTL_MOOD_FLASH 1.0f/
+s/#define MTL_MOOD_FLASH_REACH 0.3f/#define MTL_MOOD_FLASH_REACH 1.0f/
+s/	o.g \*= gain;/	o.g *= 1.0f;/
+s/	if (!(y >= least))/	if (y < 0.0f)/
+s/		o.b += add \* 1.17f;/		o.b += add * 0.5f;/
+s/return mtl_mood_step(0.25f, 0.4f, t) \*/return mtl_mood_step(0.08f, 0.25f, t) */
+s/	if (!on || !(v > 0.0f))/	if (!on)/
+s/const float w = s \* (1.0f - mtl_mood_keep(r, g, b));/const float w = (0.5f + 0.5f * s) * (1.0f - mtl_mood_keep(r, g, b));/
+s/	if (!(up < 1.0f + MTL_MOOD_LIFT))/	if (up < 0.0f)/
+s/mtl_mood_light(r, g, b, mtl_mood_cool(MTL_MOOD_MODEL, s));/mtl_mood_light(r, g, b, MTL_MOOD_MODEL);/
+s/return (full > 0.0f) ? powf(full, s) : 0.0f;/return (full > 0.0f) ? powf(full, 0.5f + 0.5f * s) : 0.0f;/
+s/return without + (with - without) \* s;/return without + (with - without) * s * s;/
+s/return k \* s \* (2.0f - s);/return k * s;/
+s/return n + MTL_MOOD_LIFT \* n \* q \* q;/return n + MTL_MOOD_LIFT * n;/
+s/return share + (1.0f - share) \* knee \/ (p + knee);/return share + (1.0f - share) * knee \/ (p + 1.0f);/
+s/const float p = (y > 0.0f) ? y : 0.0f;/const float p = y;/
+s/return (g > 0.0f) ? (int)((float)i \* g + 0.5f) : 0;/return i;/
+s/const float gain = 1.0f + (MTL_MOOD_MODEL_DIM - 1.0f) \* s, /const float gain = 1.0f, /
+EOT
+seg 7.22 "; mood ${math_said:-host test}, $math_mut mutants refused"
 
 # the RT-primary presentation's direct light (TASK188, PM6): rm_rtdir.c and common/mtl_rtdir_math.h, with
 # rm_rtshadow.c for the view's inverse, rm_rtgate.c for the mode and its overlay (and the effect table's host
@@ -1288,13 +2342,15 @@ seg 7.5 "; direct light ${rtdir:-host test}"
 # Scratch mutants of rm_rtdir.c the test must fail (TASK188 slice 3c): the exposure fit's line test with a
 # leaf never solid, a split segment's first half sent down the wrong side, a point at 0 put behind, the
 # depth cap a level deeper, the visit cap gone; the fixtures sampled; the luxel's s without texturemins;
-# the sample stride rounded down; and five of TASK433's rules, named below
+# the sample stride rounded down; and five of TASK433's rules, three of TASK453's and five of TASK454's, named below
 rtdir_mutants=0
 if [ -n "$rtdir" ]; then
 	mkdir "${tmp:?}/dirm"
 	if [ "$mskip" != 1 ]; then
 	for dm in leaf-never-solid sides-swapped front-zero-behind depth-cap-off visits-uncapped fixtures-sampled \
-		luxel-s-unshifted every-floor head-not-told adapt-no-sky reach-for-all no-sun-lit live-every-view; do
+		luxel-s-unshifted every-floor head-not-told adapt-no-sky reach-for-all no-sun-lit live-every-view \
+		fire-by-steps fire-unmarked fire-shades \
+		beam-flickers beam-of-a-point beam-thin beams-over-lights beams-in-order; do
 		case $dm in
 			leaf-never-solid) sed 's/return !(nd.contents & RM_RTDIR_CONTENTS_SOLID);/return 1;/' ;;
 			sides-swapped) sed 's/rm_rtdir_clear_node(t, nd.child\[side\], a, mid, depth + 1)/rm_rtdir_clear_node(t, nd.child[!side], a, mid, depth + 1)/' ;;
@@ -1309,6 +2365,16 @@ if [ -n "$rtdir" ]; then
 			reach-for-all) sed 's/- 1.0f) \* size \* size;/- 1.0f) * ((size > 0.0f) ? 1.0f : 0.0f);/' ;;
 			no-sun-lit) sed 's/if (!(m > 0.0f) || !(strength > 0.0f))/if (m < 0.0f)/' ;;
 			live-every-view) sed 's/mtl_rtsky_bounces(show, scale)/mtl_rtsky_bounces(0u * show, scale)/' ;;
+			# TASK453: a ball of fire that jumps with the client's steps; one lit by gl1's rule; an explosion's model that shades
+			fire-by-steps) sed 's/d->color\[2\], steps - floorf(steps));/d->color[2], 0.0f * steps);/' ;;
+			fire-unmarked) sed 's/^\td->color\[3\] = f.size;//' ;;
+			fire-shades) sed 's/return (flags \& (RM_RF_FULLBRIGHT | RM_RF_NOSHADOW | RM_RF_WEAPONMODEL)) ==/return (flags \& RM_RF_WEAPONMODEL) ==/' ;;
+			# TASK454: a laser in the colour of this picture; a spark that lights; a fat one no stronger; one that takes a light's place; the first ones, not the nearest
+			beam-flickers) sed 's/const int at = .*;/const int at = (index \& 0xff) + 0 * i;/' ;;
+			beam-of-a-point) sed 's/!(len2 > 1.0f) ||/(len2 < 0.0f) ||/' ;;
+			beam-thin) sed 's/ \* sqrtf(thick \/ RM_RTDIR_BEAM_THIN)//' ;;
+			beams-over-lights) sed 's/^\t\td\[k++\] = beams\[at\];/\t\td[--max] = beams[at];/' ;;
+			beams-in-order) sed 's/if ((i == 0) || (far < best))/if ((i == 0) || (far < best - 1.0e12f))/' ;;
 			every-floor) sed 's|return 1 + (total - 1) / cap;|return total / cap;|' ;;
 		esac < "$rm_dir/rm_rtdir.c" > "${tmp:?}/dirm/rm_rtdir.c"
 		if cmp -s "$rm_dir/rm_rtdir.c" "${tmp:?}/dirm/rm_rtdir.c"; then
@@ -1433,7 +2499,67 @@ if [ -n "$rtdir" ] && [ "$mskip" != 1 ]; then
 		fi
 	done
 fi
-seg 7.6 ", $rtdir_detail detail mutants, $rtdir_rivets rivet mutants, $rtdir_mutants fit mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
+# TASK451: a wall's shine by its class (common/mtl_material_math.h), each mutant refused by the line of test_material
+# that is its own: a wall by its class sending a mirror ray, a class's code that is a tilt's, the wear past its
+# limits, grey steel taken for a stain, a stain that shines as the steel, a shine that never fades with the
+# distance, a place without polish that shines, one width for every class, a worn edge darker than its plate, a
+# slant that is not 1 straight on, a highlight past the picture's limit, a wear whose ends have an edge, a light
+# texel that keeps all of its polish, and a blurred texel read at every distance
+rtdir_material=0
+if [ -n "$rtdir" ] && [ "$mskip" != 1 ]; then
+	mkdir -p "${tmp:?}/dirm/incm/common"
+	for dm in class-mirrors code-a-tilt wear-unheld steel-stained stain-shines never-fades dirt-shines widths-alike \
+		edge-darker slant-none top-none ease-none even-none blurs-far; do
+		case $dm in
+			class-mirrors) dline="material: a wall by its class sends a mirror ray"
+				sed 's/return !classed && (polish \* 3\.0f/return (classed >= 0) \&\& (polish * 3.0f/' ;;
+			code-a-tilt) dline="material: a class's code is a tilt's or none"
+				sed 's/return (float)(1 + ((width > 0)/return (float)(4 + ((width > 0)/' ;;
+			wear-unheld) dline="material: the wear leaves its limits"
+				sed 's/return !(w > -1\.0f) ? -1\.0f : (w > 1\.0f) ? 1\.0f : w;/return w;/' ;;
+			steel-stained) dline="material: grey steel is stained or rust is not"
+				sed 's/#define MTL_MATERIAL_GREY 0\.2f/#define MTL_MATERIAL_GREY 0.0f/' ;;
+			stain-shines) dline="material: a stain shines as the steel"
+				sed 's/ \* (1\.0f - mtl_clamp01(dulls) \* mtl_clamp01(stained));/ * (1.0f - 0.0f * mtl_clamp01(dulls) * mtl_clamp01(stained));/' ;;
+			never-fades) dline="material: the shine does not fade with the distance"
+				sed 's/return (f > 0\.0f) ? ((f < 1\.0f) ? f : 1\.0f) : 0\.0f;/return (f > 0.0f) ? 1.0f : 0.0f;/' ;;
+			dirt-shines) dline="material: a place without polish shines"
+				sed 's/return MTL_MATERIAL_GAIN \* p \* p;/return MTL_MATERIAL_GAIN * (0.25f + 0.75f * p);/' ;;
+			widths-alike) dline="material: a rough class's highlight is no wider than a smooth one's"
+				sed 's/((width >= MTL_MATERIAL_NARROW) ? 0\.48f : (width == MTL_MATERIAL_MIDDLE) ? 0\.62f : 0\.75f)/((width >= MTL_MATERIAL_NARROW) ? 0.62f : 0.62f)/' ;;
+			edge-darker) dline="material: a worn edge is darker than its plate"
+				sed 's/((p < MTL_MATERIAL_DARKEST) ? p : MTL_MATERIAL_DARKEST)/p/' ;;
+			slant-none) dline="material: the slant is not 1 straight on and more along the face"
+				sed 's/return (s > 0\.0f) ? 1\.0f + MTL_MATERIAL_SLANT \* (s \* s \* s) : 1\.0f;/return 1.0f + MTL_MATERIAL_SLANT * (s * s * s);/' ;;
+			ease-none) dline="material: a worn place has an edge"
+				sed 's/return w \* (1\.5f - 0\.5f \* (w \* w));/return w;/' ;;
+			even-none) dline="material: a light texel shines towards white"
+				sed 's/return MTL_SQRT(1\.0f - s \* (1\.0f - level \/ own));/return (s >= 0.0f) ? 1.0f : 0.0f;/' ;;
+			blurs-far) dline="material: a far wall's wear is read at a fixed level"
+				sed 's/mtl_clamp01(2\.0f - 2\.0f \* texels)/1.0f/' ;;
+			top-none) dline="material: a class's highlight passes the picture's limit"
+				sed 's/return (classed && (lim > MTL_MATERIAL_TOP)) ? MTL_MATERIAL_TOP : lim;/return (classed \&\& (lim > 1.0e9f)) ? MTL_MATERIAL_TOP : lim;/' ;;
+		esac < "$rm_dir/common/mtl_material_math.h" > "${tmp:?}/dirm/incm/common/mtl_material_math.h"
+		if cmp -s "$rm_dir/common/mtl_material_math.h" "${tmp:?}/dirm/incm/common/mtl_material_math.h"; then
+			bad "the material's mutant ($dm) changed nothing"
+		# shellcheck disable=SC2086 # flags is a word list
+		elif ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"${tmp:?}/dirm/incm" -I"$rm_dir" \
+			-o "${tmp:?}/dirm/t" tests/metal/rm_rtdir_test.c "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtgate.c" \
+			"$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
+			"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/dirm.out" 2>&1; then
+			cat "${tmp:?}/dirm.out"
+			bad "the material's mutant ($dm) does not compile"
+		elif "${tmp:?}/dirm/t" > "${tmp:?}/dirm.out" 2>&1; then
+			bad "tests/metal/rm_rtdir_test.c passes the material's mutant ($dm)"
+		elif ! grep -qxF "$dline" "${tmp:?}/dirm.out"; then
+			cat "${tmp:?}/dirm.out"
+			bad "tests/metal/rm_rtdir_test.c refuses the material's mutant ($dm) for another reason"
+		else
+			rtdir_material=$((rtdir_material + 1))
+		fi
+	done
+fi
+seg 7.6 ", $rtdir_detail detail mutants, $rtdir_rivets rivet mutants, $rtdir_material material mutants, $rtdir_mutants fit mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
 
 # TASK435: work that TASK414 and TASK419 leave out, counted on the host (test_counts of rm_rtdir_test.c, which ran with the
 # rest above; "-counts" runs it alone): the cells tried and the lights listed when a map loads, and the shadow rays of a
@@ -1488,6 +2614,67 @@ EOF
 	fi
 fi
 seg 7.61 "; work left out counted on the host, $cnt_mut mutants refused by name"
+
+# TASK447: the sun's width and the table's low rows. test_sun_width of rm_rtdir_test.c ("-sun" runs it alone) and
+# test_low of rm_rtsun_test.c ran above; each mutant here must compile and fail its test. "~" between the test, the file,
+# the function, what is taken out and what is put in: the rays gathered in the middle, a ray no longer of unit length,
+# a disc that is an ellipse, one turned over where the sun is under the horizon, a width of 0 that moves the ray, the
+# rays of a pixel in one line or all in one ring, the width taken for its half, no end to the width, a width that is no number; the word "low" read without its blank, a
+# low row taken for a second row of its map, and the look-ups that give each other's rows
+sunw_dir=${tmp:?}/sunw sunw_mut=0 sunw_rows=0
+if [ -n "$rtdir" ] && [ -n "$rtsun" ] && [ "$mskip" != 1 ]; then
+	mkdir -p "$sunw_dir/$rm_dir" "$sunw_dir/tests/metal"
+	cp -R "$rm_dir/common" "$rm_dir/header" "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtsun.c" "$sunw_dir/$rm_dir/"
+	cp -R src/client/refresh/constants "$sunw_dir/src/client/refresh/"
+	cp tests/metal/rm_rtdir_test.c tests/metal/rm_rtsun_test.c tests/metal/rm_rtfx_host.h "$sunw_dir/tests/metal/"
+	cat > "$sunw_dir/rows" <<'EOF'
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_dir~spread * MTL_SQRT(w)~spread * w
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_dir~1.0f / MTL_SQRT(1.0f + r * r)~1.0f + 0.0f * r
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_dir~c = r * MTL_RTAO_COS(~c = 0.5f * r * MTL_RTAO_COS(
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_dir~(l.z >= 0.0f) ? 1.0f : -1.0f~(l.z >= -2.0f) ? 1.0f : -1.0f
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_dir~if (!(spread > 0.0f))~if (spread < 0.0f)
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_ray~0.38196601f * (float)k~0.0f * (float)k
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_ray~((float)k + w) / (float)MTL_RTDIR_SUN_RAYS~w
+rtdir~rm_rtdir.c~rm_rtdir_view_soft~M_PI / 360.0~M_PI / 180.0
+rtdir~rm_rtdir.c~rm_rtdir_view_soft~(degrees < MTL_RTDIR_SUN_WIDTH_MAX)~(degrees < 1e9f)
+rtdir~rm_rtdir.c~rm_rtdir_view_soft~!isfinite(degrees) || ~
+rtsun~rm_rtsun.c~rm_rtsun_take_low~ || !rm_rtsun_blank(e[-4])~
+rtsun~rm_rtsun.c~rm_rtsun_table_parse~e.low ? rm_rtsun_table_find_low(out, n, e.map) : ~
+rtsun~rm_rtsun.c~rm_rtsun_table_row~(t[i].low == low) && ~(low < 2) && 
+EOF
+	while IFS='~' read -r sw_t sw_f sw_fn sw_from sw_to; do
+		sunw_rows=$((sunw_rows + 1))
+		sw_n=$(fn_sub "$rm_dir/$sw_f" "$sw_fn" "$sw_from" "$sw_to" "$sunw_dir/$rm_dir/$sw_f")
+		rc=0
+		if [ "$sw_t" = rtdir ]; then
+			# shellcheck disable=SC2086 # flags is a word list
+			cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"$rm_dir" \
+				-o "$sunw_dir/t" "$sunw_dir/tests/metal/rm_rtdir_test.c" "$sunw_dir/$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtgate.c" \
+				"$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
+				"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1 || rc=99
+		else
+			# shellcheck disable=SC2086 # flags is a word list
+			cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "$sunw_dir/t" "$sunw_dir/tests/metal/rm_rtsun_test.c" \
+				"$sunw_dir/$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" \
+				"$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" "$rm_dir/rm_rttemporal.c" \
+				src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1 || rc=99
+		fi
+		if [ "$sw_n" != 1 ] || [ "$rc" = 99 ]; then
+			cat "${tmp:?}/cc.out"
+			bad "the sun's width: the mutant of $sw_fn does not compile, or its target is there $sw_n times, not once: $sw_from"
+		elif "$sunw_dir/t" -sun > "$sunw_dir/out" 2>&1; then
+			bad "tests/metal/rm_${sw_t}_test.c passes the mutant of $sw_fn ($sw_from -> $sw_to)"
+		elif ! grep -q '^FAIL ' "$sunw_dir/out"; then
+			cat "$sunw_dir/out"
+			bad "the sun's width: the mutant of $sw_fn stops the test, which names nothing: $sw_from"
+		else
+			sunw_mut=$((sunw_mut + 1))
+		fi
+		cp "$rm_dir/$sw_f" "$sunw_dir/$rm_dir/$sw_f"
+	done < "$sunw_dir/rows"
+	[ "$sunw_mut" = "$sunw_rows" ] || bad "the sun's width: the tests refused $sunw_mut of $sunw_rows mutants"
+fi
+seg 7.62 "; the sun's width and its low rows, $sunw_mut mutants refused"
 
 # RT-primary's light on alias models (TASK191 slice 1, PM9): rm_rtmodel.c, common/mtl_rtm_math.h and
 # common/rm_gun_reader.h (the weapon in the scene, FIX474), held
@@ -4275,7 +5462,6 @@ rm_rtao.metal:rm_rtao_store = rm_rtao.metal:rm_rtao_trace | the AO and light a p
 rm_rtdir.metal:rm_rtdir_position = rm_rtptemporal.metal:rm_rtp_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
 rm_rtdir.metal:rm_rtdir_position = rm_rtshadow.metal:rm_rts_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
 rm_rtdir.metal:rm_rtdir_position = rm_rtsun.metal:rm_rtsun_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
-rm_rtdir.metal:rm_rtdir_sky_hit = rm_rtsun.metal:rm_rtsun_hit | RT-primary's sky test with RT2's layered loop; its comment says RT2's rm_rtsun_hit is left as it is, the stock sun's frames unchanged
 rm_rtdir.metal:rm_rtdir_trace = rm_rtmodel.metal:rm_rtm_trace | RT-primary's world and model kernels open alike (the pixel's bounds, material and tally); the preamble of two kernels in two units
 rm_rtdir.metal:rm_rtdir_tri_lm = rm_rtwater.metal:rm_rtw_tri_uv | a map triangle's vertex fetch at a hit; its comment names rm_rtw_tri_uv (TASK189 slice 2), in another unit
 rm_rtmodel.metal:rm_rtm_trace = rm_rtmtemporal.metal:rm_rtm_temporal | the model pixels' trace and accumulation open alike (bounds, material, tally); the preamble of two kernels in two units
@@ -4300,7 +5486,7 @@ rm_rtwater.metal:rm_rtw_ss_at = rm_rtwater.metal:rm_rtw_ws_px | the screen posit
 rm_rtwater.metal:rm_rtw_ss_px = rm_rtwater.metal:rm_rtw_ws_px | r_rt_water_hits 0 and 1: rm_rtw_ws_px is rm_rtw_ss_px's loop with world-space shading of a hit the picture does not show; segment (e) pins each loop's helpers; TASK25 moved both loops out of rm_rtw_trace and rm_rtw_trace_ws
 EOF
 }
-dup_cap=38 # dup_known's length: lowered with each line struck off, never raised
+dup_cap=37 # dup_known's length: lowered with each line struck off, never raised
 menu_exempt() { # "<cvar> <file under src/client/menu> <reads> | <why it is allowed>"; (by-name) is a name that is not a literal
 	cat <<'EOF'
 (by-name) menu.c 3 | the generic slider's value text, any cvar a slider names (2), and the text a field of the address book, the player setup or the start server menu shows and writes back (M_FieldFromCvar, FIX454), none a renderer cvar
@@ -4780,7 +5966,10 @@ seg 12.1 "; who has the air ${airwho:-host test}, $airwho_mut mutants refused"
 # what the direct light's view is handed over with (TASK433): tests/metal/rm_rtdirscene_test.c over rm_rtdirscene.c
 # whole and the real rm_rtdir.c. The mutants: without the tone pass the live light, or the brightness, stays; the
 # measures of before the switches went off are kept; nothing is said when the air cannot have the direct light; the
-# particles get the brightness of a view before, or the one that the tone pass refused
+# particles get the brightness of a view before, or the one that the tone pass refused; with the mood (TASK446) an
+# explosion, a shot or a laser keeps its whole light, or an explosion or a shot its whole reach, or the mood's strength
+# does not count; the glass of a monitor (TASK450) mirrors in a lent view, is handed no brightness, or another strength
+# than the setting's
 dirsc_test() { # <rm_rtdirscene.c>: builds and runs it; 99 when it does not compile
 	# shellcheck disable=SC2086 # flags and san are word lists
 	cco $flags $san '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -I"$rm_dir/header" -o "${tmp:?}/rm_rtdirscene_test" \
@@ -4817,6 +6006,22 @@ RM_RTDir_View~RM_RTDir_Measure(0, 0);~;
 RM_RTDir_Lend~if (dir_refused)~if (0)
 RM_RTDir_Bright~dir_viewed ? dir_bright : 0~dir_bright
 RM_RTDir_View~	dir_bright = adapt;~	dir_bright = dir_adapt.k;
+RM_RTDir_View~rm_rtdir_live_fire(&dl[k], reach, power~rm_rtdir_live_fire(&dl[k], stretch, power
+RM_RTDir_View~rm_rtdir_live_fire(&dl[k], reach, power~rm_rtdir_live_fire(&dl[k], reach, strength
+RM_RTDir_View~rm_rtdir_live_dlight(&dl[k], reach, power)~rm_rtdir_live_dlight(&dl[k], stretch, power)
+RM_RTDir_View~rm_rtdir_live_dlight(&dl[k], reach, power)~rm_rtdir_live_dlight(&dl[k], reach, strength)
+RM_RTDir_View~else if (live || (adapt > 0))~else if (live)
+RM_RTDir_View~else if (live || (adapt > 0))~else
+RM_RTDir_View~dl[k].color[3] = MTL_RTSHOT;~;
+RM_RTDir_View~RM_RTDir_Beams(dl, k, power)~RM_RTDir_Beams(dl, k, strength)
+RM_RTDir_Beams~				power, b))~				(power > 0) ? 1.0f : 0.0f, b))
+RM_RTDir_View~mtl_mood_mix(1.0f, MTL_MOOD_FLASH_REACH, mood)~MTL_MOOD_FLASH_REACH
+RM_RTDir_View~strength * mtl_mood_share(MTL_MOOD_FLASH, mood)~strength * MTL_MOOD_FLASH
+RM_RTDir_View~v.sky[3] = RM_RT_HitsModels() ? 1.0f : 0.0f;~v.sky[3] = 1.0f;
+RM_RTDir_View~v.sky[3] = RM_RT_HitsModels() ? 1.0f : 0.0f;~;
+RM_RTDir_View~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);~rmb_rtdir_set_glass(RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);
+RM_RTDir_View~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), 1.0f);
+RM_RTDir_View~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);~rmb_rtdir_set_glass(dir_lent ? 0.0f : 1.0f, (adapt > 0) ? adapt : 1.0f);
 EOT
 	fi
 fi
@@ -6606,6 +7811,8 @@ seg 24.5 "; $mode"
 #      TASK435: and it counts the work that the looks leave out, which no picture shows, with the kernels' counts of
 #      r_rt_stats, the threads each kernel is given and a library that counts the rest (hl_count), and draws a small
 #      map by the cells' lists and by a walk over all lights, the same to the byte. docs/runbook/TASK435.md.
+#      FIX582: and a wall with r_detail as Ray traced draws it, whose packed tilt the trace must read: a wall that leans
+#      to the lamp is lighter than a flat one and one that leans away darker. docs/runbook/FIX582.md.
 # The tables' fields are parted by "~": file, function, (the pinned line,) what the mutant takes out, what it puts in.
 hl_build() { # <dir>: 0 when the test builds against the headers and rm_pure.c of <dir>
 	# shellcheck disable=SC2086 # flags is a word list
@@ -6785,7 +7992,7 @@ grep -vF "$hl_told" "$rm_dir/rm_rtwaterscene.c" > "${tmp:?}/hl/untold.c"
 
 hl_probe() { # <a directory searched first, or empty> <exe>: the probe built and run, its output in $tmp/probe.out; 99 when it does not build
 	hl_src=""
-	for hl_f in rmb_rt.m rmb_rtsun.m rmb_rtao.m rmb_rtdir.m rmb_rtshadow.m rmb_rtwater.m rmb_rtair.m; do
+	for hl_f in rmb_rt.m rmb_rtsun.m rmb_rtao.m rmb_rtdir.m rmb_rtshadow.m rmb_rtwater.m rmb_rtair.m rmb_dust.m rmb_rtcaustic.m; do
 		if [ -n "$1" ] && [ -f "$1/$hl_f" ]; then hl_src="$hl_src $1/$hl_f"; else hl_src="$hl_src $rm_dir/$hl_f"; fi
 	done
 	# shellcheck disable=SC2086 # flags is a word list
@@ -6879,6 +8086,7 @@ rmb_rtair.m~rmb_rtair_fx_post~!did || dview.show~!did
 rmb_rtair.m~rmb_rtair_fx_trace~dview = f.plain;~dview = f.view;
 rmb_rtair.m~rmb_rtair_fx_trace~*= mtl_rtexp_air(f.bright)~*= 1.0f
 rmb_rtair.m~rmb_rtair_fx_trace~rmb_rtdir_set_air(t_kept[kept], view.strength);~;
+rmb_rtdir.m~rmb_rtdir_detail~@"rm_rtdir_trace_detail"~@"rm_rtdir_trace_detial"
 rmb_rtair.m~rmb_rtair_sky_pipe~rgbBlendOperation = MTLBlendOperationMax;~rgbBlendOperation = MTLBlendOperationAdd;
 rmb_rtair.m~rmb_rtair_fx_post~if (io->open_albedo && io->open_albedo(io))~if (io->open_albedo && (did > 1))
 EOF
@@ -6898,7 +8106,7 @@ rm_rtdenoise~rm_rtsun_denoise~ | tiles[a.t[3]]~
 rm_rtsun~rm_rtsun_tile_or~simd_or(bits)~bits
 rm_rtsun~rm_rtsun_px_trace~if (!(v.dir.w > 0.0f))~if (v.dir.w > 0.0f)
 rm_rtdir~rm_rtdir_direct~(v.bounce.y > 0.0f) ? v.bounce.y : v.exposure~v.exposure
-rm_rtdir~rm_rtdir_mirror~c += part * atlas~c += atlas
+rm_rtdir~rm_rtdir_mirror_walk~c += lit * atlas~c += atlas
 rm_rtdir~rm_rtdir_trace~0.4f * shine * ((v.bounce.z > 0.0f) ? v.bounce.z : 1.0f)~0.4f * shine
 rm_rtexp~rm_rtexp_tone~if (mat.read(px).r == MTL_GB_MAT_WORLD)~if (mat.read(px).r == MTL_GB_MAT_WATER)
 rm_rtexp~rm_rtexp_meter~sums[1], n,~sums[1], 2u * n,
@@ -6946,6 +8154,7 @@ hl_note() { [ ! -f "${GATE_HDR_PROBE:-}" ] || printf '%s\n' "$1" > "$GATE_HDR_PR
 # the note's own words for a probe without its fallback cases: that path needs a broken probe to run (FIX379)
 grep -qx '[[:space:]]*hl_ran="ran without its fallback cases"' tests/check-ref-metal.sh || bad "the gate's note for a probe without its fallback cases is gone (FIX379)"
 hlprobe="GPU probe skipped"
+wall_rt="skipped"   # the wall with detail in the Ray traced look (FIX582)
 hl_without=""   # why the probe did not run, for the first words of the check's last line
 if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ]; then
 	# the skip's guard in (b), or the build, may have reported the cause already: under REQUIRE=1 this one fails the check too (the guard starts its chain, FIX396)
@@ -6977,6 +8186,8 @@ else
 		case $hlprobe in *", 0 failed") ;; *) bad "tests/metal/rmb_light_probe.m printed no result line"; hlprobe="";; esac
 		[ "$(grep -c '^rmb_light_probe: the tiles: [0-9]* views, 0 differ from those without the skips; ' "${tmp:?}/probe.out")" = 1 ] ||
 			bad "the light's GPU probe did not compare the sun's tiles with the library without skips (TASK420)"
+		[ "$(grep -c '^rmb_light_probe: the detailed wall, traced: ' "${tmp:?}/probe.out")" = 1 ] || bad "the light's GPU probe traced no wall with detail (FIX582)"
+		wall_rt="drawn"
 		[ "$(grep -c '^rmb_light_probe: counts: ' "${tmp:?}/probe.out")" = 7 ] || bad "the light's GPU probe did not count the work that is left out (TASK435)"
 		# the render stage's cases ran, or the probe said why not: their mutants need them
 		# (and the gate's note starts "ran:" only where FIX379's 8 fallback cases were drawn)
@@ -7114,6 +8325,77 @@ else
 fi
 seg 21.55 "; door ${door:-host test}, $door_mut mutants refused"
 
+# what a ray finds at a model (TASK442): the table's reader (common/mtl_rthit_math.h) and its writer (header/rm_rthit.h) on the
+# host, with the lines of rm_rtdir.metal and rm_rtwater.metal that ask it; each scratch mutant of one of the four files must
+# fail it, a shader's with the line that names what it broke
+mir="" mir_mut=0
+mirror_test() { # <tree>: builds it against the tree's two headers, runs it on the tree's two shaders; 99 when it does not compile
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags -I"$1" -o "${tmp:?}/rm_mirror_test" tests/metal/rm_mirror_test.c -lm > "${tmp:?}/out" 2>&1 || return 99
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rm_mirror_test" "$1" > "${tmp:?}/out" 2>&1
+}
+mirror_tree() { # a fresh scratch copy of the four files, laid out as the renderer's directory
+	rm -rf "${tmp:?}/mir"
+	mkdir -p "${tmp:?}/mir/common" "${tmp:?}/mir/header" &&
+		cp "$rm_dir/common/mtl_rthit_math.h" "${tmp:?}/mir/common/mtl_rthit_math.h" &&
+		cp "$rm_dir/header/rm_rthit.h" "${tmp:?}/mir/header/rm_rthit.h" &&
+		cp "$rm_dir/rm_rtdir.metal" "$rm_dir/rm_rtwater.metal" "${tmp:?}/mir/"
+}
+if ! mirror_test "$rm_dir"; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_mirror_test.c failed or does not compile"
+else
+	mir=$(sed -n 's/^rm_mirror_test: //p' "${tmp:?}/out" | tail -n 1)
+	case $mir in *", 0 failed") ;; *) bad "tests/metal/rm_mirror_test.c printed no result line"; mir="";; esac
+	if [ "$mskip" != 1 ]; then
+	# file@sed script@the line a shader's mutant must print (empty: any red case)
+	while IFS='@' read -r mir_f mir_m mir_w; do
+		[ -n "$mir_f" ] || continue
+		if ! mirror_tree; then
+			bad "the mirror's scratch tree could not be made"
+			break
+		fi
+		sed "$mir_m" "$rm_dir/$mir_f" > "${tmp:?}/mir/$mir_f"
+		rc=0
+		mirror_test "${tmp:?}/mir" || rc=$?
+		if cmp -s "$rm_dir/$mir_f" "${tmp:?}/mir/$mir_f" || [ "$rc" = 99 ]; then
+			bad "the mirror's mutant of $mir_f ($mir_m) changes nothing or does not compile"
+		elif [ "$rc" = 0 ]; then
+			bad "tests/metal/rm_mirror_test.c passes a mutant of $mir_f ($mir_m)"
+		elif [ -n "$mir_w" ] && ! grep -qxF "mirror: $mir_w" "${tmp:?}/out"; then
+			bad "the mirror's mutant of $mir_f ($mir_m) is red without the line 'mirror: $mir_w'"
+		else
+			mir_mut=$((mir_mut + 1))
+		fi
+	done <<'MIRROR_MUTANTS'
+common/mtl_rthit_math.h@s/(inst >= rows))/(inst > rows))/@
+common/mtl_rthit_math.h@s/(prim >= ntris) || //@
+common/mtl_rthit_math.h@s/ || (skin >= MTL_RTHIT_SKINS))/)/@
+common/mtl_rthit_math.h@s/(st > words) || //@
+common/mtl_rthit_math.h@s/bu = mtl_rthit_01(u);/bu = mtl_rthit_01(u * 0.5f);/@
+common/mtl_rthit_math.h@s/bv = mtl_rthit_01(v);/bv = v;/@
+common/mtl_rthit_math.h@s/at.a = (float)(ba >> 16) \/ 65535.0f;/at.a = 1.0f;/@
+common/mtl_rthit_math.h@s/at.g = (float)(rg >> 16) \/ MTL_RTHIT_LIGHT_ONE;/at.g = at.r;/@
+header/rm_rthit.h@s/if ((i < 0) || (i >= num_st))/if (i < 0)/@
+header/rm_rthit.h@s/(count <= (len - ofs) \/ size)/(count <= len - ofs + size)/@
+header/rm_rthit.h@s/if (\*n >= (int)MTL_RTHIT_SKINS)/if (*n > (int)MTL_RTHIT_SKINS)/@
+header/rm_rthit.h@s/if (idx\[i\] >= nverts)/if (idx[i] > nverts)/@
+rm_rtdir.metal@s/const uint mask = (hits\[0\] != 0u) ? MTL_RTW_MASK : MTL_RTAO_MASK;/const uint mask = MTL_RTW_MASK;/@the mirror's ray does not meet what the water's meets
+rm_rtdir.metal@s/if (rm_rthit_over(hits, skins, hit.instance_id, hit.primitive_id, /if (rm_rthit_over(hits, skins, hit.instance_id, 0u, /@the mirror on metal does not ask the table at a model
+rm_rtdir.metal@s/return acc.rgb;/continue;/@the mirror goes on behind a solid model
+rm_rtdir.metal@s/return (acc.a < 1.0f) ? acc.rgb + acc.a \* c : c;/return c;/@the mirror drops the wall behind a see-through model
+rm_rtwater.metal@s/if ((from == MTL_RTW_MISS) \&\& (kind == 2) \&\& /if ((kind == 2) \&\& /@the water asks the table for a model the picture shows
+rm_rtwater.metal@s/rm_rthit_over(hits, skins, hit.instance_id, hit.primitive_id, /rm_rthit_over(hits, skins, 0u, hit.primitive_id, /@the water does not ask the table at a model
+rm_rtwater.metal@s/if (rm_rthit_done(acc))/if (false)/@the water goes on behind a solid model
+rm_rtwater.metal@s/rc = acc.rgb + acc.a \* rc;/rc = acc.rgb;/@the water drops what is behind a see-through model
+MIRROR_MUTANTS
+	fi
+fi
+# the setting is off until the looks are switched on together, and is not saved: a configuration of an older build has none
+grep -qF 'r_rt_mirror_models = ri.Cvar_Get("r_rt_mirror_models", "0", 0);' "$rm_dir/rm_rtscene.c" ||
+	bad "rm_rtscene.c: r_rt_mirror_models is not 0 by default and unsaved"
+seg 21.56 "; mirror ${mir:-host test}, $mir_mut mutants refused"
+
 # what the scene gives the bloom (TASK425): rm_effects.c, rm_surf.c and rm_warp.c whole, and a back end that writes down
 # the sources and the covers in their order; and r_particle_soft's particles, at the view's brightness too, and sprites (TASK428), with rm_light.c and the
 # rules of rm_pure.c and common/mtl_shader_math.h; scratch mutants of the six must fail it
@@ -7225,14 +8507,211 @@ elif [ "$mskip" != 1 ]; then
 	fi
 fi
 seg 21.58 "; the marks' host test, $marks_mut mutant refused"
+# r_burst (TASK457): the fire and the smoke in place of an explosion's model. common/mtl_burst_math.h, which rm_burst.metal
+# runs too, and the rules of rm_burstpure.c, on the host (tests/metal/rm_burst_test.c); scratch mutants of the two must
+# fail it: the setting in a look without it or with no number; a lit model, the view weapon's and one of another name
+# taken for a burst; a frame alone in its run given an age; a box of any size; two bursts at one place with one seed; the
+# near faces drawn too; more left than the game's own burst hides; a cover past what is left; something at the rim; the
+# ellipsoid for an outline; no cooling; a light that falls as the heat rises; smoke that shines in a dark room; a seed
+# the noise does not read. TASK457's second round: a fade that starts at half a second; a core that is not held; smoke
+# that glows when the burst is cold; a burst eaten away while the game's model is opaque; no skin, so a flat white lump;
+# white after the flash; a thick young skin; a flash that never ends; full size at once; forty samples far away; no
+# thinning before the level; no column, no stem and no cap; a depth that is not mtl_soft_dist's; a depth when the burst
+# is no longer whole, and one wider than what is opaque; a depth behind the eye for an eye inside the burst; a depth that
+# reaches to where the fire is thin; a column judged by one of its two widths. The repairs after the first review: a
+# mod's file under the game's name taken for the game's; a file known by its size alone, and by its sum alone; the bursts
+# of a view drawn from near to far; two at one distance swapped; a face counted as in the way with both ends on one of
+# its sides, and with the way passing beside it; a burst behind a see-through face drawn after it. And read in the
+# source, since no host test draws: the traced scene leaves out a model the fire stands in for (no mirror shows the ball
+# under the fire), and the view draws the bursts that wait before its see-through faces and after them. Under MetalFX's
+# denoiser (the page's "The scalers"): a burst behind a see-through face drawn after the scaler, and one before it drawn late
+# without the denoiser; a rectangle without a height taken; the depth's scale the wrong way round; the jitter left out of the
+# depth's place, and with the wrong sign; the matrix still jittered; the view weapon's range not read; a ray across the view
+# with an end; a pixel's middle half a pixel off; two of the four shares wrong; the screen's blend not by the fire's alpha.
+burst="" burst_mut=0
+burst_from="rm_burstpure.c common/mtl_shader_math.h common/mtl_burst_math.h"
+burst_copy() { for f in $burst_from; do cp "$rm_dir/$f" "${tmp:?}/burstm/$f" || return 1; done; }
+burst_test() { # <the directory of rm_burstpure.c and common/>: builds and runs it; 99 when it does not compile
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags -I"$1/common" -I"$rm_dir" -o "${tmp:?}/rm_burst_test" tests/metal/rm_burst_test.c "$1/rm_burstpure.c" \
+		-lm > "${tmp:?}/out" 2>&1 || return 99
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rm_burst_test" > "${tmp:?}/out" 2>&1
+}
+mkdir -p "${tmp:?}/burstm/common"
+if ! burst_copy || ! burst_test "${tmp:?}/burstm"; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_burst_test.c failed or does not compile"
+else
+	burst=$(sed -n 's/^rm_burst_test: //p' "${tmp:?}/out" | tail -n 1)
+	case $burst in *", 0 failed") ;; *) bad "tests/metal/rm_burst_test.c printed no result line"; burst="";; esac
+	if [ "$mskip" != 1 ]; then
+	while IFS='@' read -r burst_f burst_m; do
+		burst_copy || bad "the burst's files could not be copied"
+		case $burst_f in mtl_*) f=common/$burst_f.h ;; *) f=$burst_f.c ;; esac
+		sed "$burst_m" "$rm_dir/$f" > "${tmp:?}/burstm/$f"
+		rc=0
+		burst_test "${tmp:?}/burstm" || rc=$?
+		if cmp -s "$rm_dir/$f" "${tmp:?}/burstm/$f" || [ "$rc" = 99 ]; then
+			bad "the burst's mutant ($burst_m) changes nothing or does not compile"
+		elif [ "$rc" = 0 ]; then
+			bad "tests/metal/rm_burst_test.c passes a mutant ($burst_m)"
+		else
+			burst_mut=$((burst_mut + 1))
+		fi
+	done <<'EOT'
+rm_burstpure@s/return look && (value != 0.0f) && (value == value);/return (look || 1) \&\& (value != 0.0f) \&\& (value == value);/
+rm_burstpure@s/return look && (value != 0.0f) && (value == value);/return look \&\& (value != 0.0f);/
+rm_burstpure@s/if (!(flags & RM_RF_FULLBRIGHT) || has_skin ||/if (has_skin ||/
+rm_burstpure@s/(flags & (RM_RF_WEAPONMODEL | RM_RF_DEPTHHACK/(flags \& (RM_RF_DEPTHHACK/
+rm_burstpure@s/return own && rm_burst_model(name);/return own \&\& (name != NULL);/
+rm_burstpure@s/return own && rm_burst_model(name);/return (own >= 0) \&\& rm_burst_model(name);/
+rm_burstpure@s/if ((f->size == size) && (f->sum == sum) && !strcmp(f->name, name))/if ((f->size == size) \&\& (sum || f->sum) \&\& !strcmp(f->name, name))/
+rm_burstpure@s/if ((f->size == size) && (f->sum == sum) && !strcmp(f->name, name))/if ((f->sum == sum) \&\& !strcmp(f->name, name))/
+rm_burstpure@s/if (before >= d)/if (before <= d)/
+rm_burstpure@s/if (before >= d)/if (before > d)/
+rm_burstpure@s/if (!(((d0 > 0.0) && (d1 < 0.0)) || ((d0 < 0.0) && (d1 > 0.0))))/if (d0 == d1)/
+rm_burstpure@s/(e\[0\] \* w\[1\] - e\[1\] \* w\[0\]) \* nrm\[2\] < 0.0)/(e[0] * w[1] - e[1] * w[0]) * nrm[2] < -1.0e30)/
+rm_burstpure@s/return (crossed > 0) ? RM_BURST_BEHIND : RM_BURST_BEFORE;/return (crossed > 0) ? RM_BURST_BEFORE : RM_BURST_BEHIND;/
+rm_burstpure@s/return \*count > 1;/return 1;/
+rm_burstpure@s/return (n > 0) && (n == rm_burst_stem(b))/return (n == rm_burst_stem(b))/
+rm_burstpure@s/(half > RM_BURST_MAX_HALF) || (fabsf/(fabsf/
+rm_burstpure@s/|| !(half >= 0.0f) ||$/||/
+rm_burstpure@s/const float half = h + (oh - h) \* backlerp;/const float half = h + (oh - h) * backlerp * 0.0f;/
+rm_burstpure@s/f\[3\] = yaw;/f[3] = yaw * 0.0f;/
+rm_burstpure@s/if (!((float)s \* d - b->half\[i\] < 0.0f))/if (d != d)/
+rm_burstpure@s/rows\[i\]\[k\] = b->axis\[i\]\[k\] \/ b->half\[i\];/rows[i][k] = b->axis[i][k];/
+rm_burstpure@s/u->light\[k\] = mtl_clamp01(light\[k\]);/u->light[k] = light[k];/
+mtl_burst_math@s/return 0.34f \* t \* (0.4f + 0.6f \* t);/return 0.5f * t * (0.4f + 0.6f * t);/
+mtl_burst_math@s/(age - 0.87f) \/ (MTL_BURST_OPAQUE - 0.87f)/(age - 0.5f) \/ (MTL_BURST_OPAQUE - 0.5f)/
+mtl_burst_math@s/return 1.0f - 0.66f \* mtl_burst_ease(/return 1.0f - 0.2f * mtl_burst_ease(/
+mtl_burst_math@s/return (a > left) ? ((a > 0.0f) ? (left \/ a) : 0.0f) : 1.0f;/return (a > left + 1.0f) ? ((a > 0.0f) ? (left \/ a) : 0.0f) : 1.0f;/
+mtl_burst_math@s/return body \* holes \* mtl_clamp01((1.0f - r) \* 6.0f);/return body * holes * mtl_clamp01((1.0f - r) * 6000.0f);/
+mtl_burst_math@s/return (MTL_BURST_EDGE + MTL_BURST_LOBE \* (lobe - 0.5f)) \* mtl_burst_young(age);/return (1.0f + 0.0f * lobe) * mtl_burst_young(age);/
+mtl_burst_math@s/const float c = 1.7f \* MTL_BURST_EXP(-0.75f \* a);/const float c = 1.7f;/
+mtl_burst_math@s/return 1.45f - 1.0f \* mtl_burst_ease(mtl_clamp01((age - 0.7f) \/ 0.8f));/return 1.45f - 1.0f * mtl_burst_ease((age - 0.7f) \/ 0.8f);/
+mtl_burst_math@s/c.g = mtl_clamp01(1.5f \* t \* t - 0.03f);/c.g = mtl_clamp01(3.0f * t * (1.0f - t));/
+mtl_burst_math@s/o.r = 0.20f \* (k \* light.r + 0.5f \* c.r + g);/o.r = 0.20f * (k + 0.0f * light.r + 0.5f * c.r + g);/
+mtl_burst_math@s/const float g = 0.55f \* mtl_clamp01((mtl_burst_cool(age) - 0.3f) \* 1.43f)/const float g = 0.55f * mtl_clamp01((mtl_burst_cool(age) + 1.0f) * 1.43f)/
+mtl_burst_math@s/((unsigned int)z \* 0xcb1ab31fu) ^ (seed \* 0x9e3779b9u);/((unsigned int)z * 0xcb1ab31fu) ^ (seed * 0u);/
+mtl_burst_math@s/const float holes = mtl_clamp01((n - mtl_burst_eaten(u)) \* 4.0f);/const float holes = 1.0f + 0.0f * u;/
+mtl_burst_math@s/return 2.8f \* (u - 0.6f) - 0.25f;/return 2.8f * (u - 0.2f) - 0.25f;/
+mtl_burst_math@s/const float face = 0.5f + 0.5f \* mtl_clamp01(inside \/ mtl_burst_skin(a));/const float face = 1.0f + 0.0f * inside;/
+mtl_burst_math@s/const float cap = 1.0f - 0.2f \* mtl_clamp01((a - 0.1f) \/ 0.25f);/const float cap = 1.0f + 0.0f * a;/
+mtl_burst_math@s/return 1.0f - 0.85f \* young \* (/return 1.0f - 0.0f * young * (/
+mtl_burst_math@s/return 1.0f + 0.8f \* mtl_clamp01(1.0f - ((age > 0.0f) ? age : 0.0f) \/ 0.1f);/return 1.8f + 0.0f * age;/
+mtl_burst_math@s/return 0.72f + 0.28f \* mtl_burst_ease(/return 1.0f + 0.0f * mtl_burst_ease(/
+mtl_burst_math@s/#define MTL_BURST_STEPS_FAR 16/#define MTL_BURST_STEPS_FAR 40/
+mtl_burst_math@s/return mtl_clamp01(gap \/ MTL_BURST_SOFT);/return 1.0f + 0.0f * gap;/
+mtl_burst_math@s/return mtl_clamp01((tall \/ wide - 1.05f) \* 3.0f);/return 0.0f * tall * wide;/
+mtl_burst_math@s/const float stem = 1.0f + col \* (1.2f + 2.2f \* u) \* mtl_clamp01((0.25f - ez) \* 1.4f);/const float stem = 1.0f + 0.0f * col * u * ez;/
+mtl_burst_math@s/const float cap = 1.0f - 0.35f \* col \* mtl_clamp01((ez - 0.1f) \* 2.5f);/const float cap = 1.0f + 0.0f * col * ez;/
+mtl_burst_math@s/return 0.5f \* (b \/ dist - a) + 0.5f;/return 0.5f * (b \/ dist - a);/
+mtl_burst_math@s/return (enter > 0.0f) ? enter : solid;/return enter + 0.0f * solid;/
+mtl_burst_math@s/#define MTL_BURST_SOLID 0.14f/#define MTL_BURST_SOLID 0.04f/
+mtl_burst_math@s/return ((age >= 0.0f) && (age < 0.87f) && (rho > 0.0f)) ? rho : 0.0f;/return ((age >= 0.0f) \&\& (rho > 0.0f)) ? rho : 0.0f;/
+mtl_burst_math@s/const float rho = mtl_burst_end(lobe, age) - MTL_BURST_SOLID - eaten;/const float rho = mtl_burst_end(lobe, age) + MTL_BURST_SOLID - eaten;/
+rm_burstpure@s/u->col = mtl_burst_column((b->half\[0\] > b->half\[1\]) ? b->half\[0\] : b->half\[1\], b->half\[2\]);/u->col = mtl_burst_column(b->half[0], b->half[2]);/
+rm_burstpure@s/return (denoised && (side == RM_BURST_BEFORE)) ? RM_BURST_LATE : side;/return denoised ? RM_BURST_LATE : side;/
+rm_burstpure@s/return (denoised && (side == RM_BURST_BEFORE)) ? RM_BURST_LATE : side;/return ((denoised || 1) \&\& (side == RM_BURST_BEFORE)) ? RM_BURST_LATE : side;/
+mtl_burst_math@s/if (!(vp\[2\] > 0.0f) || !(vp\[3\] > 0.0f) || !(rect\[2\] > 0.0f) || !(rect\[3\] > 0.0f))/if (!(rect[2] > 0.0f))/
+mtl_burst_math@s/out->deep = vp\[3\] \/ rect\[3\];/out->deep = rect[3] \/ vp[3];/
+mtl_burst_math@s/out->from\[0\] = vp\[0\] + jx;/out->from[0] = vp[0];/
+mtl_burst_math@s/out->from\[1\] = vp\[1\] + jy;/out->from[1] = vp[1] - jy;/
+mtl_burst_math@s/out->at\[1\] = rect\[1\];/out->at[1] = rect[0];/
+mtl_burst_math@s/ox = -2.0f \* jx \/ vp\[2\];/ox = 2.0f * jx \/ vp[2];/
+mtl_burst_math@s/oy = 2.0f \* jy \/ vp\[3\];/oy = 2.0f * jy \/ vp[2];/
+mtl_burst_math@s/return (d < MTL_BURST_NEAR) ? 0.0f : mtl_burst_level(d, a, b, along);/return (d < 0.0f) ? 0.0f : mtl_burst_level(d, a, b, along);/
+mtl_burst_math@s/return ((level > 0.0f) && (along > 1.0e-4f)) ? level \/ along : 1.0e30f;/return (level > 0.0f) ? level \/ along : 1.0e30f;/
+mtl_burst_math@s/return from + (f - at) \* deep - 0.5f;/return from + (f - at) * deep;/
+mtl_burst_math@s/const float x = ((k == 1) || (k == 3)) ? px : 1.0f - px;/const float x = (k == 1) ? px : 1.0f - px;/
+mtl_burst_math@s/const float y = (k >= 2) ? py : 1.0f - py;/const float y = (k >= 1) ? py : 1.0f - py;/
+mtl_burst_math@s/return (1.0f - b) \* c + a \* b \* tint;/return (1.0f - b) * c + (a * 0.0f + 1.0f) * b * tint;/
+mtl_burst_math@s/return (1.0f - b) \* c + a \* b \* tint;/return c + a * b * tint;/
+EOT
+	fi
+fi
+grep -q 'if (R_BurstTakes(e))' "$rm_dir/rm_rtscene.c" ||
+	bad "rm_rtscene.c keeps a model that r_burst takes in the traced scene: a mirror shows the ball under the fire"
+awk '/R_BurstFlush\(&r_view, 0\);/ { a = NR } /R_DrawAlphaSurfaces\(&r_view\);/ { s = NR } /R_BurstFlush\(&r_view, 1\);/ { b = NR }
+	END { exit !(a && b && (a < s) && (s < b)) }' "$rm_dir/rm_main.c" ||
+	bad "rm_main.c does not draw the bursts that wait before the see-through faces of a G-buffer view and after them"
+# Under MetalFX's denoiser the fire is drawn after the scaler (TASK457, "The scalers"). No host test draws, so it is read in
+# the source: the turn of a burst that waited is rm_burst_when's, by the scaler that TASK443's specks ask for, and the glow's
+# burst is never handed on; a view begins with no burst left for a scaler; the scaler draws them once its output is in the
+# frame, under the denoiser alone, over the specks; the fire in the view reads one place of the depth, the late one four.
+grep -q 'const int denoised = rmb_fx_ready() && (rmb_fx_held() == RM_FX_DENOISED);' "$rm_dir/rm_burst.c" &&
+	grep -q 'R_BurstPaint(&h->b, h->e, view, rm_burst_when(h->side, denoised) == RM_BURST_LATE)' "$rm_dir/rm_burst.c" &&
+	grep -q 'return R_BurstPaint(&b, currententity, view, 0);' "$rm_dir/rm_burst.c" ||
+	bad "rm_burst.c does not hand a burst on for after the scaler by rm_burst_when and MetalFX's denoiser alone, or hands the glow's on"
+awk '/^R_BurstView\(/ { v = NR } /rmb_burst_late_drop\(\);/ { d = NR } /if \(!R_BurstOn\(\)\)/ { if (v && !o) { o = NR } }
+	END { exit !(v && d && o && (v < d) && (d < o)) }' "$rm_dir/rm_burst.c" ||
+	bad "rm_burst.c's R_BurstView does not first forget the bursts that waited for a scaler: a later view's scaler could draw one"
+awk '/copyFromTexture:fx_out/ { c = NR } /if \(fx_denoised\)/ { if (c) { f = NR } }
+	/rmb_dust_fx_late\(frame, depth, rect, fx_jx, fx_jy\);/ { a = NR } /rmb_burst_fx_late\(frame, depth, rect, fx_jx, fx_jy\);/ { b = NR }
+	END { exit !(c && f && a && b && (c < f) && (f < a) && (a < b)) }' "$rm_dir/rmb_metalfx.m" ||
+	bad "rmb_metalfx.m does not draw the bursts that waited once the scaler's output is in the frame, under the denoiser, over the specks"
+grep -q 'return rm_burst_walk(in.from, in.position.xy, u, float4(wall), float4(1.0f, 0.0f, 0.0f, 0.0f), 1);' "$rm_dir/rm_burst.metal" &&
+	grep -q 'out = rm_burst_walk(in.from, in.position.xy, u, walls, shares, 4);' "$rm_dir/rm_burst.metal" ||
+	bad "rm_burst.metal: the fire in the view reads one place of the depth, and the fire after the scaler the four around its pixel"
+# I2 of TASK457's last review: where the scaler gives nothing after a view's fire was handed on to it, the fire is drawn
+# over the stretched view all the same (rmb_fx_unscaled): rmb_gbuf.m calls it once, after the scaler's answer and after the
+# stretch's draw, and it draws the specks and then the fire with no jitter taken out (the host test has that arithmetic).
+# Four mutants, each of which compiles: the call gone; the call before the stretch, the fire under the view; the fire's
+# draw gone; the scaler's jitter taken out of a view that still has it.
+late_gbuf() { # <rmb_gbuf.m>: 0 when it draws what waited after the stretch
+	awk 'index($0, "upscaled = rmb_fx_upscale(t_rcolor, t_depth, t_motion, color);") { u = NR }
+		index($0, "[enc setFragmentTexture:t_rcolor atIndex:0];") { if (u) { s = NR } }
+		index($0, "rmb_fx_unscaled(color, t_depth, (const float[4]){ (float)dst->x, (float)dst->y, (float)dst->w, (float)dst->h });") { n++; b = NR }
+		END { exit !(u && s && (n == 1) && (u < s) && (s < b)) }' "$1"
+}
+late_fx() { # <rmb_metalfx.m>: 0 when rmb_fx_unscaled draws the specks and then the fire, with a jitter of 0
+	awk '/^rmb_fx_unscaled\(/ { if (!f) { f = NR } } index($0, "rmb_dust_fx_late(frame, depth, rect, 0.0f, 0.0f);") { if (f) { a = NR } }
+		index($0, "rmb_burst_fx_late(frame, depth, rect, 0.0f, 0.0f);") { if (f) { b = NR } } END { exit !(f && a && b && (a < b)) }' "$1"
+}
+late_gbuf "$rm_dir/rmb_gbuf.m" && late_fx "$rm_dir/rmb_metalfx.m" ||
+	bad "a view whose scaler gives nothing is stretched without the fire that was handed on to the scaler: an explosion is not drawn at all in that frame"
+# I1 of TASK429's last review: the walls' detail is made when the level is loaded, before RI_EndRegistration can return
+walls_loaded() { # <rm_model.c>
+	awk '/^RI_EndRegistration\(void\)/ { r = NR } index($0, "RM_Detail_MapLoaded();") { if (r && !m) { m = NR } }
+		index($0, "if (Mod_HasFreeSpace() && R_ImageHasFreeSpace())") { if (r && !e) { e = NR } } END { exit !(r && m && e && (r < m) && (m < e)) }' "$1"
+}
+walls_loaded "$rm_dir/rm_model.c" || bad "rm_model.c does not make the walls' detail when the level is loaded: the first view makes it, and the game stands still"
+if [ "$mskip" != 1 ]; then
+	while IFS='@' read -r late_f late_m; do
+		sed "$late_m" "$rm_dir/$late_f" > "${tmp:?}/late.src"
+		rc=0
+		case $late_f in rmb_gbuf.m) late_gbuf "${tmp:?}/late.src" ;; rm_model.c) walls_loaded "${tmp:?}/late.src" ;; *) late_fx "${tmp:?}/late.src" ;; esac || rc=$?
+		if cmp -s "$rm_dir/$late_f" "${tmp:?}/late.src"; then
+			bad "the mutant ($late_m) of $late_f changes nothing"
+		elif [ "$rc" = 0 ]; then
+			bad "the source check passes a mutant ($late_m) of $late_f"
+		else
+			burst_mut=$((burst_mut + 1))
+		fi
+	done <<'EOT'
+rmb_gbuf.m@/rmb_fx_unscaled(color, t_depth,/d
+rmb_metalfx.m@/rmb_burst_fx_late(frame, depth, rect, 0\.0f, 0\.0f);/d
+rmb_metalfx.m@s/rmb_burst_fx_late(frame, depth, rect, 0\.0f, 0\.0f);/rmb_burst_fx_late(frame, depth, rect, fx_jx, fx_jy);/
+rm_model.c@/RM_Detail_MapLoaded();/d
+EOT
+	late_line=$(grep -F 'rmb_fx_unscaled(color, t_depth,' "$rm_dir/rmb_gbuf.m" || true)
+	awk -v l="$late_line" 'index($0, "rmb_fx_unscaled(color, t_depth,") { next } { print } index($0, "rmb_fx_set_gbuffer(nil, nil);") { print l }' \
+		"$rm_dir/rmb_gbuf.m" > "${tmp:?}/late.src"
+	if cmp -s "$rm_dir/rmb_gbuf.m" "${tmp:?}/late.src" || late_gbuf "${tmp:?}/late.src"; then
+		bad "the source check passes the fire drawn before the stretch, under the stretched view"
+	else
+		burst_mut=$((burst_mut + 1))
+	fi
+fi
+seg 21.58 "; burst ${burst:-host test}, $burst_mut mutants refused"
 
 # what the settings from the OpenGL 3.2 renderer draw (TASK382): tests/metal/rmb_look_probe.m, on the GPU with no window
 # and no ray tracing: the real back ends, and rm_rtfx.c with the host's stubs in place of the effects' scenes
 look_mut=0
-look_build() { # <rmb_gbuf.m> <out>: the probe with that file in place of the renderer's own
+look_build() { # <a file in place of the renderer's own of its name, or empty> <out>: the probe built
 	look_ms=$1
 	for f in "$rm_dir"/rmb_*.m; do
-		[ "$f" = "$rm_dir/rmb_gbuf.m" ] || look_ms="$look_ms $f"
+		[ "${f##*/}" = "${1##*/}" ] || look_ms="$look_ms $f"
 	done
 	# shellcheck disable=SC2086 # look_ms is a word list
 	cco -fobjc-arc -std=gnu11 -Wall -Wextra -Werror -g -O1 -fno-strict-aliasing -fwrapv ${psan:-} -I"$rm_dir" -I"$rm_dir/header" -I. \
@@ -7242,13 +8721,13 @@ look_build() { # <rmb_gbuf.m> <out>: the probe with that file in place of the re
 	"$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtmodel.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c \
 	-framework Foundation -framework Metal -framework QuartzCore -framework CoreGraphics -weak_framework MetalFX -lm > "${tmp:?}/probe.out" 2>&1
 }
-look="GPU probe skipped"
+look="GPU probe skipped" wall_look="skipped"
 if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ]; then
 	[ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the look probe cannot run: no ref_metal.metallib (${skip:-the build failed})"
 	echo "check-ref-metal: the look probe skipped: no ref_metal.metallib (${skip:-the build failed})"
 elif ! $cc -c -std=gnu11 -g -O1 ${psan:-} -DRM_RTFX_HOST -I"$rm_dir" -I"$rm_dir/header" -I. -Itests/metal '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' \
 	-o "${tmp:?}/look_rtfx.o" "$rm_dir/rm_rtfx.c" > "${tmp:?}/probe.out" 2>&1 ||
-	! look_build "$rm_dir/rmb_gbuf.m" "${tmp:?}/rmb_look_probe"; then
+	! look_build "" "${tmp:?}/rmb_look_probe"; then
 	cat "${tmp:?}/probe.out"
 	bad "tests/metal/rmb_look_probe.m does not compile"
 elif ! ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rmb_look_probe" "${tmp:?}/tree/release" > "${tmp:?}/probe.out" 2>&1; then
@@ -7262,23 +8741,36 @@ elif ! grep -q '^ref_metal: bloom: .* through a copy$' "${tmp:?}/probe.out"; the
 else
 	look=$(sed -n 's/^rmb_look_probe: //p' "${tmp:?}/probe.out" | tail -n 1)
 	case $look in *", 0 failed") ;; *) bad "tests/metal/rmb_look_probe.m printed no result line"; look="";; esac
-	# TASK428: a back end that hears of no fading sprite, and one that reads the depth wrong, each in a program of its own
+	[ "$(grep -c '^rmb_look_probe: the detailed wall: ' "${tmp:?}/probe.out")$(grep -c '^rmb_look_probe: the glow, path [012]: ' "${tmp:?}/probe.out")" = 13 ] ||
+		bad "the look probe did not draw the wall with detail and the glow of a model in its three views (FIX582)"
+	wall_look="drawn"
+	# TASK428: a back end that hears of no fading sprite, and one that reads the depth wrong. FIX582: the shapes and the plain
+	# picture of a wall with detail exchanged, and a glow that replaces the model's light, in the view with the motion and in
+	# the stock one. Each in a program of its own: <file>~<the probe's case>~<what fails>~<sed>
 	if [ "$mskip" != 1 ]; then
-	for look_m in 's/soft_want = want != 0;/soft_want = want < 0;/' 's/soft_u.b = b;/soft_u.b = 2.0f * b;/'; do
-		sed "$look_m" "$rm_dir/rmb_gbuf.m" > "${tmp:?}/look_gbuf.m"
-		if cmp -s "$rm_dir/rmb_gbuf.m" "${tmp:?}/look_gbuf.m" || ! look_build "${tmp:?}/look_gbuf.m" "${tmp:?}/rmb_look_mutant"; then
+	mkdir "${tmp:?}/lookm"
+	while IFS='~' read -r look_f look_c look_w look_m; do
+		sed "$look_m" "$rm_dir/$look_f" > "${tmp:?}/lookm/$look_f"
+		if cmp -s "$rm_dir/$look_f" "${tmp:?}/lookm/$look_f" || ! look_build "${tmp:?}/lookm/$look_f" "${tmp:?}/rmb_look_mutant"; then
 			bad "the look probe's mutant ($look_m) changes nothing or does not compile"
-		elif ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rmb_look_mutant" "${tmp:?}/tree/release" soft > "${tmp:?}/probe.out" 2>&1 ||
-			! grep -q '^FAIL .*soft_at' "${tmp:?}/probe.out"; then
+		elif ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rmb_look_mutant" "${tmp:?}/tree/release" "$look_c" > "${tmp:?}/probe.out" 2>&1 ||
+			! grep -q "^FAIL .*$look_w" "${tmp:?}/probe.out"; then
 			cat "${tmp:?}/probe.out"
 			bad "tests/metal/rmb_look_probe.m passes a mutant ($look_m), or fails for another reason"
 		else
 			look_mut=$((look_mut + 1))
 		fi
-	done
+	done <<'EOF'
+rmb_gbuf.m~soft~soft_at~s/soft_want = want != 0;/soft_want = want < 0;/
+rmb_gbuf.m~soft~soft_at~s/soft_u.b = b;/soft_u.b = 2.0f * b;/
+rmb_gbuf.m~detail~red > SIDE~s/setFragmentTexture:st atIndex:3/setFragmentTexture:st atIndex:5/; s/setFragmentTexture:wt atIndex:5/setFragmentTexture:wt atIndex:3/
+rmb_gbuf.m~detail~darker == 0~/which == RM_PIPE_ALIAS_GLOW)$/,/^	}/s/destinationRGBBlendFactor = MTLBlendFactorOne;/destinationRGBBlendFactor = MTLBlendFactorZero;/
+rmb_resource.m~detail~darker == 0~/which == RM_PIPE_ALIAS_GLOW)$/,/^	}/s/destinationRGBBlendFactor = MTLBlendFactorOne;/destinationRGBBlendFactor = MTLBlendFactorZero;/
+EOF
+	[ "$look_mut" = 5 ] || bad "the look probe refused $look_mut of its 5 mutants"
 	fi
 fi
-seg 21.6 "; look probe $look, $look_mut mutants refused"
+seg 21.6 "; look probe $look, $look_mut mutants refused; a wall with detail: the raster look and the glow $wall_look, the traced look $wall_rt"
 
 # multisampling (r_msaa_samples, TASK360): tests/metal/rm_msaa_test.c, the whole rule and the renderer's rm_msaa.c on the
 # host; where rm_main.c asks it; and tests/metal/rmb_msaa_probe.m, the real back ends on the GPU under Metal's
@@ -9759,9 +11251,9 @@ for pin in "rmb_encode.m|id<MTLDepthStencilState> dss = rmb_gbuf_region_ds(ds, r
 	"rmb_encode.m|[frame_enc setStencilReferenceValue:0];" "rmb_encode.m|rmb_ref_marked = 1;" \
 	"rmb_encode.m|rmb_draw_3d_unmark();|6" \
 	"rm_main.c|rmb_gbuf_set_forward(MTL_IQ_FWD_OTHER);" "rm_main.c|rmb_gbuf_set_forward(MTL_IQ_FWD_NONE);|2" \
-	"rm_surf.c|RM_DynFlush();|7" \
+	"rm_surf.c|RM_DynFlush();|8" \
 	"rmb_gbuf.m|view_region = (path == RM_GB_PATH_GBUFFER) && (show_what == RM_GB_SHOW_REGION) && rmb_gbuf_region_made();" \
-	"rmb_gbuf.m|rmb_frame_close_pass_keep();" \
+	"rmb_gbuf.m|rmb_frame_close_pass_keep();|2" \
 	"rm_gbufscene.c|rmb_gbuf_set_show_proj(proj_u[10], proj_u[14]);" "rm_gbufscene.c|rmb_gbuf_set_show(rm_gb_show(r_rt_gbuffer_show->value));|2"; do
 	pf=${pin%%|*} rest=${pin#*|}
 	pl=${rest%%|*} pn=1
@@ -9797,7 +11289,7 @@ seg 7.99 "; image-quality outputs ${iq:-host test}, $iq_mutants mutants refused 
 say_count() { # <dir>
 	(cd "$1" && grep -c PRINT_ALL ./*.c | sed -n 's|^\./\(.*\):\([1-9][0-9]*\)$|\1 \2|p')
 }
-say_want='rm_detailscene.c 2
+say_want='rm_detailscene.c 3
 rm_draw.c 5
 rm_fxscene.c 1
 rm_image.c 7
@@ -9810,7 +11302,7 @@ rm_msaa.c 2
 rm_rtairscene.c 1
 rm_rtaoscene.c 3
 rm_rtdata.c 1
-rm_rtdirscene.c 12
+rm_rtdirscene.c 14
 rm_rtmodelscene.c 2
 rm_rtscene.c 8
 rm_rtshadowscene.c 4

@@ -43,6 +43,7 @@
 #include "common/mtl_shader_math.h"
 #include "common/mtl_rts_math.h"   /* mtl_rts_gb_tag: the surface attachment's names (TASK131) */
 #include "common/mtl_iq_math.h"    /* TASK110 slice 3a: the forward marks of the region view */
+#include "common/mtl_refract_math.h"   /* TASK439: the kinds of a face that bends */
 #include "header/rm_metalfx.h"
 #include "header/rmb_internal.h"
 
@@ -52,7 +53,7 @@
 
 _Static_assert(sizeof(rm_gb_avx_t) == 32, "rm_gbuf.metal's rm_gb_avx, 32 bytes");
 _Static_assert(sizeof(rm_gb_uniforms_t) == 208, "rm_gbuf.metal's rm_uniforms_mv, 208 bytes");
-_Static_assert(sizeof(rm_detail_t) == 328, "rm_gbuf.metal's rm_detail, 328 bytes");
+_Static_assert(sizeof(rm_detail_t) == 352, "rm_gbuf.metal's rm_detail, 352 bytes");
 _Static_assert(sizeof(rm_gb_resolve_t) == 16, "rm_uniforms_resolve's 16 bytes (rm_gbuf.metal, rm_rtshadow.metal)");
 
 /* rmb_device.m */
@@ -100,6 +101,18 @@ static id<MTLTexture> t_sdepth;
 static id<MTLRenderPipelineState> soft_pipe;
 static int soft_pipes_state, soft_want, soft_made, soft_told;
 static struct { float a, b, range, pad; } soft_u;
+/*
+ * r_refract (TASK439): the copies of the view's picture and of its depth
+ * from before the translucent surfaces, which the faces that bend what is
+ * behind them read, made at the first view that wants them; the two
+ * pipelines of such a face, the stock blended one's and the one over the
+ * water's reflection (0 not tried, 1 made, -1 failed); whether this
+ * view's copies were made; and what the fragment functions read.
+ */
+static id<MTLTexture> t_fcolor, t_fdepth;
+static id<MTLRenderPipelineState> refract_pipe, refract_mirror_pipe;
+static int refract_pipes_state, refract_made, refract_told;
+static rm_refract_view_t refract_u;
 static int surf_pipes_state;   /* as pipes_state, made at the first view with the attachment */
 static id<MTLRenderPipelineState> gbd_pipes[2];  /* TASK432: the lightmapped walls' with r_detail, without and with that attachment */
 static int detail_pipes_state;   /* as pipes_state, made at the first view with r_detail */
@@ -212,6 +225,9 @@ rmb_gbuf_free_textures(void)
 	rmb_gbuf_tex(&t_glow_mv, nil);
 	rmb_gbuf_tex(&t_sdepth, nil);
 	soft_made = 0;
+	rmb_gbuf_tex(&t_fcolor, nil);
+	rmb_gbuf_tex(&t_fdepth, nil);
+	refract_made = 0;
 	t_w = t_h = t_path = t_scaled = t_surf = t_region = 0;
 }
 
@@ -684,6 +700,9 @@ rmb_gbuf_free_pipes(void)
 	rmb_gbuf_state(&show_rg_pipe, nil);
 	rmb_gbuf_state(&soft_pipe, nil);
 	soft_pipes_state = soft_told = 0;
+	rmb_gbuf_state(&refract_pipe, nil);
+	rmb_gbuf_state(&refract_mirror_pipe, nil);
+	refract_pipes_state = refract_told = 0;
 	surf_pipes_state = 0;
 	rmb_gbuf_state(&gbd_pipes[0], nil);
 	rmb_gbuf_state(&gbd_pipes[1], nil);
@@ -1094,6 +1113,7 @@ rmb_gbuf_view_begin(int path, int rw, int rh, int stencil, const float *clear_rg
 	fwd_code = MTL_IQ_FWD_NONE;
 	view_region = 0;
 	soft_want = soft_made = 0;   /* TASK428: asked again before each view's resolve */
+	refract_made = 0;            /* TASK439: asked again before each view's translucent surfaces */
 
 	if (!color || ((path != RM_GB_PATH_MOTION) && (path != RM_GB_PATH_GBUFFER)) || (rw < 1) || (rh < 1) ||
 		!rmb_gbuf_pipes())
@@ -1438,6 +1458,9 @@ rmb_gbuf_view_end(const rm_viewport_t *src, const rm_viewport_t *dst)
 		[enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
 		rmb_counts.draws++;
 	}
+
+	/* the scaler gave nothing: what the view handed on to it, the fire of an explosion, is drawn over the stretched view */
+	rmb_fx_unscaled(color, t_depth, (const float[4]){ (float)dst->x, (float)dst->y, (float)dst->w, (float)dst->h });
 }
 
 /* ---- what the draws of rmb_encode.m ask -------------------------------------------- */
@@ -1544,6 +1567,205 @@ rmb_gbuf_soft_bind(id<MTLRenderCommandEncoder> enc, int pipe, float range)
 	[enc setFragmentBytes:&soft_u length:sizeof(soft_u) atIndex:8];
 	[enc setFragmentTexture:t_sdepth atIndex:8];
 	return 1;
+}
+
+/* ---- r_refract (TASK439): water and glass bend what is behind them ------------------- */
+
+/* the forward pass's blended world pipeline with a fragment function that bends: the stock vertex function and blend, the motion not written */
+static id<MTLRenderPipelineState>
+rmb_gbuf_new_refract(NSString *fs, NSError **e)
+{
+	MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+
+	(void)rmb_gbuf_blend(RM_PIPE_WORLD_TEXC_BLEND, d.colorAttachments[0]);
+	d.vertexFunction = [rmb_library() newFunctionWithName:@"rm_vertex_world"];
+	d.fragmentFunction = [rmb_library() newFunctionWithName:fs];
+
+	if (!d.vertexFunction || !d.fragmentFunction)
+	{
+		return nil;
+	}
+
+	d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+	d.colorAttachments[1].pixelFormat = MTLPixelFormatRG16Float;
+	d.colorAttachments[1].writeMask = MTLColorWriteMaskNone;
+	d.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+	d.stencilAttachmentPixelFormat = MTLPixelFormatStencil8;
+	return rmb_new_render_pipe(d, e);
+}
+
+/* says once, until the pipelines are released, why water and glass are drawn as before */
+static void
+rmb_gbuf_refract_off(const char *why)
+{
+	if (!refract_told)
+	{
+		refract_told = 1;
+		fprintf(stderr, "ref_metal: r_refract is off: %s\n", why);
+	}
+}
+
+/* made at the first view that wants them, tried once until the pipelines are released */
+static int
+rmb_gbuf_refract_pipes(void)
+{
+	NSError *e = nil;
+
+	if (!refract_pipes_state)
+	{
+		refract_pipes_state = -1;
+
+		/* the fragment functions read the picture as it stands at their pixel */
+		if (![rmb_device supportsFamily:MTLGPUFamilyApple1])
+		{
+			rmb_gbuf_refract_off("this GPU has no framebuffer fetch");
+			return 0;
+		}
+
+		rmb_gbuf_state(&refract_pipe, rmb_gbuf_new_refract(@"rm_fragment_world_color_refract", &e));
+		rmb_gbuf_state(&refract_mirror_pipe, refract_pipe ? rmb_gbuf_new_refract(@"rm_fragment_rtw_trans_refract", &e) : nil);
+
+		if (refract_pipe && refract_mirror_pipe)
+		{
+			refract_pipes_state = 1;
+		}
+		else
+		{
+			fprintf(stderr, "ref_metal: r_refract: %s\n", e ? e.localizedDescription.UTF8String : "a function is missing");
+			rmb_gbuf_refract_off("its pipelines were not built");
+		}
+	}
+
+	return refract_pipes_state > 0;
+}
+
+/* one of the two copies, of what from is like; 0 when it is not made */
+static int
+rmb_gbuf_refract_tex(__strong id<MTLTexture> *slot, id<MTLTexture> from, const char *name)
+{
+	if (*slot && ((*slot).width == from.width) && ((*slot).height == from.height) && ((*slot).pixelFormat == from.pixelFormat))
+	{
+		return 1;
+	}
+
+	rmb_gbuf_tex(slot, rmb_gbuf_new(from.pixelFormat, (int)from.width, (int)from.height, MTLTextureUsageShaderRead));
+
+	if (!*slot)
+	{
+		rmb_gbuf_refract_off("a copy of the picture was not made");
+		return 0;
+	}
+
+	fprintf(stderr, "ref_metal: r_refract's copy of the %s %dx%d: %zu bytes allocated\n", name, (int)from.width,
+			(int)from.height, rmb_gbuf_alloc(*slot));
+	return 1;
+}
+
+int
+rmb_gbuf_set_refract(const rm_refract_view_t *v)
+{
+	id<MTLTexture> target;
+	id<MTLCommandBuffer> cmd;
+	id<MTLBlitCommandEncoder> blit;
+
+	refract_made = 0;
+
+	/* only the forward pass of a GBUFFER view, and not the picture of the bloom's sources, where these faces are covers */
+	if (!v || (pass_kind != RMB_GB_PASS_MOTION) || (view_path != RM_GB_PATH_GBUFFER) || glow_target || !t_depth ||
+		!rmb_gbuf_refract_pipes())
+	{
+		return 0;
+	}
+
+	@autoreleasepool
+	{
+		target = rmb_gbuf_target();
+
+		if (!target || (target.width != t_depth.width) || (target.height != t_depth.height) ||
+			!rmb_gbuf_refract_tex(&t_fcolor, target, "picture") || !rmb_gbuf_refract_tex(&t_fdepth, t_depth, "depth"))
+		{
+			return 0;
+		}
+
+		/* the view's pass is closed for the copies, its depth and stencil kept, and opened again with all that it had */
+		rmb_frame_close_pass_keep();
+		cmd = rmb_frame_cmd();
+		blit = cmd ? [cmd blitCommandEncoder] : nil;
+
+		if (blit)
+		{
+			[blit copyFromTexture:target toTexture:t_fcolor];
+			[blit copyFromTexture:t_depth toTexture:t_fdepth];
+			[blit endEncoding];
+		}
+
+		if (!rmb_gbuf_open_motion(0, 0, 0) || !blit)
+		{
+			return 0;
+		}
+	}
+
+	refract_u = *v;
+	refract_made = 1;
+	return 1;
+}
+
+int
+rmb_gbuf_refract_bind(id<MTLRenderCommandEncoder> enc, int pipe, int kind)
+{
+	id<MTLRenderPipelineState> ps;
+	rmb_rtfx_io_t io = { 0 };
+	rm_refract_view_t u;
+
+	if (!refract_made || (pass_kind != RMB_GB_PASS_MOTION) || (view_path != RM_GB_PATH_GBUFFER) || glow_target ||
+		(pipe != RM_PIPE_WORLD_TEXC_BLEND) || (kind <= 0) || (kind >= MTL_RFR_KINDS) || !t_fcolor || !t_fdepth)
+	{
+		return 0;
+	}
+
+	/*
+	 * which pipeline the stock state bound (rmb_gbuf_pipe3d's rule): the motion pass's own, or an effect's forward one,
+	 * which for a translucent face is the water's reflection (rm_rtfx_pipe), whose picture and view are bound with it
+	 */
+	switch (rm_rtfx_pipe(pass_kind, pipe, view_surf, rm_rtfx_forward, &io))
+	{
+		case RM_RTFX_PIPE_MOTION:
+			ps = refract_pipe;
+			break;
+		case RM_RTFX_PIPE_FORWARD:
+			ps = refract_mirror_pipe;
+			break;
+		default:
+			ps = nil;
+			break;
+	}
+
+	io.pipe = nil;
+
+	if (!ps)
+	{
+		return 0;
+	}
+
+	/* a float16 variant that was not built: the stock pipeline stays bound, and the draw is the stock one */
+	if (!rmb_fmt_bind(enc, ps))
+	{
+		return 0;
+	}
+
+	u = refract_u;
+	u.set[0] = (float)kind;
+	[enc setFragmentBytes:&u length:sizeof(u) atIndex:9];
+	[enc setFragmentTexture:t_fcolor atIndex:9];
+	[enc setFragmentTexture:t_fdepth atIndex:10];
+	return 1;
+}
+
+/* r_burst: TASK428's copy of the level's depth while the forward pass of a G-buffer view that made it is open, else nil */
+id<MTLTexture>
+rmb_gbuf_soft_depth(void)
+{
+	return (soft_made && (pass_kind == RMB_GB_PASS_MOTION) && (view_path == RM_GB_PATH_GBUFFER)) ? t_sdepth : nil;
 }
 
 void

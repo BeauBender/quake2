@@ -51,6 +51,8 @@
 
 #include "header/rmb.h"
 #include "header/rm_metalfx.h"
+#include "header/rm_dust.h"
+#include "header/rm_burst.h"
 #include "header/rmb_internal.h"
 
 #if !__has_feature(objc_arc)
@@ -86,6 +88,10 @@ static int fx_dn_pipe_bad;          /* the kernel could not be made: not tried a
 static float fx_world[16], fx_proj[16];   /* the view's modelview and unjittered projection (rmb_fx_set_camera) */
 static int fx_cam;
 static id<MTLTexture> fx_gb_normal, fx_gb_albedo;   /* the view's G-buffer (rmb_fx_set_gbuffer), dropped after the encode */
+/* TASK450: the materials of a view whose monitors' glass mirrors (rmb_fx_set_glass), dropped after the encode */
+static id<MTLTexture> fx_gb_glass;
+static id<MTLComputePipelineState> fx_dn_glass_pipe;   /* rm_fx_dn_inputs_glass, made at the first such view */
+static int fx_dn_glass_bad;
 static int fx_mode;                 /* the mode of the scaler made, 0 for none */
 static MTLPixelFormat fx_fmt;       /* its colour and output format, the view's and the frame's (rmb_fx_color) */
 static MTLPixelFormat fx_asked_fmt; /* the format of the last rmb_fx_prepare: a change forgets the refusals */
@@ -303,12 +309,21 @@ rmb_fx_set_gbuffer(id<MTLTexture> normal, id<MTLTexture> albedo)
 }
 
 void
+rmb_fx_set_glass(id<MTLTexture> material)
+{
+	fx_gb_glass = material;
+}
+
+void
 rmb_fx_release(void)
 {
 	rmb_fx_free();
 	fx_dn_pipe = nil;
 	fx_dn_pipe_bad = 0;
+	fx_dn_glass_pipe = nil;
+	fx_dn_glass_bad = 0;
 	fx_gb_normal = fx_gb_albedo = nil;
+	fx_gb_glass = nil;
 	rm_fx_refusal_clear(&fx_refusal);
 	fx_note = RM_FX_NOTE_NONE;
 }
@@ -571,15 +586,55 @@ rmb_fx_exact(id<MTLTexture> t, MTLTextureUsage need, MTLPixelFormat f, int w, in
 	return rmb_fx_fits(t, need, f, w, h) && (t.width == (NSUInteger)w) && (t.height == (NSUInteger)h);
 }
 
+/*
+ * TASK450: the kernel for a view whose monitors' glass mirrors (rm_fx_dn_inputs_glass), or nil: no such view, textures
+ * that it cannot read at the render size, or a kernel that could not be made (told once; the plain kernel then runs)
+ */
+static id<MTLComputePipelineState>
+rmb_fx_dn_glass(const rm_fx_size_t *s, id<MTLTexture> color)
+{
+	if (!fx_gb_glass || !color || !rmb_fx_exact(fx_gb_glass, MTLTextureUsageShaderRead, MTLPixelFormatR8Uint, s->iw, s->ih) ||
+		!rmb_fx_exact(color, MTLTextureUsageShaderRead, color.pixelFormat, s->iw, s->ih))
+	{
+		return nil;
+	}
+
+	if (!fx_dn_glass_pipe && !fx_dn_glass_bad)
+	{
+		NSError *e = nil;
+		id<MTLFunction> k = [rmb_library() newFunctionWithName:@"rm_fx_dn_inputs_glass"];
+
+		fx_dn_glass_pipe = k ? [rmb_device newComputePipelineStateWithFunction:k error:&e] : nil;
+
+		if (!fx_dn_glass_pipe)
+		{
+			fx_dn_glass_bad = 1;
+			fprintf(stderr, "ref_metal: r_rt_glass: the denoised scaler has no kernel for the glass: the signs in it may be tinted\n");
+		}
+	}
+
+	return fx_dn_glass_pipe;
+}
+
 /* the kernel: the G-buffer's normal and albedo into the scaler's four inputs, with the constant roughness and specular albedo */
 static void
-rmb_fx_dn_encode(id<MTLCommandBuffer> cmd, const rm_fx_size_t *s)
+rmb_fx_dn_encode(id<MTLCommandBuffer> cmd, const rm_fx_size_t *s, id<MTLTexture> color)
 {
 	id<MTLComputeCommandEncoder> ce = [cmd computeCommandEncoder];
-	const NSUInteger tw = fx_dn_pipe.threadExecutionWidth;
-	const NSUInteger th = fx_dn_pipe.maxTotalThreadsPerThreadgroup / tw;
+	id<MTLComputePipelineState> glass = rmb_fx_dn_glass(s, color);
+	id<MTLComputePipelineState> pipe = glass ? glass : fx_dn_pipe;
+	const NSUInteger tw = pipe.threadExecutionWidth;
+	const NSUInteger th = pipe.maxTotalThreadsPerThreadgroup / tw;
 
-	[ce setComputePipelineState:fx_dn_pipe];
+	[ce setComputePipelineState:pipe];
+
+	if (glass)
+	{
+		[ce setTexture:fx_gb_glass atIndex:6];
+		[ce setTexture:color atIndex:7];
+	}
+
+	fx_gb_glass = nil;
 	[ce setTexture:fx_gb_normal atIndex:0];
 	[ce setTexture:fx_gb_albedo atIndex:1];
 	[ce setTexture:fx_dn_normal atIndex:2];
@@ -666,7 +721,7 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 
 		if (fx_denoised)
 		{
-			rmb_fx_dn_encode(cmd, s);
+			rmb_fx_dn_encode(cmd, s, color);   /* TASK450: the frame, for the glass's pixels */
 		}
 
 		if (fx_spatial)
@@ -758,9 +813,39 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 					destinationOrigin:MTLOriginMake((NSUInteger)s->ox, (NSUInteger)s->oy, 0)];
 			[blit endEncoding];
 		}
+
+		/* TASK443: the dust that the denoiser would have put out */
+		if (fx_denoised)
+		{
+			const float rect[4] = { (float)s->ox, (float)s->oy, (float)s->ow, (float)s->oh };
+
+			rmb_dust_fx_late(frame, depth, rect, fx_jx, fx_jy);
+			/* TASK457: and the fire, which it would have taken for the wall's light; over the dust, as in the view */
+			rmb_burst_fx_late(frame, depth, rect, fx_jx, fx_jy);
+		}
 	}
 
 	return 1;
+}
+
+/*
+ * I2 of the last review of TASK457: rmb_fx_upscale gave 0 for a view whose
+ * specks and fire were handed on to it (its format changed, its inputs did
+ * not fit, no command buffer), and the caller stretched the view into rect
+ * of the frame in the scaler's place. They are drawn over that, the fire
+ * over the specks as in the view, and no jitter is taken out: the stretched
+ * view has it. Where the fire cannot be drawn the model is, and where the
+ * scaler cannot the fire still is: never nothing (rm_burst.c). Nothing
+ * waits, and nothing is drawn, where no scaler was ready for the view.
+ */
+void
+rmb_fx_unscaled(id<MTLTexture> frame, id<MTLTexture> depth, const float *rect)
+{
+	@autoreleasepool
+	{
+		rmb_dust_fx_late(frame, depth, rect, 0.0f, 0.0f);
+		rmb_burst_fx_late(frame, depth, rect, 0.0f, 0.0f);
+	}
 }
 
 #else /* no MetalFX in this SDK: every mode reads as unsupported, as on a Mac without MetalFX (decision 0011) */
@@ -845,6 +930,12 @@ rmb_fx_set_gbuffer(id<MTLTexture> normal, id<MTLTexture> albedo)
 	(void)albedo;
 }
 
+void
+rmb_fx_set_glass(id<MTLTexture> material)
+{
+	(void)material;
+}
+
 int
 rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion, id<MTLTexture> frame)
 {
@@ -853,6 +944,14 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 	(void)motion;
 	(void)frame;
 	return 0;
+}
+
+void
+rmb_fx_unscaled(id<MTLTexture> frame, id<MTLTexture> depth, const float *rect)
+{
+	(void)frame;
+	(void)depth;
+	(void)rect;
 }
 
 #endif /* RMB_HAVE_METALFX */

@@ -49,6 +49,7 @@
 #include "../common/mtl_shader_math.h"
 #include "../common/mtl_rts_math.h"
 #include "../common/mtl_rtdir_math.h"
+#include "../common/mtl_rtmove_math.h"
 #include "../common/mtl_rtsun_math.h"
 #include "../common/mtl_rtsky_math.h"
 #include "../common/mtl_rtexp_math.h"
@@ -89,11 +90,12 @@
 #define RM_RTDIR_SHOW_BOUNCE ((int)MTL_RTSKY_SHOW_BOUNCE)
 int rm_rtdir_show(float v);
 
-/* a dynamic light as the kernel reads it (rm_rtdir.metal's rm_rtdir_dlight, 32 bytes; TASK188 slice 3b) */
+/* a dynamic light as the kernel reads it (rm_rtdir.metal's rm_rtdir_dlight, 48 bytes; TASK188 slice 3b) */
 typedef struct
 {
 	float pos[4];       /* origin, intensity */
-	float color[4];     /* the refdef's rgb, 0 */
+	float color[4];     /* the refdef's rgb; the radius of a ball of fire (TASK453), a laser's glow below 0 (TASK454), MTL_RTSHOT for a light with a soft end (TASK433), 0 for gl1's */
+	float end[4];       /* a laser's other end, 0; zero for any other light */
 } rm_rtdir_dlight_t;
 
 /*
@@ -342,9 +344,9 @@ typedef struct
 	unsigned nself;     /* the per-triangle table's entries (the back end's, rmb_rtdir_set_self), 0 from rm_rtdir_view */
 	unsigned frame;     /* TASK189: the sky ray's noise frame (rm_rtao_frame of r_rt_direct_seed), 0 from rm_rtdir_view */
 	unsigned nbrec;     /* slice 2: the bounce records' entries (the back end's, rmb_rtdir_set_bounce), 0 from rm_rtdir_view */
-	float sun_dir[4];   /* TASK189: the unit direction toward the sun, 0; 0 from rm_rtdir_view */
+	float sun_dir[4];   /* TASK189: the unit direction toward the sun; the tangent of half its width (rm_rtdir_view_soft); 0 from rm_rtdir_view */
 	float sun[4];       /* TASK189: sky_color x r_rt_sunscale a channel; 0 from rm_rtdir_view (no sun ray); the light's limit, the back end's (HD6) */
-	float sky[4];       /* TASK189: the sky's mean colour x r_rt_direct_sky a channel, 0; 0 from rm_rtdir_view (no sky ray) */
+	float sky[4];       /* TASK189: the sky's mean colour x r_rt_direct_sky a channel, 0; 0 from rm_rtdir_view (no sky ray); TASK448: the fourth 1 where the models have rows in the frame's table of hits (the scene's, RM_RT_HitsModels) */
 	float bounce[4];    /* slice 2: r_rt_direct_bounce (rm_rtdir_bounce_scale), 0 from rm_rtdir_view (no bounce ray); TASK433: the exposure the light is shown at, 0 where it is exposure, and what a stored or fixed level is traced at, 0 for 1 (rm_rtdir_view_head); 0 */
 } rm_rtdir_view_t;
 
@@ -371,6 +373,14 @@ float rm_rtdir_sky_scale(float v);
  */
 void rm_rtdir_view_open(rm_rtdir_view_t *v, const float *sky, float sky_scale, const float *sun_dir, const float *sun,
 		unsigned frame);
+
+/*
+ * TASK447: the sun's width across in degrees (r_rt_sun_soft) into a view
+ * after rm_rtdir_view_open, which sets it to 0: at most
+ * MTL_RTDIR_SUN_WIDTH_MAX, and 0, one ray as before, for a value that is
+ * not above 0 or not finite.
+ */
+void rm_rtdir_view_soft(rm_rtdir_view_t *v, float degrees);
 
 /* TASK189 slice 2: the bounce's scale (rm_rtdir_bounce_scale of r_rt_direct_bounce) into a view made by rm_rtdir_view */
 void rm_rtdir_view_bounce(rm_rtdir_view_t *v, float scale);
@@ -412,6 +422,36 @@ int rm_rtdir_live(unsigned show, float bounce, float k, float scale, float light
  * a negative one, keeps its hue.
  */
 void rm_rtdir_live_dlight(rm_rtdir_dlight_t *d, float reach, float strength);
+
+/*
+ * TASK453: the same for an explosion's light, told by its strength and
+ * colour (mtl_rtfire_age): 1 with d made the ball of fire of its age at the
+ * view's time, and in lift the way from the explosion to the ball's middle,
+ * which the caller adds as far as there is room. 0, d and lift untouched,
+ * for any other light, which is rm_rtdir_live_dlight's.
+ */
+int rm_rtdir_live_fire(rm_rtdir_dlight_t *d, float reach, float strength, float time, float *lift);
+
+/*
+ * TASK454: a beam of the refdef from from to to, width units wide and of
+ * colour index (gl1 draws it with d_8to24table, pal here), as a moving
+ * light of r_rt_live. The client takes one of four colours for each
+ * picture, so the light has the mean of the four, with its strongest
+ * channel at strength. 0, out untouched, for a beam without a length (a
+ * welding spark) or with a place that is none.
+ */
+int rm_rtdir_live_beam(const float *from, const float *to, int width, const unsigned *pal, int index, float strength,
+		rm_rtdir_dlight_t *out);
+
+/*
+ * TASK454: of the n beams, those nearest to the eye put behind the k lights
+ * of d, up to max in all: no light gives its place to a beam. The lights
+ * in d now; the order of beams is not kept.
+ */
+int rm_rtdir_live_beams(rm_rtdir_dlight_t *d, int k, int max, rm_rtdir_dlight_t *beams, int n, const float *eye);
+
+/* TASK453: whether an entity of these flags is an explosion's model (cl_tempentities.c: fullbright and without a shadow) */
+int rm_rtdir_fire_model(int flags);
 
 /*
  * TASK433: the sun's colour (r_rt_sunscale's, sun[3]) as r_rt_live gives it
@@ -472,7 +512,7 @@ typedef struct
 	unsigned long fit_n;
 	unsigned long sky_rays;     /* TASK189: the sky rays traced (one a world pixel at most, MTL_RTSKY_RAYS) */
 	unsigned long sky_hits;     /* the ones that reached the sky */
-	unsigned long sun_rays;     /* the sun rays traced (one a world pixel facing the sun at most, MTL_RTSKY_SUN_RAYS) */
+	unsigned long sun_rays;     /* the sun rays traced (one a world pixel facing the sun, MTL_RTSKY_SUN_RAYS where it has a width) */
 	unsigned long sun_lit;      /* the ones that reached the sky toward the sun */
 	unsigned long bounce_rays;  /* slice 2: the bounce rays traced (one a world pixel at most, MTL_RTSKY_BOUNCE_RAYS) */
 	unsigned long bounce_hits;  /* the ones that read a lightmap at their hit */
@@ -667,6 +707,22 @@ void rmb_rtdir_close(void);
 
 /* the map's lights (copied into a buffer the frames read); 1, or 0 when it cannot be made (n 0 keeps none) */
 int rmb_rtdir_set_lights(const rm_rtdir_light_t *l, long n);
+
+/*
+ * TASK455: of the lights, the first n are the room's own (the map's), and the
+ * light in the air and the live returned light read only those. All of them
+ * until it is called, and again after rmb_rtdir_set_lights.
+ */
+void rmb_rtdir_set_room(unsigned long n);
+
+/*
+ * TASK450: how much the glass of a monitor mirrors in the views from here
+ * on (r_rt_glass; mtl_rtdir_glass's strength), 0 for nothing: the trace then
+ * is the one it was. bright is the brightness the room is shown at
+ * (r_rt_adapt's, 1 without it), which the stock light's share on a model in
+ * the glass takes; the rest has it from the view.
+ */
+void rmb_rtdir_set_glass(float strength, float bright);
 
 /* TASK188 slice 3b: the map's per-triangle table (rm_rtdir_self_table); 1, or 0 when it cannot be made (n 0 keeps none) */
 int rmb_rtdir_set_self(const unsigned *t, unsigned long n);

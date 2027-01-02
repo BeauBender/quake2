@@ -110,6 +110,8 @@ static id<MTLRenderPipelineState> present_hdr_pipe, hdr_read_pipe, tonemap_pipe;
 static int present_hdr_tried, hdr_read_tried, tonemap_tried;
 static id<MTLRenderPipelineState> ripple_pipe;   /* r_water_ripple (TASK382) */
 static int ripple_tried;
+static id<MTLRenderPipelineState> mood_pipe;   /* r_rt_mood (TASK446) */
+static int mood_tried;
 static id<MTLRenderPipelineState> bloom_pipes[RMB_BLOOM_PIPES];   /* r_bloom (TASK425), built at their first use */
 static int bloom_tried[RMB_BLOOM_PIPES];
 int rmb_bloom_fetch_refuse;
@@ -728,6 +730,8 @@ rmb_resources_close(void)
 		tonemap_pipe = nil;
 		RMB_SET_STATE(ripple_pipe, nil);
 		ripple_tried = 0;
+		RMB_SET_STATE(mood_pipe, nil);
+		mood_tried = 0;
 		for (i = 0; i < RMB_BLOOM_PIPES; i++)
 		{
 			RMB_SET_STATE(bloom_pipes[i], nil);
@@ -1257,6 +1261,39 @@ rmb_retro_pipe(int which)
 	}
 
 	return retro_pipes[which];
+}
+
+/* TASK446: the mood of the Ray traced look, tried once until the pipelines are released */
+id<MTLRenderPipelineState>
+rmb_mood_pipe(void)
+{
+	if (!mood_pipe && !mood_tried && library && rmb_device)
+	{
+		MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+		NSError *e = nil;
+
+		mood_tried = 1;
+		d.vertexFunction = [library newFunctionWithName:@"rm_vertex_alpha"];
+		d.fragmentFunction = [library newFunctionWithName:@"rm_fragment_mood"];
+		d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
+
+		if (d.vertexFunction && d.fragmentFunction)
+		{
+			RMB_SET_STATE(mood_pipe, rmb_new_render_pipe(d, &e));
+		}
+
+		if (mood_pipe)
+		{
+			rmb_counts.pipelines++;
+		}
+		else
+		{
+			fprintf(stderr, "ref_metal: r_rt_mood is off: its pipeline was not built%s%s\n", e ? ": " : "",
+					e ? e.localizedDescription.UTF8String : "");
+		}
+	}
+
+	return mood_pipe;
 }
 
 /* TASK382: the ripple of the view under water, tried once until the pipelines are released */

@@ -137,6 +137,8 @@ extern cvar_t *gl1_particle_square;
 extern cvar_t *gl1_pointparameters;
 extern cvar_t *r_particle_fade;  /* a soft edge, as the OpenGL 3.2 renderer had (TASK382) */
 extern cvar_t *r_particle_soft;  /* TASK428, 0 by default: sprites fade at the level, smoke and blood take its light, in Enhanced and Ray traced */
+extern cvar_t *r_refract;        /* TASK439, 0 by default: water and glass bend what is behind them, in Enhanced and Ray traced */
+extern cvar_t *r_burst;          /* 0 by default: the explosions of rockets and grenades as fire and smoke, in Enhanced and Ray traced (docs/runbook/TASK457.md) */
 
 /* from gl1's header/local.h, without the GL fields; a scrap image has no texture of its own (texnum RM_TEXNUM_SCRAP) */
 #define MAX_GLTEXTURES 1024
@@ -214,6 +216,8 @@ void RM_ShutdownDraw(void);
 void RM_Flush2D(void);
 /* rm_main.c: ends a pending metal_hdr_probe, as the context is shut down (a restart keeps the statics) */
 void RM_HdrProbeCancel(void);
+/* rm_main.c, TASK443: the rows of the world view's rectangle in the frame, in pixels, whatever size a scaler draws it at */
+int RM_ViewOutRows(void);
 image_t *RDraw_FindPic(const char *name);
 void RDraw_GetPicSize(int *w, int *h, const char *name);
 void RDraw_PicScaled(int x, int y, const char *pic, float factor);
@@ -247,6 +251,9 @@ extern rm_inset_t rm_place;
 void R_DrawWorld(const rm_view_t *view);
 /* gl1's R_DrawAlphaSurfaces: the translucent surfaces of the walk, blended, last to first */
 void R_DrawAlphaSurfaces(const rm_view_t *view);
+/* TASK439: before them in a GBUFFER view's forward pass, tells the back end to copy the picture when they bend what is behind them */
+void R_RefractView(const rm_view_t *view);
+int R_RefractFaces(int on);   /* rm_surf.c: 1 when the view's translucent surfaces will bend what is behind them */
 
 /* TASK425: whether the world drawn last has a light surface in view, those surfaces drawn again, and brush entities' while on is set */
 int R_GlowWorldAny(void);
@@ -262,6 +269,9 @@ void R_DrawGlow(const rm_view_t *view);
 float R_BloomStrength(const refdef_t *fd);
 /* whether the look is one that has the bloom, the models' glow and the light of smoke and blood (mtl_bloom_look) */
 int R_BloomLook(void);
+
+/* TASK446: how much of its mood the Ray traced look has (r_rt_mood, r_rt_mood_strength), 0 to 1, for the light that is colder with it */
+float R_MoodStrength(void);
 void R_DrawEntity(const entity_t *currententity, int *depth_write);
 void R_PolyBlend(void);
 /* the surfaces of the last view R_DrawWorld skipped, by class, into s (metal_stats) */
@@ -330,6 +340,7 @@ void R_LightsFor(const entity_t *e, struct rm_plights_s *l);
 void RM_Detail_Init(void);
 void RM_Detail_Shutdown(void);
 void RM_Detail_Begin(int gbuffer);
+void RM_Detail_MapLoaded(void);
 void RM_Detail_Lights(const entity_t *e);
 void RM_Detail_Wall(const image_t *image);
 int RM_Detail_Its(const image_t *image, const unsigned *data, int width, int height);
@@ -337,6 +348,13 @@ void RM_Detail_Keep(image_t *image, const unsigned *data, int width, int height)
 void RM_Detail_Free(image_t *image);
 /* TASK436: 1, with the plate's colour in rgb[3], for a wall that the view being drawn shows with detail; else 0 */
 int RM_Detail_Metal(const image_t *image, float *rgb);
+
+/* rm_detailscene.c: the screens of the game (TASK449) */
+void RM_Screens_Its(const image_t *image, const unsigned *data, int width, int height);
+int RM_Screens_Glows(const image_t *image);
+int RM_Screens_Light(const image_t *image);
+int RM_Screens_On(void);   /* TASK455 */
+int RM_Screens_Glow(const image_t *image, float *glow);
 /* gl1's lightspot: where the last R_LightPoint met a node (the alias shadows) */
 const float *R_LightSpot(void);
 void R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color);
@@ -392,6 +410,19 @@ int R_GlowParticles(const rm_view_t *view);   /* TASK425: drawn again, those tha
 int R_GlowParticlesAny(void);
 /* TASK428: before the resolve of a GBUFFER view, tells the back end whether the forward pass has draws that fade at the level */
 void R_SoftView(const rm_view_t *view);
+/*
+ * rm_burst.c, r_burst (docs/runbook/TASK457.md), 0 by default: R_BurstTakes is 1 for an entity whose model the fire
+ * stands in for (the forward pass's, R_EntitySplit); R_BurstView asks for the level's depth before the resolve of a
+ * view that has one; R_BurstDraw draws it in the place of the model, 0 where it cannot (the model is drawn then);
+ * R_BurstShutdown frees its pipeline.
+ */
+int R_BurstTakes(const entity_t *e);
+int R_BurstFile(const char *name, const void *file, int len);   /* 1 for the game's own file of an explosion's model, asked when a model is read */
+void R_BurstView(const rm_view_t *view);
+int R_BurstDraw(const entity_t *currententity, const model_t *currentmodel, const rm_view_t *view);
+void R_BurstFlush(const rm_view_t *view, int side);   /* the view's bursts that wait, from far to near: 0 those behind a see-through face, before those faces; 1 the others, after them */
+const msurface_t *R_AlphaSurfaceAfter(const msurface_t *s);   /* rm_surf.c: the see-through faces that are drawn next, one after another: the first for NULL, NULL after the last */
+void R_BurstShutdown(void);
 void RM_ParticleSkips(rmb_stats_t *s);
 
 /* rm_misc.c */

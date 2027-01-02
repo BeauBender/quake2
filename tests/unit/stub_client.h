@@ -30,6 +30,9 @@ typedef struct
 	int begins;       /* R_BeginFrame calls */
 	int ends;         /* R_EndFrame calls */
 	int ents;         /* V_AddEntity calls */
+	int viewer_ents;  /* of them, the ones flagged RF_VIEWERMODEL (the player's own never; one that a server flags is) */
+	int body_ents;    /* of them, the ones with the client's mark on its own body (CL_RF_VIEWERBODY): none, ever */
+	int trails;       /* CL_RocketTrail and CL_DiminishingTrail calls */
 	int min_ent_frame; /* the lowest frame of them */
 	const void *watch_model; /* set by a test after clearing the record */
 	int watch_hits;    /* V_AddEntity calls whose model is watch_model */

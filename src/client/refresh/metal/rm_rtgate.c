@@ -469,6 +469,12 @@ static const char *const rtg_cvars[] = {
 	"r_rt_ao_show",
 	/* TASK194's read-only report of the gate's path for the menu: the renderer sets it, it traces nothing */
 	"r_rt_available",
+	/* TASK448: whether the player's own body stands in the traced scene for mirrors (1) and shadows (2), read only
+	   under r_presentation 3: it adds one or two instances and traces no ray of its own */
+	"r_rt_body",
+	/* TASK440: the ripples of light under water, a ray a light for each pixel under it: read only while the direct
+	   light runs */
+	"r_rt_caustics",
 	/* TASK113: the denoiser's selection (off, RT7's bilateral, MetalFX): it overlays r_rt_temporal and
 	   r_metalfx and traces no ray itself */
 	"r_rt_denoiser",
@@ -484,6 +490,9 @@ static const char *const rtg_cvars[] = {
 	"r_rt_direct_seed",
 	"r_rt_direct_show",
 	"r_rt_direct_sky",
+	/* TASK443's dust in the light in the air, and its strength: read only while r_rt_air runs; its rays are the air's kind */
+	"r_rt_dust",
+	"r_rt_dust_strength",
 	/* TASK173's preview grey: it replaces a lightmap sample on the G-buffer raster path, which every
 	   Metal GPU runs, and traces nothing itself; left alone, it does nothing where the path is off */
 	"r_rt_flatlight",
@@ -493,6 +502,11 @@ static const char *const rtg_cvars[] = {
 	/* the G-buffer's size, its images' view, the view's jitter: the raster path's, no ray traced */
 	"r_rt_gbuffer_scale",
 	"r_rt_gbuffer_show",
+	/* TASK450: how much the glass of a monitor mirrors: a ray of the direct light's trace, which nothing runs without ray tracing */
+	"r_rt_glass",
+	/* TASK430's streaks of the lamps and blurred room on metal floors and walls, and its strength: rays of a world
+	   pixel of a polished class in the direct light's kernel, read only while that runs; a setting, it turns on no pass */
+	"r_rt_gloss",
 	/* whether the view weapon enters the ray-traced scene, which no device without ray tracing builds */
 	"r_rt_gunshadow",
 	"r_rt_jitter_x",
@@ -507,10 +521,17 @@ static const char *const rtg_cvars[] = {
 	"r_rt_live_scale",
 	"r_rt_live_smooth",
 	"r_rt_live_sun",
+	/* TASK442: the models in the mirror on metal and in the water: read only while one of the two runs */
+	"r_rt_mirror_models",
+	/* TASK446: the mood of the Ray traced look, a pass over the finished view and colder light: it traces nothing */
+	"r_rt_mood",
+	"r_rt_mood_strength",
 	/* RT2's depth and motion on the raster path (an upscaler's input), on any Metal GPU */
 	"r_rt_motion",
 	/* a check of the motion images, the raster path's */
 	"r_rt_motion_test",
+	/* TASK455: the strength of the light that the game's screens give the room, read only while the direct light runs */
+	"r_rt_screens",
 	/* RT3's dynamic-light shadows (TASK55): a ray each light and pixel */
 	"r_rt_shadows",
 	/* TASK126: the size the shadows trace at, a setting (its effect is off without ray tracing) */
@@ -527,11 +548,15 @@ static const char *const rtg_cvars[] = {
 	/* the sun's direction, development view, floor and strength: read only while r_rt_sun runs
 	   (RM_RTSun_Show needs sun_active) */
 	"r_rt_sun_angles",
+	/* TASK447: whether the sun takes a map's low row of the table, read only where a sun is traced */
+	"r_rt_sun_low",
 	/* TASK126: the size the sun traces at, a setting (its effect is off without ray tracing) */
 	"r_rt_sun_scale",
 	"r_rt_sun_show",
 	/* FIX416: read-only report of whether the map in view has sky for the sun, for the menu: it traces nothing */
 	"r_rt_sun_sky",
+	/* TASK447: the sun's width, which spreads the one sun ray of the direct light: read only while that runs */
+	"r_rt_sun_soft",
 	"r_rt_sunfloor",
 	"r_rt_sunscale",
 	/* RT7's temporal accumulation (TASK59): it blends what the effects traced and traces no ray itself;

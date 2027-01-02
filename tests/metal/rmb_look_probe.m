@@ -11,8 +11,10 @@
  * layer without a window, 64 by 64 pixels read back. Without a Metal
  * device it says so and passes. It needs no ray tracing.
  *
- * Usage: rmb_look_probe <the directory of ref_metal.metallib> [soft]: with
- * soft the fading sprite alone (TASK428). Run by tests/check-ref-metal.sh.
+ * And a wall with r_detail in the raster look, and a model's glow (FIX582).
+ *
+ * Usage: rmb_look_probe <the directory of ref_metal.metallib> [soft|detail]:
+ * with soft the fading sprite alone (TASK428), with detail the last two. Run by tests/check-ref-metal.sh.
  *
  * =======================================================================
  */
@@ -26,6 +28,8 @@
 #include "header/rmb.h"
 #include "header/rmb_internal.h"
 #include "header/rm_gbuf.h"
+#include "header/rm_detail.h"
+#include "common/mtl_gbuf_math.h"
 #include "common/mtl_matrix.h"
 #include "common/mtl_shader_math.h"
 #include "common/mtl_bloom_math.h"
@@ -999,6 +1003,255 @@ soft_sprite(void)
 	CHECK(abs(soft_at(1, 96, 16) - 64) <= 2);
 }
 
+/* a texture of one colour */
+static int
+plain_tex(int red, int green, int blue, int alpha)
+{
+	const unsigned char c[4] = { (unsigned char)red, (unsigned char)green, (unsigned char)blue, (unsigned char)alpha };
+	const int t = rmb_texture_upload(0, c, 1, 1, 0, 0);
+
+	CHECK(t != 0);
+	return t;
+}
+
+/*
+ * r_detail in the raster look (FIX582): a grey wall, 256 units wide and lit evenly, drawn through the G-buffer and
+ * resolved. Its picture without rust and rivets is red, its shapes are flat, and there is no rust (the shapes' blue), so
+ * the fine picture is plate's alone. on 0: no detail. lit as rm_detail_t's. The frame is left in px.
+ */
+static void
+detail_wall(int on, int lit, int plate_r, int plate_g)
+{
+	static const unsigned idx[6] = { 0, 1, 2, 0, 2, 3 };
+	static const float corner[4][2] = { { -128, -128 }, { 128, -128 }, { 128, 128 }, { -128, 128 } };
+	static const float up[4][4] = { { 0, 0, 1, 0 }, { 0, 0, 1, 0 }, { 0, 0, 1, 0 }, { 0, 0, 1, 0 } };
+	static const float black[4] = { 0, 0, 0, 1 };
+	const int fine = plain_tex(128, 128, 128, 128), plate = plain_tex(plate_r, plate_g, 128, 128);
+	const int shapes = plain_tex(128, 128, 0, 0), plain = plain_tex(200, 20, 20, 0);
+	unsigned char texel[4 * 4 * 4];
+	rm_wvert_t v[4];
+	rm_gb_uniforms_t u;
+	rm_gb_resolve_t r;
+	rm_plights_t l;
+	rm_detail_t w;
+	rmb_dyn_t d;
+	int i;
+
+	memset(v, 0, sizeof(v));
+	memset(&u, 0, sizeof(u));
+	memset(&r, 0, sizeof(r));
+	memset(&l, 0, sizeof(l));
+	memset(&w, 0, sizeof(w));
+	memset(&d, 0, sizeof(d));
+	memset(texel, 160, sizeof(texel));
+	mtl_mat_identity(u.cur);
+	u.cur[0] = u.cur[5] = 1.0f / 128;
+	u.cur[10] = -1.0f / 1000;   /* nearer to the eye is less deep */
+	memcpy(u.prev, u.cur, sizeof(u.prev));
+	mtl_mat_identity(u.nrm);
+	u.material = MTL_GB_MAT_WORLD;
+	r.scale = 1;
+	l.gamma = 1;
+	l.eye[2] = 100;
+
+	for (i = 0; i < 4; i++)
+	{
+		v[i].pos[0] = corner[i][0];
+		v[i].pos[1] = corner[i][1];
+		v[i].pos[3] = 1;
+		v[i].uv[0] = (corner[i][0] + 128) / 256;
+		v[i].uv[1] = (corner[i][1] + 128) / 256;
+		v[i].lmuv[0] = v[i].lmuv[1] = 2.0f / RM_LM_WIDTH;
+	}
+
+	w.color = w.bump = w.shape = 1;
+	w.tile[0] = w.tile[1] = 0.05f;   /* a texel of it is a few pixels */
+	w.on = on;
+	w.lit = lit;
+	w.size[0] = w.size[1] = 128;
+	w.metal[0] = w.metal[1] = w.metal[2] = 0.5f;
+	w.ratio[0] = w.ratio[1] = w.ratio[2] = 1;
+	d.kind = RM_DYN_LM;
+	d.tex = plain_tex(128, 128, 128, 255);
+	d.lm.lmtex = rmb_texture_array(1);
+	d.lm.env = MTL_LM_MODULATE;
+	d.lm.scale = 1;
+	begin();
+	CHECK(rmb_texture_region(d.lm.lmtex, 0, 0, 0, 4, 4, texel, 16));
+	rmb_gbuf_set_detail(fine, plate, 0, 0);
+	CHECK(rmb_gbuf_view_begin(RM_GB_PATH_GBUFFER, SIDE, SIDE, 0, black));
+	rmb_gbuf_set_motion(&u);
+	rmb_gbuf_set_detail_lights(&l);
+	rmb_gbuf_set_detail_wall(&w, shapes, plain);
+	rmb_gbuf_set_dyn_normals(up, 4);
+	CHECK(rmb_draw_world_dyn(v, 4, idx, 6, &d, u.cur, &view, 0));
+	CHECK(rmb_gbuf_resolve(&r));
+	rmb_gbuf_view_end(&view, &view);
+	end();
+	rmb_gbuf_set_detail(0, 0, 0, 0);
+	rmb_texture_free(fine);
+	rmb_texture_free(plate);
+	rmb_texture_free(shapes);
+	rmb_texture_free(plain);
+	rmb_texture_free(d.tex);
+	rmb_texture_free(d.lm.lmtex);
+}
+
+/* how many pixels of the frame differ from was's by more than a step */
+static int
+differ(const unsigned char *was)
+{
+	int i, n = 0;
+
+	for (i = 0; i < SIDE * SIDE; i++)
+	{
+		n += (abs(px[4 * i] - was[4 * i]) > 1) || (abs(px[4 * i + 1] - was[4 * i + 1]) > 1) || (abs(px[4 * i + 2] - was[4 * i + 2]) > 1);
+	}
+
+	return n;
+}
+
+static void
+detailed(void)
+{
+	static unsigned char was[sizeof(px)];
+	int i, grey = 0, red = 0;
+
+	detail_wall(0, 0, 128, 128);
+
+	for (i = 0; i < SIDE * SIDE; i++)
+	{
+		grey += (px[4 * i] == px[4 * i + 2]) && (px[4 * i] > 60);
+	}
+
+	CHECK(grey == SIDE * SIDE);   /* the wall's own picture, for its pipeline is the stock one */
+	memcpy(was, px, sizeof(was));
+	detail_wall(1, 0, 128, 128);
+	CHECK(differ(was) > SIDE * SIDE / 2);   /* a wall with detail is not the wall without */
+
+	for (i = 0; i < SIDE * SIDE; i++)
+	{
+		red += px[4 * i + 2] > 3 * px[4 * i + 1];
+	}
+
+	CHECK(red > SIDE * SIDE / 2);   /* and has the plain picture's colour, not the shapes' */
+	memcpy(was, px, sizeof(was));
+	detail_wall(1, 1, 128, 128);
+	CHECK(differ(was) == 0);   /* no moving light: whether the lightmap holds them is all the same */
+	detail_wall(1, 0, 240, 128);
+	CHECK(differ(was) > SIDE * SIDE / 2);   /* the plate's colour shows on bare metal */
+	printf("rmb_look_probe: the detailed wall: %d of %d pixels of the plain picture's red, %d changed by the plate\n", red,
+			SIDE * SIDE, differ(was));
+}
+
+/*
+ * A model's glow (r_md5_glow, FIX582): a grey model with a glow picture of a darker blue on its left half and, of no
+ * alpha, white on its right. Each view that has a pipeline of its own for it adds the one and leaves the other.
+ */
+static void
+model_glow(int path)
+{
+	static const float all[12] = { -1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0 }, grey[4] = { 0.5f, 0.5f, 0.5f, 1 };
+	static const float black[4] = { 0, 0, 0, 1 };
+	static const unsigned short idx[6] = { 0, 1, 2, 0, 2, 3 };
+	static unsigned char was[sizeof(px)];
+	rm_gb_uniforms_t u;
+	rm_gb_resolve_t r;
+	rmb_alias_draw_t d;
+	rm_avert_t v[4];
+	int i, k, on, tex[2], darker = 0, lit = 0, still_there = 0;
+
+	memset(&u, 0, sizeof(u));
+	mtl_mat_identity(u.cur);
+	mtl_mat_identity(u.prev);
+	mtl_mat_identity(u.nrm);
+	memset(&r, 0, sizeof(r));
+	r.scale = 1;
+	tex[0] = plain_tex(0, 10, 90, 255);
+	tex[1] = plain_tex(255, 255, 255, 0);
+
+	for (on = 0; on < 2; on++)
+	{
+		begin();
+
+		if (path == RM_GB_PATH_FORWARD)
+		{
+			rmb_pass_3d(0);
+		}
+		else
+		{
+			CHECK(rmb_gbuf_view_begin(path, SIDE, SIDE, 0, black));
+			rmb_gbuf_set_motion(&u);
+
+			if (path == RM_GB_PATH_GBUFFER)
+			{
+				CHECK(rmb_gbuf_resolve(&r));
+				rmb_gbuf_set_motion(&u);
+			}
+		}
+
+		solid(all, 0.5f, grey);
+
+		for (k = 0; on && (k < 2); k++)
+		{
+			memset(&d, 0, sizeof(d));
+			memset(v, 0, sizeof(v));
+			d.tex = tex[k];
+			d.glow = 1;
+			d.cull = RMB_CULL_NONE;
+			d.zfar = 1;
+
+			for (i = 0; i < 4; i++)
+			{
+				v[i].pos[0] = (all[3 * i] + (k ? 1 : -1)) * 0.5f;
+				v[i].pos[1] = all[3 * i + 1];
+				v[i].pos[2] = 0.5f;
+				v[i].pos[3] = v[i].color[0] = v[i].color[1] = v[i].color[2] = v[i].color[3] = 1;
+			}
+
+			CHECK(rmb_draw_alias(v, 4, idx, 6, &d, ident, &view));
+		}
+
+		if (path != RM_GB_PATH_FORWARD)
+		{
+			rmb_gbuf_view_end(&view, &view);
+		}
+
+		end();
+
+		if (!on)
+		{
+			memcpy(was, px, sizeof(was));
+		}
+	}
+
+	for (i = 0; i < SIDE * SIDE; i++)
+	{
+		const unsigned char *a = was + 4 * i, *b = px + 4 * i;
+
+		darker += (b[0] < a[0]) || (b[1] < a[1]) || (b[2] < a[2]);
+		lit += (abs(b[0] - a[0] - 90) <= 1) && (abs(b[1] - a[1] - 10) <= 1) && (b[2] == a[2]);
+		still_there += !memcmp(a, b, 3);
+	}
+
+	CHECK(darker == 0);
+	CHECK(lit == SIDE * SIDE / 2);
+	CHECK(still_there == SIDE * SIDE / 2);
+	printf("rmb_look_probe: the glow, path %d: %d pixels brighter by its colour, %d as they were, %d darker\n", path, lit,
+			still_there, darker);
+	rmb_texture_free(tex[0]);
+	rmb_texture_free(tex[1]);
+}
+
+static void
+walls_and_glow(void)
+{
+	detailed();
+	model_glow(RM_GB_PATH_FORWARD);   /* rmb_resource.m's pipeline */
+	model_glow(RM_GB_PATH_MOTION);    /* rmb_gbuf.m's, with the motion */
+	model_glow(RM_GB_PATH_GBUFFER);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1010,7 +1263,7 @@ main(int argc, char **argv)
 		rmb_stats_t stats;
 		rm_ledger_t ledger;
 
-		if ((argc != 2) && ((argc != 3) || strcmp(argv[2], "soft")))
+		if ((argc != 2) && ((argc != 3) || (strcmp(argv[2], "soft") && strcmp(argv[2], "detail"))))
 		{
 			return 2;
 		}
@@ -1030,7 +1283,15 @@ main(int argc, char **argv)
 			return 1;
 		}
 
-		soft_sprite();
+		if ((argc == 2) || !strcmp(argv[2], "detail"))
+		{
+			walls_and_glow();
+		}
+
+		if ((argc == 2) || !strcmp(argv[2], "soft"))
+		{
+			soft_sprite();
+		}
 
 		if (argc == 3)
 		{

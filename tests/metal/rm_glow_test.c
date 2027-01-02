@@ -115,6 +115,10 @@ static float bright;   /* TASK433: what the Ray traced view is lifted by, 0 wher
 float RM_RTDir_Bright(void) { return bright; }
 void RM_Detail_Lights(const entity_t *e) { (void)e; }   /* TASK432: a wall's detail, off here */
 void RM_Detail_Wall(const image_t *image) { (void)image; }
+/* TASK449: the screens of the game: the wall and the door are one when screens is set; the picture of their light is their texture's number and 80, none at 2 */
+static int screens;
+int RM_Screens_Glows(const image_t *image) { return screens && image && ((image->texnum == 10) || (image->texnum == 14)); }
+int RM_Screens_Light(const image_t *image) { return (screens == 1) ? image->texnum + 80 : 0; }
 void R_PolyBlend(void) { draws("blend", 0, ""); }
 void R_AliasPassMode(int mode) { alias_mode = mode; }
 
@@ -790,8 +794,24 @@ main(void)
 	t_view(3, 1);
 	CHECK(!strncmp(said, " keep begin", 11));
 
+	/*
+	 * TASK449: a screen of the game's gives the halo its display: the wall of the world and the door's face, which are
+	 * no lamps, are drawn there with the picture of their own light and not with their texture; without that picture
+	 * they are not drawn, and with no screen the halo is what it was (the lamps were put out above).
+	 */
+	parts[0].color = 0;
+	screens = 1;
+	t_view(10, 0);
+	t_said(__LINE__, " keep begin(0.25 -0.5) face90 face94 ent4w ent1- ent3 ent5w pane17w- ent7w- ent8w- pane18w- pane16w- pane12w- blend0- end");
+	screens = 2;
+	t_view(10, 0);
+	t_said(__LINE__, " keep begin(0.25 -0.5) ent4w ent1- ent3 ent5w pane17w- ent7w- ent8w- pane18w- pane16w- pane12w- blend0- end");
+	screens = 0;
+	t_view(10, 0);
+	t_said(__LINE__, " keep begin(0.25 -0.5) ent4w ent1- ent3 ent5w pane17w- ent7w- ent8w- pane18w- pane16w- pane12w- blend0- end");
+
 	soft_rules();
-	soft_view();
+	soft_view();   /* the last: it leaves the room without a surface */
 
 	printf("rm_glow_test: %d checks, %d failed\n", checks, failures);
 	return failures != 0;

@@ -56,6 +56,8 @@
 #include "common/mtl_rtao_math.h"
 #include "common/mtl_gbuf_math.h"
 #include "common/mtl_rtw_math.h"
+#include "header/rm_rthit.h"
+#include "common/mtl_rtbody_math.h"
 
 #if !__has_feature(objc_arc)
 #error "rmb_rt.m is written for ARC: compile it with -fobjc-arc"
@@ -283,6 +285,59 @@ rmb_rt_open(char *err, size_t errlen)
 	return 1;
 }
 
+/* ---- TASK442: what a ray finds at a model (header/rm_rthit.h) ------------------------------ */
+
+#define RMB_RT_HIT_SKIN_BYTES ((NSUInteger)MTL_RTHIT_SKINS * sizeof(MTLResourceID))
+
+/* a model's triangles in its skin, kept from rmb_rt_hit_model until the model is freed; asked 1 once the scene has said */
+typedef struct
+{
+	unsigned *st;
+	long ntris;
+	int asked;
+} rmb_rt_hit_model_t;
+
+static rmb_rt_hit_model_t hit_models[RMB_RT_MAX_MODELS];
+static rm_rthit_inst_t hit_say[RM_RT_MAX_INSTANCES];   /* rmb_rt_hits: what the next frame's instances wear */
+static int hit_nsay;                                   /* 0: that frame has no table */
+static int hit_of[RM_RT_MAX_INSTANCES];                /* rmb_rt_frame: the scene's instance of each one in the structure */
+static id<MTLBuffer> hit_buf[RMB_FRAMES_IN_FLIGHT];    /* a frame's skins, eight bytes each, then its table */
+static id<MTLBuffer> hit_none;                         /* the same with no rows, for a frame without a table */
+static id<MTLTexture> hit_white;                       /* stands where the frame has no skin */
+static __strong id<MTLTexture> hit_tex[MTL_RTHIT_SKINS];
+static int hit_ntex;
+static unsigned long hit_frame;                        /* the frame whose buffer was last written */
+static int hit_wrote, hit_ok;                          /* it was written; its table is the one to bind */
+
+_Static_assert(sizeof(MTLResourceID) == 8, "a texture's id in the skins' buffer is eight bytes");
+
+static void
+rmb_rt_hit_forget(int mid)
+{
+	free(hit_models[mid].st);
+	memset(&hit_models[mid], 0, sizeof(hit_models[mid]));
+}
+
+static void
+rmb_rt_hit_close(void)
+{
+	int i;
+
+	for (i = 0; i < RMB_FRAMES_IN_FLIGHT; i++)
+	{
+		RMB_RT_SET(hit_buf[i], nil);
+	}
+
+	for (i = 0; i < (int)MTL_RTHIT_SKINS; i++)
+	{
+		hit_tex[i] = nil;
+	}
+
+	RMB_RT_SET(hit_none, nil);
+	RMB_RT_SET(hit_white, nil);
+	hit_ntex = hit_nsay = hit_wrote = hit_ok = 0;
+}
+
 void
 rmb_rt_free_map(void)
 {
@@ -334,6 +389,7 @@ rmb_rt_model_free(int mid)
 		}
 	}
 
+	rmb_rt_hit_forget(mid);   /* TASK442 */
 	RMB_RT_SET(models[mid].frames, nil);
 	RMB_RT_SET(models[mid].idx, nil);
 	models[mid].num_xyz = models[mid].num_tris = 0;
@@ -360,6 +416,7 @@ rmb_rt_close(void)
 			RMB_RT_SET(skin_buf[i], nil);
 		}
 
+		rmb_rt_hit_close();   /* TASK442 */
 		RMB_RT_SET(ias, nil);
 		ias_size = 0;
 		RMB_RT_SET(scratch, nil);
@@ -819,6 +876,246 @@ rmb_rt_take(int mid, unsigned long fno)
 	return free_e;
 }
 
+/* TASK448: where the frame's instance structure has the viewer's own body: the entity and its instance's index */
+static int rt_body_ent[MTL_RTBODY_MAX], rt_body_n;
+static unsigned rt_body_at[MTL_RTBODY_MAX];
+
+unsigned
+rmb_rt_body_instance(int ent)
+{
+	int k;
+
+	for (k = 0; k < rt_body_n; k++)
+	{
+		if (rt_body_ent[k] == ent)
+		{
+			return rt_body_at[k];
+		}
+	}
+
+	return 0xffffffffu;
+}
+
+int
+rmb_rt_hit_model(int mid, const unsigned *st, long ntris)
+{
+	rmb_rt_hit_model_t *m;
+
+	if (!rt_open || (mid <= 0) || (mid >= RMB_RT_MAX_MODELS) || !models[mid].idx)
+	{
+		return 0;
+	}
+
+	m = &hit_models[mid];
+
+	if (!st)
+	{
+		return m->asked;
+	}
+
+	rmb_rt_hit_forget(mid);
+	m->asked = 1;
+
+	/* one place a corner of each triangle of the model's structure, or none: a ray's primitive is the triangle's number */
+	if ((ntris < 1) || (ntris != models[mid].num_tris) || (ntris > (long)(MTL_RTHIT_MAX_WORDS / MTL_RTHIT_TRI)) ||
+		!(m->st = malloc((size_t)ntris * MTL_RTHIT_TRI * sizeof(unsigned))))
+	{
+		return 1;
+	}
+
+	memcpy(m->st, st, (size_t)ntris * MTL_RTHIT_TRI * sizeof(unsigned));
+	m->ntris = ntris;
+	return 1;
+}
+
+void
+rmb_rt_hits(const rm_rthit_inst_t *hits, int n)
+{
+	hit_nsay = 0;
+
+	if (rt_open && hits && (n > 0) && (n <= RM_RT_MAX_INSTANCES))
+	{
+		memcpy(hit_say, hits, (size_t)n * sizeof(hit_say[0]));
+		hit_nsay = n;
+	}
+}
+
+/* the texture that stands where a frame has no skin, and the buffer of a frame without a table: nil when they cannot be made */
+static id<MTLBuffer>
+rmb_rt_hit_empty(void)
+{
+	if (!hit_white)
+	{
+		static const unsigned char one[4] = { 255, 255, 255, 255 };
+		MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+				width:1 height:1 mipmapped:NO];
+
+		td.usage = MTLTextureUsageShaderRead;
+		RMB_RT_SET(hit_white, [rmb_device newTextureWithDescriptor:td]);
+		[hit_white replaceRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0 withBytes:one bytesPerRow:4];
+	}
+
+	if (hit_white && !hit_none)
+	{
+		RMB_RT_SET(hit_none, [rmb_device newBufferWithLength:RMB_RT_HIT_SKIN_BYTES + MTL_RTHIT_HEAD * sizeof(unsigned)
+				options:MTLResourceStorageModeShared]);
+
+		if (hit_none)
+		{
+			MTLResourceID *ids = hit_none.contents;
+			rm_rthit_table_t t;
+			unsigned k;
+
+			for (k = 0; k < MTL_RTHIT_SKINS; k++)
+			{
+				ids[k] = hit_white.gpuResourceID;
+			}
+
+			rm_rthit_begin(&t, (unsigned *)((unsigned char *)hit_none.contents + RMB_RT_HIT_SKIN_BYTES), MTL_RTHIT_HEAD, 0);
+		}
+	}
+
+	return hit_white ? hit_none : nil;
+}
+
+/*
+ * The table of frame fno, whose structure holds n instances, the j'th of
+ * them the scene's instance hit_of[j]: a row for each alias instance the
+ * scene gave a skin (rmb_rt_hits) whose model has its triangles
+ * (rmb_rt_hit_model) and whose skin's texture is there, each model's
+ * triangles once, and the skins' ids in front. Without room for a model's
+ * triangles or a place for a skin that instance has no row. A second view
+ * of one frame has none: the first view's passes still read the buffer.
+ */
+static void
+rmb_rt_hit_frame(const rm_rt_inst_t *inst, rmb_rt_entry_t *const *ent, int n, unsigned long fno)
+{
+	static unsigned long stamp_of[RMB_RT_MAX_MODELS], stamp;
+	static unsigned at_of[RMB_RT_MAX_MODELS];
+	static int tids[MTL_RTHIT_SKINS];
+	const int said = hit_nsay, slot = (int)(fno % RMB_FRAMES_IN_FLIGHT);
+	size_t words = MTL_RTHIT_HEAD + (size_t)n * MTL_RTHIT_ROW, bytes;
+	rm_rthit_table_t t;
+	MTLResourceID *ids;
+	int j, ntids = 0;
+
+	hit_nsay = 0;
+	hit_ok = 0;
+
+	if (!said || (hit_wrote && (hit_frame == fno)) || ![rmb_device supportsFamily:MTLGPUFamilyMetal3] || !rmb_rt_hit_empty())
+	{
+		return;
+	}
+
+	/* the most the table can need: every model's triangles that an instance with a skin has */
+	stamp++;
+
+	for (j = 0; j < n; j++)
+	{
+		const int i = hit_of[j], mid = ((i < said) && ent[i] && (inst[i].kind == RM_RT_INST_ALIAS)) ? ent[i]->mid : 0;
+
+		if (mid && (hit_say[i].tid > 0) && hit_models[mid].st && (stamp_of[mid] != stamp))
+		{
+			stamp_of[mid] = stamp;
+			words += (size_t)hit_models[mid].ntris * MTL_RTHIT_TRI;
+		}
+	}
+
+	words = (words > MTL_RTHIT_MAX_WORDS) ? MTL_RTHIT_MAX_WORDS : words;
+	bytes = RMB_RT_HIT_SKIN_BYTES + words * sizeof(unsigned);
+
+	if (!hit_buf[slot] || (hit_buf[slot].length < bytes))
+	{
+		RMB_RT_SET(hit_buf[slot], [rmb_device newBufferWithLength:(bytes + 0xffff) & ~(size_t)0xffff
+				options:MTLResourceStorageModeShared]);
+	}
+
+	if (!hit_buf[slot] || !rm_rthit_begin(&t, (unsigned *)((unsigned char *)hit_buf[slot].contents + RMB_RT_HIT_SKIN_BYTES),
+			(unsigned)words, (unsigned)n))
+	{
+		return;
+	}
+
+	hit_frame = fno;
+	hit_wrote = 1;
+	stamp++;
+
+	for (j = 0; j < n; j++)
+	{
+		const int i = hit_of[j], mid = ((i < said) && ent[i] && (inst[i].kind == RM_RT_INST_ALIAS)) ? ent[i]->mid : 0;
+		id<MTLTexture> x;
+		int place;
+
+		if (!mid || (hit_say[i].tid <= 0) || !hit_models[mid].st)
+		{
+			continue;
+		}
+
+		if (stamp_of[mid] != stamp)
+		{
+			stamp_of[mid] = stamp;
+			at_of[mid] = rm_rthit_tris(&t, hit_models[mid].st, (unsigned)hit_models[mid].ntris);
+		}
+
+		/* rmb_texture_for_draw marks it as used by this frame, so it is not freed while the frame runs */
+		x = at_of[mid] ? rmb_texture_for_draw(hit_say[i].tid) : nil;
+
+		if (!x || (x.textureType != MTLTextureType2D) || ((place = rm_rthit_skin(tids, &ntids, hit_say[i].tid)) < 0))
+		{
+			continue;
+		}
+
+		hit_tex[place] = x;
+		rm_rthit_row(&t, (unsigned)j, at_of[mid], (unsigned)hit_models[mid].ntris, place, hit_say[i].light, hit_say[i].alpha);
+	}
+
+	ids = hit_buf[slot].contents;
+
+	for (j = 0; j < (int)MTL_RTHIT_SKINS; j++)
+	{
+		if (j >= ntids)
+		{
+			hit_tex[j] = nil;
+		}
+
+		ids[j] = (hit_tex[j] ? hit_tex[j] : hit_white).gpuResourceID;
+	}
+
+	hit_ntex = ntids;
+	hit_ok = 1;
+}
+
+int
+rmb_rt_bind_hits(id<MTLComputeCommandEncoder> ce, unsigned long fno, int table_at, int skins_at)
+{
+	const int live = rt_open && hit_ok && (hit_frame == fno) && hit_buf[fno % RMB_FRAMES_IN_FLIGHT];
+	id<MTLBuffer> b = live ? hit_buf[fno % RMB_FRAMES_IN_FLIGHT] : (rt_open ? rmb_rt_hit_empty() : nil);
+
+	if (!ce || !b)
+	{
+		return 0;
+	}
+
+	[ce setBuffer:b offset:0 atIndex:(NSUInteger)skins_at];
+	[ce setBuffer:b offset:RMB_RT_HIT_SKIN_BYTES atIndex:(NSUInteger)table_at];
+	[ce useResource:hit_white usage:MTLResourceUsageRead];
+
+	if (live && hit_ntex)
+	{
+		__unsafe_unretained id<MTLTexture> t[MTL_RTHIT_SKINS];
+		int i;
+
+		for (i = 0; i < hit_ntex; i++)
+		{
+			t[i] = hit_tex[i];
+		}
+
+		[ce useResources:t count:(NSUInteger)hit_ntex usage:MTLResourceUsageRead];
+	}
+
+	return 1;
+}
+
 int
 rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nlerps, int shadows,
 		rm_rt_frame_stats_t *s)
@@ -829,6 +1126,7 @@ rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nl
 	int i, j, slot, timed, nalias = 0, nlerped = 0;
 
 	rmb_rt_read_times();
+	rt_body_n = 0;   /* TASK448: this frame's structure has no body of the viewer's yet */
 
 	if (!rt_open || (n <= 0) || (n > RM_RT_MAX_INSTANCES) || (nlerps < 0) || (nlerps > n))
 	{
@@ -990,7 +1288,20 @@ rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nl
 				 * MTL_RTW_MASK_MAP, which alias models do not (TASK158).
 				 */
 				desc[j].mask = mtl_rtw_inst_mask_ws(mtl_rtao_inst_mask(mtl_rts_inst_mask(carry), inst[i].noao),
-					inst[i].noao, inst[i].kind == RM_RT_INST_ALIAS);
+					inst[i].noao & 1u, inst[i].kind == RM_RT_INST_ALIAS);
+			}
+
+			hit_of[j] = i;   /* TASK442 */
+			/* TASK448: the viewer's own body has its two bits and no other, so that no ray of before meets it */
+			if (inst[i].body)
+			{
+				desc[j].mask = mtl_rtbody_inst_mask(inst[i].body);
+
+				if (rt_body_n < MTL_RTBODY_MAX)
+				{
+					rt_body_ent[rt_body_n] = inst[i].ent;
+					rt_body_at[rt_body_n++] = (unsigned)j;
+				}
 			}
 
 			j++;
@@ -1005,6 +1316,8 @@ rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nl
 		{
 			return 0;
 		}
+
+		rmb_rt_hit_frame(inst, ent, j, fno);   /* TASK442: the table of what a ray finds at each model */
 
 		id_desc = [MTLInstanceAccelerationStructureDescriptor descriptor];
 		id_desc.instanceDescriptorBuffer = ring;

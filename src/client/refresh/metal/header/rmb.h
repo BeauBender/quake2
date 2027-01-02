@@ -1566,6 +1566,34 @@ float *rm_plight_cell(rm_plight_t *c, const float *origin, int *fresh);
 float rm_sprite_soft(float width, float height);
 
 /*
+ * r_refract (TASK439, docs/runbook/TASK439.md), 0 by default: water and
+ * glass bend what is behind them, in Enhanced and Ray traced. What a
+ * view's see-through faces read (common/mtl_refract_math.h's mtl_rfr_view,
+ * member for member): the view's matrix and its inverse, the eye and the
+ * time, the view's rectangle in its target, and in set the draw's kind
+ * (the back end writes it from rmb_dyn_t.refract), 1 with the eye under
+ * water, and 1 where water mirrors by the angle (Ray traced).
+ */
+typedef struct
+{
+	float inv[16];
+	float mvp[16];
+	float eye[4];
+	float rect[4];
+	float set[4];
+} rm_refract_view_t;
+
+/*
+ * Before the translucent surfaces of a GBUFFER view's forward pass: copies
+ * the picture and its depth as they stand, the weapon in the hand and the
+ * particles in them, for the faces that bend what is behind them. 1 when
+ * the copies were made: then a draw with rmb_dyn_t.refract set reads them
+ * until the view ends. 0, and every draw the stock one, in any other pass,
+ * on a GPU without framebuffer fetch, or when a copy cannot be made.
+ */
+int rmb_gbuf_set_refract(const rm_refract_view_t *v);
+
+/*
  * gl1's colour of a particle (R_DrawParticles, R_DrawParticles2):
  * gammatable of the palette entry's bytes and p->alpha * 255 as a byte,
  * each as the shim reads a colour byte (b / 255.0f). The particle is one
@@ -1816,6 +1844,8 @@ id<MTLRenderPipelineState> rmb_hdr_read_pipe(void);
 id<MTLRenderPipelineState> rmb_tonemap_pipe(void);
 /* r_water_ripple (TASK382), built at its first use */
 id<MTLRenderPipelineState> rmb_ripple_pipe(void);
+/* r_rt_mood (TASK446), built at its first use */
+id<MTLRenderPipelineState> rmb_mood_pipe(void);
 /* r_bloom (TASK425): one of RMB_BLOOM_* (rmb_internal.h), built at its first use */
 id<MTLRenderPipelineState> rmb_bloom_pipe(int which);
 #endif
@@ -1943,6 +1973,13 @@ int rmb_retro_pass(int x, int y, int w, int h, int board, float expo);
  * untouched, as rmb_retro_pass.
  */
 int rmb_ripple_pass(int x, int y, int w, int h, float time);
+
+/*
+ * r_rt_mood (TASK446; common/mtl_mood_math.h): the rectangle of the frame
+ * with the mood (rm_fragment_mood), each pixel from itself through a copy
+ * of the rectangle. 0, the frame untouched, as rmb_retro_pass.
+ */
+int rmb_mood_pass(int x, int y, int w, int h, float strength);
 
 /*
  * r_bloom (TASK425; common/mtl_bloom_math.h), what gives light in the view.
@@ -2468,6 +2505,8 @@ typedef struct
 	int tex, smp;           /* the diffuse texture and its sampler */
 	float color[4];         /* RM_DYN_TEXC, RM_DYN_TEXC_BLEND */
 	int nowrite;            /* tests the depth and does not write it (a translucent brush entity) */
+	int refract;            /* r_refract (TASK439), RM_DYN_TEXC_BLEND: MTL_RFR_GLASS, _WATER or _FLOW where the face bends what is
+	                           behind it, in a view whose copies were made (rmb_gbuf_set_refract); else and with 0 the stock draw */
 	rmb_lm_draw_t lm;       /* RM_DYN_LM: lmtex, slice, env and scale are used; the diffuse is tex and smp above */
 } rmb_dyn_t;
 
@@ -2529,6 +2568,7 @@ typedef struct
 	/* TASK437: a skin with detail (rm_skin.c), 0 for none: the textures of its darkest and lightest colours, and rm_skin_u */
 	int skin_lo, skin_hi;
 	float skin[12];         /* to the light and to the eye from the model's origin, in its own space; the strength, three unused */
+	int burst;              /* r_burst: the far faces of a burst's box, drawn with rm_burst.metal and the values of rmb_burst_set; 1 the fire, 2 its depth */
 } rmb_alias_draw_t;
 
 /* TASK437: the alias draw that comes next, for the pipelines of a skin with detail (rmb_gbuf.m) */
