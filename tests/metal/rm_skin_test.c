@@ -241,7 +241,9 @@ test_picture(void)
 	}
 
 	/* the railgun's three (TASK437), its skins with no box, and the ten other weapons' (TASK460): a skin of 1997 and the re-release's each, and seven glow pictures */
-	CHECK(rows == 30 && !rm_skin_rows[0].boxes && !rm_skin_rows[1].boxes);
+	CHECK(rows == 29 && !rm_skin_rows[0].boxes && !rm_skin_rows[1].boxes);
+	/* the rocket launcher's skin of 1997 is left out: drawn as it is */
+	CHECK(!NAMED("models/weapons/v_rocket/skin.pcx") && NAMED("models/weapons/v_rocket/md5/skin.png"));
 	/* the railgun is drawn as it was: all of the grain and of the highlight, drawn out or not */
 	CHECK(rm_skin_rows[0].grain == 1.0f && rm_skin_rows[1].grain == 1.0f && rm_skin_rows[0].even == 0.0f && rm_skin_rows[1].even == 0.0f);
 	CHECK(rm_skin_rows[0].shine == 1.0f && rm_skin_rows[1].shine == 1.0f && rm_skin_rows[0].relief == 1.0f && rm_skin_rows[1].relief == 1.0f);

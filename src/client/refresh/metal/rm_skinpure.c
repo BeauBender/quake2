@@ -62,7 +62,7 @@ const rm_skin_row_t rm_skin_rows[] = {
 	{ V "launch/skin.pcx", 248, 194, 0x4b10715b9f3799d4ull, NULL, launch_97, ROW97 },
 	{ V "launch/md5/skin.png", 256, 256, 0xf1f17ec27d38f0eeull, NULL, launch_rr, ROW460 },
 	{ V "launch/md5/skin_glow.png", 256, 256, 0xff36037b7b36d6f1ull, V "launch/md5/skin.png", NULL, ROW460 },
-	{ V "rocket/skin.pcx", 252, 194, 0x1edfd5db030ab91eull, NULL, NULL, ROW97 },
+	/* the rocket launcher's skin of 1997 (252x194, 0x1edfd5db030ab91e) has no row: its top face has so few texels that the rust's dots, a texel each, ran into blots and the grain read as ripples, worse than drawn as it is */
 	{ V "rocket/md5/skin.png", 256, 256, 0x67bd147bb78d7e33ull, NULL, NULL, ROW460 },
 	{ V "rocket/md5/skin_glow.png", 256, 256, 0xff05b3d5670b9645ull, V "rocket/md5/skin.png", NULL, ROW460 },
 	{ V "hyperb/skin.pcx", 296, 194, 0x9f2d649fa172f0caull, NULL, hyperb_97, ROW97 },
