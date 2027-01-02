@@ -154,7 +154,7 @@ from recorded scenes played with a fixed step.
 ## Off is off
 
 Every 30th frame of `demo1` (23 frames) and `demo2` (21), 640x360, byte by
-byte against the build of the branch this one started from:
+byte against the build of the branch this one was last merged with:
 
 | | `r_rt_windows 0` | `r_rt_windows 1` |
 |---|---|---|
@@ -165,6 +165,24 @@ byte against the build of the branch this one started from:
 
 The two demos run in `base2` and `waste2`, which have no window, so *Ray
 traced* with `1` is the same there too: 23 and 21 frames.
+
+Before a window, two recorded scenes at `base1`'s pane (from the front and at
+60 degrees, 1280x720, every 8th frame, 4 frames each), against the same build:
+
+| | `r_rt_windows 0` | `r_rt_windows 1` |
+|---|---|---|
+| *Stock* | 4 and 4 the same | 4 and 4 the same |
+| *Retro* | 4 and 4 the same | 4 and 4 the same |
+| *Enhanced*, at 60 degrees | 4 the same | 4 the same |
+| *Enhanced*, from the front | 4 the same, or 2 (see below) | 4 the same, or 2 |
+| *Ray traced* | 4 and 4 the same | all 8 differ (the look that changes) |
+
+*Enhanced* from the front has two pictures of its own in this scene, in the
+build that this one started from too: of 8 runs of that build 6 differ from
+its first in two frames (by 5 levels of 255 at most, a mean of 0.02), and so
+do runs of this build with `0` and with `1`; a run with `1` was also equal to
+the first. The setting does not choose between the two. Where they come from
+was not traced.
 
 ## The pictures
 
