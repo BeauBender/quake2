@@ -56,8 +56,8 @@ without them, and looked at. They stay outside the repository.
 - **`base3`, the hall** (-358 -856 -279, 90): a patch of sun high on the far wall. The rest is as it was.
 - **`ware1`, the rock wall** (-2504 -8 25, 90): a red band of light with a soft edge over the rock, which was evenly grey-brown.
 - **`ware2`, the gallery** (1312 -736 153, 90): the largest change. It had no sun; a flat beam now crosses the floor and the wall, with long shadows.
-- **The edge**: the shadow of a ledge is sharp, the shadow of the far roof on the same wall is soft.
-- With the other effects off the same is there, and the sun is weaker and redder. Its colour and strength are TASK446's.
+- **The edge**, `base1` (-24 954 -103, 90): the shadow of a ledge is sharp, the shadow of the far roof on the same wall is soft.
+- With the other effects off the same is there, and the sun is a little weaker. Its colour and strength are TASK446's.
 - ***Enhanced***: the change is small. In `base1`'s yard one wall turns a little redder, in `base2` nothing is seen, in `ware2` the beam is there and very dark. The
   sunlight of this look is a share of the lightmap's light.
 
@@ -85,6 +85,8 @@ Every frame of `demo1` (`base2`), 640x360, by its sum, against a build of the co
 
 - *Stock*, *Enhanced*, *Retro* and *Ray traced* with both settings at `0`: the first 688 of 689 frames are the same bytes in each.
 - *Stock* and *Retro* with `r_rt_sun_low 1` and `r_rt_sun_soft 3`: the same.
+- A map without a row: every frame of `demo2` (`waste2`, 618 frames) in *Enhanced* and in *Ray traced* with `r_rt_sun_low 1` and with `0`: the same, but the
+  last one.
 - The last frame, drawn as the demo ends, is not the same from one run to the next: the build of before gives two different ones by itself. They differ in about 35 pixels.
 
 ## The tests
