@@ -1391,10 +1391,13 @@ every other line of the console is.
   the water and the glass of the Metal renderer bend what is behind
   them: the floor of a pool is seen where the bent ray meets it and
   moves with the water's own waves, and a pane seen at a slant shifts
-  what is behind it a little. The rim of a pool is clearer than before,
-  and deep water takes light and colour away. In *Ray traced* the water
-  then mirrors by the angle, next to nothing seen from above and nearly
-  all along the surface; in *Enhanced* the mirror is `r_rt_water`'s as
+  what is behind it a little. Seen from above the rim of a pool is
+  clearer than before, and deep water takes light and colour away; at
+  a slant the water's own face, its foam and what it mirrors are as
+  before, and shallow water bends less. In *Ray traced* the water then
+  mirrors by the angle, a little seen from above and nearly all along
+  the surface, and what shines, a lamp or a lit sign, is seen in it
+  from every angle; in *Enhanced* the mirror is `r_rt_water`'s as
   before. Only in the looks *Ray traced* (`r_presentation 3`) and
   *Enhanced*: that is `r_presentation 1`, and also `0` with one or more
   of `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` on, which is

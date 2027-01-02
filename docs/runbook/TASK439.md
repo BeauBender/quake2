@@ -15,17 +15,30 @@ and the presets write for it, `0` with one or more of `r_rt_shadows`, `r_rt_sun`
   face plus the time, so the floor wobbles at the pace of the water's own picture, and a second, finer one that is not
   in step with it, so that the floor does not swing like a flag. Flowing water carries its waves along at 32 units a
   second.
-- **Depth takes light and colour.** Stock water lies over what is behind it with one alpha, 0.33 or 0.66, whether a
-  hand deep or a room deep. Here the rim of a pool is clearer than that (0.45 of the face's alpha), and with the way
-  through the water the share of the water's own colour grows to 0.9 and that colour gets darker, to 0.35 of itself
-  (`mtl_rfr_absorb`, 63 % of the way at 190 units). Deep water is dark and cold and hides its floor; nothing gets
-  brighter than the stock water but the floor of shallow water.
+- **Depth takes light and colour, seen from above.** Stock water lies over what is behind it with one alpha, 0.33 or
+  0.66, whether a hand deep or a room deep. Here, seen from above, the rim of a pool is clearer than that (0.45 of the
+  face's alpha), and with the depth of the straight view the share of the water's own colour grows to 0.9 and that
+  colour gets darker, to 0.35 of itself (`mtl_rfr_absorb`, 63 % of the way at 190 units). Deep water is dark and cold
+  and hides its floor.
+- **At a slant the face is the stock one.** From about 25 degrees off the plumb line the water begins to keep the share
+  and the light that the stock water gives it, and from 60 degrees it has them whole (`mtl_rfr_veil`, `mtl_rfr_share`,
+  `mtl_rfr_light`): its foam and what it mirrors are as they were, and the bend is what is new there. The waves bend
+  less at a slant too, by the cosine, so far water, where many waves fall into few pixels, lies calm. A texel of the
+  water's picture as light as 0.5 keeps its stock share and light seen from above too (`mtl_rfr_foam`); `base1`'s
+  water is darker than that, so there it is the angle that gives the foam back.
+- **Shallow water bends less.** The bend fades to nothing over the last 12 units of depth under the surface
+  (`mtl_rfr_shallow`), so a rim, and the end of a stream at a wall, do not tear.
 - **Glass.** A see-through face that is no water shifts what is behind it as a pane of 10 units does (index 1.5): not
   at all seen straight on, a few pixels at a slant.
 - **The mirror.** In *Ray traced* the water's reflection (`r_rt_water`'s, the traced one) is mixed by the angle in place
-  of `r_rt_water_reflect`'s one share: 3 % seen from straight above, 15 % at 60 degrees from it, all of it along the
-  surface (`mtl_rfr_mirror`, Schlick's curve with the third power). In *Enhanced* the mirror is the one of today, mixed
-  into the water's colour before the bend, over the bent picture. Glass mirrors nothing, as before.
+  of `r_rt_water_reflect`'s one share: 12 % seen from straight above, 23 % at 60 degrees from it, all of it along the
+  surface (`mtl_rfr_mirror`, Schlick's curve with the third power). What shines is seen from every angle: where what is
+  mirrored is light (0.5 and more of 1) its share is 26 % or more, and that floor falls to the 12 % at 0.15
+  (`mtl_rfr_glint`). So the lit sign of `base1`'s ceiling stands in the pool seen from above, at about half of the
+  strength it has without the setting. The mirror's picture is read where the waves move it to (the tilt times 16
+  units), so it bends with them, and at a slant it adds no less light than the stock mirror does. In *Enhanced* the
+  mirror is the one of today: the light that it adds is added after the bend, at the face's stock share, and where it
+  darkens the face the face is as dark as today's, in both looks. Glass mirrors nothing, as before.
 - **From below** the face keeps its stock alpha and its stock mirror, nothing is darkened, and the still surface bends
   nothing: only the waves move what is above the water, by up to what 22 units of way give.
 - **Glass in front of water**: the pane shifts the level behind both; the water behind the pane stays where it is,
@@ -43,9 +56,12 @@ particles and the view weapon are in both. A face of the setting then does, for 
 (`mtl_rfr_look` in `common/mtl_refract_math.h`):
 
 1. The place on the face and the place behind it, from the two depths; their distance is the depth of the water there.
+   The way back from a pixel to the world is the inverse of the view's matrix, `mtl_mat_invert` in
+   `common/mtl_matrix.h`: by elimination, in double; a matrix that has no inverse or holds no number gives 0, and the
+   faces are then the stock ones for that view.
 2. The bent direction by Snell's law (`mtl_rfr_bend`; 1 : 1.33 for water, 1 : 1.5 for glass), and the shift of the
    place behind: the difference of the bent and the straight direction times the depth, at most 56 units
-   (`mtl_rfr_shift`).
+   (`mtl_rfr_shift`), and for water times what the depth under the surface leaves of it (`mtl_rfr_shallow`).
 3. The pixel of the shifted place, at most 6 % of the view's width away and inside the view's rectangle
    (`mtl_rfr_pixel`).
 4. **Nothing in front is taken.** The depth copy is read at that pixel, the nearest of the four samples around it, and
@@ -81,8 +97,8 @@ The time is not measured (the card's order: the look first).
 
 ## For the next ticket (TASK442)
 
-`mtl_rfr_look` returns the colour and the cosine of the view against the tilted normal (`mtl_rfr_seen`); the mirror is
-mixed after it, in `rm_fragment_rtw_trans_refract`. A mirror of the models goes there, or into what that function
+`mtl_rfr_look` returns the colour, the cosine of the view against the tilted normal and the pixel that the waves move
+the mirror's picture to (`mtl_rfr_seen`); the mirror is mixed after it, in `rm_fragment_rtw_trans_refract`. A mirror of the models goes there, or into what that function
 reads as the reflection; the bend needs no change for it. The tilted normal is made in one place (`mtl_rfr_tilt`).
 
 ## What holds it
@@ -90,7 +106,10 @@ reads as the reflection; the bend needs no change for it. The tilted normal is m
 - `tests/metal/rm_refract_test.c`, on the host, through `tests/check-ref-metal.sh`: the setting's rule for each look;
   straight down on still water shifts nothing; Snell's law against its closed form; the shift grows with the depth and
   stops at its limit; a place in front is never taken; no number shifts nothing; the pixel stays in the picture; the
-  waves; the depth's share and darkness; the mirror by the angle. 22 mutants of the header, each refused.
+  waves; the depth's share and darkness; the mirror by the angle; what shines from every angle; the bend's fade in
+  shallow water; the foam; the stock face at a slant; and the view's inverse (a view's matrix times its inverse both
+  ways, a place to clip coordinates and back, rows changed over, a matrix with no inverse and one with no number).
+  39 mutants, 35 of `mtl_refract_math.h` and 4 of `mtl_matrix.h`, each refused.
 - The test was written together with the header, so it was never seen red as a whole; the mutants are what shows that
   each rule is held.
 - Not held by a test: the walk itself (`mtl_rfr_look`, part 2 of the header) and the back end's copies and pipelines.
@@ -98,43 +117,64 @@ reads as the reflection; the bend needs no change for it. The tilted normal is m
 
 ## Off is the earlier picture
 
-Frames of `demo1.dm2` through `scripts/pins.sh record` (23 frames a scenario, every 30th), from a build of the commit
-before this change and from this one with the setting at its default, compared byte for byte: `world` (*Stock*),
-`retro` (*Retro*), `rt-water` (*Enhanced* as `r_rt_water 1` makes it) and `rtprimary-world` (*Ray traced*): 0 of 23
-differ in each. Those scenarios draw no weapon and no models.
+Frames of `demo1.dm2` through `scripts/pins.sh record` (23 frames a scenario, every 30th), from a build of the tree
+without this change and from this one with the setting at its default, compared byte for byte: `world` (*Stock*),
+`retro` (*Retro*), `rt-water` (*Enhanced* as `r_rt_water 1` makes it) and `rtprimary-world` (*Ray traced*):
+0 of 23 differ in each. Those scenarios draw no weapon and no models.
 
 The same four with the setting at 1, against this build with 0: `world` and `retro` 0 of 23, the two looks that never
 have it; `rt-water` and `rtprimary-world` 1 of 23 each, the one frame with water in view. A view with no see-through
 face is the earlier picture with the setting on too.
 
+## Flicker
+
+`demo1.dm2` and `demo2.dm2` whole, at 640x360 and 1/60 s a frame, each with the setting at 0 and at 1: the step from
+each frame to the next, as the mean difference of a pixel in levels of 255, and how much larger it is with the setting.
+The setting adds no flicker that this measure sees. But it sees little of the setting: `demo2` has no frame that the
+setting changes, and `demo1` has them near its end only (frames 618 to 639), and the pool and the stream of the
+pictures below are in neither.
+
+| Look | Demo | Frames | Mean step without, with | 99th percentile without, with | Largest gain of one step |
+|---|---|---|---|---|---|
+| Enhanced | `demo1` | 689 | 3.458, 3.458 | 11.760, 11.761 | 0.006 |
+| Enhanced | `demo2` | 618 | 2.814, 2.814 | 16.188, 16.188 | 0.000 |
+| Ray traced | `demo1` | 689 | 3.501, 3.501 | 11.951, 11.952 | 0.011 |
+| Ray traced | `demo2` | 618 | 2.763, 2.763 | 15.585, 15.585 | 0.000 |
+| Ray traced, `r_metalfx 2` at half size | `demo1` | 689 | 3.074, 3.074 | 11.530, 11.531 | 0.010 |
+| Ray traced, `r_metalfx 2` at half size | `demo2` | 618 | 2.481, 2.481 | 15.518, 15.518 | 0.000 |
+
 ## Pictures
 
 Made in a window of 1280x720, from places in `base1` (the pool of the first rooms), `fact1` (flowing water) and
-`jail1` (a window), the setting 0 and 1 in one run, side by side at 1:1. They stay outside the repository. *Enhanced*
-is run as the menu writes it: `r_presentation 0` with `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` on. A pair
-is two moments of one run, so the water and the idle weapon have moved between them, and a count of differing pixels
-says nothing here.
+`jail1` (a window), side by side at 1:1. They stay outside the repository. *Enhanced* is run as the menu writes it:
+`r_presentation 0` with `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` on. The two pictures of a pair are from
+two runs with one fixed clock (`fixedtime`), the setting at 0 in one and at 1 in the other, so they are close to one
+moment: the glints of the water lie at the same places in both. They are not the same frame to the pixel, and the
+traced looks differ a little from run to run, so a count of differing pixels says nothing here.
 
 | Pair | Look | What is seen |
 |---|---|---|
-| pool from above | Enhanced, Ray traced | off: one veil of the water's picture over the floor. On: the grates and the drain of the floor are clear and bent, the water's veins are weaker, the deep middle darker |
-| pool at a grazing angle | Enhanced, Ray traced | the near floor is seen through the water, the far water closes; in Ray traced the red wall stands in the far water |
+| pool from above | Enhanced, Ray traced | off: one veil of the water's picture over the floor. On: the grates and the drain of the floor are clear and bent, the water's veins are weaker, the deep middle darker. In Ray traced the lit sign of the ceiling stands in the water, bent by the waves, at 51 to 60 % of its strength without the setting (three pairs) |
+| pool at a slant | Enhanced, Ray traced | the water's face is the stock one, with the floor bent under it. Enhanced, the near water: 593 pixels of red glint without and 592 with, mean lightness 16.6 and 16.3 of 255. Ray traced: 692 and 624 |
 | from below | Enhanced, Ray traced | next to no difference: the lamp and the ceiling above the water move a little with the waves |
-| flowing water | Enhanced, Ray traced | the bed of the stream is seen under the near water; the far end is dark |
+| flowing water | Enhanced, Ray traced | the bed of the stream is seen under the near water; the far end, shallow and seen at a slant, is the stock water |
 | a window, at a slant and nearly along the wall | Enhanced, Ray traced | what is behind the pane is shifted by a few pixels |
 | a flyer over the pool, and the weapon | Enhanced, Ray traced | both keep the edge they had; nothing of them is in the water beside them |
-| four frames of a turning view | Ray traced, and with `r_metalfx 3` | no band and no trail in the four |
+| four frames of a turning view | Ray traced | no band and no trail in the four. With `r_metalfx 3` they were looked at before the rules of the slant and of the mirror changed, and not since |
 
 ## What is wrong or not known
 
-- In *Ray traced*, seen from straight above, the mirror is 3 %. `base1`'s pool mirrors a lit sign of the ceiling at
-  half strength today; with the setting it is all but gone from above and comes back at a slant. That is the card's
-  rule, and it takes away a thing a player saw.
-- The far end of `fact1`'s stream in *Enhanced*: where shallow water meets the far wall at a grazing angle the waves
-  make a ragged light band.
+- In *Ray traced* the lit sign in `base1`'s pool, seen from above, has about half of the strength it has without the
+  setting. That is the owner's order (fainter, and bent by the waves); a player who knows the pool sees the difference.
+- The clear rim and the dark depth are a look from above. A view 60 degrees down looks at the far part of a pool at a
+  slant, and there the face goes over to the stock one: whole at 25 degrees off the plumb line, gone at 60.
+- In *Ray traced* at a slant the near water has about a tenth fewer pixels of red glint than without the setting (692
+  and 624 in one pair), and they have 83 % of the strength.
+- `mtl_rfr_foam` keeps texels as light as 0.5 from above. The water of the three maps looked at is darker, so no
+  picture shows that rule at work; the host test holds its numbers.
 - With `r_metalfx 3` the water of `base1` has blue specks, with the setting off as with it on. It is not of this
   change.
-- Not looked at: `r_hdr 1`, a MetalFX scale below 1, a see-through face of a moving door or lift, a pane in front of
-  water, the border of the picture at the largest shift, and `demo1` and `demo2` as a whole; the check of flicker is
-  the four frames above and no more.
+- Not looked at: `r_hdr 1`, a see-through face of a moving door or lift, a pane in front of water, and the border of
+  the picture at the largest shift. A MetalFX scale below 1 is in the flicker numbers only (`r_metalfx 2` at half
+  size); no picture of it was looked at.
 - The time: not measured.
