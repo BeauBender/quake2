@@ -711,4 +711,55 @@ mtl_rtdir_light(float r, float g, float b, float exposure, float lim)
 	return mtl_light_hold(c, lim);
 }
 
+/*
+ * TASK450 (r_rt_glass): the glass of a monitor as a mirror. From the front
+ * it gives back MTL_RTDIR_GLASS_FRONT of the light that falls on it, a
+ * twentieth, as a pane of glass does; at a slant more, by the fifth power
+ * of how far the view leans (cosv is the cosine of the view and the glass's
+ * normal), and all of it along the glass. strength is the setting: 1 is
+ * that glass, 2 mirrors twice as much, never more than all. Nothing for a
+ * view from behind, for a strength not above 0 and for what is no number.
+ */
+#define MTL_RTDIR_GLASS_FRONT 0.05f
+
+static inline float
+mtl_rtdir_glass(float cosv, float strength)
+{
+	float lean, part;
+
+	if (!(cosv > 0.0f) || !(strength > 0.0f))
+	{
+		return 0.0f;
+	}
+
+	lean = (cosv < 1.0f) ? (1.0f - cosv) : 0.0f;
+	part = (MTL_RTDIR_GLASS_FRONT + (1.0f - MTL_RTDIR_GLASS_FRONT) * lean * lean * lean * lean * lean) * strength;
+	return (part < 1.0f) ? part : 1.0f;
+}
+
+/*
+ * One channel of what the trace writes for a pixel of the glass: the
+ * colour c that the mirror's ray found, of which the glass gives back
+ * part. The picture's colours are not amounts of light but their square
+ * roots, near enough (a screen's gamma): a twentieth of the light is the
+ * colour times the root of a twentieth, a little over a fifth. So a body
+ * before a black pane is seen, as in a real one, and the same body in a
+ * lit display is lost (mtl_gb_glass adds the two as light). Held to
+ * MTL_RTDIR_GLASS_TOP, which a lamp in the glass may reach; 0 for what is
+ * no number.
+ */
+#define MTL_RTDIR_GLASS_TOP 2.0f
+
+static inline float
+mtl_rtdir_glass_light(float c, float part)
+{
+	if (!(c > 0.0f) || !(part > 0.0f))
+	{
+		return 0.0f;
+	}
+
+	c = (c < MTL_RTDIR_GLASS_TOP) ? c : MTL_RTDIR_GLASS_TOP;
+	return MTL_SQRT((part < 1.0f) ? part : 1.0f) * c;
+}
+
 #endif

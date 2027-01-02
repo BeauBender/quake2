@@ -66,6 +66,7 @@ static cvar_t *r_rt_adapt_max;
 static cvar_t *r_rt_adapt_contrast;
 static cvar_t *r_rt_sun_soft;       /* TASK447: the sun's width across in degrees; 0: a point */
 static cvar_t *r_rt_live;           /* TASK433: the live returned light */
+static cvar_t *r_rt_glass;          /* TASK450: how much the glass of a monitor mirrors; 0: nothing */
 static cvar_t *r_rt_live_scale;
 static cvar_t *r_rt_live_dlights;
 static cvar_t *r_rt_live_reach;
@@ -119,6 +120,7 @@ RM_RTDir_Init(const rmb_caps_t *caps)
 	r_rt_adapt_contrast = ri.Cvar_Get("r_rt_adapt_contrast", "1.2", CVAR_ARCHIVE);
 	r_rt_sun_soft = ri.Cvar_Get("r_rt_sun_soft", "0", 0);
 	r_rt_live = ri.Cvar_Get("r_rt_live", "0", CVAR_ARCHIVE);
+	r_rt_glass = ri.Cvar_Get("r_rt_glass", "0", 0);
 	r_rt_live_scale = ri.Cvar_Get("r_rt_live_scale", "5", CVAR_ARCHIVE);
 	r_rt_live_dlights = ri.Cvar_Get("r_rt_live_dlights", "1", CVAR_ARCHIVE);
 	r_rt_live_reach = ri.Cvar_Get("r_rt_live_reach", "2.5", CVAR_ARCHIVE);
@@ -991,6 +993,9 @@ RM_RTDir_View(const rm_view_t *view)
 
 		rmb_rtdir_set_room((unsigned long)dir_nlights);
 	}
+
+	/* TASK450: the glass of the screens mirrors in the look's own view alone */
+	rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass));
 
 	if (rmb_rtdir_set_tone(((adapt > 0) || live) ? contrast : 0, (unsigned long)w, (unsigned long)h))
 	{

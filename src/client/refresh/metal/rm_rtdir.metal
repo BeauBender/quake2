@@ -914,27 +914,23 @@ rm_rtdir_under(float4 acc, float3 c)
 	return (acc.a < 1.0f) ? acc.rgb + acc.a * c : c;
 }
 
+/*
+ * TASK450: the walk of a mirror's ray from the place p of normal n in the
+ * direction dir, for the mirror on metal below and for a monitor's glass
+ * (rm_rtdir_glass): a is the mirror's roughness, which says how wide a
+ * model's skin is read (0: as sharp as the pixel).
+ */
 static float3
-rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constant packed_float3 *styles,
+rm_rtdir_mirror_way(constant rm_rtdir_view &v, float3 p, float3 n, float3 dir, float a, constant packed_float3 *styles,
 		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
-		device const uint *self, device const ushort *tile, texture2d_array<float> atlas, device const float4 *verts,
-		device const uint *idx, constant rm_rtdir_geom &g, device const uint *brec, float3 bent, float polish,
+		device const uint *self, texture2d_array<float> atlas, device const float4 *verts,
+		device const uint *idx, constant rm_rtdir_geom &g, device const uint *brec,
 		device const uint *hits, constant rm_rthit_skins &skins)
 {
 	intersector<triangle_data, instancing> isect;
 	const uint mask = (hits[0] != 0u) ? MTL_RTW_MASK : MTL_RTAO_MASK;
 	float4 acc = float4(0.0f, 0.0f, 0.0f, 1.0f);
-	const float a = mtl_detail_rough(polish);
-	const float u = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 2u)], v.frame, 2u);
-	const float w = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 3u)], v.frame, 3u);
-	const float r = a * a * sqrt(w), turn = 6.2831853f * u;
-	const float3 t0 = normalize(cross((abs(bent.z) < 0.9f) ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f), bent));
-	const float3 facet = normalize(bent + r * (cos(turn) * t0 + sin(turn) * cross(bent, t0)));
-	float3 dir = reflect(normalize(p - v.eye.xyz), facet);
-	const float in = dot(dir, n);
 
-	/* never into the wall */
-	dir = (in < 0.02f) ? normalize(dir + n * (0.02f - in)) : dir;
 	isect.assume_geometry_type(geometry_type::triangle);
 
 	ray way = ray(p + n * mtl_rtao_bias(distance(p, v.eye.xyz), v.bias_k), dir, 0.0f, MTL_RTSUN_RANGE);
@@ -1001,6 +997,59 @@ rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constan
 
 	return acc.rgb;
 }
+
+static float3
+rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constant packed_float3 *styles,
+		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
+		device const uint *self, device const ushort *tile, texture2d_array<float> atlas, device const float4 *verts,
+		device const uint *idx, constant rm_rtdir_geom &g, device const uint *brec, float3 bent, float polish,
+		device const uint *hits, constant rm_rthit_skins &skins)
+{
+	const float a = mtl_detail_rough(polish);
+	const float u = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 2u)], v.frame, 2u);
+	const float w = mtl_rtao_noise(tile[mtl_rtao_tile_index(px.x, px.y, 3u)], v.frame, 3u);
+	const float r = a * a * sqrt(w), turn = 6.2831853f * u;
+	const float3 t0 = normalize(cross((abs(bent.z) < 0.9f) ? float3(0.0f, 0.0f, 1.0f) : float3(1.0f, 0.0f, 0.0f), bent));
+	const float3 facet = normalize(bent + r * (cos(turn) * t0 + sin(turn) * cross(bent, t0)));
+	float3 dir = reflect(normalize(p - v.eye.xyz), facet);
+	const float in = dot(dir, n);
+
+	/* never into the wall */
+	dir = (in < 0.02f) ? normalize(dir + n * (0.02f - in)) : dir;
+	return rm_rtdir_mirror_way(v, p, n, dir, a, styles, ias, inst, tmat, ntris, self, atlas, verts, idx, g, brec, hits, skins);
+}
+
+/*
+ * TASK450 (r_rt_glass): what the glass of a monitor mirrors at the pixel
+ * px of depth d and normal n, as the light that the resolve adds to the
+ * glass's own colour (mtl_gb_glass): one ray in the mirror's direction, not
+ * spread, so the picture in the glass is sharp and has no noise that a
+ * history would have to smooth; at its end what rm_rtdir_mirror_way finds,
+ * a model's skin in its light, a wall in the lightmap's light, a lamp, the
+ * sky. How much of it the glass gives back is mtl_rtdir_glass's, by the
+ * angle of the view.
+ */
+static float3
+rm_rtdir_glass(constant rm_rtdir_view &v, uint2 px, float d, float3 n, float strength, constant packed_float3 *styles,
+		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
+		device const uint *self, texture2d_array<float> atlas, device const float4 *verts,
+		device const uint *idx, constant rm_rtdir_geom &g, device const uint *brec,
+		device const uint *hits, constant rm_rthit_skins &skins)
+{
+	const float3 p = rm_rtdir_position(v, px, d);
+	const float3 eye = normalize(v.eye.xyz - p);
+	const float part = mtl_rtdir_glass(dot(n, eye), strength);
+
+	if (!(part > 0.0f))
+	{
+		return float3(0.0f);
+	}
+
+	const float3 seen = rm_rtdir_mirror_way(v, p, n, reflect(-eye, n), 0.0f, styles, ias, inst, tmat, ntris, self, atlas, verts,
+			idx, g, brec, hits, skins);
+
+	return float3(mtl_rtdir_glass_light(seen.r, part), mtl_rtdir_glass_light(seen.g, part), mtl_rtdir_glass_light(seen.b, part));
+}
 #endif
 
 kernel void
@@ -1033,6 +1082,7 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 		constant float &shine [[buffer(17)]],
 		device const uint *hits [[buffer(18)]],           /* TASK442: the frame's table of its models (rmb_rt_bind_hits) */
 		constant rm_rthit_skins &skins [[buffer(19)]],    /* and their skins */
+		constant float &glass [[buffer(20)]],             /* TASK450: r_rt_glass, how much a monitor's glass mirrors; 0: nothing */
 #endif
 		uint2 px [[thread_position_in_grid]])
 {
@@ -1129,6 +1179,16 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 #endif
 			vis_out.write(rm_rtdir_vis(v.show, t), px);
 		}
+#ifdef RM_RTDIR_DETAIL_TU
+		else if ((m == MTL_GB_MAT_GLASS) && (glass > 0.0f) && (v.show == 0u) && mtl_rtp_below1(depth.read(px)) &&
+			mtl_rtp_above_half(normal.read(px).a))
+		{
+			/* TASK450: a monitor's glass: what it mirrors, which the resolve adds to its own colour; no light of the room is on it */
+			light_out.write(float4(rm_rtdir_glass(v, px, depth.read(px), normalize(normal.read(px).xyz * 2.0f - 1.0f), glass, styles,
+					ias, inst, tmat, ntris, self, atlas, verts, idx, g, brec, hits, skins), base.read(px).a), px);
+			vis_out.write(float4(0.0f), px);
+		}
+#endif
 		else
 		{
 			light_out.write(base.read(px), px);

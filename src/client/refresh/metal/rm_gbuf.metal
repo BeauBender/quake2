@@ -948,6 +948,12 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 	{
 		rm_gb_screen_px(in.uv, dt, out.albedo, out.material);
 		rm_gb_display_px(in.uv, dt, shapes, out.albedo);   /* TASK452 */
+
+		/* TASK450: the glass has no light of the room; what stands here is what it mirrors, and the trace alone writes that */
+		if (out.material == MTL_GB_MAT_GLASS)
+		{
+			out.light = float4(0.0f, 0.0f, 0.0f, 1.0f);
+		}
 	}
 
 	return out;
@@ -1056,6 +1062,12 @@ rm_fragment_resolve(rm_fs_varying in [[stage_in]],
 	if (m == MTL_GB_MAT_NONE)
 	{
 		discard_fragment();
+	}
+
+	/* TASK450: a screen's glass is its own colour and what it mirrors */
+	if (m == MTL_GB_MAT_GLASS)
+	{
+		return rm_gb_f4(mtl_gb_glass(rm_gb_rgba(albedo.read(px)), rm_gb_rgba(light.read(px))));
 	}
 
 	return rm_gb_f4(mtl_gb_held(mtl_gb_resolve(rm_gb_rgba(albedo.read(px)), rm_gb_rgba(light.read(px)), m, r.env, r.scale, r.lim), m, r.lim, r.top));

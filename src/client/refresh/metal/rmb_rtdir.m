@@ -89,6 +89,7 @@ static id<MTLTexture> t_light;          /* the light the resolve reads, rm_hdr_l
 static id<MTLBuffer> lights;            /* the map's lights, at least one record long */
 static unsigned long nlights;
 static unsigned long nroom;             /* TASK455: the first of them that are the room's own (rmb_rtdir_set_room) */
+static float glass_part;                /* TASK450: how much a monitor's glass mirrors (rmb_rtdir_set_glass), 0: nothing */
 static id<MTLBuffer> grid;              /* TASK414: the lights by world cell (rm_rtdir_grid_build), made with them */
 static id<MTLBuffer> counts;            /* RMB_FRAMES_IN_FLIGHT slots of RMB_RTDIR_COUNTS */
 static id<MTLBuffer> selftab;           /* the map's per-triangle own light (TASK188 slice 3b), at least one word long */
@@ -426,6 +427,12 @@ void
 rmb_rtdir_set_room(unsigned long n)
 {
 	nroom = (n < nlights) ? n : nlights;
+}
+
+void
+rmb_rtdir_set_glass(float strength)
+{
+	glass_part = (strength > 0.0f) ? strength : 0.0f;
 }
 
 /* a view for the passes that read the room's own lights alone */
@@ -1185,13 +1192,15 @@ rmb_rtdir_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 		}
 
 		/* TASK442: the detail kernel's mirror reads the frame's table of its models and their skins, at 18 and 19 */
-		if (rmb_gbuf_detail_packed() && rmb_rtdir_detail() && rmb_rt_bind_hits(ce, fno, 18, 19))
+		/* TASK450: and a view whose monitors' glass mirrors takes it too; its walls pack nothing then and shine by 0 */
+		if ((rmb_gbuf_detail_packed() || (glass_part > 0.0f)) && rmb_rtdir_detail() && rmb_rt_bind_hits(ce, fno, 18, 19))
 		{
 			[ce setComputePipelineState:detail_pipe];
-			const float shine = rmb_gbuf_detail_shine();
+			const float shine = rmb_gbuf_detail_packed() ? rmb_gbuf_detail_shine() : 0.0f;
 
 			[ce setTexture:albedo atIndex:8];
 			[ce setBytes:&shine length:sizeof(shine) atIndex:17];
+			[ce setBytes:&glass_part length:sizeof(glass_part) atIndex:20];
 		}
 		else
 		{

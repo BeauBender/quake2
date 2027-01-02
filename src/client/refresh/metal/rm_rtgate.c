@@ -499,6 +499,8 @@ static const char *const rtg_cvars[] = {
 	/* the G-buffer's size, its images' view, the view's jitter: the raster path's, no ray traced */
 	"r_rt_gbuffer_scale",
 	"r_rt_gbuffer_show",
+	/* TASK450: how much the glass of a monitor mirrors: a ray of the direct light's trace, which nothing runs without ray tracing */
+	"r_rt_glass",
 	/* whether the view weapon enters the ray-traced scene, which no device without ray tracing builds */
 	"r_rt_gunshadow",
 	"r_rt_jitter_x",

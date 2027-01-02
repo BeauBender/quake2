@@ -245,4 +245,30 @@ mtl_gb_screen(mtl_rgba_t t)
 	return c;
 }
 
+/*
+ * TASK450 (r_rt_glass): a pixel of a screen's glass with what the glass
+ * mirrors. The raster leaves the light of such a pixel at nothing, and the
+ * trace writes there what the mirror's ray found (mtl_rtdir_glass_light),
+ * so this light is never the room's on the glass and no lightmap. The two
+ * add as light does, which for the picture's colours is the root of the
+ * sum of their squares: a lit display is as bright as it was, to a
+ * hundredth, and the black glass beside it shows the room. Without a
+ * mirror's light (the setting off, a channel at 0 or no number) the colour
+ * is the glass's own, bit for bit.
+ */
+static inline float
+mtl_gb_glass1(float own, float mirror)
+{
+	return (mirror > 0.0f) ? MTL_SQRT(own * own + mirror * mirror) : own;
+}
+
+static inline mtl_rgba_t
+mtl_gb_glass(mtl_rgba_t albedo, mtl_rgba_t light)
+{
+	albedo.r = mtl_gb_glass1(albedo.r, light.r);
+	albedo.g = mtl_gb_glass1(albedo.g, light.g);
+	albedo.b = mtl_gb_glass1(albedo.b, light.b);
+	return albedo;
+}
+
 #endif
