@@ -8252,7 +8252,11 @@ seg 21.58 "; the marks' host test, $marks_mut mutant refused"
 # of a view drawn from near to far; two at one distance swapped; a face counted as in the way with both ends on one of
 # its sides, and with the way passing beside it; a burst behind a see-through face drawn after it. And read in the
 # source, since no host test draws: the traced scene leaves out a model the fire stands in for (no mirror shows the ball
-# under the fire), and the view draws the bursts that wait before its see-through faces and after them.
+# under the fire), and the view draws the bursts that wait before its see-through faces and after them. Under MetalFX's
+# denoiser (the page's "The scalers"): a burst behind a see-through face drawn after the scaler, and one before it drawn late
+# without the denoiser; a rectangle without a height taken; the depth's scale the wrong way round; the jitter left out of the
+# depth's place, and with the wrong sign; the matrix still jittered; the view weapon's range not read; a ray across the view
+# with an end; a pixel's middle half a pixel off; two of the four shares wrong; the screen's blend not by the fire's alpha.
 burst="" burst_mut=0
 burst_from="rm_burstpure.c common/mtl_shader_math.h common/mtl_burst_math.h"
 burst_copy() { for f in $burst_from; do cp "$rm_dir/$f" "${tmp:?}/burstm/$f" || return 1; done; }
@@ -8336,6 +8340,22 @@ mtl_burst_math@s/#define MTL_BURST_SOLID 0.14f/#define MTL_BURST_SOLID 0.04f/
 mtl_burst_math@s/return ((age >= 0.0f) && (age < 0.87f) && (rho > 0.0f)) ? rho : 0.0f;/return ((age >= 0.0f) \&\& (rho > 0.0f)) ? rho : 0.0f;/
 mtl_burst_math@s/const float rho = mtl_burst_end(lobe, age) - MTL_BURST_SOLID - eaten;/const float rho = mtl_burst_end(lobe, age) + MTL_BURST_SOLID - eaten;/
 rm_burstpure@s/u->col = mtl_burst_column((b->half\[0\] > b->half\[1\]) ? b->half\[0\] : b->half\[1\], b->half\[2\]);/u->col = mtl_burst_column(b->half[0], b->half[2]);/
+rm_burstpure@s/return (denoised && (side == RM_BURST_BEFORE)) ? RM_BURST_LATE : side;/return denoised ? RM_BURST_LATE : side;/
+rm_burstpure@s/return (denoised && (side == RM_BURST_BEFORE)) ? RM_BURST_LATE : side;/return ((denoised || 1) \&\& (side == RM_BURST_BEFORE)) ? RM_BURST_LATE : side;/
+rm_burstpure@s/if (!(vp\[2\] > 0.0f) || !(vp\[3\] > 0.0f) || !(rect\[2\] > 0.0f) || !(rect\[3\] > 0.0f))/if (!(rect[2] > 0.0f))/
+rm_burstpure@s/out->deep = vp\[3\] \/ rect\[3\];/out->deep = rect[3] \/ vp[3];/
+rm_burstpure@s/out->from\[0\] = vp\[0\] + jx;/out->from[0] = vp[0];/
+rm_burstpure@s/out->from\[1\] = vp\[1\] + jy;/out->from[1] = vp[1] - jy;/
+rm_burstpure@s/out->at\[1\] = rect\[1\];/out->at[1] = rect[0];/
+rm_burstpure@s/ox = -2.0f \* jx \/ vp\[2\];/ox = 2.0f * jx \/ vp[2];/
+rm_burstpure@s/oy = 2.0f \* jy \/ vp\[3\];/oy = 2.0f * jy \/ vp[2];/
+mtl_burst_math@s/if (d < MTL_BURST_NEAR)/if (d < 0.0f)/
+mtl_burst_math@s/return ((level > 0.0f) && (along > 1.0e-4f)) ? level \/ along : 1.0e30f;/return (level > 0.0f) ? level \/ along : 1.0e30f;/
+mtl_burst_math@s/return from + (f - at) \* deep - 0.5f;/return from + (f - at) * deep;/
+mtl_burst_math@s/const float x = ((k == 1) || (k == 3)) ? px : 1.0f - px;/const float x = (k == 1) ? px : 1.0f - px;/
+mtl_burst_math@s/const float y = (k >= 2) ? py : 1.0f - py;/const float y = (k >= 1) ? py : 1.0f - py;/
+mtl_burst_math@s/return (1.0f - b) \* c + a \* b \* tint;/return (1.0f - b) * c + (a * 0.0f + 1.0f) * b * tint;/
+mtl_burst_math@s/return (1.0f - b) \* c + a \* b \* tint;/return c + a * b * tint;/
 EOT
 	fi
 fi
@@ -8344,6 +8364,24 @@ grep -q 'if (R_BurstTakes(e))' "$rm_dir/rm_rtscene.c" ||
 awk '/R_BurstFlush\(&r_view, 0\);/ { a = NR } /R_DrawAlphaSurfaces\(&r_view\);/ { s = NR } /R_BurstFlush\(&r_view, 1\);/ { b = NR }
 	END { exit !(a && b && (a < s) && (s < b)) }' "$rm_dir/rm_main.c" ||
 	bad "rm_main.c does not draw the bursts that wait before the see-through faces of a G-buffer view and after them"
+# Under MetalFX's denoiser the fire is drawn after the scaler (TASK457, "The scalers"). No host test draws, so it is read in
+# the source: the turn of a burst that waited is rm_burst_when's, by the scaler that TASK443's specks ask for, and the glow's
+# burst is never handed on; a view begins with no burst left for a scaler; the scaler draws them once its output is in the
+# frame, under the denoiser alone, over the specks; the fire in the view reads one place of the depth, the late one four.
+grep -q 'const int denoised = rmb_fx_ready() && (rmb_fx_held() == RM_FX_DENOISED);' "$rm_dir/rm_burst.c" &&
+	grep -q 'R_BurstPaint(&h->b, h->e, view, rm_burst_when(h->side, denoised) == RM_BURST_LATE)' "$rm_dir/rm_burst.c" &&
+	grep -q 'return R_BurstPaint(&b, currententity, view, 0);' "$rm_dir/rm_burst.c" ||
+	bad "rm_burst.c does not hand a burst on for after the scaler by rm_burst_when and MetalFX's denoiser alone, or hands the glow's on"
+awk '/^R_BurstView\(/ { v = NR } /rmb_burst_late_drop\(\);/ { d = NR } /if \(!R_BurstOn\(\)\)/ { if (v && !o) { o = NR } }
+	END { exit !(v && d && o && (v < d) && (d < o)) }' "$rm_dir/rm_burst.c" ||
+	bad "rm_burst.c's R_BurstView does not first forget the bursts that waited for a scaler: a later view's scaler could draw one"
+awk '/copyFromTexture:fx_out/ { c = NR } /if \(fx_denoised\)/ { if (c) { f = NR } }
+	/rmb_dust_fx_late\(frame, depth, rect, fx_jx, fx_jy\);/ { a = NR } /rmb_burst_fx_late\(frame, depth, rect, fx_jx, fx_jy\);/ { b = NR }
+	END { exit !(c && f && a && b && (c < f) && (f < a) && (a < b)) }' "$rm_dir/rmb_metalfx.m" ||
+	bad "rmb_metalfx.m does not draw the bursts that waited once the scaler's output is in the frame, under the denoiser, over the specks"
+grep -q 'return rm_burst_walk(in.from, in.position.xy, u, float4(wall), float4(1.0f, 0.0f, 0.0f, 0.0f), 1);' "$rm_dir/rm_burst.metal" &&
+	grep -q 'out = rm_burst_walk(in.from, in.position.xy, u, walls, shares, 4);' "$rm_dir/rm_burst.metal" ||
+	bad "rm_burst.metal: the fire in the view reads one place of the depth, and the fire after the scaler the four around its pixel"
 seg 21.58 "; burst ${burst:-host test}, $burst_mut mutants refused"
 
 # what the settings from the OpenGL 3.2 renderer draw (TASK382): tests/metal/rmb_look_probe.m, on the GPU with no window

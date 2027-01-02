@@ -133,6 +133,56 @@ shader and the host test share.
   part and inside the burst in front of it, as the model hid them, and those that have left the burst towards the eye
   show. The depth test keeps the level, a monster and the view weapon in front as they are.
 - The bloom's source pass draws the entity again, so with `r_bloom 1` the fire glows as the model did.
+- **Under MetalFX's denoiser** (`r_metalfx 3` with `r_rt_denoiser 2`). That scaler is given the view's colour together
+  with the G-buffer's albedo, normal and depth, and the fire is in no G-buffer: at a burst's pixels it was told of the wall
+  behind. The fire came out with the wall's lines in it, as dark lines and grey blocks, and its smoke was smeared and
+  stayed. So under this scaler a burst on the eye's side of the see-through faces is not drawn into the small view
+  (`rm_burst_when`): `R_BurstFlush` hands it on in its turn, and the scaler draws it once its output is in the frame
+  (`rmb_burst_fx_late`, which `rmb_fx_upscale` calls after TASK443's specks), over the picture at its own size, as
+  without a scaler. The other scalers, no scaler and `r_burst 0` take none of this path.
+  - **What hides it.** After the scaler there is no pass with a depth test, and the only depth is the small view's. The
+    fragment (`rm_fragment_burst_late`) reads that depth at the four places around its pixel (`mtl_burst_late_at`, the
+    scaler's jitter taken out), walks its ray once and keeps a sum for each place (`rm_burst_walk`). A place nearer than
+    the burst's box was drawn, which is the view weapon's range, lets nothing through; any other lets the burst through as
+    far as the level, with the thinning before it (`mtl_burst_wall`). The pixel is the four sums by their shares
+    (`mtl_burst_share`). So the fire ends at the edge of a wall, of a monster and of the view weapon over one pixel of the
+    small view, without that view's stairs. The depth is the view's at its end: it holds the models of the forward pass,
+    which the copy that the fire reads in the view does not, so under this scaler such a model hides a burst behind it.
+  - **Its order.** The specks first, then the bursts from far to near, as in the view. All else of the view is under
+    them, as it is where the bursts have the view's last turn.
+  - **The screen's blend** (`R_PolyBlend`: the red of a hit, a tint under water) is laid over the view after the bursts,
+    so it is under a fire that is drawn later. The fire takes it itself (`mtl_burst_under`), and the sum is what the blend
+    over the fire was.
+  - **The bloom** is as it was: its source pass draws the burst into a picture of its own, which no scaler reads.
+  - **Behind water or glass** a burst keeps its turn in the small view, and the fault with it: after the scaler the face
+    could no longer be painted over it.
+  - Where the late pipeline cannot be built (one line says so: `ref_metal: r_burst is not drawn after the scaler: its
+    pipeline was not built`), and for a burst past the 64 that wait, the fire is drawn in the view as before.
+- **What Apple's scaler has for such things, and why none of it was taken.** `MTLFXTemporalDenoisedScaler` takes three
+  textures that speak of see-through things. The SDK's header (`MetalFX.framework/Headers/MTLFXTemporalDenoisedScaler.h`)
+  and Apple's documentation of the three properties say, word for word:
+  - `transparencyOverlayTexture`: "Use this RGBA texture to provide to the denoiser an overlay with your transparent
+    pixels, such as the output of your particle systems. MetalFX interprets this to be a texture in linear color space,
+    with the RGB channels ranging between `0` and infinity, and the alpha channel in the range `[0,1]`, representing the
+    opacity of the pixel."
+  - `reactiveMaskTexture`: "This texture helps guide the denoiser when objects move quickly in a scene with inaccurate
+    motion information, such as when they involve alpha blending. In these situations, you can get better results by
+    guiding MetalFX whether to favor the current frame on a per-pixel basis with a reactive mask texture." A value
+    "Equal to `1.0` tells MetalFX to ignore temporal history for the corresponding pixel".
+  - `denoiseStrengthMaskTexture`: "Use this single-channel texture to mark, at a per-pixel level, areas that this
+    denoiser ignores. To configure a pixel that the denoiser ignores, provide `1.0` as the value at that pixel's
+    corresponding location on this texture."
+
+  That is all the text says. It does not say whether the overlay's colours are to be multiplied by its alpha, how the
+  overlay is enlarged, nor what the picture is at a pixel that the denoiser ignores. None of the three was built or run
+  here, so how a burst would look through them is not known. What is known without a run: the overlay is one layer over
+  the whole view, so it puts a burst behind glass no more than the late draw does; it wants the fire drawn into a second
+  picture of the view's size in a pass of its own, in linear colour where the view's is not; and the fire would be drawn
+  at the small size and enlarged. The two masks would leave the fire in the view, in its order and behind glass too, but
+  each wants the fire's cover at every pixel in a texture of its own: the fire walked a second time, or one more
+  attachment on every pipeline of the forward pass. The header marks `reactiveMaskTextureUsage` of this scaler as of
+  macOS 27.0, and the renderer makes the scaler from macOS 26.0 on. The late draw is the way TASK443's specks already
+  go, and all of it is the renderer's own arithmetic, which the host test holds.
 - Where the fire cannot be drawn, the model is, never nothing: no G-buffer view, no copy of the depth, a pipeline that
   was refused (one line says so, `ref_metal: r_burst is off: its pipeline was not built`, which the pin harness knows
   as a fallback: `scripts/pins.sh`), a pipeline that cannot be bound in the pass that is open (`rmb_draw_alias` gives
@@ -162,7 +212,7 @@ start it is the other way round: in the first sixtieths of a second it is smalle
 
 ## What holds it
 
-- `tests/metal/rm_burst_test.c`, run by `tests/check-ref-metal.sh` with 52 mutants of `rm_burstpure.c` and
+- `tests/metal/rm_burst_test.c`, run by `tests/check-ref-metal.sh` with 68 mutants of `rm_burstpure.c` and
   `common/mtl_burst_math.h`: the setting by look; which entity is a burst; the runs of the model's frame names; the
   box, what is refused; each pixel of the box covered once, from five places; never denser than the game's rule,
   written again in the test from `CL_AddExplosions`, at every hundredth of a second; nothing at the rim; an outline
@@ -179,6 +229,17 @@ start it is the other way round: in the first sixtieths of a second it is smalle
 - `tests/check-ref-metal.sh` reads two things in the source, since no host test draws: `rm_rtscene.c` leaves a model
   that the fire stands in for out of the traced scene, and `rm_main.c` calls `R_BurstFlush` before the see-through
   faces of a G-buffer view and after them.
+- Under MetalFX's denoiser, in the same host test (`test_late`): who is drawn when, a burst before the see-through
+  faces after the scaler and only under the denoiser, one behind them never; the depth's place under a pixel of the
+  picture, for five jitters and a view that does not begin at the picture's corner, against a place of the world put
+  through the view's matrix and through the late one; the matrix without the jitter, the jitter laid on as
+  `rm_gb_jitter` does, written again in the test; no draw for a rectangle without an area; the four shares; the level
+  as the fire in the view has it, and nothing behind the view weapon's range; an edge of the small view's depth, where
+  each pixel of the picture shows at most half more of the burst than the one before and the half-way place is within
+  half a pixel of the small view of the edge; the screen's blend under the fire against the blend over it. And read in
+  the source: `R_BurstFlush` asks `rm_burst_when` with the scaler that the specks ask for, the glow's burst is never
+  handed on, `R_BurstView` forgets the bursts that waited, `rmb_fx_upscale` draws them after its blit and after the
+  specks under the denoiser alone, and the fire in the view reads one place of the depth where the late one reads four.
 - Frames: with `r_burst 0` every frame of the rocket's and the grenade's run is the base commit's to the byte in
   *Stock*, *Enhanced*, *Retro* and *Ray traced* (65 frames each, eight runs); with `r_burst 1` *Stock* and *Retro* are
   too, and *Enhanced* and *Ray traced* differ from the burst's first frame on.
@@ -239,9 +300,21 @@ start it is the other way round: in the first sixtieths of a second it is smalle
 - No speed was measured. The cost is 16 to 40 noise samples for each pixel of the burst's box, fewer where it is
   opaque early; a burst that fills the screen is the worst case.
 - **The scalers.** A barrel's explosion was drawn with each (`r_metalfx` at half size). With 1 and 2 it is whole, only
-  softer. With 3 and `r_rt_denoiser 2` it is wrong: the lines of the wall behind show through the fire as dark lines and
-  grey blocks, and the fading smoke is smeared and stays longer. The fire writes no motion, and the denoiser is given
-  the wall's colour, normal and depth at its pixels, since the fire is not in the G-buffer; that this is the cause is a
-  guess. Not mended.
+  softer. With 3 and `r_rt_denoiser 2` the wall's lines showed through the fire and the smoke was smeared; a burst before
+  the see-through faces is drawn after that scaler now ("Where it is drawn"). What is left under it:
+  - A burst behind water or glass is drawn in the small view as before, and has the fault as before.
+  - The fire is as sharp as without a scaler, in a picture that is enlarged around it, and has the grain of the rays'
+    start, which the scalers 1 and 2 smooth away.
+  - Its edge at a wall, a monster and the view weapon goes by the small view's depth, which is drawn with another jitter
+    at each frame: the edge can stand up to half a pixel of the small view from where the wall's is (the host test's
+    bound). At the corner of a pillar it stayed within a pixel of the picture over the frames that were looked at.
+  - The sparks, the beams, the particles with `r_particle_soft 1` and the water are in the small view and are the
+    denoiser's as they were: the sparks of a burst are smeared there. The same late pass could draw them; it was not done.
+  - A view whose scaler cannot be made at its end, which is told once for each mode and size, has handed its bursts on
+    already: that one frame has no fire.
+  - The fire costs what it costs without a scaler: its pixels at the picture's size, four times those of a half-size
+    view. Not measured.
+  - With `r_hdr 1` the late pipeline takes the frame's format as every pipeline does (`rmb_fmt_bind`); no picture of it
+    was looked at.
 - `TE_EXPLOSION1_BIG`'s model is not in the base game's data and was not seen; the blaster's small burst and the BFG's
   sprite keep their pictures.
