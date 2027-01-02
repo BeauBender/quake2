@@ -54,6 +54,7 @@ using namespace metal;
 #include "common/mtl_detail_math.h"   /* TASK432: a wall's detail up close */
 #include "common/mtl_iq_math.h"    /* TASK110 slice 3a: the region and linear depth views */
 #include "common/mtl_skin_math.h"  /* TASK437: a skin's detail up close */
+#include "common/mtl_display_math.h"   /* TASK452: a screen's display, sharp */
 
 /* 0 the texel alone, 1 the texel and the lightmap, 2 the vertex colour times the texel, 3 the vertex colour alone */
 constant int rm_gb_kind [[function_constant(2)]];
@@ -810,6 +811,36 @@ rm_gb_screen_px(float2 uv, constant rm_detail &dt, thread float4 &albedo, thread
 	}
 }
 
+/*
+ * TASK452: the texel of a screen's display from its larger picture
+ * (r_screens_sharp), before rm_gb_screen_px makes the glass of it. dt.color
+ * is the pixels that picture has for a texel of the game's own, 0 without
+ * one; dt.tile the game's picture in texels, dt.size the first texel that
+ * the larger one shows (rm_display_told). The pixel reads the two sizes of
+ * it that are next to the view's, whatever the wall's sampler does with
+ * sizes, so nothing jumps as one walks; from afar it is the game's texel
+ * alone (mtl_display_sharp), and up close it has the display's raster.
+ */
+static void
+rm_gb_display_px(float2 uv, constant rm_detail &dt, texture2d<float> pic, sampler smp, thread float4 &albedo)
+{
+	const float2 size = float2(dt.tile);
+	const float texels = max(length(dfdx(uv) * size), length(dfdy(uv) * size));
+	const float sharp = mtl_display_sharp(texels);
+	const float2 px = float2(float(pic.get_width()), float(pic.get_height()));
+	const float2 at = ((uv - floor(uv)) * size - float2(dt.size)) * dt.color / px;
+
+	if (!(dt.color > 0.0f) || !(sharp > 0.0f) || (at.x < 0.0f) || (at.y < 0.0f) || (at.x >= 1.0f) || (at.y >= 1.0f))
+	{
+		return;
+	}
+
+	const float lod = mtl_display_level(texels, dt.color);
+	const float4 p = mix(pic.sample(smp, at, level(floor(lod))), pic.sample(smp, at, level(floor(lod) + 1.0f)), lod - floor(lod));
+
+	albedo.rgb = mix(albedo.rgb, p.rgb * mtl_display_raster((uv.y - floor(uv.y)) * size.y, texels), sharp * p.a);
+}
+
 fragment rm_gb_out
 rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 		constant rm_uniforms_lm &l [[buffer(1), function_constant(rm_gb_lm)]],
@@ -868,6 +899,7 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 	/* TASK449: the glass of a screen */
 	if (rm_gb_detail && (dt.on == MTL_GB_SCREEN))
 	{
+		rm_gb_display_px(in.uv, dt, shapes, smp, out.albedo);   /* TASK452 */
 		rm_gb_screen_px(in.uv, dt, out.albedo, out.material);
 	}
 

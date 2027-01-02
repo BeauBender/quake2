@@ -182,11 +182,94 @@ void rm_screen_glass(int row, rm_detail_t *d);
 void rm_screen_light(int row, const unsigned char *rgba, int w, int h, unsigned char *out);
 
 /*
- * TASK452: the display of a screen, sharp (rm_displays.c). The picture of
- * the screen of row, RM_DISPLAY_SCALE times as large each way as its .wal's.
- * 0 for a row that there is not.
+ * TASK452: the display of a screen, sharp (rm_displays.c). For each screen
+ * of the table a larger picture of what is under its glass is made from the
+ * player's own .wal and palette: RM_DISPLAY_SCALE pixels a texel, half of
+ * that for a picture with a side over RM_DISPLAY_SMALL texels.
+ *
+ * - A row of lit texels that stands for a line of text becomes a row of
+ *   letters in the texels' own colours. Where the text is was read off each
+ *   picture by hand: strips, from x0, y0 up to but without x1, y1, whose
+ *   lines begin every pitch texels from y0 on and are ch texels high, with
+ *   letters cw texels wide. A column of a line is ink where one of its
+ *   texels is as bright as RM_DISPLAY_INK (the largest byte of its colour in
+ *   the palette); a run of ink is a word, and a word with a texel left over
+ *   ends with a narrow letter. Which letter stands in a cell is by the place
+ *   of the cell alone (rm_display_glyph), never by what the texels are: two
+ *   frames of a chain have the same letter wherever both have one.
+ * - Everything else under the glass is the game's picture enlarged. What is
+ *   lit (rm_display_lit: the same byte, RM_DISPLAY_INK or more) keeps a
+ *   hard outline, in which the steps of a slope are one line and a corner
+ *   is cut (rm_display_edges), and inside it the colours of its texels; the
+ *   dark of the glass round it stays as soft as the game draws it.
+ * - One spot for every RM_DISPLAY_DEAD texels of glass is dead: a cell of
+ *   the raster (RM_DISPLAY_LINES of them a texel, each way), some of them
+ *   four.
  */
-#define RM_DISPLAY_SCALE 8
+#define RM_DISPLAY_SCALE 16
+#define RM_DISPLAY_SMALL 64
+#define RM_DISPLAY_STRIPS 8
+#define RM_DISPLAY_INK 48
+#define RM_DISPLAY_BOLD 0.16f   /* a stroke's width, of the shorter side of its cell */
+#define RM_DISPLAY_LINES 4
+#define RM_DISPLAY_TOOTH 1   /* the last doublings of rm_display_edges that are plain */
+#define RM_DISPLAY_DEAD 90
+
+typedef struct
+{
+	short x0, y0, x1, y1;
+	signed char cw, ch, pitch;
+} rm_display_strip_t;
+
+/* the strips of text of the screen of row, and how many; none for a picture without text and for a row that there is not */
+int rm_display_strips(int row, const rm_display_strip_t **strips);
+
+/*
+ * What the picture shows: the box round the glass of row in texels, held
+ * inside the picture, and how many pixels a texel gets; 0 and an empty box
+ * for a row that there is not. rm_display_size: the picture's size, that
+ * many times the box's.
+ */
+int rm_display_box(int row, int *x0, int *y0, int *x1, int *y1);
 int rm_display_size(int row, int *w, int *h);
+
+/* a texel whose largest byte in the palette is m is lit */
+int rm_display_lit(int m);
+
+/*
+ * The outline of what is lit, enlarged: mask is w by h texels, 0 or 1, of a
+ * picture that repeats; the result, which the caller frees, is twice as
+ * large each way for each of times, by the rule that is known as EPX or
+ * Scale2x: a quarter of a texel takes the value of the two texels beside it
+ * where those agree and the two opposite ones differ from them. So a
+ * straight edge stays where it was and a stair becomes a slope. The last
+ * RM_DISPLAY_TOOTH times each quarter is the texel's own. NULL without
+ * memory.
+ */
+unsigned char *rm_display_edges(const unsigned char *mask, int w, int h, int times);
+
+/* how many letters there are, wide ones or narrow ones, and the one of the cell whose first texel is x, y; -1 for a narrow cell that stays empty */
+int rm_display_glyphs(int narrow);
+int rm_display_glyph(int x, int y, int narrow);
+
+/* how much of the pixel at x, y of a cell of w by h pixels the strokes of a letter cover, 0 to 1 */
+float rm_display_stroke(int glyph, float x, float y, float w, float h);
+
+/*
+ * The picture of the screen of row, RGBA, rm_display_size's, from the first
+ * picture of its .wal (texels, rm_screen_header's) in the colours of
+ * palette, as bright as the palette has them. Its alpha is 255 under the
+ * glass and 0 where the box holds some of the frame. 0, and rgba is not
+ * written, without memory or for a row that there is not.
+ */
+int rm_display_picture(int row, const unsigned char *texels, const unsigned *palette, unsigned char *rgba);
+
+/*
+ * What a draw of the screen of row is told of its display's picture, in
+ * fields that a screen's draw does not use: color is the pixels a texel has
+ * (0 without a picture), tile the game's picture in texels and size the
+ * first texel of the box. Nothing for a row that there is not.
+ */
+void rm_display_told(int row, rm_detail_t *d);
 
 #endif

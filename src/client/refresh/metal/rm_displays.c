@@ -17,25 +17,629 @@
  * The display of a screen, sharp (TASK452), the pure part:
  * header/rm_detail.h says what each function does. The C library alone.
  *
+ * A screen's picture in the game is a few dozen texels wide. Here a larger
+ * one is made of it, with nothing but the texels and the palette of the
+ * player's own files and with letters that are strokes written down below:
+ * no picture of anybody's is in this file.
+ *
  * =======================================================================
  */
 
+#include <math.h>
+#include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "header/rm_detail.h"
+
+/*
+ * Where the game's pictures have text: rows of lit texels that stand for
+ * lines of it, read off each picture by hand (docs/runbook/TASK452.md). A
+ * frame of a chain has its own, since its text has run on. Everything of a
+ * display that is in no strip is enlarged as it is.
+ */
+typedef struct
+{
+	const char *name;   /* as rm_screen_t's */
+	int nstrips;
+	rm_display_strip_t strips[RM_DISPLAY_STRIPS];
+} display_text_t;
+
+/* a terminal's line: three texels, two of them lit and a shade; a letter is two wide */
+#define TERM(x0, y0, x1, y1) { x0, y0, x1, y1, 2, 3, 3 }
+/* a caption of one row of texels, and the pitch of its lines */
+#define CAPTION(x0, y0, x1, y1, pitch) { x0, y0, x1, y1, 1, 1, pitch }
+/* a label of a lit row and its shade */
+#define LABEL(x0, y0, x1, y1, pitch) { x0, y0, x1, y1, 1, 2, pitch }
+
+static const display_text_t texts[] = {
+	{ "e1u1/+0comp10_1", 2, { TERM(6, 8, 64, 26), TERM(6, 27, 64, 33) } },
+	{ "e1u1/+1comp10_1", 2, { TERM(6, 6, 64, 21), TERM(6, 22, 64, 34) } },
+	{ "e1u1/+2comp10_1", 2, { TERM(6, 5, 64, 17), TERM(6, 18, 64, 33) } },
+	{ "e1u1/+3comp10_1", 2, { TERM(6, 8, 64, 14), TERM(6, 15, 64, 33) } },
+	{ "e1u1/+4comp10_1", 2, { TERM(6, 6, 64, 9), TERM(6, 10, 64, 34) } },
+	{ "e1u1/comp3_1", 3, { TERM(5, 8, 20, 11), TERM(5, 11, 64, 26), TERM(36, 27, 64, 30) } },
+	{ "e1u1/comp3_3", 2, { CAPTION(6, 8, 20, 9, 1), CAPTION(44, 45, 57, 50, 2) } },
+	{ "e1u1/comp3_4", 6, { CAPTION(4, 8, 18, 9, 1), LABEL(52, 9, 60, 13, 2), LABEL(52, 14, 56, 16, 2), LABEL(52, 22, 60, 24, 2),
+		CAPTION(27, 26, 42, 27, 1), LABEL(2, 29, 33, 31, 2) } },
+	{ "e1u1/comp3_7", 6, { CAPTION(5, 8, 19, 9, 1), LABEL(54, 9, 60, 13, 2), LABEL(54, 14, 58, 16, 2), LABEL(54, 22, 60, 24, 2),
+		CAPTION(35, 26, 47, 27, 1), LABEL(4, 29, 36, 31, 2) } },
+	{ "e1u1/comp3_8", 4, { LABEL(6, 8, 20, 10, 2), { 46, 15, 52, 26, 1, 2, 3 }, CAPTION(43, 34, 49, 35, 1), CAPTION(50, 45, 57, 50, 2) } },
+	{ "e1u1/comp5_2", 3, { CAPTION(6, 8, 20, 9, 1), CAPTION(40, 21, 43, 46, 4), CAPTION(44, 45, 57, 50, 2) } },
+	{ "e1u1/comp5_3", 4, { LABEL(6, 8, 20, 10, 2), { 46, 15, 52, 26, 1, 2, 3 }, CAPTION(43, 34, 49, 35, 1), CAPTION(50, 45, 57, 50, 2) } },
+	{ "e1u1/comp5_4", 1, { CAPTION(5, 8, 19, 9, 1) } },
+};
+
+#define TEXTS ((int)(sizeof(texts) / sizeof(texts[0])))
+
+int
+rm_display_strips(int row, const rm_display_strip_t **strips)
+{
+	const rm_screen_t *s = rm_screen(row);
+	int i;
+
+	*strips = NULL;
+
+	for (i = 0; s && (i < TEXTS); i++)
+	{
+		if (!strcasecmp(texts[i].name, s->name))
+		{
+			*strips = texts[i].strips;
+			return texts[i].nstrips;
+		}
+	}
+
+	return 0;
+}
+
+int
+rm_display_box(int row, int *x0, int *y0, int *x1, int *y1)
+{
+	const rm_screen_t *s = rm_screen(row);
+	int i;
+
+	*x0 = *y0 = *x1 = *y1 = 0;
+
+	if (!s || (s->nrects < 1) || (s->w < 1) || (s->h < 1))
+	{
+		return 0;
+	}
+
+	*x0 = s->w;
+	*y0 = s->h;
+
+	for (i = 0; (i < s->nrects) && (i < RM_SCREEN_RECTS); i++)
+	{
+		const rm_screen_rect_t *r = &s->rects[i];
+
+		*x0 = (r->x0 < *x0) ? r->x0 : *x0;
+		*y0 = (r->y0 < *y0) ? r->y0 : *y0;
+		*x1 = (r->x1 > *x1) ? r->x1 : *x1;
+		*y1 = (r->y1 > *y1) ? r->y1 : *y1;
+	}
+
+	/* the table's corners can be outside the picture */
+	*x0 = (*x0 < 0) ? 0 : *x0;
+	*y0 = (*y0 < 0) ? 0 : *y0;
+	*x1 = (*x1 > s->w) ? s->w : *x1;
+	*y1 = (*y1 > s->h) ? s->h : *y1;
+
+	if ((*x1 <= *x0) || (*y1 <= *y0))
+	{
+		*x0 = *y0 = *x1 = *y1 = 0;
+		return 0;
+	}
+
+	return ((s->w > RM_DISPLAY_SMALL) || (s->h > RM_DISPLAY_SMALL)) ? RM_DISPLAY_SCALE / 2 : RM_DISPLAY_SCALE;
+}
 
 int
 rm_display_size(int row, int *w, int *h)
 {
-	const rm_screen_t *s = rm_screen(row);
+	int x0, y0, x1, y1;
+	const int k = rm_display_box(row, &x0, &y0, &x1, &y1);
 
-	if (!s)
+	*w = (x1 - x0) * k;
+	*h = (y1 - y0) * k;
+	return k;
+}
+
+void
+rm_display_told(int row, rm_detail_t *d)
+{
+	const rm_screen_t *s = rm_screen(row);
+	int x0, y0, x1, y1;
+	const int k = rm_display_box(row, &x0, &y0, &x1, &y1);
+
+	if (!k)
 	{
-		*w = *h = 0;
+		return;
+	}
+
+	d->color = (float)k;
+	d->tile[0] = (float)s->w;
+	d->tile[1] = (float)s->h;
+	d->size[0] = (float)x0;
+	d->size[1] = (float)y0;
+}
+
+/* ---- the letters ---------------------------------------------------------------------------- */
+
+/*
+ * Letters of our own, as strokes from point to point of a lattice five
+ * wide and seven high (0, 0 is the top left): angular, some of them turned
+ * round, as the signs of the base have theirs. They say nothing. The last
+ * GLYPHS_NARROW are for a cell of half the width.
+ */
+typedef struct
+{
+	unsigned char n;
+	unsigned char seg[8][4];
+} glyph_t;
+
+static const glyph_t glyphs[] = {
+	/* the signs' own turned letters: the E, the R, the A without a bar, the S of corners */
+	{ 4, { { 0, 0, 4, 0 }, { 4, 0, 4, 6 }, { 0, 6, 4, 6 }, { 1, 3, 4, 3 } } },
+	{ 5, { { 4, 0, 4, 6 }, { 0, 0, 4, 0 }, { 0, 0, 0, 3 }, { 0, 3, 4, 3 }, { 2, 3, 0, 6 } } },
+	{ 4, { { 0, 6, 0, 2 }, { 0, 2, 2, 0 }, { 2, 0, 4, 2 }, { 4, 2, 4, 6 } } },
+	{ 5, { { 4, 0, 0, 0 }, { 0, 0, 0, 3 }, { 0, 3, 4, 3 }, { 4, 3, 4, 6 }, { 4, 6, 0, 6 } } },
+	/* open to the left, with cut corners */
+	{ 5, { { 0, 0, 3, 0 }, { 3, 0, 4, 1 }, { 4, 1, 4, 5 }, { 4, 5, 3, 6 }, { 3, 6, 0, 6 } } },
+	{ 6, { { 0, 0, 0, 6 }, { 0, 0, 3, 0 }, { 3, 0, 4, 1 }, { 4, 1, 4, 5 }, { 4, 5, 3, 6 }, { 3, 6, 0, 6 } } },
+	/* a bowl, and one upside down */
+	{ 5, { { 0, 0, 0, 5 }, { 0, 5, 1, 6 }, { 1, 6, 3, 6 }, { 3, 6, 4, 5 }, { 4, 5, 4, 0 } } },
+	{ 3, { { 0, 6, 0, 0 }, { 0, 0, 4, 0 }, { 4, 0, 4, 6 } } },
+	/* forks and posts */
+	{ 4, { { 0, 0, 0, 3 }, { 0, 3, 4, 3 }, { 4, 0, 4, 3 }, { 2, 3, 2, 6 } } },
+	{ 4, { { 0, 6, 0, 3 }, { 0, 3, 4, 3 }, { 4, 6, 4, 3 }, { 2, 3, 2, 0 } } },
+	{ 2, { { 0, 6, 4, 6 }, { 2, 0, 2, 6 } } },
+	{ 4, { { 0, 0, 0, 6 }, { 2, 2, 2, 6 }, { 4, 0, 4, 6 }, { 0, 6, 4, 6 } } },
+	{ 4, { { 0, 6, 0, 0 }, { 2, 4, 2, 0 }, { 4, 6, 4, 0 }, { 0, 0, 4, 0 } } },
+	{ 3, { { 2, 6, 2, 3 }, { 2, 3, 0, 0 }, { 2, 3, 4, 0 } } },
+	{ 3, { { 2, 0, 2, 3 }, { 2, 3, 0, 6 }, { 2, 3, 4, 6 } } },
+	/* hooks and flags, turned */
+	{ 3, { { 4, 0, 4, 6 }, { 4, 6, 0, 6 }, { 0, 6, 0, 4 } } },
+	{ 3, { { 4, 0, 4, 6 }, { 4, 0, 0, 0 }, { 4, 3, 1, 3 } } },
+	{ 3, { { 4, 0, 4, 6 }, { 4, 3, 0, 0 }, { 4, 3, 0, 6 } } },
+	{ 4, { { 4, 6, 4, 0 }, { 4, 0, 0, 0 }, { 0, 0, 0, 3 }, { 0, 3, 4, 3 } } },
+	{ 3, { { 0, 0, 4, 0 }, { 0, 0, 0, 4 }, { 0, 4, 3, 6 } } },
+	{ 3, { { 4, 6, 4, 0 }, { 4, 0, 0, 6 }, { 0, 6, 0, 0 } } },
+	{ 3, { { 4, 0, 0, 0 }, { 0, 0, 4, 6 }, { 4, 6, 0, 6 } } },
+	/* wedges */
+	{ 2, { { 0, 6, 2, 0 }, { 2, 0, 4, 6 } } },
+	{ 3, { { 0, 0, 2, 6 }, { 2, 6, 4, 0 }, { 1, 0, 3, 0 } } },
+	{ 4, { { 0, 2, 2, 0 }, { 2, 0, 4, 2 }, { 2, 0, 2, 6 }, { 0, 6, 4, 6 } } },
+	/* boxes */
+	{ 5, { { 0, 0, 4, 0 }, { 0, 0, 0, 6 }, { 0, 6, 4, 6 }, { 4, 6, 4, 4 }, { 2, 2, 2, 3 } } },
+	{ 5, { { 0, 2, 4, 2 }, { 4, 2, 4, 6 }, { 4, 6, 0, 6 }, { 0, 6, 0, 2 }, { 0, 0, 0, 2 } } },
+	{ 5, { { 0, 0, 4, 0 }, { 4, 0, 4, 4 }, { 4, 4, 0, 4 }, { 0, 4, 0, 0 }, { 4, 4, 4, 6 } } },
+	/* bars */
+	{ 3, { { 0, 1, 4, 1 }, { 0, 5, 4, 5 }, { 2, 1, 2, 5 } } },
+	{ 3, { { 0, 0, 4, 0 }, { 1, 3, 4, 3 }, { 0, 6, 4, 6 } } },
+	/* narrow */
+	{ 1, { { 2, 0, 2, 6 } } },
+	{ 2, { { 2, 1, 2, 2 }, { 2, 4, 2, 5 } } },
+	{ 2, { { 2, 0, 2, 6 }, { 2, 6, 0, 5 } } },
+	{ 2, { { 2, 0, 2, 2 }, { 2, 4, 2, 6 } } },
+};
+
+#define GLYPHS ((int)(sizeof(glyphs) / sizeof(glyphs[0])))
+#define GLYPHS_NARROW 4
+
+int
+rm_display_glyphs(int narrow)
+{
+	return narrow ? GLYPHS_NARROW : GLYPHS - GLYPHS_NARROW;
+}
+
+/* a number of a place: the same for the same x and y, and no pattern across them */
+static unsigned
+display_hash(unsigned x, unsigned y)
+{
+	unsigned h = x * 0x9e3779b1u ^ (y + 0x7f4a7c15u) * 0x85ebca6bu;
+
+	h ^= h >> 15;
+	h *= 0x2c1b3c6du;
+	h ^= h >> 12;
+	h *= 0x297a2d39u;
+	h ^= h >> 15;
+	return h;
+}
+
+int
+rm_display_glyph(int x, int y, int narrow)
+{
+	const unsigned h = display_hash((unsigned)x, (unsigned)y);
+
+	/* a word's texel left over: a narrow letter in every second place, else nothing */
+	if (narrow && (h & 0x10000u))
+	{
+		return -1;
+	}
+
+	return narrow ? (GLYPHS - GLYPHS_NARROW) + (int)(h % GLYPHS_NARROW) : (int)(h % (GLYPHS - GLYPHS_NARROW));
+}
+
+float
+rm_display_stroke(int glyph, float x, float y, float w, float h)
+{
+	/* the letter's box in its cell, which leaves the space to the next one and to the next line */
+	const float bx = 0.19f * w, by = 0.12f * h, bw = 0.62f * w / 4.0f, bh = 0.72f * h / 6.0f;
+	const float half = 0.5f * (RM_DISPLAY_BOLD * ((w < h) ? w : h) + 0.4f);
+	float best = 1e9f;
+	int i;
+
+	if ((glyph < 0) || (glyph >= GLYPHS))
+	{
+		return 0.0f;
+	}
+
+	for (i = 0; i < glyphs[glyph].n; i++)
+	{
+		const unsigned char *s = glyphs[glyph].seg[i];
+		const float ax = bx + bw * (float)s[0], ay = by + bh * (float)s[1];
+		const float dx = bx + bw * (float)s[2] - ax, dy = by + bh * (float)s[3] - ay;
+		const float len = dx * dx + dy * dy;
+		float t = (len > 0.0f) ? ((x - ax) * dx + (y - ay) * dy) / len : 0.0f;
+		float px, py, d;
+
+		t = (t < 0.0f) ? 0.0f : (t > 1.0f) ? 1.0f : t;
+		px = x - (ax + t * dx);
+		py = y - (ay + t * dy);
+		d = sqrtf(px * px + py * py);
+		best = (d < best) ? d : best;
+	}
+
+	best = half + 0.5f - best;
+	return (best < 0.0f) ? 0.0f : (best > 1.0f) ? 1.0f : best;
+}
+
+/* ---- the picture ---------------------------------------------------------------------------- */
+
+#define KIND_GLASS 1   /* a texel under the glass */
+#define KIND_TEXT 2    /* and one that a letter stands for */
+
+typedef struct
+{
+	const rm_screen_t *s;
+	const unsigned char *texels;
+	const unsigned *palette;
+	unsigned char *kind;
+} display_t;
+
+static const unsigned char *
+display_color(const display_t *p, int x, int y)
+{
+	return (const unsigned char *)&p->palette[p->texels[y * p->s->w + x]];
+}
+
+static int
+display_max(const unsigned char *c)
+{
+	return (c[0] > c[1]) ? ((c[0] > c[2]) ? c[0] : c[2]) : ((c[1] > c[2]) ? c[1] : c[2]);
+}
+
+int
+rm_display_lit(int m)
+{
+	return m >= RM_DISPLAY_INK;
+}
+
+/* the brightest texel of a line's rows at x, when that is ink and under the glass; else NULL */
+static const unsigned char *
+display_ink(const display_t *p, const rm_display_strip_t *st, int x, int ly)
+{
+	const unsigned char *best = NULL;
+	int y;
+
+	for (y = ly; (y < ly + st->ch) && (y < st->y1) && (y < p->s->h); y++)
+	{
+		const unsigned char *c;
+
+		if ((x < 0) || (x >= p->s->w) || (y < 0) || !(p->kind[y * p->s->w + x] & KIND_GLASS))
+		{
+			continue;
+		}
+
+		c = display_color(p, x, y);
+
+		if ((display_max(c) >= RM_DISPLAY_INK) && (!best || (display_max(c) > display_max(best))))
+		{
+			best = c;
+		}
+	}
+
+	return best;
+}
+
+/*
+ * The lines of a strip: with rgba NULL the texels that a letter stands for
+ * are marked, else the letters are written into the picture, k pixels a
+ * texel, whose first texel is bx, by and which is stride pixels wide.
+ */
+static void
+display_text(const display_t *p, const rm_display_strip_t *st, unsigned char *rgba, int k, int bx, int by, int bw, int bh)
+{
+	int ly, x, y, i, j, c;
+
+	if ((st->cw < 1) || (st->ch < 1) || (st->pitch < 1))
+	{
+		return;
+	}
+
+	for (ly = st->y0; ly < st->y1; ly += st->pitch)
+	{
+		const int rows = (ly + st->ch <= st->y1) ? st->ch : st->y1 - ly;
+
+		for (x = st->x0; x < st->x1; )
+		{
+			int end = x, cx;
+
+			while ((end < st->x1) && display_ink(p, st, end, ly))
+			{
+				end++;
+			}
+
+			if (end == x)
+			{
+				x++;
+				continue;
+			}
+
+			/* a word from x up to end: its letters, the last one narrow where the word has a texel left over */
+			for (cx = x; cx < end; cx += st->cw)
+			{
+				const int wide = (end - cx < st->cw) ? end - cx : st->cw;
+				const int glyph = rm_display_glyph(cx, ly, wide < st->cw);   /* -1: the texel left over stays black */
+
+				if (!rgba)
+				{
+					for (y = ly; (y < ly + rows) && (y < p->s->h); y++)
+					{
+						for (i = cx; i < cx + wide; i++)
+						{
+							if ((y >= 0) && (p->kind[y * p->s->w + i] & KIND_GLASS))
+							{
+								p->kind[y * p->s->w + i] |= KIND_TEXT;
+							}
+						}
+					}
+
+					continue;
+				}
+
+				for (j = 0; j < rows * k; j++)
+				{
+					const int py = (ly - by) * k + j;
+
+					for (i = 0; i < wide * k; i++)
+					{
+						const int tx = cx + i / k, ty = ly + j / k, px = (cx - bx) * k + i;
+						const unsigned char *ink = display_ink(p, st, tx, ly);
+						float cover;
+
+						if ((px < 0) || (px >= bw) || (py < 0) || (py >= bh) || (ty >= p->s->h) || !ink ||
+							!(p->kind[ty * p->s->w + tx] & KIND_TEXT))
+						{
+							continue;
+						}
+
+						cover = rm_display_stroke(glyph, (float)i + 0.5f, (float)j + 0.5f, (float)(wide * k), (float)(st->ch * k));
+
+						for (c = 0; c < 3; c++)
+						{
+							rgba[((size_t)py * (size_t)bw + (size_t)px) * 4 + (size_t)c] = (unsigned char)((float)ink[c] * cover + 0.5f);
+						}
+					}
+				}
+			}
+
+			x = end;
+		}
+	}
+}
+
+/* a texel of a picture that repeats */
+static int
+display_wrap(int v, int n)
+{
+	v %= n;
+	return (v < 0) ? v + n : v;
+}
+
+unsigned char *
+rm_display_edges(const unsigned char *mask, int w, int h, int times)
+{
+	unsigned char *cur = malloc((size_t)w * (size_t)h), *next;
+	int x, y, t;
+
+	if (cur)
+	{
+		memcpy(cur, mask, (size_t)w * (size_t)h);
+	}
+
+	for (t = 0; cur && (t < times); t++, w *= 2, h *= 2)
+	{
+		/* the last time the quarters are the texel's own: the outline keeps a tooth of the raster's, and is no drawn curve */
+		const int rule = t < times - RM_DISPLAY_TOOTH;
+
+		next = malloc((size_t)w * (size_t)h * 4);
+
+		for (y = 0; next && (y < h); y++)
+		{
+			for (x = 0; x < w; x++)
+			{
+				/* the texel and the four beside it: above, right, left, below */
+				const unsigned char p = cur[y * w + x];
+				const unsigned char a = cur[display_wrap(y - 1, h) * w + x], b = cur[y * w + display_wrap(x + 1, w)];
+				const unsigned char c = cur[y * w + display_wrap(x - 1, w)], d = cur[display_wrap(y + 1, h) * w + x];
+				unsigned char *out = &next[(size_t)(2 * y) * (size_t)(2 * w) + (size_t)(2 * x)];
+
+				out[0] = (rule && (c == a) && (c != d) && (a != b)) ? a : p;
+				out[1] = (rule && (a == b) && (a != c) && (b != d)) ? b : p;
+				out[2 * w] = (rule && (d == c) && (d != b) && (c != a)) ? c : p;
+				out[2 * w + 1] = (rule && (b == d) && (b != a) && (d != c)) ? d : p;
+			}
+		}
+
+		free(cur);
+		cur = next;
+	}
+
+	return cur;
+}
+
+int
+rm_display_picture(int row, const unsigned char *texels, const unsigned *palette, unsigned char *rgba)
+{
+	display_t p;
+	const rm_display_strip_t *strips;
+	unsigned char *mask, *edges;
+	int x0, y0, x1, y1, w, h, x, y, i, c, nstrips, times = 0;
+	const int k = rm_display_box(row, &x0, &y0, &x1, &y1);
+	unsigned spots, n;
+
+	if (!k || !texels || !palette || !rgba)
+	{
 		return 0;
 	}
 
-	*w = s->w * RM_DISPLAY_SCALE;
-	*h = s->h * RM_DISPLAY_SCALE;
+	while ((1 << times) < k)
+	{
+		times++;
+	}
+
+	p.s = rm_screen(row);
+	p.texels = texels;
+	p.palette = palette;
+	w = (x1 - x0) * k;
+	h = (y1 - y0) * k;
+	p.kind = calloc((size_t)p.s->w * (size_t)p.s->h, 1);
+	mask = calloc((size_t)p.s->w * (size_t)p.s->h, 1);
+
+	if (!p.kind || !mask)
+	{
+		free(p.kind);
+		free(mask);
+		return 0;
+	}
+
+	for (y = 0; y < p.s->h; y++)
+	{
+		for (x = 0; x < p.s->w; x++)
+		{
+			for (i = 0; (i < p.s->nrects) && (i < RM_SCREEN_RECTS); i++)
+			{
+				const rm_screen_rect_t *r = &p.s->rects[i];
+
+				if ((x >= r->x0) && (x < r->x1) && (y >= r->y0) && (y < r->y1))
+				{
+					p.kind[y * p.s->w + x] = KIND_GLASS;
+				}
+			}
+		}
+	}
+
+	nstrips = rm_display_strips(row, &strips);
+
+	for (i = 0; i < nstrips; i++)
+	{
+		display_text(&p, &strips[i], NULL, k, x0, y0, w, h);
+	}
+
+	/* what is lit and no letter: its outline, with the steps of a slope made one line */
+	for (i = 0; i < p.s->w * p.s->h; i++)
+	{
+		mask[i] = (p.kind[i] == KIND_GLASS) && rm_display_lit(display_max((const unsigned char *)&palette[texels[i]]));
+	}
+
+	edges = rm_display_edges(mask, p.s->w, p.s->h, times);
+
+	if (!edges)
+	{
+		free(p.kind);
+		free(mask);
+		return 0;
+	}
+
+	/*
+	 * A pixel inside the outline has the colour of the lit texels round it,
+	 * one outside it that of the dark ones, which is the glass with the glare
+	 * that is painted into it: both as soft as the game's own picture is
+	 * drawn, and one colour for each cell of the raster.
+	 */
+	for (y = 0; y < h; y++)
+	{
+		for (x = 0; x < w; x++)
+		{
+			/* the colour is that of the raster's cell, from its middle */
+			const int cell = (k >= RM_DISPLAY_LINES) ? k / RM_DISPLAY_LINES : 1;
+			const float u = ((float)(x / cell * cell) + 0.5f * (float)cell) / (float)k - 0.5f;
+			const float v = ((float)(y / cell * cell) + 0.5f * (float)cell) / (float)k - 0.5f;
+			const int tx = (int)floorf(u), ty = (int)floorf(v);
+			const float fx = u - (float)tx, fy = v - (float)ty;
+			const int in = edges[(size_t)(y0 * k + y) * (size_t)(p.s->w * k) + (size_t)(x0 * k + x)];
+			unsigned char *out = &rgba[((size_t)y * (size_t)w + (size_t)x) * 4];
+			float sum = 0.0f, col[3] = { 0.0f, 0.0f, 0.0f };
+
+			for (i = 0; i < 4; i++)
+			{
+				const int at = display_wrap(y0 + ty + (i >> 1), p.s->h) * p.s->w + display_wrap(x0 + tx + (i & 1), p.s->w);
+				const unsigned char *own = (const unsigned char *)&palette[texels[at]];
+				const float wgt = ((i & 1) ? fx : 1.0f - fx) * ((i >> 1) ? fy : 1.0f - fy);
+
+				/* a letter's texel is neither: its cell is black but for the letter */
+				if ((mask[at] != 0) == (in != 0) && !(p.kind[at] & KIND_TEXT))
+				{
+					sum += wgt;
+
+					for (c = 0; c < 3; c++)
+					{
+						col[c] += wgt * (float)own[c];
+					}
+				}
+			}
+
+			for (c = 0; c < 3; c++)
+			{
+				/* outside, a share of lit texels is a share of black: the glare ends at a lit edge */
+				out[c] = (unsigned char)((in ? ((sum > 0.0f) ? col[c] / sum : 0.0f) : col[c]) + 0.5f);
+			}
+
+			out[3] = (p.kind[(y0 + y / k) * p.s->w + x0 + x / k] & KIND_GLASS) ? 255 : 0;
+		}
+	}
+
+	free(edges);
+	free(mask);
+
+	for (i = 0; i < nstrips; i++)
+	{
+		display_text(&p, &strips[i], rgba, k, x0, y0, w, h);
+	}
+
+	/* a few spots of the raster that are dead: by the glass's size alone, so the frames of a chain have the same */
+	spots = (unsigned)((x1 - x0) * (y1 - y0)) / RM_DISPLAY_DEAD;
+
+	for (n = 0; n < spots; n++)
+	{
+		const unsigned hs = display_hash(n, (unsigned)(w * 31 + h));
+		const int cell = (k >= RM_DISPLAY_LINES) ? k / RM_DISPLAY_LINES : 1;
+		const int sx = (int)(hs % (unsigned)(w / cell)) * cell, sy = (int)((hs >> 12) % (unsigned)(h / cell)) * cell;
+		const int big = ((hs >> 28) & 3) == 0;
+
+		for (y = 0; y < cell * (big ? 2 : 1); y++)
+		{
+			for (x = 0; x < cell * (big ? 2 : 1); x++)
+			{
+				if ((sx + x < w) && (sy + y < h))
+				{
+					memset(&rgba[((size_t)(sy + y) * (size_t)w + (size_t)(sx + x)) * 4], 0, 3);
+				}
+			}
+		}
+	}
+
+	free(p.kind);
 	return 1;
 }
