@@ -462,6 +462,7 @@ wall_draw(void)
 
 static double tilt_a = 1, tilt_l = 1;   /* the two alphas that hold a pixel's tilt and polish (TASK430), 1 for none */
 static double sky_at = -1;   /* 0 and more: the view shows nothing but the sky, at a depth of 0.9, this bright in the picture (TASK426) */
+static int no_view;   /* the pixels are outside a view smaller than the picture: no material (TASK426) */
 
 /* the G-buffer of a floor facing +z, the world's or opaque water: depth 0.5, light v, albedo a, no motion, in the raster's order; its pass is left open for the marks */
 static void
@@ -475,7 +476,7 @@ gbuffer(double v, double al)
 	} a[5] = {
 		{ t_albedo, MTLClearColorMake(al, al, al, tilt_a) },
 		{ t_normal, MTLClearColorMake(0.5, 0.5, 1, 1) },
-		{ t_material, MTLClearColorMake((sky_at >= 0) ? MTL_GB_MAT_SKY : (ceiling == 2) ? MTL_GB_MAT_WATER : MTL_GB_MAT_WORLD, 0, 0, 0) },
+		{ t_material, MTLClearColorMake(no_view ? MTL_GB_MAT_NONE : (sky_at >= 0) ? MTL_GB_MAT_SKY : (ceiling == 2) ? MTL_GB_MAT_WATER : MTL_GB_MAT_WORLD, 0, 0, 0) },
 		{ t_motion, MTLClearColorMake(0, 0, 0, 0) },
 		{ t_light, MTLClearColorMake(v, v, v, tilt_l) }
 	};
@@ -1745,6 +1746,12 @@ air(void)
 	CHECK((sun[0] > 0.01f) && (sun[1] < 0.25f * sun[0]));
 	printf("rmb_light_probe: the light in the air: a lamp %.4f, behind the roof %.4f, gone out %.4f, after a jump %.4f; the sun %.4f and %.4f, a sun of 1 %.5f\n",
 			lit[0], lit[1], after[0], jumped[0], sun[0], sun[1], near[0]);
+
+	/* outside the view the air adds nothing, neither as over a wall nor as before the sky */
+	no_view = 1;
+	air_view(4, 0, 2000, 0, haze);
+	CHECK((haze[0] == 0) && (haze[1] == 0));
+	no_view = 0;
 
 	/*
 	 * The sky behind the air: before a black sky the air's light is what is seen, and the
