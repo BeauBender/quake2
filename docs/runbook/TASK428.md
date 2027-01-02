@@ -33,7 +33,7 @@ The client hands the renderer a place, a palette index and an alpha for each par
 
 | Index | What the client uses it for | |
 |---|---|---|
-| 0 to 15, the greys | smoke of rockets and grenades (4 to 11), the dust of a shot (0 to 7), bubbles (4 to 11), flies (0), the core of the railgun's trail (0 to 15) | takes light |
+| 0 to 15, the greys | smoke of rockets and grenades (4 to 11), the dust of a shot (0 to 7), bubbles (4 to 11), flies (0), the core of the railgun's trail (0 to 15), the glitter of a teleport (7 to 14) | takes light |
 | 232 to 239, the blood reds | blood (`0xe8`) | takes light |
 | every other index | sparks, the blaster and explosions (`0xe0`), fire (`0xdc`), the BFG and teleporters (`0xd0`, `0xdb`), the railgun's spiral (`0x74`), splashes of water, slime and lava | as it comes |
 
@@ -41,6 +41,9 @@ Known and left so:
 
 - The core of the railgun's trail is grey and takes light, its blue spiral does not. From the index alone the core
   cannot be told from smoke.
+- The glitter where somebody is teleported (7 to 14, `CL_TeleportParticles`) lies in the same greys as smoke and dust, and takes light:
+  in a dark place it is dark, where it glowed before. The renderer gets the index and the alpha alone, and both
+  overlap with the smoke's; to tell it apart the client would have to hand over more than `particle_t` holds.
 - Splashes (`0xb0`, `0x50`, `0xd0`) are left as they come: the slime's green is the BFG's.
 - A particle over a place with no lit floor below it (the void outside a map) is black, as a model there is.
 
