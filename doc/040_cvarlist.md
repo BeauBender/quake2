@@ -1695,14 +1695,17 @@ again on its way to the screen, and the line does not say so.
   apply at once. Saved with the configuration.
 
 * **r_skin_detail**: Off (`0`) by default; no look, preset or menu item
-  sets it. A trial on one weapon, the railgun in the hand, whose skin has
-  one texel for many pixels of the screen. Above `0`, in the Enhanced and
-  Ray traced looks, its skin is read smoothed, so no texel shows as a
-  square or a stair, the borders in its painting are made steeper, bare
-  metal gets a fine grain and a highlight that moves with the view, paint
-  and grip a coarser grain and no highlight, and the painting and the
-  grain take the light as slopes. With `r_md5_glow` the lit parts are read
-  the same way, with gentler borders. It is made on this machine, from the player's own picture
+  sets it. A trial on the weapon in the hand, whose skin has one texel
+  for many pixels of the screen: the railgun and the ten others of the
+  game. Above `0`, in the Enhanced and Ray traced looks, its skin is read
+  smoothed, so no texel shows as a square or a stair, the borders in its
+  painting are made steeper, bare metal gets a fine grain and a highlight
+  that moves with the view, paint and grip a coarser grain and no
+  highlight, and the painting and the grain take the light as slopes. The
+  hand and arm that hold it are only read smoothed, with no highlight.
+  With the models of 1997 the weapon gets the smooth reading, the steeper
+  borders and a weak grain, and the rocket launcher nothing. With
+  `r_md5_glow` the lit parts are read the same way, with gentler borders. It is made on this machine, from the player's own picture
   and the program's own noise. The value is the strength: `1` is the
   trial's look, `2` the most. Only the game's own pictures get it, that of
   1997 and the re-release's, known by every texel: a mod's repaint, a copy
