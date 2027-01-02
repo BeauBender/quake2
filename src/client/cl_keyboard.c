@@ -1226,9 +1226,9 @@ Key_Shutdown(void)
 
 /*
  * A menu takes the key itself and no character, because SDL sends none where
- * text input is off: on iOS, tvOS and visionOS in every menu but on a text
- * field (TASK150, FIX580). A text field takes the character, as do the
- * console and the chat.
+ * text input is off: on iOS and visionOS in every menu but on a text field
+ * (TASK150), on tvOS everywhere (FIX580). A text field takes the character,
+ * as do the console and the chat.
  */
 qboolean
 Key_IsTheAnswer(int dest, qboolean field)

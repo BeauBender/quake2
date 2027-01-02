@@ -3968,6 +3968,8 @@ IN_MatchJoyPreset(void)
  *   in_probe key <name> <0|1>     pushes the key event of a scancode (Up,
  *                                 Down, Left, Right, Return, Escape: the
  *                                 Siri Remote as keys)
+ *   in_probe key <name> 1 <char>  and the character that it types behind it,
+ *                                 as with text input on (FIX580)
  *   in_probe text <string>        types the characters as text input (a menu field)
  *   in_probe pads                 lists the joysticks SDL has, and which
  *                                 one is the engine's gamepad
