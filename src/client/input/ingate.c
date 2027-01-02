@@ -19,9 +19,10 @@
  *
  * The input gate (FIX48). Every key, mouse button, wheel step, gamepad
  * button and character the window system delivers reaches the client
- * through IN_KeyEvent and IN_CharEvent, and the analog input (mouse
- * motion, sticks, gyro) through IN_Move, which asks IN_InputOpen. SDL-free,
- * so the unit tests drive it.
+ * through IN_KeyEvent and IN_CharEvent, a push of the left stick in a menu
+ * through IN_MenuKey, and the analog input (mouse motion, sticks, gyro)
+ * through IN_Move, which asks IN_InputOpen. SDL-free, so the unit tests
+ * drive it.
  *
  * =======================================================================
  */
@@ -59,6 +60,20 @@ IN_KeyEvent(int key, qboolean down, qboolean special)
 		const cbufline_t line = Cbuf_BeginKey();
 
 		Key_Event(key, down, special);
+		Cbuf_EndKey(line);
+	}
+}
+
+/* a push of a controller's stick in a menu, see input.h */
+void
+IN_MenuKey(int key)
+{
+	if (IN_InputOpen() && cls.key_dest == key_menu && !M_KeyWanted())
+	{
+		const cbufline_t line = Cbuf_BeginKey();	/* the player's, as a key is */
+
+		cls.input_time = cls.realtime;
+		M_Keydown(key);
 		Cbuf_EndKey(line);
 	}
 }

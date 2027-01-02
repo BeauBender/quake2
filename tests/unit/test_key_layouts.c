@@ -22,6 +22,9 @@
  * for every keyboard. What the keys of each layout type is what macOS's
  * UCKeyTranslate says for it.
  *
+ * And the axes of a controller, cut out in the same way: the left stick is a
+ * cursor key in a menu and no key in the game.
+ *
  * =======================================================================
  */
 
@@ -31,6 +34,7 @@
 #include "stub_client.h"
 #include "../../src/client/header/client.h"
 #include "../../src/client/menu/header/qmenu.h"
+#include "../../src/client/input/header/input.h"
 
 void tm_Init(void);   /* menu.c's, in test_menu_saved.c */
 void Key_Init(void);  /* this and the next three: cl_keyboard.c's, in test_cbuf_lines.c */
@@ -42,7 +46,11 @@ extern int cmd_wait;  /* src/common/cmdparser.c */
 
 #define IN_KeyEvent kbd_Key_Event
 #define IN_CharEvent kbd_Char_Event
-static int consoleKeyCode;   /* IN_Update's own */
+static int consoleKeyCode;   /* IN_Update's own, as the next five */
+static qboolean left_trigger, right_trigger, left_stick[4];
+static int trig_thresh = 6553;
+static SDL_JoystickID touch_joy_id;
+static int joystick_left_x, joystick_left_y, joystick_right_x, joystick_right_y;
 
 #include "key_translate.inc"
 
@@ -320,6 +328,16 @@ TEST(layouts_the_key_under_esc)
 }
 
 /* a word that comes at once, as iOS completes one, is typed whole, but for what is not ASCII */
+static char kl_word[] = "caf\xc3\xa9.example";
+
+/* SDL may free the text as soon as a character of it has done something */
+static void
+kl_word_goes(int key)
+{
+	M_Keydown(key);
+	memset(kl_word, 'x', sizeof(kl_word) - 1);
+}
+
 static void
 kl_word_child(void *arg)
 {
@@ -328,7 +346,8 @@ kl_word_child(void *arg)
 	kl_begin();
 	kl_open("menu_addressbook\n");
 	event.type = SDL_EVENT_TEXT_INPUT;
-	event.text.text = "caf\xc3\xa9.example";
+	event.text.text = kl_word;
+	kbd_menu_key = kl_word_goes;
 	kl_event(event);
 	T_EQ_STR(((const menufield_s *)M_GetActiveMenu()->items[0])->buffer, "caf.example");
 	exit(7);
@@ -337,4 +356,234 @@ kl_word_child(void *arg)
 TEST(layouts_a_word_is_typed_whole)
 {
 	kl_both(kl_word_child);
+}
+
+/* ---- the left stick, the triggers and the D-pad of a controller ---- */
+
+static void
+kl_axis(int axis, int value)
+{
+	SDL_Event event = {0};
+
+	event.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
+	event.gaxis.which = 7;
+	event.gaxis.axis = axis;
+	event.gaxis.value = value;
+	kl_event(event);
+	cmd_wait = 0;
+	Cbuf_Execute();
+}
+
+static const struct
+{
+	int axis, value;
+	SDL_Scancode scancode;
+	SDL_Keycode keycode;
+	int key, step;
+} kl_ways[] = {
+	{SDL_GAMEPAD_AXIS_LEFTY, -30000, SDL_SCANCODE_UP, SDLK_UP, K_UPARROW, -1},
+	{SDL_GAMEPAD_AXIS_LEFTY, 30000, SDL_SCANCODE_DOWN, SDLK_DOWN, K_DOWNARROW, 1},
+	{SDL_GAMEPAD_AXIS_LEFTX, -30000, SDL_SCANCODE_LEFT, SDLK_LEFT, K_LEFTARROW, 0},
+	{SDL_GAMEPAD_AXIS_LEFTX, 30000, SDL_SCANCODE_RIGHT, SDLK_RIGHT, K_RIGHTARROW, 0},
+};
+
+static void
+kl_cursor_key(int w, qboolean down)
+{
+	kl_key(kl_ways[w].scancode, kl_ways[w].keycode, "", SDL_KMOD_NONE, down);
+}
+
+/* The stick is pushed when the menu closes, and comes back in the game, the console or the chat, or not at all: the
+   keyboard's cursor key loses no press and gets none, also when it is held through all of it. */
+static void
+kl_stick_child(void *arg)
+{
+	static const int dests[] = {key_game, key_console, key_message};
+
+	kl_begin();
+
+	for (int i = 0; i < 4 * (int)(ARRLEN(kl_ways) * ARRLEN(dests)); i++)
+	{
+		const int w = i / 4 % ARRLEN(kl_ways), dest = dests[i / 4 / ARRLEN(kl_ways)], key = kl_ways[w].key;
+		const qboolean back = i & 1, held = (i & 2) != 0;
+		menuframework_s *page;
+
+		kl_open("menu_keys\n");
+		M_ForceMenuOff();
+		Key_SetBinding(key, "+attack");
+		kl_ran[0] = 0;
+
+		if (held)
+		{
+			kl_cursor_key(w, true);
+			T_EQ_STR(kl_ran, va("[+attack %d]", key));
+		}
+
+		Cbuf_AddText("menu_keys\n");
+		Cbuf_Execute();
+		page = M_GetActiveMenu();
+		T_REQUIRE(page != NULL);
+		page->cursor = 3;
+
+		/* each push is one step, and the way back none */
+		kl_axis(kl_ways[w].axis, kl_ways[w].value);
+		T_EQ_INT(page->cursor, 3 + kl_ways[w].step);
+		kl_axis(kl_ways[w].axis, kl_ways[w].value / 2);
+		kl_axis(kl_ways[w].axis, kl_ways[w].value);
+		T_EQ_INT(page->cursor, 3 + 2 * kl_ways[w].step);
+		kl_press(SDL_SCANCODE_ESCAPE, SDLK_ESCAPE, "", SDL_KMOD_NONE);
+		T_EQ_INT(cls.key_dest, key_game);
+		cls.key_dest = dest;
+
+		if (back)
+		{
+			kl_axis(kl_ways[w].axis, kl_ways[w].value / 3);
+			kl_axis(kl_ways[w].axis, 0);
+		}
+
+		cls.key_dest = key_game;
+
+		if (held)
+		{
+			kl_cursor_key(w, true);   /* repeats */
+			T_EQ_STR(kl_ran, va("[+attack %d]", key));
+			kl_cursor_key(w, false);
+			T_EQ_STR(kl_ran, va("[+attack %d][-attack %d]", key, key));
+		}
+
+		kl_ran[0] = 0;
+		kl_cursor_key(w, true);
+		kl_cursor_key(w, false);
+		T_EQ_STR(kl_ran, va("[+attack %d][-attack %d]", key, key));
+		kl_axis(kl_ways[w].axis, 0);
+
+		/* and the next push in a menu counts */
+		Cbuf_AddText("menu_keys\n");
+		Cbuf_Execute();
+		T_REQUIRE((page = M_GetActiveMenu()) != NULL);
+		page->cursor = 3;
+		kl_axis(kl_ways[w].axis, kl_ways[w].value);
+		T_EQ_INT(page->cursor, 3 + kl_ways[w].step);
+		kl_axis(kl_ways[w].axis, 0);
+	}
+
+	exit(7);
+}
+
+TEST(stick_in_a_menu_holds_no_key)
+{
+	kl_both(kl_stick_child);
+}
+
+/* A page that waits for a key: the stick is none in the game, so it is no answer, and the page waits on. */
+static void
+kl_stick_waits_child(void *arg)
+{
+	static const struct { const char *page; int first, answer, bound; } pages[] = {
+		{"menu_keys\n", 0, 'w', 'w'},
+		{"menu_multiplayer_keys\n", 0, 'w', 'w'},
+		{"menu_buttons\n", 1, K_BTN_WEST, K_BTN_WEST},
+		{"menu_altbuttons\n", 1, K_BTN_WEST, K_BTN_WEST_ALT},
+	};
+
+	kl_begin();
+
+	for (int i = 0; i < (int)ARRLEN(pages); i++)
+	{
+		menuframework_s *page;
+
+		kl_open(pages[i].page);
+		page = M_GetActiveMenu();
+		page->cursor = pages[i].first;
+		kl_press(SDL_SCANCODE_RETURN, SDLK_RETURN, "", SDL_KMOD_NONE);
+		T_REQUIRE(M_KeyWanted());
+
+		for (int w = 0; w < (int)ARRLEN(kl_ways); w++)
+		{
+			kl_axis(kl_ways[w].axis, kl_ways[w].value);
+			kl_axis(kl_ways[w].axis, 0);
+			T_CHECK(M_KeyWanted());
+			T_EQ_INT(page->cursor, pages[i].first);
+			T_EQ_STR(keybindings[kl_ways[w].key], "");
+		}
+
+		kbd_Key_Event(pages[i].answer, true, true);
+		kbd_Key_Event(pages[i].answer, false, true);
+		cmd_wait = 0;
+		Cbuf_Execute();
+		T_CHECK(!M_KeyWanted());
+		T_CHECK(keybindings[pages[i].bound][0] != 0);
+	}
+
+	exit(7);
+}
+
+TEST(stick_on_a_page_that_waits_is_no_answer)
+{
+	kl_both(kl_stick_waits_child);
+}
+
+/* A trigger and the D-pad are keys in the game too, and let go wherever they are let go: one pull is one press. */
+static void
+kl_trigger_child(void *arg)
+{
+	static const int dests[] = {key_game, key_console, key_message};
+
+	kl_begin();
+
+	for (int i = 0; i < 2 * (int)ARRLEN(dests); i++)
+	{
+		const int key = (i & 1) ? K_DPAD_UP : K_TRIG_RIGHT;
+
+		for (int n = 0; n < 2; n++)
+		{
+			if (n == 0)
+			{
+				kl_open("menu_keys\n");
+				Key_SetBinding(key, "+attack");
+			}
+
+			kl_ran[0] = 0;
+
+			if (i & 1)
+			{
+				kbd_Key_Event(key, true, true);
+			}
+			else
+			{
+				kl_axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 30000);
+			}
+
+			cmd_wait = 0;
+			Cbuf_Execute();
+
+			if (n == 0)
+			{
+				kl_press(SDL_SCANCODE_ESCAPE, SDLK_ESCAPE, "", SDL_KMOD_NONE);
+				T_EQ_INT(cls.key_dest, key_game);
+				cls.key_dest = dests[i / 2];
+			}
+
+			if (i & 1)
+			{
+				kbd_Key_Event(key, false, true);
+			}
+			else
+			{
+				kl_axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 0);
+			}
+
+			cls.key_dest = key_game;
+			cmd_wait = 0;
+			Cbuf_Execute();
+			T_EQ_STR(kl_ran, n ? va("[+attack %d][-attack %d]", key, key) : va("[-attack %d]", key));
+		}
+	}
+
+	exit(7);
+}
+
+TEST(stick_a_trigger_pulled_in_a_menu_is_pulled_again)
+{
+	kl_both(kl_trigger_child);
 }

@@ -1244,7 +1244,9 @@ Key_MenuAnswers(void)
 	return Key_IsTheAnswer(cls.key_dest, cls.key_dest == key_menu && M_TextFieldActive() && !M_BoxOpen());
 }
 
-/* A key of the number pad that types, in a text field that gets what it types: 4 moves no cursor then. */
+/* A key of the number pad that types, in a text field that gets what it types: 4 moves no cursor then. On Apple's
+   platforms, the only ones built (docs/decisions/0008), it types whatever Num Lock says. Where a platform sends no
+   character with Num Lock off, these keys would do nothing in a field: ask IN_NumpadIsOn there too. */
 static qboolean
 Key_PadTypes(int key)
 {
@@ -1426,8 +1428,11 @@ Key_Event(int key, qboolean down, qboolean special)
 	}
 
 	/* While in attract loop all keys besides F1 to F12 (to
-	   allow quick load and the like) are treated like escape. */
-	if (cl.attractloop && (cls.key_dest != key_menu) &&
+	   allow quick load and the like) are treated like escape.
+	   Not their release: one that went down in a level before
+	   it ends its action there, or the next game would have it
+	   on (FIX580). */
+	if (down && cl.attractloop && (cls.key_dest != key_menu) &&
 		!((key >= K_F1) && (key <= K_F12)))
 	{
 		key = K_ESCAPE;

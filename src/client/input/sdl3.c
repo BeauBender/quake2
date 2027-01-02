@@ -901,6 +901,18 @@ IN_VirtualKeyEvent(int keynum, qboolean *state_store, qboolean new_state)
 	}
 }
 
+/* the left stick in a menu: one cursor key for each push, and none for the way back (IN_MenuKey) */
+static void
+IN_StickMove(int keynum, qboolean *pushed, qboolean now)
+{
+	if (now && !*pushed)
+	{
+		IN_MenuKey(keynum);
+	}
+
+	*pushed = now;
+}
+
 qboolean IN_NumpadIsOn()
 {
 	SDL_Keymod mod = SDL_GetModState();
@@ -1551,7 +1563,7 @@ IN_Update(void)
 
 	static qboolean left_trigger = false;
 	static qboolean right_trigger = false;
-	static qboolean left_stick[4] = {false, false, false, false};   // left, right, up, down virtual keys
+	static qboolean left_stick[4] = {false, false, false, false};   // left, right, up, down: pushed, as a menu saw it
 
 	static int consoleKeyCode = 0;
 
@@ -1618,8 +1630,11 @@ IN_Update(void)
 
 			case SDL_EVENT_TEXT_INPUT :
 			{
-				// more than one where a word is put in at once: one that iOS completes, or that is dictated
-				for (const char *t = event.text.text; *t; t++)
+				// more than one where a word is put in at once: one that iOS completes, or that is dictated.
+				// SDL frees its text when events are read next, which what a character does might
+				char *text = CopyString(event.text.text);
+
+				for (const char *t = text; *t; t++)
 				{
 					int c = *t;
 					// also make sure we don't get the char that corresponds to the
@@ -1629,6 +1644,8 @@ IN_Update(void)
 						IN_CharEvent(c);
 					}
 				}
+
+				Z_Free(text);
 			}
 
 				break;
@@ -1861,6 +1878,12 @@ IN_Update(void)
 						break;
 				}
 
+				/* wherever it comes to rest, the next push in a menu is one (FIX580) */
+				if (cls.key_dest != key_menu)
+				{
+					memset(left_stick, 0, sizeof(left_stick));
+				}
+
 				if (!cl_paused->value && cls.key_dest == key_game)
 				{
 					switch (event.gaxis.axis)
@@ -1887,13 +1910,13 @@ IN_Update(void)
 					switch (event.gaxis.axis)
 					{
 						case SDL_GAMEPAD_AXIS_LEFTX :
-							IN_VirtualKeyEvent(K_LEFTARROW, &left_stick[0], axis_value < -16896);
-							IN_VirtualKeyEvent(K_RIGHTARROW, &left_stick[1], axis_value > 16896);
+							IN_StickMove(K_LEFTARROW, &left_stick[0], axis_value < -16896);
+							IN_StickMove(K_RIGHTARROW, &left_stick[1], axis_value > 16896);
 							break;
 
 						case SDL_GAMEPAD_AXIS_LEFTY :
-							IN_VirtualKeyEvent(K_UPARROW, &left_stick[2], axis_value < -16896);
-							IN_VirtualKeyEvent(K_DOWNARROW, &left_stick[3], axis_value > 16896);
+							IN_StickMove(K_UPARROW, &left_stick[2], axis_value < -16896);
+							IN_StickMove(K_DOWNARROW, &left_stick[3], axis_value > 16896);
 							break;
 					}
 				}

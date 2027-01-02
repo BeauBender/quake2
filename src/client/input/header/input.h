@@ -87,6 +87,15 @@ void IN_KeyEvent(int key, qboolean down, qboolean special);
 void IN_CharEvent(int key);
 
 /*
+ * A push of a controller's left stick in a menu: key is the cursor key that
+ * it stands for there, and the menu alone gets it. No key goes down, for the
+ * stick comes back where no menu may be, and the keyboard has the same key,
+ * held or pressed then (FIX580). A page that waits for a key to bind gets
+ * none: in the game the stick is no key. Dropped in a pin run.
+ */
+void IN_MenuKey(int key);
+
+/*
  * The touch pad's Menu button (TASK335): Esc. With the touch controls off
  * (on 0) it is all a finger has in the game, so while a layout is up, which
  * Esc puts away and the server may keep, every second press opens the menu,

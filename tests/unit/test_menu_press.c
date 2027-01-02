@@ -204,21 +204,22 @@ TEST(menu_press_a_page_that_waits_binds_the_key_of_the_game)
 	mp_both(mp_bind_child);
 }
 
+/* every key of the number pad that types */
+static const struct { int key, ch; } mp_pad[] = {
+	{K_KP_INS, '0'}, {K_KP_END, '1'}, {K_KP_DOWNARROW, '2'}, {K_KP_PGDN, '3'}, {K_KP_LEFTARROW, '4'}, {K_KP_5, '5'},
+	{K_KP_RIGHTARROW, '6'}, {K_KP_HOME, '7'}, {K_KP_UPARROW, '8'}, {K_KP_PGUP, '9'}, {K_KP_DEL, '.'}, {K_KP_SLASH, '/'},
+	{K_KP_STAR, '*'}, {K_KP_MINUS, '-'}, {K_KP_PLUS, '+'}, {K_KP_EQUALS, '='}
+};
+
 /* what a key of the number pad and of the rest types, 0 for none */
 static int
 mp_types(int key)
 {
-	static const struct { int key, ch; } pad[] = {
-		{K_KP_INS, '0'}, {K_KP_END, '1'}, {K_KP_DOWNARROW, '2'}, {K_KP_PGDN, '3'}, {K_KP_LEFTARROW, '4'}, {K_KP_5, '5'},
-		{K_KP_RIGHTARROW, '6'}, {K_KP_HOME, '7'}, {K_KP_UPARROW, '8'}, {K_KP_PGUP, '9'}, {K_KP_DEL, '.'}, {K_KP_SLASH, '/'},
-		{K_KP_STAR, '*'}, {K_KP_MINUS, '-'}, {K_KP_PLUS, '+'}, {K_KP_EQUALS, '='}
-	};
-
-	for (int i = 0; i < (int)ARRLEN(pad); i++)
+	for (int i = 0; i < (int)ARRLEN(mp_pad); i++)
 	{
-		if (pad[i].key == key)
+		if (mp_pad[i].key == key)
 		{
-			return pad[i].ch;
+			return mp_pad[i].ch;
 		}
 	}
 
@@ -1027,13 +1028,14 @@ TEST(menu_press_a_held_key_does_not_come_back)
 static void
 mp_over_field_child(void *arg)
 {
-	static const int keys[] = {'w', '1', K_KP_LEFTARROW, K_KP_DEL, K_SPACE, K_ENTER};
+	static const int keys[] = {'w', '1', K_SPACE, K_ENTER, K_KP_ENTER, K_KP_NUMLOCK};
 
 	mp_begin();
 
-	for (int i = 0; i < 2 * (int)ARRLEN(keys); i++)
+	for (int i = 0; i < 2 * (int)(ARRLEN(keys) + ARRLEN(mp_pad)); i++)
 	{
-		const int key = keys[i / 2];
+		const int n = i / 2 - (int)ARRLEN(keys);
+		const int key = n < 0 ? keys[i / 2] : mp_pad[n].key;
 		menuframework_s *page;
 
 		mp_open("menu_addressbook");
@@ -1088,7 +1090,7 @@ TEST(menu_press_over_a_text_field_types_nothing)
 static void
 mp_numpad_child(void *arg)
 {
-	static const int keys[] = {K_KP_END, K_KP_LEFTARROW, K_KP_DEL, K_KP_UPARROW, K_KP_RIGHTARROW, K_KP_DOWNARROW, K_KP_INS};
+	char typed[ARRLEN(mp_pad) + 1] = "";
 	menuframework_s *page;
 
 	mp_begin();
@@ -1097,16 +1099,20 @@ mp_numpad_child(void *arg)
 
 	if (mp_text)
 	{
-		for (int i = 0; i < (int)ARRLEN(keys); i++)
+		for (int i = 0; i < (int)ARRLEN(mp_pad); i++)
 		{
-			mp_press(keys[i], mp_types(keys[i]));
+			mp_press(mp_pad[i].key, mp_pad[i].ch);
+			typed[i] = mp_pad[i].ch;
+			T_EQ_STR(mp_field(), typed);
+			T_CHECK(M_GetActiveMenu() == page);
+			T_EQ_INT(page->cursor, 0);
 		}
 
-		T_EQ_STR(mp_field(), "14.8620");
-		T_EQ_INT(page->cursor, 0);
 		mp_press(K_LEFTARROW, 0);
 		mp_press(K_BACKSPACE, 0);
-		T_EQ_STR(mp_field(), "14.860");
+		typed[ARRLEN(mp_pad) - 2] = typed[ARRLEN(mp_pad) - 1];
+		typed[ARRLEN(mp_pad) - 1] = 0;
+		T_EQ_STR(mp_field(), typed);
 	}
 	else
 	{
@@ -1163,4 +1169,38 @@ mp_released_child(void *arg)
 TEST(menu_press_released_meanwhile_is_over)
 {
 	mp_both(mp_released_child);
+}
+
+/* a key that is down when a level ends and a demo of the attract loop plays: its release ends its action. A press
+   there is Esc, which opens the menu, and no action. */
+static void
+mp_attract_child(void *arg)
+{
+	mp_begin();
+	mp_take("+attack");
+	mp_take("-attack");
+	Key_SetBinding('w', "+attack");
+	mp_ran[0] = 0;
+	mp_down('w', 'w');
+	mp_line("");
+	T_EQ_STR(mp_ran, va("[+attack %d]", 'w'));
+	cl.attractloop = true;
+	mp_ran[0] = 0;
+	mp_up('w');
+	T_EQ_STR(mp_ran, va("[-attack %d]", 'w'));
+
+	stub_keys.menus = 0;
+	mp_ran[0] = 0;
+	mp_down('w', 'w');
+	mp_line("");
+	T_EQ_INT(stub_keys.menus, 1);
+	T_EQ_STR(mp_ran, "");
+	mp_press(K_ESCAPE, 0);
+	T_EQ_INT(stub_keys.menus, 2);
+	exit(7);
+}
+
+TEST(menu_press_a_key_let_go_in_the_attract_loop_ends_its_action)
+{
+	mp_both(mp_attract_child);
 }
