@@ -97,6 +97,8 @@ static unsigned long nself;
 static id<MTLBuffer> brec;              /* slice 2: the map's per-triangle bounce records, at least one word long */
 static unsigned long nbrec;
 static int brec_lmtex;                  /* the world's lightmap array the bounce reads, 0 for none */
+static id<MTLBuffer> gloss_map;         /* TASK430: the map's table of r_rt_gloss (rm_gloss_map), nil without one */
+static unsigned gloss_ntris, gloss_nspots;
 static id<MTLTexture> white_arr;        /* a 1 x 1 x 1 array bound when the world has no lightmap array */
 static rm_rtdir_dlight_t dlights[MTL_RTDIR_MAX_DLIGHTS];   /* the frame's dynamic lights, all of them bound */
 static unsigned ndlights;
@@ -326,6 +328,7 @@ rmb_rtdir_close(void)
 		RMB_RTDIR_SET(grid, nil);
 		RMB_RTDIR_SET(selftab, nil);
 		RMB_RTDIR_SET(brec, nil);
+		RMB_RTDIR_SET(gloss_map, nil);   /* TASK430 */
 		RMB_RTDIR_SET(white_arr, nil);
 		RMB_RTDIR_SET(tile, nil);
 		RMB_RTDIR_SET(counts, nil);
@@ -732,20 +735,53 @@ rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *st)
 	view_set = 1;
 }
 
-/* TASK430: the mirror on worn metal and floors (r_rt_gloss), for the detail unit's kernel; all 0: none */
+/* TASK430: floors and metal that answer the lamps (r_rt_gloss), for the detail unit's kernel; a strength of 0: none */
 static rm_gloss_t gloss_view;
 
 void
 rmb_rtdir_set_gloss(const rm_gloss_t *g)
 {
-	if (g && (g->strength > 0.0f))
+	memset(&gloss_view, 0, sizeof(gloss_view));
+
+	/* nothing mirrors without the map's table */
+	if (g && (g->strength > 0.0f) && gloss_map && (gloss_ntris > 0))
 	{
 		gloss_view = *g;
+		gloss_view.ntris = gloss_ntris;
+		gloss_view.nspots = gloss_nspots;
 	}
-	else
+}
+
+int
+rmb_rtdir_set_gloss_map(const unsigned *words, unsigned long n)
+{
+	gloss_ntris = gloss_nspots = 0;
+	memset(&gloss_view, 0, sizeof(gloss_view));
+
+	@autoreleasepool
 	{
-		memset(&gloss_view, 0, sizeof(gloss_view));
+		/* a new buffer a map: a frame in flight keeps the old one */
+		RMB_RTDIR_SET(gloss_map, nil);
+
+		/* the table's own counts are held to its length */
+		if (!dir_open || !words || (n < MTL_GLOSS_HEAD) || (n > 0xffffffffUL) || (words[0] > n - MTL_GLOSS_HEAD) ||
+			(words[1] > MTL_GLOSS_SPOTS))
+		{
+			return 0;
+		}
+
+		RMB_RTDIR_SET(gloss_map, [rmb_device newBufferWithBytes:words length:(size_t)n * sizeof(uint32_t)
+				options:MTLResourceStorageModeShared]);
 	}
+
+	if (!gloss_map)
+	{
+		return 0;
+	}
+
+	gloss_ntris = words[0];
+	gloss_nspots = words[1];
+	return 1;
 }
 
 void
@@ -1200,14 +1236,16 @@ rmb_rtdir_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 			return nil;
 		}
 
-		if (rmb_gbuf_detail_packed() && rmb_rtdir_detail())
+		/* TASK430: the detail unit's kernel has r_rt_gloss too, which needs no wall's detail packed */
+		if ((rmb_gbuf_detail_packed() || ((gloss_view.strength > 0.0f) && albedo)) && rmb_rtdir_detail())
 		{
 			[ce setComputePipelineState:detail_pipe];
-			const float shine = rmb_gbuf_detail_shine();
+			const float shine = rmb_gbuf_detail_packed() ? rmb_gbuf_detail_shine() : 0.0f;
 
 			[ce setTexture:albedo atIndex:8];
 			[ce setBytes:&shine length:sizeof(shine) atIndex:17];
-			[ce setBytes:&gloss_view length:sizeof(gloss_view) atIndex:18];   /* TASK430 */
+			[ce setBytes:&gloss_view length:sizeof(gloss_view) atIndex:20];   /* TASK430 */
+			[ce setBuffer:(gloss_map ? gloss_map : counts) offset:0 atIndex:21];
 		}
 		else
 		{

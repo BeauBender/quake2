@@ -528,6 +528,7 @@ RM_RTDir_Lights(void)
 	}
 
 	RM_RTDir_Bounce(wm);
+	RM_Gloss_Map(wm);   /* TASK430: what its triangles are to r_rt_gloss, and where its floors are damp */
 	dir_nscreens = -1;
 }
 

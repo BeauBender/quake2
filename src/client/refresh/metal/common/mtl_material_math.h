@@ -267,8 +267,7 @@ mtl_material_top(int classed, float lim)
  * own has the steps 0 to 3 of polish and sends one from
  * MTL_MATERIAL_MIRROR_STEP on, the first above none. A wall by its class is
  * worn and never smooth, whatever its polish: it sends none, so the classes
- * add no ray to a frame. (r_rt_gloss, off by default, sends its own from a
- * class's smooth places: mtl_gloss_sends in common/mtl_gloss_math.h.)
+ * add no ray to a frame.
  */
 #define MTL_MATERIAL_MIRROR_STEP 1
 

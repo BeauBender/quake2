@@ -28,7 +28,6 @@
 #include "header/rm_gbuf.h"
 #include "header/rm_gbufscene.h"   /* TASK452: the view's size under a scaler */
 #include "header/rm_material.h"
-#include "header/rm_gloss.h"
 #include "header/rm_md5.h"
 #include "header/rm_rtdirscene.h"
 #include "header/rm_screenlight.h"
@@ -616,8 +615,7 @@ RM_Material_Begin(int gbuffer)
 {
 	int i;
 
-	/* TASK430: the mirror (r_rt_gloss) needs the polish too, with r_material off */
-	if (!gbuffer || !(RM_Gloss_Packs(rm_detail_strength(r_material->value, RM_MATERIAL_MOST)) > 0.0f) || r_fullbright->value || !RM_RTDir_Active())
+	if (!gbuffer || !(rm_detail_strength(r_material->value, RM_MATERIAL_MOST) > 0.0f) || r_fullbright->value || !RM_RTDir_Active())
 	{
 		return 0;
 	}
@@ -731,7 +729,7 @@ RM_Detail_Wall(const image_t *image)
 	{
 		/* TASK451: every other wall, and that one too while it has no detail (r_detail 0, or a picture that is not the game's) */
 		rm_material_wall(image->name, image->width, image->height, image->upload_width, image->upload_height,
-				RM_Gloss_Packs(rm_detail_strength(r_material->value, RM_MATERIAL_MOST)), d.worn);
+				r_material->value, d.worn);
 	}
 
 	RM_Screens_Wall(image, &d);   /* TASK449 */
