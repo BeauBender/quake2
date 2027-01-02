@@ -40,7 +40,7 @@
 extern rm_ledger_t rmb_ledger;
 extern rmb_stats_t rmb_counts;
 
-static id<MTLRenderPipelineState> mark_pipes[2];   /* without and with the raster's surface attachment */
+static id<MTLRenderPipelineState> mark_pipes[4];   /* without and with the raster's surface attachment; then the two that level a tilt */
 static int mark_pipes_state;                        /* 0 not asked for, 1 made, -1 refused */
 
 /* a pipeline into its slot, counted in the ledger as the others are */
@@ -66,6 +66,8 @@ rmb_marks_close(void)
 {
 	rmb_marks_set(&mark_pipes[0], nil);
 	rmb_marks_set(&mark_pipes[1], nil);
+	rmb_marks_set(&mark_pipes[2], nil);
+	rmb_marks_set(&mark_pipes[3], nil);
 	mark_pipes_state = 0;
 }
 
@@ -74,15 +76,20 @@ rmb_marks_close(void)
  * attachment): only the albedo's colour is written, the fragment's over
  * the wall's by its alpha; the albedo's alpha and every other attachment
  * stay as the raster wrote them.
+ *
+ * TASK436, level: the pipeline of the second draw, rm_fragment_mark_level,
+ * which writes the alphas of the albedo and of the light alone, as the
+ * fragment gives them: the tilt and the polish of a wall with detail, which
+ * the trace of Ray traced reads there.
  */
 static id<MTLRenderPipelineState>
-rmb_marks_new(int surf, NSError **e)
+rmb_marks_new(int surf, int level, NSError **e)
 {
 	MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
 	int i;
 
 	d.vertexFunction = [rmb_library() newFunctionWithName:@"rm_vertex_mark"];
-	d.fragmentFunction = [rmb_library() newFunctionWithName:@"rm_fragment_mark"];
+	d.fragmentFunction = [rmb_library() newFunctionWithName:level ? @"rm_fragment_mark_level" : @"rm_fragment_mark"];
 
 	if (!d.vertexFunction || !d.fragmentFunction)
 	{
@@ -96,6 +103,13 @@ rmb_marks_new(int surf, NSError **e)
 		d.colorAttachments[i].writeMask = MTLColorWriteMaskNone;
 	}
 
+	if (level)
+	{
+		d.colorAttachments[0].writeMask = MTLColorWriteMaskAlpha;
+		d.colorAttachments[4].writeMask = MTLColorWriteMaskAlpha;
+		return rmb_new_render_pipe(d, e);
+	}
+
 	d.colorAttachments[0].writeMask = MTLColorWriteMaskRed | MTLColorWriteMaskGreen | MTLColorWriteMaskBlue;
 	d.colorAttachments[0].blendingEnabled = YES;
 	d.colorAttachments[0].rgbBlendOperation = MTLBlendOperationAdd;
@@ -107,7 +121,7 @@ rmb_marks_new(int surf, NSError **e)
 	return rmb_new_render_pipe(d, e);
 }
 
-_Static_assert(sizeof(rm_mark_vert_t) == 52, "rm_marks.metal's rm_mark_vert is 52 bytes");
+_Static_assert(sizeof(rm_mark_vert_t) == 80, "rm_marks.metal's rm_mark_vert is 80 bytes");
 _Static_assert((RM_MARK_TILE == 128) && (RM_MARK_TEX_W == 512) && (RM_MARK_TEX_H == 1024), "rm_marks.metal's RM_MARK_UV_S and RM_MARK_UV_T");
 
 int
@@ -135,9 +149,11 @@ rmb_gbuf_marks(const void *verts, unsigned long nv, int tex, int smp, const floa
 		{
 			NSError *e = nil;
 
-			rmb_marks_set(&mark_pipes[0], rmb_marks_new(0, &e));
-			rmb_marks_set(&mark_pipes[1], mark_pipes[0] ? rmb_marks_new(1, &e) : nil);
-			mark_pipes_state = (mark_pipes[0] && mark_pipes[1]) ? 1 : -1;
+			rmb_marks_set(&mark_pipes[0], rmb_marks_new(0, 0, &e));
+			rmb_marks_set(&mark_pipes[1], mark_pipes[0] ? rmb_marks_new(1, 0, &e) : nil);
+			rmb_marks_set(&mark_pipes[2], mark_pipes[1] ? rmb_marks_new(0, 1, &e) : nil);
+			rmb_marks_set(&mark_pipes[3], mark_pipes[2] ? rmb_marks_new(1, 1, &e) : nil);
+			mark_pipes_state = (mark_pipes[0] && mark_pipes[1] && mark_pipes[2] && mark_pipes[3]) ? 1 : -1;
 
 			if (mark_pipes_state < 0)
 			{
@@ -178,8 +194,23 @@ rmb_gbuf_marks(const void *verts, unsigned long nv, int tex, int smp, const floa
 		[enc setFragmentTexture:t atIndex:0];
 		[enc setFragmentSamplerState:ss atIndex:0];
 		[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:(NSUInteger)nv];
-		[enc setDepthBias:0.0f slopeScale:0.0f clamp:0.0f];
 		rmb_counts.draws++;
+
+		/* TASK436: the view's walls with detail have their tilt in the two alphas, for the trace: a dent adds its bowl's */
+		if (rmb_gbuf_detail_packed())
+		{
+			if (rmb_fmt_bind(enc, mark_pipes[surf ? 3 : 2]))
+			{
+				[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:(NSUInteger)nv];
+				rmb_counts.draws++;
+			}
+			else
+			{
+				rmb_counts.draw_skips++;
+			}
+		}
+
+		[enc setDepthBias:0.0f slopeScale:0.0f clamp:0.0f];
 	}
 
 	return 1;
