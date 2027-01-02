@@ -100,10 +100,34 @@ air before that place, so a strong tint belongs into it too.
 
 ## Pictures
 
-@@PICS426@@
+Made in a window of 2600x1464 pixels and looked at, each place without and with the air, in *Ray traced* and in
+*Enhanced* as the menu writes it (`r_presentation 0` with the four layers on), no MetalFX. They stay outside the
+repository.
+
+| Place | What the air changes |
+|---|---|
+| base1, a room with an opening in the roof, the player in its light | a shaft with two clear edges falls across the room, and the wall beside it stays as dark as it was. Without `mtl_rta_before` the whole room was one orange veil: the mean change of the picture was 50 of 255, and is 22 |
+| base1, a hall with a shaft and lamps | the shaft is cut by the opening's edges, the lamps glow along the wall. At a strength of 0, 2 and 4 both looks show the same light |
+| base1, lamps in a dark room | a glow about each lamp, and the pillar before them stays black |
+| base1 and base3, yards under the open sky | a soft haze far off, black stays black before it |
+| base1, loaded in *Stock*, then the air on, then the layers on | nothing in *Stock*; the glow is there at once in *Enhanced*, and gone when the air is off |
+
+A monster 160 units and more away in three dark places (base1 twice, jail1), its pixels found by a picture without it.
+Given are the mean difference to what is behind, in steps of 255, and the same as a share of the light of both:
+
+| Place | *Enhanced* off | on | *Ray traced* off | on |
+|---|---|---|---|---|
+| 1 | 17.4, 0.48 | 15.9, 0.25 | 15.0, 0.64 | 19.1, 0.41 |
+| 2 | 22.3, 0.45 | 20.9, 0.24 | 16.5, 0.58 | 22.9, 0.37 |
+| 3 | 20.0, 0.65 | 17.8, 0.38 | 11.7, 0.64 | 11.5, 0.46 |
+
+The monster was seen at a glance in each of the pictures. By the numbers it stands out less with the air on: in
+*Enhanced* the difference falls by 6 to 11 %, and the share falls in all six.
 
 ## Not looked at, and open
 
-@@OPEN426@@
+- That a monster is seen "as well as before" does not hold by the share above. The
+  strength is the owner's to name.
+- Turning views over demo1 and demo2, for flicker, bands and trails, with and without MetalFX: not looked at.
 - The cost at 5120x2880 in demo1 and demo2 and the frame rate it leaves are not
   measured here; that is #1805.
