@@ -55,7 +55,8 @@ int abort_cinematic;
 qboolean joy_altselector_pressed;
 qboolean touch_in_use;
 gamepad_labels_t joy_current_lbls;
-void M_Keydown(int key) { UNREACHED; }
+void (*kbd_menu_key)(int key);   /* a test with real menus (test_menu_press.c) has menu.c's here */
+void M_Keydown(int key) { if (kbd_menu_key) { kbd_menu_key(key); } else { UNREACHED; } }
 
 #define MSG_FULL "No room in the command buffer, not run: "
 #define QUOTED "\"c; t_cl_po; d\""

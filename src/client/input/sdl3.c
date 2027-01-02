@@ -3968,6 +3968,8 @@ IN_MatchJoyPreset(void)
  *   in_probe key <name> <0|1>     pushes the key event of a scancode (Up,
  *                                 Down, Left, Right, Return, Escape: the
  *                                 Siri Remote as keys)
+ *   in_probe key <name> 1 <char>  and the character that it types behind it,
+ *                                 as with text input on (FIX580)
  *   in_probe text <string>        types the characters as text input (a menu field)
  *   in_probe pads                 lists the joysticks SDL has, and which
  *                                 one is the engine's gamepad
@@ -4151,6 +4153,19 @@ IN_Probe_f(void)
 		ev.key.key = SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false);
 		ev.key.down = down;
 		SDL_PushEvent(&ev);
+
+		/* the character that it types, as with text input on (FIX580) */
+		if (down && Cmd_Argc() > 4)
+		{
+			static char text[2];
+
+			text[0] = Cmd_Argv(4)[0];
+			SDL_zero(ev);
+			ev.type = SDL_EVENT_TEXT_INPUT;
+			ev.text.text = text;
+			SDL_PushEvent(&ev);
+		}
+
 		Com_Printf("in_probe: key %s %s\n", Cmd_Argv(2), down ? "down" : "up");
 	}
 	else if (!strcmp(what, "nokbd"))

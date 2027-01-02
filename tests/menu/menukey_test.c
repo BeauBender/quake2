@@ -4238,7 +4238,8 @@ SCR_UpdateScreen(void)
 	TouchSync();
 }
 
-/* cl_keyboard.c's Key_Event and Key_MarkAllUp (FIX513, check-video-menu.sh cuts them out), with what they ask of the
+/* cl_keyboard.c's Key_Event and Key_MarkAllUp, and what they keep of a menu's answer (FIX513, FIX580,
+   check-video-menu.sh cuts them out), with what they ask of the
    rest of that file: no button of a controller is in the two tables */
 qboolean joy_altselector_pressed;
 static qboolean consolekeys[K_LAST], menubound[K_LAST];
@@ -5727,12 +5728,31 @@ WaitRow(const waitpage_t *p)
 	return 2 + (p->menu == &s_controller_buttons_menu);
 }
 
-/* the page is open, with its set of buttons, it does not wait, and its line says so */
+/* the page is open, with its set of buttons, and it does not wait */
+static qboolean
+WaitsNoMore(const waitpage_t *p)
+{
+	return (p->menu != &s_controller_buttons_menu || s_controller_set_box.curvalue == !p->command) && cls.key_dest == key_menu &&
+		M_GetActiveMenu() == p->menu && !menukeyitem_bind && p->menu->statusbar;
+}
+
+/* and its line says so */
 static qboolean
 AtRest(const waitpage_t *p)
 {
-	return (p->menu != &s_controller_buttons_menu || s_controller_set_box.curvalue == !p->command) && cls.key_dest == key_menu && M_GetActiveMenu() == p->menu && !menukeyitem_bind && p->menu->statusbar &&
-		strncmp(p->menu->statusbar, "press ", 6) && strstr(p->menu->statusbar, " clear");
+	return WaitsNoMore(p) && strncmp(p->menu->statusbar, "press ", 6) && strstr(p->menu->statusbar, " clear");
+}
+
+/* FIX580: after a key that "bind" refuses, a page for the keyboard says that instead */
+static qboolean
+SaysWhatItShould(const waitpage_t *p, int key)
+{
+	if (p->menu != &s_controller_buttons_menu && (key == '^' || key == '~' || key == '`'))
+	{
+		return WaitsNoMore(p) && !strcmp(p->menu->statusbar, "that key cannot be bound, ENTER to retry");
+	}
+
+	return AtRest(p);
 }
 
 /* it waits, and its line says so, in the next frame too */
@@ -5872,7 +5892,7 @@ test_wait_ends_without_a_key(void)
 				}
 
 				RunBind();
-				CHECK(AtRest(p) && p->menu->cursor == WaitRow(p) && !strcmp(bound_before, AllBindings()) && HasKeys(p, p->had, n));
+				CHECK(SaysWhatItShould(p, end < 0 ? 0 : p->not_taken[end]) && p->menu->cursor == WaitRow(p) && !strcmp(bound_before, AllBindings()) && HasKeys(p, p->had, n));
 
 				if (failed != before)
 				{
