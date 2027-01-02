@@ -84,9 +84,12 @@ using namespace metal::raytracing;
  * its strength.
  */
 #define RM_RTDIR_SHINE(sum, e, dir) \
-	t.sum += (e) * (t.gain * mtl_detail_gloss(dot(t.bent, normalize(normalize(dir) + normalize(v.eye.xyz - p))), t.polish) + \
-			t.glint * mtl_gloss_smear(dot(t.bent, normalize(normalize(dir) + normalize(v.eye.xyz - p))), dot(t.bent, normalize(dir)), \
-				dot(t.bent, normalize(v.eye.xyz - p)), t.rough));
+	t.sum += (e) * (t.gain * mtl_detail_gloss(dot(t.bent, normalize(normalize(dir) + normalize(v.eye.xyz - p))), t.polish)); \
+	if (t.glint > 0.0f) \
+	{ \
+		t.sum += (e) * (t.glint * mtl_gloss_smear(dot(t.bent, normalize(normalize(dir) + normalize(v.eye.xyz - p))), dot(t.bent, normalize(dir)), \
+				dot(t.bent, normalize(v.eye.xyz - p)), t.rough)); \
+	}
 #else
 #define RM_RTDIR_BUMP(dir)
 #define RM_RTDIR_SHINE(sum, e, dir)

@@ -60,7 +60,8 @@ wet places were not tried: see "What is left".
   (`mtl_gloss_smear`, through `RM_RTDIR_SHINE`): the square of the normalised
   lobe, times the stretch of a slant (`1/(4 n.l n.v)`, 6 at most), times 2.5 of
   the share. It is long towards the eye on a floor seen at a slant, and is
-  broken where the polish is.
+  broken where the polish is. In the macro it is a statement of its own after
+  TASK451's line, run only where a place mirrors.
 - **What it costs in rays:** one more for each pixel that mirrors, none for any
   other, and none when off. No speed was measured (#1805).
 
@@ -79,7 +80,8 @@ wet places were not tried: see "What is left".
 ## The places
 
 Pairs at 1280x720, `r_rt_gloss 0` beside `1`, in the owner's sheet (outside the
-repository). Mean of the whole picture, red green blue, levels of 255:
+repository). Mean of the whole picture, red green blue, levels of 255, measured
+before the mood, the low sun and the explosions' light were merged in:
 
 | place | off | on | change |
 | --- | --- | --- | --- |
@@ -117,7 +119,8 @@ What was seen:
 
 Every frame of demo1 (689) and demo2 (618) at 640x360, off and at 1, by
 TASK425's measure: how much a frame blinks, the steps to it and from it less the
-step past it, in levels of 255.
+step past it, in levels of 255. It was measured before that merge, while the
+smear was still a term of the highlight's line.
 
 | scalers | demo | off: mean, 99th | on: mean, 99th | largest gain of one frame |
 | --- | --- | --- | --- | --- |
@@ -148,8 +151,16 @@ places of each run that gain most are in the owner's second sheet.
   with.
 - **Off is the picture as it was.** Each 15th frame of demo1, 46 of 689 at
   640x480, drawn by the build of the commit before this change and by this
-  one's with `r_rt_gloss 0`, in the four looks, and in Ray traced with
-  `r_material 1` and `r_detail 1` too: SAME-RESULT
+  one's with `r_rt_gloss 0`: in Stock, Retro, Enhanced and Ray traced every
+  frame is the same file. At `1`, all 46 of Ray traced's differ. That was run
+  before the mood, the low sun and the explosions' light were merged in.
+- **Not proven: off with `r_material 1` and `r_detail 1`.** There the same
+  comparison differed in 10 of the 46 frames, while the lamps' smear was a
+  term of TASK451's highlight line with a factor of 0. The smear is a
+  statement of its own since, which runs only where a place mirrors, and the
+  highlight's line is the text it was. The comparison was not run again
+  before this page was written, and no second run of the old build told
+  whether two of its runs are the same there at all.
 - The speed measure holds `r_rt_gloss` at `0` (`src/client/menu/optimize.c`).
 
 ## What is left

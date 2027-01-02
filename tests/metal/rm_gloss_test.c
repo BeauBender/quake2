@@ -391,7 +391,7 @@ static const struct
 	{ 1, "t.gain = (gl.alone > 0.0f) ? 0.0f : t.gain;", "packed for the mirror alone, a class has TASK451's highlight" },
 	{ 1, "const float4 dull = float4(((gl.alone > 0.0f) ? rm_rtdir_out_open(lamps, open + bounce, v.show, v.sun.w) : flat).rgb *\n\t\t\t\t\tmtl_gloss_keep(mirrors), flat.a);", "a place that mirrors keeps all its dull light, or one packed for the mirror alone is darkened as TASK451's" },
 	{ 1, "if (mirrors > 0.0f)\n\t\t\t{\n\t\t\t\tconst float3 p = rm_rtdir_position(v, px, d);\n\n\t\t\t\tgloss += rm_rtgloss_add(gl, rm_rtgloss_ray(v, gl, px, p, t.bent, t.rough, styles,", "a place without a share sends a ray" },
-	{ 1, "\t\t\tt.glint * mtl_gloss_smear(dot(t.bent, normalize(normalize(dir) + normalize(v.eye.xyz - p))), dot(t.bent, normalize(dir)), \\\n\t\t\t\tdot(t.bent, normalize(v.eye.xyz - p)), t.rough));", "a light's highlight is without the smear" },
+	{ 1, "\tif (t.glint > 0.0f) \\\n\t{ \\\n\t\tt.sum += (e) * (t.glint * mtl_gloss_smear(dot(t.bent, normalize(normalize(dir) + normalize(v.eye.xyz - p))), dot(t.bent, normalize(dir)), \\\n\t\t\t\tdot(t.bent, normalize(v.eye.xyz - p)), t.rough)); \\\n\t}\n", "a light's highlight is without the smear" },
 	{ 0, "if ((hit.type == intersection_type::none) || (inst[2 * hit.instance_id] == 0xffffffffu))\n\t\t{\n\t\t\treturn float3(0.0f);", "a monster in the mirror is no dark shape" },
 	{ 0, "const float lean = mtl_gloss_lean(rough, w), turn = 6.2831853f * u;", "the ray does not lean by the roughness" },
 	{ 0, "dir = (in < 0.02f) ? normalize(dir + n * (0.02f - in)) : dir;", "a ray goes into its wall" },
