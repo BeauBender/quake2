@@ -151,15 +151,29 @@ test_dir(void)
 
 	c = mtl_rtdir_light(1.0f, 0.5f, 0.125f, 3, hdr);
 	CHECK(same(c.r, 3.0f) && same(c.g, 1.5f) && same(c.b, 0.375f) && same(c.a, 1.0f));
-	c = mtl_rtdir_light(1.0f, 0.5f, 0.125f, 3, sdr);
-	CHECK(same(c.r, 1.0f) && same(c.g, 1.0f) && same(c.b, 0.375f));
+	c = mtl_rtdir_light(1.0f, 0.5f, 0.125f, 3, sdr);   /* its strongest channel at the limit, its colour kept (TASK433) */
+	CHECK(same(c.r, 1.0f) && (fabsf(c.g - 0.5f) < 1e-6f) && (fabsf(c.b - 0.125f) < 1e-6f));
+	c = mtl_light_hold(rgba(0.5f, 2.0f, 4.0f, 1), sdr);
+	CHECK((fabsf(c.r - 0.125f) < 1e-6f) && (fabsf(c.g - 0.5f) < 1e-6f) && same(c.b, 1.0f));
+	c = mtl_light_hold(rgba(1.0f, 0.5f, 0.25f, 0.5f), sdr);
+	CHECK(same(c.r, 1.0f) && same(c.g, 0.5f) && same(c.b, 0.25f) && same(c.a, 0.5f));
+	/* a world pixel past white where the light may pass it, and no other */
+	c = mtl_gb_held(rgba(1.5f, 0.75f, 0.3f, 1), MTL_GB_MAT_WORLD, 1.6f, sdr);
+	CHECK(same(c.r, 1.0f) && (fabsf(c.g - 0.5f) < 1e-6f) && (fabsf(c.b - 0.2f) < 1e-6f) && same(c.a, 1.0f));
+	c = mtl_gb_held(rgba(1.5f, 0.75f, 0.3f, 1), MTL_GB_MAT_WORLD, sdr, sdr);
+	CHECK(same(c.r, 1.5f) && same(c.g, 0.75f) && same(c.b, 0.3f));
+	c = mtl_gb_held(rgba(1.5f, 0.75f, 0.3f, 1), MTL_GB_MAT_ALIAS, 1.6f, sdr);
+	CHECK(same(c.r, 1.5f) && same(c.g, 0.75f) && same(c.b, 0.3f));
+	/* and a lamp far brighter than its word holds */
+	c = mtl_rtdir_self(mtl_rtdir_self_pack(4092, 2046, 409.2f));
+	CHECK(same(c.r, MTL_RTDIR_SELF_MAX) && (fabsf(c.g / c.r - 0.5f) < 0.002f) && (fabsf(c.b / c.r - 0.1f) < 0.002f));
 	c = mtl_rtdir_light(INFINITY, NAN, -1, 1, hdr);
 	CHECK(same(c.r, hdr) && same(c.g, 0.0f) && same(c.b, 0.0f));
 
 	c = mtl_rtsky_light(rgba(1.5f, 0.5f, 0.25f, 1), 1.0f, 0.75f, 0.25f, 0, hdr);
 	CHECK(same(c.r, 2.5f) && same(c.g, 1.25f) && same(c.b, 0.5f));
 	c = mtl_rtsky_light(rgba(1.5f, 0.5f, 0.25f, 1), 1.0f, 0.75f, 0.25f, 0, sdr);
-	CHECK(same(c.r, 1.0f) && same(c.g, 1.0f) && same(c.b, 0.5f));
+	CHECK(same(c.r, 1.0f) && (fabsf(c.g - 0.5f) < 1e-6f) && (fabsf(c.b - 0.2f) < 1e-6f));
 	c = mtl_rtsky_light(rgba(1.5f, 0.5f, 0.25f, 1), INFINITY, NAN, -2, 0, hdr);
 	CHECK(same(c.r, hdr) && same(c.g, 0.0f) && same(c.b, 0.0f));
 }
@@ -430,10 +444,12 @@ test_sweep(void)
 			sun &= same(p.r, held(q.r)) && same(p.g, held(q.g)) && same(p.b, held(q.b)) && same(p.a, q.a);
 			p = mtl_rtdir_light(x, y, x * y, 1.3f, sdr);
 			q = mtl_rtdir_light(x, y, x * y, 1.3f, hdr);
-			dir &= same(p.r, held(q.r)) && same(p.g, held(q.g)) && same(p.b, held(q.b)) && same(p.a, q.a);
+			q = mtl_light_hold(q, sdr);
+			dir &= same(p.r, q.r) && same(p.g, q.g) && same(p.b, q.b) && same(p.a, q.a);
 			p = mtl_rtsky_light(b, y, x, x * y, j & 1, sdr);
 			q = mtl_rtsky_light(b, y, x, x * y, j & 1, hdr);
-			sky &= same(p.r, held(q.r)) && same(p.g, held(q.g)) && same(p.b, held(q.b)) && same(p.a, q.a);
+			q = mtl_light_hold(q, sdr);
+			sky &= same(p.r, q.r) && same(p.g, q.g) && same(p.b, q.b) && same(p.a, q.a);
 			clamp &= same(mtl_rtp_clamp(x * y, sdr), held(mtl_rtp_clamp(x * y, hdr)));
 			ok &= mtl_rtp_light_ok(x * y, sdr) == (x * y <= 1.0f);
 			s = mtl_rtpd_add(s, w, h);

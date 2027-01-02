@@ -113,6 +113,7 @@ static int ndone;
 static rm_rtdir_view_t view;
 static float styles[3 * RM_RTL_STYLES];
 static int view_set, traced;
+static int lent;                        /* TASK426: the view is there for the air alone and is not traced */
 
 /*
  * TASK190 slice 1 (PM8): the accumulation of the light, made only while
@@ -139,9 +140,45 @@ static rm_rtt_view_t tbound;            /* TASK191 slice 4: the view as the last
 static int tview_set;
 static int acc_view;                    /* this view's light was accumulated into t_acc: the development view shows it */
 static unsigned tshow;                  /* the r_rt_direct_show of the last view accumulated */
+static int thead;                       /* TASK433: whether that view's light was traced with the head room */
 static unsigned long slot_acc[RMB_FRAMES_IN_FLIGHT];   /* per slot: the frame that accumulated in it */
 static int slot_ttimed[RMB_FRAMES_IN_FLIGHT];
 static unsigned long slot_counted[RMB_FRAMES_IN_FLIGHT];   /* TASK246 slice 2: the frame whose RT7 rejections were counted */
+
+/*
+ * TASK433: the live returned light (rmb_rtdir_set_live), its pipeline made
+ * at the first view that asks for it, and the trace's light with it, at
+ * t_light's size and format.
+ */
+static id<MTLComputePipelineState> live_pipe, live_add_pipe;
+static id<MTLTexture> t_live, t_returned;   /* the light with the returned light in it, and that alone */
+static int live_refused;
+static mtl_rtlive_t live;
+static int live_set;                    /* this view asks for it */
+static float live_bounce;               /* the view's own bounce scale, which the models' pass still takes */
+static int live_view;                   /* this view's light is in t_live */
+
+/* TASK433: rm_rtexp_tone's pipeline, its output (RGBA16Float, above 1), and this view's contrast, 0 for no such pass */
+static id<MTLComputePipelineState> tone_pipe;
+static id<MTLTexture> t_tone;
+static int tone_refused;
+static float tone_contrast;
+/* TASK433: rmb_rtdir_set_plain's, and the air's light of the last frame for the meter (rmb_rtdir_set_air) */
+static int plain_set;
+static float plain_exposure, plain_sun[3], plain_bright;
+static id<MTLTexture> air_light;
+static float air_strength;
+static int toned;                       /* this view's light is in t_tone */
+
+/*
+ * TASK433: the mean log light of the view (rmb_rtdir_meter), made at the
+ * first view that asks for it: two words a slot, the sum and the pixels.
+ */
+static id<MTLComputePipelineState> meter_pipe;
+static id<MTLBuffer> meter_sums;
+static int meter_refused;
+static float meter_k;                   /* this view's brightness, 0 when it is not measured */
+static unsigned long slot_metered[RMB_FRAMES_IN_FLIGHT];   /* per slot: the frame measured in it, read once; 0 none */
 
 /* Sets a strong slot to obj (nil releases it), counting both in the ledger as RM_OBJ_RT. */
 #define RMB_RTDIR_SET(slot, obj) \
@@ -295,6 +332,14 @@ rmb_rtdir_close(void)
 		RMB_RTDIR_SET(tmp_pipe, nil);
 		RMB_RTDIR_SET(dn_pipe, nil);
 		RMB_RTDIR_SET(tsamples, nil);
+		RMB_RTDIR_SET(live_pipe, nil);
+		RMB_RTDIR_SET(live_add_pipe, nil);
+		RMB_RTDIR_SET(t_live, nil);
+		RMB_RTDIR_SET(t_returned, nil);
+		RMB_RTDIR_SET(tone_pipe, nil);
+		RMB_RTDIR_SET(t_tone, nil);
+		RMB_RTDIR_SET(meter_pipe, nil);
+		RMB_RTDIR_SET(meter_sums, nil);
 		RMB_RTDIR_SET(t_hist[0], nil);
 		RMB_RTDIR_SET(t_hist[1], nil);
 		RMB_RTDIR_SET(t_key[0], nil);
@@ -306,6 +351,15 @@ rmb_rtdir_close(void)
 	tview_set = hist_cur = tmp_refused = dn_refused = detail_refused = acc_view = 0;
 	tmp_bad_w = tmp_bad_h = 0;
 	tshow = 0;
+	thead = 0;
+	live_refused = live_set = live_view = 0;
+	tone_refused = toned = 0;
+	tone_contrast = 0;
+	rmb_rtdir_set_air(nil, 0);
+	plain_set = 0;
+	meter_refused = 0;
+	meter_k = 0;
+	memset(slot_metered, 0, sizeof(slot_metered));
 	dir_open = 0;
 	nlights = 0;
 	nself = 0;
@@ -322,6 +376,7 @@ rmb_rtdir_set_lights(const rm_rtdir_light_t *l, long n)
 	const size_t one = sizeof(rm_rtdir_light_t);
 
 	nlights = 0;
+	memset(slot_metered, 0, sizeof(slot_metered));   /* TASK433: no view of the last map tells this one's brightness */
 
 	/* the map's lights and its emissive faces (TASK188 slice 2) */
 	if (!dir_open || (n < 0) || (n > RM_RTDIR_MAX_UPLOAD) || ((n > 0) && !l))
@@ -638,7 +693,10 @@ rmb_rtdir_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 void
 rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *st)
 {
-	view_set = 0;
+	view_set = lent = plain_set = 0;
+	live_set = live_view = toned = 0;
+	tone_contrast = 0;
+	meter_k = 0;
 	tview_set = 0;          /* rmb_rtdir_temporal, after this, hands the view's accumulation over */
 
 	if (!dir_open || !v || !st)
@@ -660,6 +718,271 @@ rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *st)
 
 	memcpy(styles, st, sizeof(styles));
 	view_set = 1;
+}
+
+void
+rmb_rtdir_set_plain(float exposure, const float *sun, float bright)
+{
+	plain_set = view_set;
+	plain_exposure = exposure;
+	memcpy(plain_sun, sun, sizeof(plain_sun));
+	plain_bright = bright;
+}
+
+void
+rmb_rtdir_set_air(id<MTLTexture> air, float strength)
+{
+	@autoreleasepool
+	{
+		air_light = (dir_open && traced && meter_pipe && (strength > 0.0f)) ? air : nil;
+		air_strength = air_light ? strength : 0.0f;
+	}
+}
+
+void
+rmb_rtdir_lend(void)
+{
+	lent = view_set;
+	view_set = 0;
+}
+
+int
+rmb_rtdir_set_live(const mtl_rtlive_t *k, unsigned long w, unsigned long h)
+{
+	const MTLPixelFormat lf = (MTLPixelFormat)rm_hdr_light_format(rmb_hdr_on());
+
+	live_set = live_view = 0;
+
+	if (!k && t_live)
+	{
+		@autoreleasepool
+		{
+			RMB_RTDIR_SET(t_live, nil);
+			RMB_RTDIR_SET(t_returned, nil);
+		}
+	}
+
+	if (!k || !dir_open || !view_set || live_refused || (w < 1) || (h < 1))
+	{
+		return 0;
+	}
+
+	@autoreleasepool
+	{
+		if (!live_pipe)
+		{
+			NSError *e = nil;
+			id<MTLFunction> f = [rmb_library() newFunctionWithName:@"rm_rtlive_trace"];
+
+			RMB_RTDIR_SET(live_pipe, f ? [rmb_device newComputePipelineStateWithFunction:f error:&e] : nil);
+			f = [rmb_library() newFunctionWithName:@"rm_rtlive_add"];
+			RMB_RTDIR_SET(live_add_pipe, f ? [rmb_device newComputePipelineStateWithFunction:f error:&e] : nil);
+		}
+
+		if (!t_live || (t_live.width != w) || (t_live.height != h) || (t_live.pixelFormat != lf))
+		{
+			MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:lf
+					width:w height:h mipmapped:NO];
+
+			d.storageMode = MTLStorageModePrivate;
+			d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+			RMB_RTDIR_SET(t_live, [rmb_device newTextureWithDescriptor:d]);
+			d.pixelFormat = MTLPixelFormatRGBA16Float;
+			RMB_RTDIR_SET(t_returned, [rmb_device newTextureWithDescriptor:d]);
+		}
+	}
+
+	if (!live_pipe || !live_add_pipe || !t_live || !t_returned)
+	{
+		live_refused = 1;
+		fprintf(stderr, "ref_metal: rt direct: no live returned light; the bounce stays\n");
+		return 0;
+	}
+
+	live = *k;
+	live_bounce = view.bounce[0];
+	view.bounce[0] = 0;     /* the trace leaves the bounce to rm_rtlive_trace */
+	live_set = 1;
+	return 1;
+}
+
+int
+rmb_rtdir_set_tone(float contrast, unsigned long w, unsigned long h)
+{
+	tone_contrast = 0;
+	toned = 0;
+
+	if (!(contrast > 0.0f) && t_tone)
+	{
+		@autoreleasepool
+		{
+			RMB_RTDIR_SET(t_tone, nil);
+		}
+	}
+
+	if (!(contrast > 0.0f) || !dir_open || tone_refused || (w < 1) || (h < 1))
+	{
+		return 0;
+	}
+
+	@autoreleasepool
+	{
+		if (!tone_pipe)
+		{
+			NSError *e = nil;
+			id<MTLFunction> f = [rmb_library() newFunctionWithName:@"rm_rtexp_tone"];
+
+			RMB_RTDIR_SET(tone_pipe, f ? [rmb_device newComputePipelineStateWithFunction:f error:&e] : nil);
+		}
+
+		if (!t_tone || (t_tone.width != w) || (t_tone.height != h))
+		{
+			MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float
+					width:w height:h mipmapped:NO];
+
+			d.storageMode = MTLStorageModePrivate;
+			d.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+			RMB_RTDIR_SET(t_tone, [rmb_device newTextureWithDescriptor:d]);
+		}
+	}
+
+	if (!tone_pipe || !t_tone)
+	{
+		tone_refused = 1;
+		fprintf(stderr, "ref_metal: rt direct: no tone pass; r_rt_adapt and r_rt_live do nothing\n");
+		return 0;
+	}
+
+	tone_contrast = contrast;
+	return 1;
+}
+
+/* rm_rtexp_tone over the view's light, the trace's or the accumulation's; in itself when the view asks for none */
+static id<MTLTexture>
+rmb_rtdir_tone(id<MTLTexture> in, id<MTLTexture> material)
+{
+	unsigned long fno = 0;
+	id<MTLCommandBuffer> cmd;
+	id<MTLComputeCommandEncoder> ce;
+
+	if (!(tone_contrast > 0.0f) || !tone_pipe || !t_tone || (t_tone.width != in.width) || (t_tone.height != in.height) ||
+		!(cmd = rmb_frame_compute(&fno)) || !(ce = [cmd computeCommandEncoder]))
+	{
+		return in;
+	}
+
+	[ce setComputePipelineState:tone_pipe];
+	[ce setTexture:in atIndex:0];
+	[ce setTexture:material atIndex:1];
+	[ce setTexture:t_tone atIndex:2];
+	[ce setBytes:&tone_contrast length:sizeof(tone_contrast) atIndex:0];
+	[ce dispatchThreads:MTLSizeMake(in.width, in.height, 1)
+			threadsPerThreadgroup:MTLSizeMake(RMB_RTDIR_GROUP, RMB_RTDIR_GROUP, 1)];
+	[ce endEncoding];
+	toned = 1;
+	return t_tone;
+}
+
+int
+rmb_rtdir_meter(float k, float *mean)
+{
+	unsigned long newest = 0;
+	int i, at = -1;
+
+	meter_k = 0;
+
+	if (!(k > 0.0f))
+	{
+		/* a measure of before the switch went off is none once it is on again */
+		memset(slot_metered, 0, sizeof(slot_metered));
+		return 0;
+	}
+
+	if (!dir_open || !view_set || meter_refused)
+	{
+		return 0;
+	}
+
+	@autoreleasepool
+	{
+		if (!meter_pipe || !meter_sums)
+		{
+			NSError *e = nil;
+			id<MTLFunction> f = [rmb_library() newFunctionWithName:@"rm_rtexp_meter"];
+
+			RMB_RTDIR_SET(meter_pipe, f ? [rmb_device newComputePipelineStateWithFunction:f error:&e] : nil);
+			RMB_RTDIR_SET(meter_sums, [rmb_device newBufferWithLength:RMB_FRAMES_IN_FLIGHT * 2 * sizeof(uint32_t)
+					options:MTLResourceStorageModeShared]);
+
+			if (!meter_pipe || !meter_sums)
+			{
+				meter_refused = 1;
+				fprintf(stderr, "ref_metal: rt direct: the view's light cannot be measured; r_rt_adapt keeps its head room and its contrast, at a brightness of 1\n");
+				return 0;
+			}
+		}
+	}
+
+	meter_k = k;
+
+	/* of the views completed and not read yet, the newest */
+	for (i = 0; i < RMB_FRAMES_IN_FLIGHT; i++)
+	{
+		if (slot_metered[i] && (atomic_load(&slot_done[i]) == slot_metered[i]))
+		{
+			if (slot_metered[i] > newest)
+			{
+				newest = slot_metered[i];
+				at = i;
+			}
+
+			slot_metered[i] = 0;
+		}
+	}
+
+	if (at < 0)
+	{
+		return 0;
+	}
+
+	{
+		const uint32_t *s = (const uint32_t *)meter_sums.contents + 2 * at;
+
+		*mean = mtl_rtexp_mean(s[0], s[1]);
+		return s[1] != 0;
+	}
+}
+
+/* the meter on the trace's command buffer, after it: light, what the trace wrote; slot, the trace's */
+static void
+rmb_rtdir_meter_encode(id<MTLTexture> light, id<MTLTexture> material)
+{
+	unsigned long fno = 0;
+	id<MTLCommandBuffer> cmd;
+	id<MTLComputeCommandEncoder> ce;
+	int slot;
+
+	if (!(meter_k > 0.0f) || !meter_pipe || !meter_sums || !(cmd = rmb_frame_compute(&fno)) ||
+		!(ce = [cmd computeCommandEncoder]))
+	{
+		return;
+	}
+
+	slot = (int)(fno % RMB_FRAMES_IN_FLIGHT);
+	memset((uint32_t *)meter_sums.contents + 2 * slot, 0, 2 * sizeof(uint32_t));
+	[ce setComputePipelineState:meter_pipe];
+	[ce setTexture:light atIndex:0];
+	[ce setTexture:material atIndex:1];
+	[ce setTexture:air_light ? air_light : light atIndex:2];
+	[ce setBytes:&meter_k length:sizeof(meter_k) atIndex:0];
+	[ce setBytes:&air_strength length:sizeof(air_strength) atIndex:2];
+	[ce setBuffer:meter_sums offset:(NSUInteger)slot * 2 * sizeof(uint32_t) atIndex:1];
+	[ce dispatchThreads:MTLSizeMake((light.width + MTL_RTEXP_STEP - 1) / MTL_RTEXP_STEP,
+			(light.height + MTL_RTEXP_STEP - 1) / MTL_RTEXP_STEP, 1)
+			threadsPerThreadgroup:MTLSizeMake(RMB_RTDIR_GROUP, RMB_RTDIR_GROUP, 1)];
+	[ce endEncoding];
+	slot_metered[slot] = fno;
+	meter_k = 0;
 }
 
 /* the counts and times of the slots whose frames completed since the last read */
@@ -935,7 +1258,7 @@ rmb_rtdir_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 		slot_timed[slot] = timed;
 		slot_frame[slot] = fno;
 		slot_pixels[slot] = (unsigned long)(w * h);
-		slot_exposure[slot] = view.exposure;
+		slot_exposure[slot] = view.exposure * ((tone_contrast > 0.0f) ? MTL_RTEXP_HEAD : 1.0f);
 		[cmd addCompletedHandler:^(id<MTLCommandBuffer> b) {
 			(void)b;
 			atomic_store(&slot_done[slot], fno);
@@ -944,6 +1267,66 @@ rmb_rtdir_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 
 	traced = 1;
 	return t_light;
+}
+
+/*
+ * TASK433: rm_rtlive_trace after the trace, in an encoder of its own: in,
+ * the trace's light; the light with the returned light added, or in when
+ * the view asks for none. It binds what the trace bound.
+ */
+static id<MTLTexture>
+rmb_rtdir_live(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> material, id<MTLTexture> in)
+{
+	id<MTLTexture> atlas = brec_lmtex ? rmb_texture_for_draw(brec_lmtex) : nil;
+	id<MTLCommandBuffer> cmd;
+	id<MTLComputeCommandEncoder> ce;
+	rm_rtdir_view_t lv = view;
+	unsigned long fno = 0;
+	const int asked = live_set;
+
+	live_set = 0;
+
+	if (!asked || !live_pipe || !live_add_pipe || !t_live || !t_returned || !atlas || (atlas.textureType != MTLTextureType2DArray) || !brec || !selftab ||
+		(t_live.width != in.width) || (t_live.height != in.height) || !(cmd = rmb_frame_compute(&fno)) ||
+		!(ce = [cmd computeCommandEncoder]))
+	{
+		return in;
+	}
+
+	if (!rmb_rt_bind_scene(ce, fno, 2, 3, 20, 21) || !rmb_rt_bind_materials(ce, 4, 5) || !rmb_rt_bind_geometry(ce, 13, 14, 15))
+	{
+		[ce endEncoding];
+		return in;
+	}
+
+	lv.nself = (unsigned)nself;
+	lv.nbrec = (unsigned)nbrec;
+	[ce setComputePipelineState:live_pipe];
+	[ce setTexture:depth atIndex:0];
+	[ce setTexture:normal atIndex:1];
+	[ce setTexture:material atIndex:2];
+	[ce setTexture:t_returned atIndex:6];
+	[ce setTexture:atlas atIndex:7];
+	[ce setBytes:&lv length:sizeof(lv) atIndex:0];
+	[ce setBytes:styles length:sizeof(styles) atIndex:1];
+	[ce setBytes:&live length:sizeof(live) atIndex:6];
+	[ce setBuffer:grid offset:0 atIndex:7];
+	[ce setBuffer:lights offset:0 atIndex:9];
+	[ce setBytes:dlights length:sizeof(dlights) atIndex:10];
+	[ce setBuffer:selftab offset:0 atIndex:11];
+	[ce setBuffer:tile offset:0 atIndex:12];
+	[ce setBuffer:brec offset:0 atIndex:16];
+	[ce dispatchThreads:MTLSizeMake(in.width, in.height, 1)
+			threadsPerThreadgroup:MTLSizeMake(RMB_RTDIR_GROUP, RMB_RTDIR_GROUP, 1)];
+	[ce setComputePipelineState:live_add_pipe];
+	[ce setTexture:in atIndex:3];
+	[ce setTexture:t_returned atIndex:4];
+	[ce setTexture:t_live atIndex:5];
+	[ce dispatchThreads:MTLSizeMake(in.width, in.height, 1)
+			threadsPerThreadgroup:MTLSizeMake(RMB_RTDIR_GROUP, RMB_RTDIR_GROUP, 1)];
+	[ce endEncoding];
+	live_view = 1;
+	return t_live;
 }
 
 /* in the resolve's pass after the resolve: r_rt_direct_show's view, when the frame traced and it is on */
@@ -967,7 +1350,7 @@ rmb_rtdir_show(id<MTLRenderCommandEncoder> enc)
 	[enc setFragmentBytes:&view length:sizeof(view) atIndex:0];
 	[enc setFragmentTexture:t_vis atIndex:0];
 	/* TASK190 slice 1: the term as the resolve reads it, accumulated where the view accumulated */
-	[enc setFragmentTexture:((acc_view && t_acc) ? t_acc : t_light) atIndex:1];
+	[enc setFragmentTexture:(toned ? t_tone : (acc_view && t_acc) ? t_acc : (live_view && t_live) ? t_live : t_light) atIndex:1];
 	[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 	rmb_counts.draws++;
 	return 1;
@@ -1044,13 +1427,14 @@ rmb_rtdir_accumulate(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture>
 		tv = tview;
 		tv.reset = rm_rtt_hist_take(&thist, &tview);
 
-		/* another r_rt_direct_show changes what the light holds: the history starts again */
-		if (view.show != tshow)
+		/* another r_rt_direct_show changes what the light holds, and the head room its scale: the history starts again */
+		if ((view.show != tshow) || ((tone_contrast > 0.0f) != thead))
 		{
 			tv.reset |= RM_RTT_RESET_FIRST;
 		}
 
 		tshow = view.show;
+		thead = tone_contrast > 0.0f;
 		[ce setComputePipelineState:tmp_pipe];
 		[ce setTexture:depth atIndex:0];
 		[ce setTexture:normal atIndex:1];
@@ -1114,10 +1498,24 @@ rmb_rtdir_fx_trace(rmb_rtfx_io_t *io)
 
 	if (dl)
 	{
+		@autoreleasepool
+		{
+			/* TASK433: the live returned light, and the light measured */
+			dl = rmb_rtdir_live(io->depth, io->normal, io->material, dl);
+			rmb_rtdir_meter_encode(dl, io->material);
+			rmb_rtdir_set_air(nil, 0);
+		}
+
 		/* TASK190 slice 1: accumulated over the views where r_rt_temporal is above 0, else the trace's as it is */
 		id<MTLTexture> acc = rmb_rtdir_accumulate(io->depth, io->normal, io->material, dl);
 
 		io->light = acc ? acc : dl;
+
+		@autoreleasepool
+		{
+			io->light = rmb_rtdir_tone(io->light, io->material);   /* TASK433 */
+			io->light_max = toned ? MTL_RTEXP_WHITE : 0.0f;
+		}
 	}
 }
 
@@ -1133,12 +1531,36 @@ rmb_rtdir_frame(rmb_rtdir_frame_t *f)
 {
 	id<MTLTexture> atlas = (dir_open && brec_lmtex) ? rmb_texture_for_draw(brec_lmtex) : nil;
 
-	if (!dir_open || !traced || !t_vis || !lights || !tile || !white_arr || !f)
+	if (!dir_open || !(lent || (traced && t_vis)) || !lights || !tile || !white_arr || !f)
 	{
 		return 0;
 	}
 
 	f->view = view;
+
+	/* TASK433: a model keeps its bounce, the live returned light is the world's alone */
+	if (live_view)
+	{
+		f->view.bounce[0] = live_bounce;
+	}
+
+	/* nor does it take the head room, which rm_rtexp_tone took out of the world's light before */
+	if (toned)
+	{
+		rm_rtdir_view_adapt(&f->view, MTL_RTEXP_HEAD);
+	}
+
+	/* and the air takes the view without what the brightness and the live light changed */
+	f->plain = f->view;
+	f->bright = 1.0f;
+
+	if (plain_set)
+	{
+		f->plain.exposure = plain_exposure;
+		memcpy(f->plain.sun, plain_sun, sizeof(plain_sun));
+		f->bright = plain_bright;
+	}
+
 	f->styles = styles;
 	f->dlights = dlights;
 	f->vis = t_vis;
@@ -1161,7 +1583,7 @@ rmb_rtdir_frame(rmb_rtdir_frame_t *f)
 		f->key_in = acc ? t_key[1 - hist_cur] : nil;
 		f->hist_out = acc ? t_hist[hist_cur] : nil;
 		f->key_out = acc ? t_key[hist_cur] : nil;
-		f->acc = acc ? t_acc : nil;
+		f->acc = acc ? (toned ? t_tone : t_acc) : nil;   /* the light the resolve reads */
 		f->tview = tbound;
 	}
 

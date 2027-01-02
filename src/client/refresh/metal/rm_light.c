@@ -640,6 +640,26 @@ R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color)
 }
 
 /*
+ * r_particle_soft (TASK428): the light of a particle's place, R_LightPoint's
+ * with the dynamic lights counted at p itself. The alias shadows' light
+ * point (lightspot and its plane) stays what the last entity left.
+ */
+void
+R_LightPointAt(const vec3_t p, vec3_t color)
+{
+	static entity_t at;
+	cplane_t *plane = lightplane;
+	vec3_t spot, org;
+
+	VectorCopy(lightspot, spot);
+	VectorCopy(p, org);
+	VectorCopy(p, at.origin);
+	R_LightPoint(&at, org, color);
+	VectorCopy(spot, lightspot);
+	lightplane = plane;
+}
+
+/*
  * from gl1_main.c: the light value for the server, a monster's to go by, is
  * that of the player's place (FIX538). The dynamic lights count where the
  * scene's last entity is, for that is what gl1 did while its currententity

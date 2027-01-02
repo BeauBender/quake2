@@ -219,7 +219,7 @@ TEST(cl_marks_blast_marks_a_slanted_wall_once)
 
 /* the renderer's command, as the test registers it: what it was given */
 static int t_argc;
-static char t_argv[RM_MARK_ARGS][64];
+static char t_argv[RM_MARK_ARGS_WAY][64];
 
 static void
 t_r_mark(void)
@@ -228,7 +228,7 @@ t_r_mark(void)
 
 	t_argc = Cmd_Argc() - 1;
 
-	for (i = 0; (i < t_argc) && (i < RM_MARK_ARGS); i++)
+	for (i = 0; (i < t_argc) && (i < RM_MARK_ARGS_WAY); i++)
 	{
 		Q_strlcpy(t_argv[i], Cmd_Argv(i + 1), sizeof(t_argv[i]));
 	}
@@ -238,7 +238,7 @@ TEST(cl_marks_text_is_what_the_renderer_reads)
 {
 	static const float coords[] = { 0.0f, -0.125f, 4095.875f, -4096.0f, 1234.5678f, 1e-7f };
 	char buf[256], tiny[16];
-	const char *argv[RM_MARK_ARGS];
+	const char *argv[RM_MARK_ARGS_WAY];
 	cl_markhit_t h;
 	rm_mark_hit_t r;
 	int kind, i;
@@ -255,6 +255,7 @@ TEST(cl_marks_text_is_what_the_renderer_reads)
 			h.normal[1] = 0.0f;
 			h.normal[2] = -0.8f;
 			h.scale = 0.25f + 0.125f * (float)c;
+			VectorClear(h.way);
 			T_REQUIRE(CL_MarkText(buf, sizeof(buf), kind, &h) == (int)strlen(buf));
 			T_CHECK(!strchr(buf, ';') && !strchr(buf, '"') && !strchr(buf, '$') && !strchr(buf, '\n'));
 
@@ -278,8 +279,53 @@ TEST(cl_marks_text_is_what_the_renderer_reads)
 		}
 	}
 
+	/* TASK436: with the way the shot flew the text has three numbers more, which the renderer reads back too */
+	h.way[0] = 0.0f;
+	h.way[1] = -0.6f;
+	h.way[2] = 0.8f;
+	T_REQUIRE(CL_MarkText(buf, sizeof(buf), 0, &h) == (int)strlen(buf));
+	Cmd_AddCommand("r_mark", t_r_mark);
+	Cmd_ExecuteString(buf);
+	Cmd_RemoveCommand("r_mark");
+	T_REQUIRE(t_argc == RM_MARK_ARGS_WAY);
+
+	for (i = 0; i < RM_MARK_ARGS_WAY; i++)
+	{
+		argv[i] = t_argv[i];
+	}
+
+	T_REQUIRE(rm_mark_parse(RM_MARK_ARGS_WAY, argv, &r));
+	T_CHECK(fabsf(r.way[1] + 0.6f) < 1e-6f && fabsf(r.way[2] - 0.8f) < 1e-6f && r.scale == h.scale);
+	VectorClear(h.way);
+
 	T_CHECK(CL_MarkText(tiny, sizeof(tiny), 0, &h) == 0);
 	T_CHECK(CL_MarkText(NULL, 0, 0, &h) == 0);
+}
+
+/* TASK436: whose shot a hit is, which way it flew, and the size of its mark by the gun */
+TEST(cl_marks_own_shot_way_and_size)
+{
+	const vec3_t eye = { 0, 0, 40 }, fwd = { 1, 0, 0 }, mid = { 200, 0, 40 }, pellet = { 200, 52, 40 }, aside = { 200, 70, 40 };
+	const vec3_t behind = { -200, 0, 40 }, slant = { 30, 0, 0 }, down = { 0.6f, 0, -0.8f };
+	vec3_t way;
+
+	T_CHECK(CL_MarkOwn(eye, fwd, mid, way) && way[0] == 1.0f && way[1] == 0.0f && way[2] == 0.0f);
+	/* 14.6 degrees off the middle: the super shotgun's widest pellet; 19.3 degrees: somebody else's */
+	T_CHECK(CL_MarkOwn(eye, fwd, pellet, way) && way[1] > 0.25f && fabsf(DotProduct(way, way) - 1.0f) < 1e-5f);
+	T_CHECK(!CL_MarkOwn(eye, fwd, aside, way) && way[0] == 0.0f && way[1] == 0.0f && way[2] == 0.0f);
+	T_CHECK(!CL_MarkOwn(eye, fwd, behind, way) && !CL_MarkOwn(eye, fwd, eye, way));
+	T_CHECK(!CL_MarkOwn(eye, vec3_origin, mid, way));   /* no view yet */
+	T_CHECK(CL_MarkOwn(eye, down, slant, way) && fabsf(way[0] - 0.6f) < 1e-6f && fabsf(way[2] + 0.8f) < 1e-6f);
+	T_CHECK(!CL_MarkOwn(eye, fwd, slant, way));   /* at the player's feet while they look ahead */
+
+	/* the machine gun, the chaingun, a pellet (its kind is the smaller, rm_mark_radius) and a soldier's gun: four sizes */
+	T_CHECK(CL_MarkSize(CL_MARK_BULLET, 1, "models/weapons/v_machn/tris.md2") == 1.0f && CL_MarkSize(CL_MARK_BULLET, 1, NULL) == 1.0f);
+	T_CHECK(CL_MarkSize(CL_MARK_BULLET, 1, "models/weapons/v_chain/tris.md2") == 0.8f);
+	T_CHECK(CL_MarkSize(CL_MARK_BULLET, 0, "models/weapons/v_chain/tris.md2") == 0.6f);
+	T_CHECK(CL_MarkSize(CL_MARK_SHELL, 1, "") == 1.0f && CL_MarkSize(CL_MARK_SHELL, 0, "") == 0.8f);
+	T_CHECK(CL_MarkSize(CL_MARK_ROCKET, 0, "") == 1.0f && CL_MarkSize(CL_MARK_RAIL, 1, "") == 1.0f);
+	T_CHECK(rm_mark_radius(RM_MARK_SHELL) < 0.8f * rm_mark_radius(RM_MARK_BULLET) &&
+			rm_mark_radius(RM_MARK_SHELL) > 0.6f * rm_mark_radius(RM_MARK_BULLET));
 }
 
 /* without the command (another renderer, none yet) a hit runs nothing and prints nothing */

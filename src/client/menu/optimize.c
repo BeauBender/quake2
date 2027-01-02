@@ -202,11 +202,13 @@ Optimize_SpeedCvar(int i, const char **value)
 		{ "gl_znear", "4" }, { "gl_polyblend", "1" }, { "gl1_dynamic", "1" }, { "r_pixel_dlights", "0" }, { "gl1_flashblend", "0" },
 		{ "gl1_waterwarp", "1.0" }, { "r_water_ripple", "0" }, { "r_bloom", "0" }, { "gl3_colorlight", "1" }, { "gl_zfix", "0" }, { "r_shadows", "0" }, { "gl1_stencilshadow", "0" }, { "metal_lightmap_filter", "0" }, { "r_marks", "0" }, { "r_detail", "0" },
 		{ "r_detail_color", "1" }, { "r_detail_bump", "1" }, { "r_detail_shape", "1" }, { "r_detail_scale", "1" }, { "r_detail_shine", "1" },
+		{ "r_rt_air", "0" },
 		{ "gl_texturemode", "GL_LINEAR_MIPMAP_NEAREST" }, { "r_gunfov", "80" }, { "hand", "0" },
 		{ "gl1_particle_min_size", "2" }, { "gl1_particle_max_size", "40" }, { "gl1_particle_size", "40" },
 		{ "gl1_particle_att_a", "0.01" }, { "gl1_particle_att_b", "0.0" }, { "gl1_particle_att_c", "0.01" },
-		{ "gl1_particle_square", "0" }, { "gl1_pointparameters", "1" }, { "metal_particle_cap", "0" }, { "r_particle_fade", "0" }, { "r_2d_brightness", "1" },
+		{ "gl1_particle_square", "0" }, { "gl1_pointparameters", "1" }, { "metal_particle_cap", "0" }, { "r_particle_fade", "0" }, { "r_particle_soft", "0" }, { "r_2d_brightness", "1" },
 		{ "r_md5_glow", "0" },   /* the glow pictures add a draw a model (TASK424); the looks' times are without them */
+		{ "r_skin_detail", "0" },   /* the railgun's detail adds reads to each of its pixels (TASK437); likewise */
 		/* and what the client gives the renderer, at the demo's pace */
 		{ "cl_entities", "1" }, { "cl_lights", "1" }, { "cl_particles", "1" }, { "cl_blend", "1" }, { "cl_gun", "2" },
 		{ "cl_testentities", "0" }, { "cl_testlights", "0" }, { "cl_testparticles", "0" }, { "cl_testblend", "0" },

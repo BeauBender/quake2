@@ -1269,9 +1269,17 @@ every other line of the console is.
   move. With `gl1_waterwarp 0` there is neither. *Retro* reads it as `0`. Saved with the configuration; applies from the next frame.
 
 * **r_marks**: `1` lets shots leave marks on the walls, floors and ceilings
-  of the level in the Metal renderer: a hole for a bullet, a smaller one for
+  of the level in the Metal renderer: a dent for a bullet, a smaller one for
   each pellet of a shotgun, a scorch for a blaster bolt, a small, clean hole
-  for the railgun, and a blast mark for a rocket and for a grenade. `0` (the
+  for the railgun, and a blast mark for a rocket and for a grenade. A
+  bullet's dent is that of armour plate: a shallow bowl of bare metal with
+  a raised lip and a thin burnt edge, seen by its shading and not by a dark
+  colour, and drawn out into a graze along the shot's way when the player's
+  own shot came at a slant. The player's machine gun leaves the largest,
+  the chaingun a smaller one and a soldier's gun the smallest. A burst in
+  one place wears the older dents down under the new ones. Every wall gets
+  this mark, stone and wood too: a map does not say what a wall is made
+  of. `0` (the
   default) leaves none, and the picture is the one without the setting; no
   look and no graphics preset turns it on, and the video menu has no row
   for it. The marks are drawn in the *Enhanced* and *Ray traced* looks,
@@ -1373,6 +1381,23 @@ every other line of the console is.
 * **r_detail_scale**: With `r_detail 1`, how fine the material is: `1` (the
   default) has 8 of its texels for each of the wall's, `2` has 16. Above
   `4` it is `4`; `0` turns the detail off.
+
+* **r_particle_soft**: `0` (the default) is the picture as it was. `1`
+  makes the blended sprites of the Metal renderer (an explosion's) fade
+  where they meet a wall or a floor, in place of a hard line, and makes
+  the particles of smoke, dust and blood as bright as the light of the
+  place they are in; sparks, bolts, fire and every other particle that
+  glows stay as bright as they are. With `r_rt_adapt` the light of the
+  place is as much brighter or darker as the view's. The grey glitter of a teleport has
+  the smoke's colours, cannot be told from it and takes the light too. The particles themselves, a few
+  pixels each, do not fade at a wall. Only in the looks *Ray traced*
+  (`r_presentation 3`) and *Enhanced*: that is `r_presentation 1`, and
+  also `0` with one or more of `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and
+  `r_rt_water` on, which is how the menu and the presets write it. `0`
+  with none of them, *Stock*, and *Retro* never have it, whatever is set.
+  No preset turns it on and no menu has it. The
+  count, size, colour and life of the particles are the same either way.
+  Saved with the configuration; applies from the next frame.
 
 The `r_metalfx*` cvars choose the MetalFX upscaler of the Metal
 renderer's 3D view (decision 0011), a development option for comparing
@@ -1571,6 +1596,24 @@ again on its way to the screen, and the line does not say so.
   MD2. The pictures are read when a map starts, so turning it on from `0`
   applies on the next map, or after `vid_restart`; the strength, and off,
   apply at once. Saved with the configuration.
+
+* **r_skin_detail**: Off (`0`) by default; no look, preset or menu item
+  sets it. A trial on one weapon, the railgun in the hand, whose skin has
+  one texel for many pixels of the screen. Above `0`, in the Enhanced and
+  Ray traced looks, its skin is read smoothed, so no texel shows as a
+  square or a stair, the borders in its painting are made steeper, bare
+  metal gets a fine grain and a highlight that moves with the view, paint
+  and grip a coarser grain and no highlight, and the painting and the
+  grain take the light as slopes. With `r_md5_glow` the lit parts are read
+  the same way, with gentler borders. It is made on this machine, from the player's own picture
+  and the program's own noise. The value is the strength: `1` is the
+  trial's look, `2` the most. Only the game's own pictures get it, that of
+  1997 and the re-release's, known by every texel: a mod's repaint, a copy
+  that `upscale_textures` made or the picture under another palette is
+  drawn as ever, and with `developer 1` the console says so when it loads.
+  The Stock and Retro looks never draw it. The pictures are made when a
+  skin loads, so turning it on from `0` applies after `vid_restart`; the
+  strength, and off, apply at once. Saved with the configuration.
 
 * **cl_md5_given**: `1` once a start has found the models of the re-release
   beside the game and switched `r_md5` on (above); `0` (the default) before
@@ -1839,6 +1882,30 @@ switches `r_rt_gbuffer` and `r_rt_motion` and the settings beside them
 choose how a view is drawn, on any Metal GPU, and leave the picture as it
 is.
 
+* **r_rt_air**: Light is seen in the air. Lamps glow in the air
+  about them, and shafts of light fall through openings, cut by their
+  edges. `0` (the default) is off, `1` on. Only in the looks *Ray traced*
+  (`r_presentation 3`) and *Enhanced* of the Metal renderer, on a device
+  with ray tracing. *Enhanced* is `r_presentation 1`, and also `0` with one
+  or more of `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` on,
+  which is how the menu and the presets write it. `0` with none of them,
+  *Stock*, and *Retro* never have it.
+  The lights are the map's own and its sun, each with a ray that asks
+  whether it is seen; the light of shots and explosions is not in it. Like
+  the three settings below it applies from the next frame and is not
+  saved.
+
+* **r_rt_air_density**: With `r_rt_air 1`, how thick the air is, `0`
+  (clear, nothing is seen) to `8`. The default is `1.5`. Thick air shows
+  more light, and that of far lamps less. To see more of the light, raise
+  `r_rt_air_strength`.
+
+* **r_rt_air_reach**: With `r_rt_air 1`, how far into the picture the air
+  shows its light, in units, `64` to `4096`. The default is `1024`.
+
+* **r_rt_air_strength**: With `r_rt_air 1`, how bright the air's light is,
+  `0` to `8`. The default is `2`.
+
 * **r_rt_ao**: When set to `1`, the Metal renderer darkens the world's
   creases and corners with ray-traced ambient occlusion: from the pixels
   of the world (one in four with the default `r_rt_ao_scale`) two rays
@@ -1937,6 +2004,41 @@ is.
   through it, so B shows without any of those settings being written,
   and prints a line each time it changes. Not saved with the
   configuration.
+
+* **r_rt_adapt**: With `1`, the brightness of the Ray traced look
+  (`r_presentation 3`) follows the light in view, as an eye does: the
+  traced light of the world and of the models is made brighter in a dark
+  place and darker in a bright one. It moves by time, not by frame, at
+  most three stops a second. It goes up at once, and comes down only when
+  the views have been brighter for half a second on end, so a flash does
+  not darken its own picture. A new map begins at its own brightness. The
+  light is measured before the brightness, on the world's pixels alone,
+  two or three frames back. The light in the air (`r_rt_air`) counts too,
+  and a dark place that is made brighter keeps its haze as it is. `2` holds the brightness where it is, to
+  compare two pictures. `0` (the default) keeps the one exposure of the
+  map (`r_rt_direct_exposure`). While it or `r_rt_live` is on, light
+  brighter than a lightmap's brightest ends in a gentle shoulder instead of
+  a cut. Saved with the configuration. Applies at once.
+
+* **r_rt_adapt_amount**: How far `r_rt_adapt` goes toward the same
+  brightness everywhere: `1` all the way, `0` not at all. Default `0.65`,
+  so a dark room stays darker than a bright one. A value outside `0` to
+  `1` leaves the brightness where it is.
+
+* **r_rt_adapt_contrast**: The contrast of the world's light while
+  `r_rt_adapt` is on: `1` none, more makes the dark parts darker and the
+  bright ones brighter. Default `1.2`. `0` or less turns `r_rt_adapt` off,
+  and `r_rt_live` with it.
+
+* **r_rt_adapt_goal**: The mean light that `r_rt_adapt` aims at, where
+  `1` is a lightmap's brightest. Default `0.6`; a larger value makes
+  every view brighter. A value not above `0` leaves the brightness where
+  it is.
+
+* **r_rt_adapt_max**, **r_rt_adapt_min**: The two limits of
+  `r_rt_adapt`'s brightness, as a factor on the light: `1` to `4`, default
+  `4`, and `0.5` to `1`, default `0.5`. A value outside its range counts
+  as the widest limit.
 
 * **r_rt_available**: A status, set by the Metal renderer when it
   starts: `1` where the device traces rays (its start-up line
@@ -2041,7 +2143,9 @@ is.
   direct sky:`, their rays and the ones that reached the sky, and the
   most rays a pixel traces, 67: 32 for the map's lights, 32 for the
   dynamic lights, one for a light fixture's own light, one sky ray and
-  one sun ray).
+  one sun ray). With `r_rt_adapt` on it adds a line for each view that was
+  measured (`ref_metal: rt direct: brightness`: the brightness, its goal and
+  the view's mean light).
   Default `0`; not saved with the configuration.
 
 * **r_rt_direct_bounce**: The scale of the Metal renderer's one bounce
@@ -2269,6 +2373,48 @@ is.
   pixel, as an upscaler's sub-pixel jitter); the motion images do not
   include the move. `0` (the default) draws it in place. Applies from the
   next frame.
+
+* **r_rt_live**: With `1`, the light that walls, floors and ceilings
+  return in the Ray traced look (`r_presentation 3`) is the light that
+  reaches them in this frame: where a returned ray ends, the map's lights
+  and glowing faces there (two chosen by their strength, a shadow ray
+  each), one moving light (a rocket, an explosion, a muzzle flash), the
+  sun, the sky and the face's own glow, times the mean colour of the
+  face's texture. The moving lights also reach further and are stronger,
+  an explosion's is orange, and the sun has the strength of
+  `r_rt_live_sun`. With `0` (the default) it is the stock lightmap's
+  (`r_rt_direct_bounce`, which scales both and at `0` turns both off).
+  It lights the world; models keep the stock bounce, but take the stronger
+  moving lights and the sun. Under `r_rt_direct_show 7` it is shown alone.
+  Saved with the configuration. Applies at once.
+
+* **r_rt_live_dlights**: How strong the moving lights are under
+  `r_rt_live`, as a factor: `0` to `16`, default `1`.
+
+* **r_rt_live_lightmap**: The share of the stock lightmap that
+  `r_rt_live` adds where a returned ray ends, in place of the light that
+  took more than one turn: `0` to `1`, default `0.25`. With `0`, a place
+  that no light reaches in one turn is black.
+
+* **r_rt_live_rays**: The returned rays a pixel of the world traces under
+  `r_rt_live`: `1` to `8`, default `6`. More is calmer and slower.
+
+* **r_rt_live_reach**: How far the moving lights reach under `r_rt_live`,
+  as a factor: `1` to `4`, default `2.5`. An explosion's takes all of it,
+  a smaller light (a rocket's, a muzzle flash's) less.
+
+* **r_rt_live_scale**: How strong `r_rt_live`'s returned light is: `0` to
+  `16` together with `r_rt_direct_bounce`, default `5`; `0` keeps the
+  stock bounce.
+
+* **r_rt_live_smooth**: With `1` (the default) `r_rt_live`'s returned
+  light is smoothed over the pixels of the same face around each, so that
+  it does not crawl; `0` leaves it as its rays found it.
+
+* **r_rt_live_sun**: The sun's strength under `r_rt_live`, where `1` is a
+  lightmap's brightest: `0` to `16`, default `2.5`, in a colour half the
+  sky's and half a warm white. `0` keeps the strength and the colour of
+  `r_rt_sunscale`. A map whose sky has no sun gets none.
 
 * **r_rt_motion**: A development switch of the Metal renderer. When set
   to anything but `0` (and `r_rt_gbuffer` is `0`), a view with the world

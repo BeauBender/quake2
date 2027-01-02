@@ -40,6 +40,8 @@
 #include "header/rm_gbufscene.h"
 #include "header/rm_rtmodel.h"
 #include "header/rm_md5draw.h"
+#include "header/rm_skin.h"
+#include "common/rm_pres_table.h"
 #include "common/mtl_matrix.h"
 
 /* gl1's s_lerped, and one draw's vertices and indices (the ring region's contents) */
@@ -420,6 +422,7 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 	{
 		d.tex = skin->texnum;
 		d.smp = skin->sampler;
+		RM_Skin_Draw(skin, &e, (const float (*)[3])vectors, &d);   /* TASK437 */
 	}
 
 	d.blend = (e.flags & RF_TRANSLUCENT) != 0;
@@ -477,6 +480,7 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 			rmb_ring_release(room);
 			g.tex = glow->texnum;
 			g.smp = glow->sampler;
+			RM_Skin_Draw(glow, NULL, NULL, &g);   /* TASK437: its borders alone */
 			g.glow = 1;
 			g.blend = 0;
 			g.depth_write = 0;

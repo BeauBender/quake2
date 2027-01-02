@@ -165,6 +165,36 @@ mtl_point_soft(float dx, float dy, float r, float fade)
 }
 
 /*
+ * r_particle_soft (TASK428): a blended draw fades where it meets the
+ * level. mtl_soft_dist is the distance from the eye of a depth value d
+ * (0 to 1) through the projection's depth row, a = m[10] and b = m[14]
+ * (as mtl_iq_depth_code reads it: GL's z = 2 d - 1 and b / (z + a)).
+ * mtl_soft_fade is what is left of the alpha of a fragment frag units
+ * from the eye in front of a level scene units from it: nothing at the
+ * level, all of it range units in front, linear between. No range, or a
+ * distance that is no number or has no end (the sky's), leaves the alpha.
+ */
+static inline float
+mtl_soft_dist(float d, float a, float b)
+{
+	return b / (2.0f * d - 1.0f + a);
+}
+
+static inline float
+mtl_soft_fade(float scene, float frag, float range)
+{
+	float t;
+
+	if (!(range > 0.0f))
+	{
+		return 1.0f;
+	}
+
+	t = (scene - frag) / range;
+	return (t < 1.0f) ? ((t > 0.0f) ? t : 0.0f) : 1.0f;   /* no number: 1 */
+}
+
+/*
  * ref_metal's lightmapped world (world_lm, N5): gl1's two texture units
  * on its multitexture path as the shim computes them (mgl_texenv_stage
  * of gl1/metal/mgl_texenv.h, the same expressions in the same order, so
@@ -226,6 +256,36 @@ static inline float
 mtl_light_clamp(float v, float lim)
 {
 	return (v > 0.0f) ? ((v < lim) ? v : lim) : 0.0f;
+}
+
+/*
+ * TASK433: the light of a pixel in the Ray traced look held to lim by its
+ * strongest channel, the others with it, as the stock lightmap is: each
+ * channel cut by itself (mtl_light_clamp, which still takes what is no
+ * number, below 0 or infinite) turns a bright orange lamp, and the floor
+ * before it, yellow. A light that reaches lim nowhere is as it was.
+ */
+static inline mtl_rgba_t
+mtl_light_hold(mtl_rgba_t c, float lim)
+{
+	float m;
+
+	c.r = mtl_light_clamp(c.r, 1.0e30f);
+	c.g = mtl_light_clamp(c.g, 1.0e30f);
+	c.b = mtl_light_clamp(c.b, 1.0e30f);
+	m = (c.r > c.g) ? c.r : c.g;
+	m = (m > c.b) ? m : c.b;
+
+	if (m > lim)
+	{
+		const float k = lim / m;
+
+		c.r = (c.r < m) ? c.r * k : lim;
+		c.g = (c.g < m) ? c.g * k : lim;
+		c.b = (c.b < m) ? c.b * k : lim;
+	}
+
+	return c;
 }
 
 /*

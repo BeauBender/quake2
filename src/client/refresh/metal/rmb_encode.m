@@ -2664,10 +2664,14 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 	{
 		id<MTLTexture> t = d->tex ? rmb_texture_for_draw(d->tex) : nil;
 		id<MTLSamplerState> ss = d->tex ? rmb_sampler(d->smp) : nil;
+		int ready;
 
-		if ((d->tex && (!t || !ss)) ||
-			!rmb_draw_3d_state(pipe, ds, mvp, white, &dvp, d->cull) ||
-			!rmb_gbuf_bind_alias(frame_enc, pipe, v, nv))
+		rmb_gbuf_set_skin(d);   /* TASK437: before the pipeline is chosen */
+		ready = (!d->tex || (t && ss)) && rmb_draw_3d_state(pipe, ds, mvp, white, &dvp, d->cull) &&
+			rmb_gbuf_bind_alias(frame_enc, pipe, v, nv);
+		rmb_gbuf_set_skin(NULL);   /* d is the caller's: no pointer to it is kept past its draw */
+
+		if (!ready)
 		{
 			rmb_counts.draw_skips++;
 			return 0;
@@ -2676,6 +2680,12 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 		if (d->stencil)
 		{
 			[frame_enc setStencilReferenceValue:RM_SHADOW_STENCIL_REF];   /* glStencilFunc(GL_EQUAL, 1, 2) */
+		}
+
+		/* TASK428: a blended draw that fades where it meets the level, where the view has its depth; else the stock pipeline stays */
+		if (d->soft > 0.0f)
+		{
+			(void)rmb_gbuf_soft_bind(frame_enc, pipe, d->soft);
 		}
 
 		if (!rm_alias_region(&ring, (long)nv, (long)ni, &r))

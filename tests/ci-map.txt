@@ -326,6 +326,8 @@ harness check-play-maps.sh tests/check-play-maps.sh
 # tests/lib/sanitize.sh, which it sources, the sanitizer flags' probe (TASK271).
 mutants check-ref-metal.sh tests/check-ref-metal.sh
 mutants check-ref-metal.sh tests/metal/*
+mutants check-ref-metal.sh tests/unit/test_rm_marks.c
+mutants check-ref-metal.sh tests/unit/test.h
 mutants check-ref-metal.sh tests/fixtures/*
 mutants check-ref-metal.sh src/client/*
 mutants check-ref-metal.sh src/common/*
