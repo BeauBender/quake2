@@ -254,11 +254,12 @@ rm_rta_gather(depth2d<float, access::read> depth [[texture(0)]],
 /*
  * The air's light at pixel px as it goes over the picture, and in a the
  * share of what is behind that it hides. sky: the pixels that show the sky
- * and no others; else every pixel but those. The rest is left as it is.
+ * (the G-buffer's material) and no others; else every pixel but those. The
+ * rest is left as it is.
  */
 static float4
 rm_rta_light(uint2 px, bool sky, constant rm_rtdir_view &v, constant mtl_rta_view_t &a,
-		depth2d<float, access::read> depth, texture2d<float, access::read> air)
+		depth2d<float, access::read> depth, texture2d<float, access::read> air, texture2d<uint, access::read> mat)
 {
 	const int2 size = int2(air.get_width(), air.get_height());
 	const float2 at = float2(px) / float(MTL_RTA_DIV);
@@ -268,7 +269,8 @@ rm_rta_light(uint2 px, bool sky, constant rm_rtdir_view &v, constant mtl_rta_vie
 	const float len = rm_rta_ray(v, px, z, a.reach, dir);
 	float total = 0.0f;
 
-	if (mtl_rtp_below1(z) == sky)
+	/* the sky is drawn at a depth like a wall's: its material says that it is the sky */
+	if ((mat.read(px).r == MTL_GB_MAT_SKY) != sky)
 	{
 		discard_fragment();
 		return float4(0.0f);
@@ -301,9 +303,10 @@ rm_fragment_rta(rm_fs_varying in [[stage_in]],
 		constant rm_rtdir_view &v [[buffer(0)]],
 		constant mtl_rta_view_t &a [[buffer(11)]],
 		depth2d<float, access::read> depth [[texture(0)]],
-		texture2d<float, access::read> air [[texture(1)]])
+		texture2d<float, access::read> air [[texture(1)]],
+		texture2d<uint, access::read> mat [[texture(2)]])
 {
-	return rm_rta_light(uint2(in.position.xy), false, v, a, depth, air);
+	return rm_rta_light(uint2(in.position.xy), false, v, a, depth, air, mat);
 }
 
 fragment float4
@@ -311,7 +314,8 @@ rm_fragment_rta_sky(rm_fs_varying in [[stage_in]],
 		constant rm_rtdir_view &v [[buffer(0)]],
 		constant mtl_rta_view_t &a [[buffer(11)]],
 		depth2d<float, access::read> depth [[texture(0)]],
-		texture2d<float, access::read> air [[texture(1)]])
+		texture2d<float, access::read> air [[texture(1)]],
+		texture2d<uint, access::read> mat [[texture(2)]])
 {
-	return rm_rta_light(uint2(in.position.xy), true, v, a, depth, air);
+	return rm_rta_light(uint2(in.position.xy), true, v, a, depth, air, mat);
 }

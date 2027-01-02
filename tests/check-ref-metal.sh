@@ -6906,7 +6906,7 @@ rm_rtlive~rm_rtlive_add~int2(mtl_rtlive_tap(dx), mtl_rtlive_tap(dy))~int2(dx, dy
 rm_rtair~rm_rta_trace~lit.x * part * mtl_rta_before(t)~lit.x * part
 rm_rtair~rm_rta_at~tmat, ntris, 0u) > 0.5f)~tmat, ntris, 0u) > -0.5f)
 rm_rtair~rm_rta_at~MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > 0.5f))~MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > -0.5f))
-rm_rtair~rm_rta_light~if (mtl_rtp_below1(z) == sky)~if (false)
+rm_rtair~rm_rta_light~if ((mat.read(px).r == MTL_GB_MAT_SKY) != sky)~if (mtl_rtp_below1(z) == sky)
 rm_rtair~rm_rta_gather~0.5f * float(MTL_RTA_DIV - 1u)~0.0f * float(MTL_RTA_DIV - 1u)
 EOF
 # TASK435: the work that is left out, done again, in cnt_take's fields: build 1 in the back ends, 2 and 3 in the kernels that count

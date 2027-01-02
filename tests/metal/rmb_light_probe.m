@@ -376,7 +376,7 @@ rm_rtfx_trace(rmb_rtfx_io_t *io)
 /* ---- the view -------------------------------------------------------------------------- */
 
 static double tilt_a = 1, tilt_l = 1;   /* the two alphas that hold a pixel's tilt and polish (TASK430), 1 for none */
-static double sky_at = -1;   /* 0 and more: the view shows nothing but the sky (depth 1), this bright in the picture (TASK426) */
+static double sky_at = -1;   /* 0 and more: the view shows nothing but the sky, at a depth of 0.9, this bright in the picture (TASK426) */
 
 /* the G-buffer of a floor facing +z, the world's or opaque water: depth 0.5, light v, albedo a, no motion, in the raster's order; its pass is left open for the marks */
 static void
@@ -390,7 +390,7 @@ gbuffer(double v, double al)
 	} a[5] = {
 		{ t_albedo, MTLClearColorMake(al, al, al, tilt_a) },
 		{ t_normal, MTLClearColorMake(0.5, 0.5, 1, 1) },
-		{ t_material, MTLClearColorMake((ceiling == 2) ? MTL_GB_MAT_WATER : MTL_GB_MAT_WORLD, 0, 0, 0) },
+		{ t_material, MTLClearColorMake((sky_at >= 0) ? MTL_GB_MAT_SKY : (ceiling == 2) ? MTL_GB_MAT_WATER : MTL_GB_MAT_WORLD, 0, 0, 0) },
 		{ t_motion, MTLClearColorMake(0, 0, 0, 0) },
 		{ t_light, MTLClearColorMake(v, v, v, tilt_l) }
 	};
@@ -406,7 +406,7 @@ gbuffer(double v, double al)
 
 	rp.depthAttachment.texture = t_depth;
 	rp.depthAttachment.loadAction = MTLLoadActionClear;
-	rp.depthAttachment.clearDepth = (sky_at >= 0) ? 1 : 0.5;
+	rp.depthAttachment.clearDepth = (sky_at >= 0) ? 0.9 : 0.5;
 	rp.depthAttachment.storeAction = MTLStoreActionStore;
 	raster_enc = pass_enc = [cmdbuf renderCommandEncoderWithDescriptor:rp];
 }
@@ -1440,6 +1440,7 @@ air_view(float lamp, float sun, float x, unsigned show, float mean[2])
 	gbuffer(0.5, (sky_at >= 0) ? sky_at : 0.5);
 	rmb_frame_close_pass();
 	io.depth = t_depth;
+	io.material = t_material;
 	io.albedo = t_albedo;
 	io.target = target;
 	io.open = air_open;
@@ -1647,11 +1648,11 @@ air(void)
 	 * albedo is made the same as the picture; a sky brighter than the air's light stays as it is, in both.
 	 */
 	sky_at = 0;
-	air_view(1, 0, 1000, 0, haze);
+	air_view(4, 0, 1000, 0, haze);
 	CHECK((haze[0] > 0.02f) && (haze[0] < 0.6f) && (fabsf(air_albedo[0] - haze[0]) < 0.005f) && (fabsf(air_albedo[1] - haze[1]) < 0.005f));
 	guide = air_albedo[0];
 	sky_at = 0.75;
-	air_view(1, 0, 1000, 0, sky);
+	air_view(4, 0, 1000, 0, sky);
 	CHECK((fabsf(sky[0] - 0.75f) < 0.002f) && (fabsf(sky[1] - 0.75f) < 0.002f) && (fabsf(air_albedo[0] - 0.75f) < 0.005f) &&
 			(fabsf(air_albedo[1] - 0.75f) < 0.005f));
 	sky_at = -1;

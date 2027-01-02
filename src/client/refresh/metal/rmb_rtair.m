@@ -303,14 +303,15 @@ rmb_rtair_fx_trace(rmb_rtfx_io_t *io)
 	traced = 1;
 }
 
-/* one of the three draws of the air's light: the view, the air's picture and the depth bound, the triangle drawn */
+/* one of the three draws of the air's light: the view, the air's picture, the depth and the material bound, the triangle drawn */
 static void
-rmb_rtair_draw(id<MTLRenderCommandEncoder> enc, id<MTLTexture> depth)
+rmb_rtair_draw(id<MTLRenderCommandEncoder> enc, const rmb_rtfx_io_t *io)
 {
 	[enc setFragmentBytes:&dview length:sizeof(dview) atIndex:0];
 	[enc setFragmentBytes:&view length:sizeof(view) atIndex:11];
-	[enc setFragmentTexture:depth atIndex:0];
+	[enc setFragmentTexture:io->depth atIndex:0];
 	[enc setFragmentTexture:t_kept[kept] atIndex:1];
+	[enc setFragmentTexture:io->material atIndex:2];   /* which pixels show the sky */
 	[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 	rmb_counts.draws++;
 }
@@ -330,7 +331,7 @@ rmb_rtair_fx_post(rmb_rtfx_io_t *io)
 	/* over the walls it is added, and what is behind loses a little */
 	if (rmb_fmt_bind(io->enc, over_pipe))
 	{
-		rmb_rtair_draw(io->enc, io->depth);
+		rmb_rtair_draw(io->enc, io);
 	}
 
 	/* before the sky it is not added: the brighter of the two stays */
@@ -339,7 +340,7 @@ rmb_rtair_fx_post(rmb_rtfx_io_t *io)
 		return;
 	}
 
-	rmb_rtair_draw(io->enc, io->depth);
+	rmb_rtair_draw(io->enc, io);
 
 	/*
 	 * The sky's picture is its albedo, so what was done to the one is done
@@ -360,7 +361,7 @@ rmb_rtair_fx_post(rmb_rtfx_io_t *io)
 		if (io->enc)
 		{
 			[io->enc setRenderPipelineState:guide_pipe];
-			rmb_rtair_draw(io->enc, io->depth);
+			rmb_rtair_draw(io->enc, io);
 		}
 	}
 }

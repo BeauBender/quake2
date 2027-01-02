@@ -79,9 +79,11 @@ air stands in the same table, and would ask itself without end.
 
 Haze before a bright sky veils it and never adds to it: of the air's light and of
 the sky, a pixel keeps the brighter, channel by channel (`rmb_rtair_sky_pipe`, a
-pass of its own over the pixels at the far end of the depth). A first version added
+pass of its own over the pixels whose material in the G-buffer is the sky's; the
+sky is drawn at a depth like a wall's, so the depth does not say it). A first version added
 there as over a wall: base3's orange sky, 183 79 3 of 255, went to 245 123 38 and
-cut off at white in red. Before a dark sky the air's light is seen as it is.
+cut off at white in red. It is 183 79 35 now: the sky's own red and green, and in
+blue the haze. Before a dark sky the air's light is seen as it is.
 
 With MetalFX's denoiser (`r_metalfx 3`, or `r_rt_denoiser 2`) that sky turned purple
 in blots and dots, in 23 % of its pixels, with blue up to 255. The cause, traced on
@@ -121,7 +123,7 @@ changed, neither the picture nor the albedo.
   Seven mutants are refused. Then a view of the sky alone: before a black sky the
   air's light is what is seen and the albedo is the same as the picture, and a sky
   of 0.75 stays 0.75 in both (three mutants: the pass adds, the albedo is left
-  out, the walls' pass draws over the sky too). Then `air_kept`, the gather alone
+  out, the sky is taken by its depth and not by its material). Then `air_kept`, the gather alone
   over a picture that stands still: an edge and a shaft three traced pixels wide
   lie where a view with nothing kept has them, and the shaft keeps its light (one
   mutant: the place read without the half pixel).
