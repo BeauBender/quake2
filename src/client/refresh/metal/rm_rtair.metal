@@ -34,7 +34,10 @@
  *   what this frame's surroundings show. Out: the light, and in a the
  *   distance of what lies behind it.
  * - rm_fragment_rta: the light over the lit picture at its full size, from
- *   the traced pixels at a like distance.
+ *   the traced pixels at a like distance; not where the sky is seen.
+ * - rm_fragment_rta_sky: the same light where the sky is seen, for a pass
+ *   that keeps the brighter of it and the sky, and once more for the
+ *   G-buffer's albedo (rmb_rtair_fx_post says why).
  *
  * =======================================================================
  */
@@ -247,20 +250,28 @@ rm_rta_gather(depth2d<float, access::read> depth [[texture(0)]],
 	out.write(float4(near, len), px);
 }
 
-fragment float4
-rm_fragment_rta(rm_fs_varying in [[stage_in]],
-		constant rm_rtdir_view &v [[buffer(0)]],
-		constant mtl_rta_view_t &a [[buffer(11)]],
-		depth2d<float, access::read> depth [[texture(0)]],
-		texture2d<float, access::read> air [[texture(1)]])
+/*
+ * The air's light at pixel px as it goes over the picture, and in a the
+ * share of what is behind that it hides. sky: the pixels that show the sky
+ * and no others; else every pixel but those. The rest is left as it is.
+ */
+static float4
+rm_rta_light(uint2 px, bool sky, constant rm_rtdir_view &v, constant mtl_rta_view_t &a,
+		depth2d<float, access::read> depth, texture2d<float, access::read> air)
 {
-	const uint2 px = uint2(in.position.xy);
 	const int2 size = int2(air.get_width(), air.get_height());
 	const float2 at = float2(px) / float(MTL_RTA_DIV);
 	const int2 base = int2(floor(at));
+	const float z = depth.read(px);
 	float3 dir, sum = float3(0.0f);
-	const float len = rm_rta_ray(v, px, depth.read(px), a.reach, dir);
+	const float len = rm_rta_ray(v, px, z, a.reach, dir);
 	float total = 0.0f;
+
+	if (mtl_rtp_below1(z) == sky)
+	{
+		discard_fragment();
+		return float4(0.0f);
+	}
 
 	for (int y = -1; y <= 2; y++)
 	{
@@ -282,4 +293,24 @@ rm_fragment_rta(rm_fs_varying in [[stage_in]],
 
 		return float4(sum * (t / max(most, 1.0e-6f)), mtl_rta_hide(t));
 	}
+}
+
+fragment float4
+rm_fragment_rta(rm_fs_varying in [[stage_in]],
+		constant rm_rtdir_view &v [[buffer(0)]],
+		constant mtl_rta_view_t &a [[buffer(11)]],
+		depth2d<float, access::read> depth [[texture(0)]],
+		texture2d<float, access::read> air [[texture(1)]])
+{
+	return rm_rta_light(uint2(in.position.xy), false, v, a, depth, air);
+}
+
+fragment float4
+rm_fragment_rta_sky(rm_fs_varying in [[stage_in]],
+		constant rm_rtdir_view &v [[buffer(0)]],
+		constant mtl_rta_view_t &a [[buffer(11)]],
+		depth2d<float, access::read> depth [[texture(0)]],
+		texture2d<float, access::read> air [[texture(1)]])
+{
+	return rm_rta_light(uint2(in.position.xy), true, v, a, depth, air);
 }
