@@ -26,6 +26,7 @@
 #include "header/local.h"
 #include "header/rm_detail.h"
 #include "header/rm_gbuf.h"
+#include "header/rm_gbufscene.h"   /* TASK452: the view's size under a scaler */
 #include "header/rm_material.h"
 #include "header/rm_md5.h"
 #include "header/rm_rtdirscene.h"
@@ -58,6 +59,11 @@ static float screen_glow[MAX_GLTEXTURES][3];    /* TASK455: the mean light of it
 static int screens;                             /* how many images of the level are one */
 static int screen_stand;                        /* the picture of one texel; 0 not made, -1 refused */
 static int glass;                               /* this view's screens are glass: the texture that stands for the detail's pictures */
+static cvar_t *r_screens_sharp;                 /* TASK452 */
+static int screen_sharp[MAX_GLTEXTURES];        /* TASK452: the texture of its display, larger; 0 not made, -1 refused */
+static int sharp;                               /* TASK452: this view's screens show them */
+static float sharp_view;   /* the view's pixels for each of the frame's, where a scaler makes the frame of several views; else 1 */
+static void RM_Displays_Free(int at);
 
 static int
 RM_Screens_At(const image_t *image)
@@ -146,6 +152,7 @@ RM_Screens_Free(const image_t *image)
 	if (at >= 0)
 	{
 		screen_light[at] = 0;
+		RM_Displays_Free(at);   /* TASK452 */
 	}
 }
 
@@ -157,7 +164,7 @@ RM_Screens_Shutdown(void)
 		rmb_texture_free(screen_stand);
 	}
 
-	screen_stand = glass = 0;
+	screen_stand = glass = sharp = 0;
 }
 
 /* the view begins: the texture that stands for the detail's pictures where the screens are glass in it, else 0 */
@@ -306,6 +313,126 @@ RM_Screens_Light(const image_t *image)
 	return (screen_light[at] > 0) ? screen_light[at] : 0;
 }
 
+/* ---- the display of a screen, sharp (TASK452) ---------------------------------------------- */
+
+/*
+ * With r_screens_sharp 1 a screen that is glass in this view shows a larger
+ * picture of its display, which rm_display_picture makes of its .wal the
+ * first time a view wants it, as bright as the wall's own picture was
+ * uploaded. Without the cvar nothing is read, made or told. A picture that
+ * cannot be made leaves the screen as r_screens alone draws it.
+ */
+static void
+RM_Displays_Free(int at)
+{
+	if (screen_sharp[at] > 0)
+	{
+		rmb_texture_free(screen_sharp[at]);
+	}
+
+	screen_sharp[at] = 0;
+}
+
+static void
+RM_Displays_Make(int at)
+{
+	const image_t *image = &gltextures[at];
+	char name[sizeof(image->name) + 4];
+	const unsigned char *texels;
+	unsigned char *rgba, scale[256];
+	void *buf = NULL;
+	const char *dot;
+	int len, row, w, h, i;
+
+	screen_sharp[at] = -1;
+	dot = strrchr(image->name, '.');
+	snprintf(name, sizeof(name), "%.*s.wal", dot ? (int)(dot - image->name) : (int)strlen(image->name), image->name);
+	len = ri.FS_LoadFile(name, &buf);
+	row = (buf && (len > 0)) ? rm_screen_wal(name, buf, len, rm_md5_sum(RM_MD5_SUM, buf, len), &texels) : -1;
+
+	if ((row == screen_row[at] - 1) && rm_display_size(row, &w, &h))
+	{
+		rgba = malloc((size_t)w * (size_t)h * 4);
+
+		/* as RM_Screens_Light: what the upload makes of a byte of the palette */
+		for (i = 0; i < 256; i++)
+		{
+			const float v = (float)i * ((gl1_intensity->value > 1.0f) ? gl1_intensity->value : 1.0f);
+
+			scale[i] = gammatable[(v < 255.0f) ? (int)v : 255];
+		}
+
+		if (rgba && rm_display_picture(row, texels, d_8to24table, scale, rgba))
+		{
+			i = rmb_texture_upload(0, rgba, w, h, 1, 0);
+			screen_sharp[at] = i ? i : -1;
+		}
+
+		free(rgba);
+	}
+
+	if (screen_sharp[at] < 0)
+	{
+		R_Printf(PRINT_DEVELOPER, "r_screens_sharp: %s: no larger picture, drawn as it is\n", image->name);
+	}
+
+	if (buf)
+	{
+		ri.FS_FreeFile(buf);
+	}
+}
+
+/* the view begins, after RM_Screens_Begin: the pictures that are not made yet */
+static void
+RM_Displays_Begin(void)
+{
+	int at;
+
+	const float *out = RM_GB_JitterOut();
+
+	sharp = glass && (rm_detail_strength(r_screens_sharp->value, 1.0f) > 0.0f);
+	/*
+	 * A scaler that takes the view's jitter out again makes a pixel of the
+	 * frame from several views, each drawn a part of a pixel apart: the
+	 * picture is read as finely as the frame shows it. A scaler without
+	 * jitter, and a view that is only enlarged, show what one view holds.
+	 */
+	sharp_view = ((out[0] != 0.0f) || (out[1] != 0.0f)) ? RM_GB_PixelScale() : 1.0f;
+
+	for (at = 0; sharp && (at < numgltextures); at++)
+	{
+		if (screen_row[at] && !screen_sharp[at])
+		{
+			RM_Displays_Make(at);
+		}
+	}
+}
+
+/* a draw of image, after RM_Screens_Wall: what it is told of its display's picture, and the texture; 0 without one */
+static int
+RM_Displays_Wall(const image_t *image, rm_detail_t *d)
+{
+	const int at = glass ? RM_Screens_At(image) : -1;
+
+	if ((at < 0) || !screen_row[at])
+	{
+		return 0;
+	}
+
+	/* a screen's draw reads these as its display's picture: none, whatever a wall's detail left in them */
+	d->color = d->bump = 0.0f;
+	d->tile[0] = d->tile[1] = d->size[0] = d->size[1] = 0.0f;
+
+	if (!sharp || (screen_sharp[at] <= 0))
+	{
+		return 0;
+	}
+
+	rm_display_told(screen_row[at] - 1, d);
+	d->bump = sharp_view;
+	return screen_sharp[at];
+}
+
 void
 RM_Detail_Init(void)
 {
@@ -316,6 +443,7 @@ RM_Detail_Init(void)
 	r_detail_shine = ri.Cvar_Get("r_detail_shine", "1", 0);
 	r_detail_scale = ri.Cvar_Get("r_detail_scale", "1", 0);
 	r_screens = ri.Cvar_Get("r_screens", "0", 0);   /* TASK449 */
+	r_screens_sharp = ri.Cvar_Get("r_screens_sharp", "0", 0);   /* TASK452 */
 	gl1_intensity = ri.Cvar_Get("gl1_intensity", "2", CVAR_ARCHIVE);   /* rm_image.c's: what a texture is brightened by */
 	r_material = ri.Cvar_Get("r_material", "0", 0);
 }
@@ -540,6 +668,8 @@ RM_Detail_Begin(int gbuffer)
 		rmb_gbuf_set_detail(glass, glass, 0, 0.0f);
 	}
 
+	RM_Displays_Begin();   /* TASK452 */
+
 	RM_Detail_Lights(NULL);
 }
 
@@ -569,6 +699,7 @@ RM_Detail_Wall(const image_t *image)
 {
 	rm_detail_t d;
 	float density;
+	int display;
 
 	if (!on && !classed && !glass)
 	{
@@ -602,7 +733,8 @@ RM_Detail_Wall(const image_t *image)
 	}
 
 	RM_Screens_Wall(image, &d);   /* TASK449 */
-	rmb_gbuf_set_detail_wall(&d, (on && image) ? image->detail : 0, (on && image) ? image->detail_plain : 0);
+	display = RM_Displays_Wall(image, &d);   /* TASK452: its display's picture in the place of a wall's shapes, which a screen has none of */
+	rmb_gbuf_set_detail_wall(&d, display ? display : ((on && image) ? image->detail : 0), (on && image) ? image->detail_plain : 0);
 }
 
 /* TASK436: the marks' question (rm_marksscene.c), asked after RM_Detail_Begin: RM_Detail_Wall's condition for d.on */

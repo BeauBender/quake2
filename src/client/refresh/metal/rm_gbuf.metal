@@ -55,6 +55,7 @@ using namespace metal;
 #include "common/mtl_material_math.h" /* TASK451: a wall's shine by its class */
 #include "common/mtl_iq_math.h"    /* TASK110 slice 3a: the region and linear depth views */
 #include "common/mtl_skin_math.h"  /* TASK437: a skin's detail up close */
+#include "common/mtl_display_math.h"   /* TASK452: a screen's display, sharp */
 
 /* 0 the texel alone, 1 the texel and the lightmap, 2 the vertex colour times the texel, 3 the vertex colour alone */
 constant int rm_gb_kind [[function_constant(2)]];
@@ -813,6 +814,45 @@ rm_gb_screen_px(float2 uv, constant rm_detail &dt, thread float4 &albedo, thread
 }
 
 /*
+ * TASK452: the pixel of a screen's display from its larger picture
+ * (r_screens_sharp), after rm_gb_screen_px made the glass of the game's
+ * texel: the larger picture is in the glass's colours already
+ * (rm_display_picture), so a part of it is that part of its light. dt.color
+ * is the pixels that picture has for a texel of the game's own, 0 without
+ * one; dt.tile the game's picture in texels, dt.size the first texel that
+ * the larger one shows (rm_display_told); dt.bump the view's pixels in one
+ * of the frame's, under a scaler that fills the frame from fewer. The
+ * picture's alpha is the width of what it draws there, which says up to
+ * where the pixel is the picture's (mtl_display_sharp).
+ */
+static void
+rm_gb_display_px(float2 uv, constant rm_detail &dt, texture2d<float> pic, thread float4 &albedo)
+{
+	const float2 size = float2(dt.tile_s, dt.tile_t);
+	const float2 vx = dfdx(uv) * size, vy = dfdy(uv) * size;   /* in texels of the game's picture */
+	const float seen = sqrt(length(vx) * length(vy));          /* of them, a pixel of the view covers: the mean of across and down, since the sampler takes a slanted view's long side */
+	const float texels = mtl_display_frame(seen, dt.bump);     /* and a pixel of the frame */
+	const float2 px = float2(float(pic.get_width()), float(pic.get_height()));
+	const float2 part = dt.color / px;   /* a texel, of the larger picture */
+	float2 at = ((uv - floor(uv)) * size - float2(dt.size_u, dt.size_v)) * part;
+
+	if (!(dt.color > 0.0f) || !(texels < MTL_DISPLAY_FAR) || (at.x < 0.0f) || (at.y < 0.0f) || (at.x >= 1.0f) || (at.y >= 1.0f))
+	{
+		return;
+	}
+
+	/* the picture does not repeat: a pixel at its edge reads nothing of the other edge */
+	at = clamp(at, 0.5f * texels * part, 1.0f - 0.5f * texels * part);
+
+	/* read as finely as the frame is, not the view: the scaler makes the frame's pixels of the view's over some frames */
+	const float fine = texels / max(seen, 1e-12f);
+	const float4 p = pic.sample(rm_gb_dsmp, at, gradient2d(vx * (fine * part), vy * (fine * part)));
+
+	albedo.rgb = mix(albedo.rgb, p.rgb * mtl_display_raster((uv.y - floor(uv.y)) * size.y, length(float2(vx.y, vy.y))),
+		mtl_display_sharp(texels, p.a) * mtl_display_glass(p.a));
+}
+
+/*
  * TASK451: a wall without detail of its own, in Ray traced: how polished
  * its place is, from its class's numbers and its own picture. A texel that
  * is lighter than the blurred level of the picture is an edge or a worn
@@ -907,6 +947,7 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 	if (rm_gb_detail && (dt.on == MTL_GB_SCREEN))
 	{
 		rm_gb_screen_px(in.uv, dt, out.albedo, out.material);
+		rm_gb_display_px(in.uv, dt, shapes, out.albedo);   /* TASK452 */
 	}
 
 	return out;
