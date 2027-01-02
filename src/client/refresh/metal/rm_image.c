@@ -36,6 +36,7 @@
  */
 
 #include "header/local.h"
+#include "header/rm_skin.h"
 #include "header/rm_rtsun.h"
 #include "header/rm_rtgate.h"
 #include "common/mtl_retro_tex.h"
@@ -504,6 +505,8 @@ R_LoadPic(const char *name, byte *pic, int width, int realwidth,
 		}
 	}
 
+	RM_Skin_Seen(name, type, pic, width, height, bits);   /* TASK437: before the upload changes the texels */
+
 	if ((type == it_pic) && R_LoadScrap(image, pic, width, height, bits, R_NoLerp(name, type)))
 	{
 		/* in the atlas: its coordinates are set */
@@ -566,6 +569,7 @@ R_LoadPic(const char *name, byte *pic, int width, int realwidth,
 	}
 
 	image->sampler = R_ImageSampler(image, 0);
+	RM_Skin_Upload(image);
 
 	if (!image->scrap)
 	{
@@ -634,6 +638,7 @@ R_FindImage(const char *originname, imagetype_t type)
 		if (image->texnum && !strcmp(name, image->name))
 		{
 			image->registration_sequence = registration_sequence;
+			RM_Skin_Keep(image);
 			return image;
 		}
 	}
