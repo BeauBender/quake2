@@ -142,6 +142,7 @@ static rm_rtt_view_t tbound;            /* TASK191 slice 4: the view as the last
 static int tview_set;
 static int acc_view;                    /* this view's light was accumulated into t_acc: the development view shows it */
 static unsigned tshow;                  /* the r_rt_direct_show of the last view accumulated */
+static int thead;                       /* TASK433: whether that view's light was traced with the head room */
 static unsigned long slot_acc[RMB_FRAMES_IN_FLIGHT];   /* per slot: the frame that accumulated in it */
 static int slot_ttimed[RMB_FRAMES_IN_FLIGHT];
 static unsigned long slot_counted[RMB_FRAMES_IN_FLIGHT];   /* TASK246 slice 2: the frame whose RT7 rejections were counted */
@@ -352,6 +353,7 @@ rmb_rtdir_close(void)
 	tview_set = hist_cur = tmp_refused = dn_refused = detail_refused = acc_view = 0;
 	tmp_bad_w = tmp_bad_h = 0;
 	tshow = 0;
+	thead = 0;
 	live_refused = live_set = live_view = 0;
 	tone_refused = toned = 0;
 	tone_contrast = 0;
@@ -376,6 +378,7 @@ rmb_rtdir_set_lights(const rm_rtdir_light_t *l, long n)
 	const size_t one = sizeof(rm_rtdir_light_t);
 
 	nlights = 0;
+	memset(slot_metered, 0, sizeof(slot_metered));   /* TASK433: no view of the last map tells this one's brightness */
 
 	/* the map's lights and its emissive faces (TASK188 slice 2) */
 	if (!dir_open || (n < 0) || (n > RM_RTDIR_MAX_UPLOAD) || ((n > 0) && !l))
@@ -903,7 +906,14 @@ rmb_rtdir_meter(float k, float *mean)
 
 	meter_k = 0;
 
-	if (!dir_open || !view_set || !(k > 0.0f) || meter_refused)
+	if (!(k > 0.0f))
+	{
+		/* a measure of before the switch went off is none once it is on again */
+		memset(slot_metered, 0, sizeof(slot_metered));
+		return 0;
+	}
+
+	if (!dir_open || !view_set || meter_refused)
 	{
 		return 0;
 	}
@@ -922,7 +932,7 @@ rmb_rtdir_meter(float k, float *mean)
 			if (!meter_pipe || !meter_sums)
 			{
 				meter_refused = 1;
-				fprintf(stderr, "ref_metal: rt direct: the view's light cannot be measured; r_rt_adapt does nothing\n");
+				fprintf(stderr, "ref_metal: rt direct: the view's light cannot be measured; r_rt_adapt keeps its head room and its contrast, at a brightness of 1\n");
 				return 0;
 			}
 		}
@@ -1434,13 +1444,14 @@ rmb_rtdir_accumulate(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture>
 		tv = tview;
 		tv.reset = rm_rtt_hist_take(&thist, &tview);
 
-		/* another r_rt_direct_show changes what the light holds: the history starts again */
-		if (view.show != tshow)
+		/* another r_rt_direct_show changes what the light holds, and the head room its scale: the history starts again */
+		if ((view.show != tshow) || ((tone_contrast > 0.0f) != thead))
 		{
 			tv.reset |= RM_RTT_RESET_FIRST;
 		}
 
 		tshow = view.show;
+		thead = tone_contrast > 0.0f;
 		[ce setComputePipelineState:tmp_pipe];
 		[ce setTexture:depth atIndex:0];
 		[ce setTexture:normal atIndex:1];

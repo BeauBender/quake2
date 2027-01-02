@@ -195,7 +195,7 @@ RM_Mark_f(void)
 
 	cut_angle = rm_mark_angle(cut_hit.origin);
 
-	/* no two holes of a burst are one size: a bullet's and a pellet's follow from the place too, 0.7 to 1 of it */
+	/* no two holes of a burst are one size: a bullet's and a pellet's follow from the place too, 0.85 to 1 of it */
 	if ((cut_hit.kind == RM_MARK_BULLET) || (cut_hit.kind == RM_MARK_SHELL))
 	{
 		cut_hit.scale *= 0.85f + 0.15f * (cut_angle * 5.0f / 6.2831853f - (float)(int)(cut_angle * 5.0f / 6.2831853f));

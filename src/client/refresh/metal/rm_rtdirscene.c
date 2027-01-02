@@ -99,6 +99,7 @@ static char fit_map[MAX_QPATH];
 static mtl_rtexp_t dir_adapt;       /* TASK433: the brightness now; 0: the next measure sets it at once (a new map, the switch) */
 static float dir_adapt_goal;        /* the last measure's goal, 0 for none yet */
 static float dir_adapt_time;        /* the refdef's time at the last step */
+static float dir_bright;            /* the brightness that this frame's view was handed over with, 0: not followed (RM_RTDir_Bright) */
 
 void
 RM_RTDir_Init(const rmb_caps_t *caps)
@@ -688,6 +689,11 @@ RM_RTDir_Lend(void)
 		dir_opened = rmb_rtdir_open(err, sizeof(err));
 		dir_refused = !dir_opened;
 		dir_world = NULL;
+
+		if (dir_refused)
+		{
+			R_Printf(PRINT_ALL, "ref_metal: rt air: %s; no light in the air\n", err);
+		}
 	}
 
 	if (dir_opened)
@@ -703,6 +709,12 @@ int
 RM_RTDir_Active(void)
 {
 	return dir_active;
+}
+
+float
+RM_RTDir_Bright(void)
+{
+	return dir_viewed ? dir_bright : 0;
 }
 
 /* only a view that was handed over is traced and shown */
@@ -860,7 +872,7 @@ RM_RTDir_View(const rm_view_t *view)
 {
 	float st[MAX_LIGHTSTYLES][3], exposure, adapt, plain_sun[3];
 	/* TASK433, for the Ray traced look alone: a view that is lent to the air (TASK426, Enhanced) is none of it */
-	const int live = !dir_lent && RM_Effect(r_rt_live);
+	int live = !dir_lent && RM_Effect(r_rt_live);
 	const float mood = dir_lent ? 0.0f : R_MoodStrength();   /* TASK446: the mood's strength, 0 for none */
 	const float contrast = !RM_Effect(r_rt_adapt) ? 1.0f : (mood > 0.0f) ?
 		mtl_mood_mix(RM_Effect(r_rt_adapt_contrast), MTL_MOOD_ADAPT_CONTRAST, mood) : RM_Effect(r_rt_adapt_contrast);
@@ -872,6 +884,20 @@ RM_RTDir_View(const rm_view_t *view)
 	if (!dir_active && !dir_lent)
 	{
 		return;
+	}
+
+	RM_GB_TargetSize(&w, &h);
+
+	/*
+	 * TASK433: the brightness that follows the light in view, 0 while r_rt_adapt is off. Both switches need the tone
+	 * pass, so it is asked for before anything is built for them: refused, or at a contrast of 0, they are off
+	 */
+	adapt = dir_lent ? 0 : RM_RTDir_Adapt();
+
+	if (!rmb_rtdir_set_tone(((adapt > 0) || live) ? contrast : 0, (unsigned long)w, (unsigned long)h))
+	{
+		adapt = 0;
+		live = 0;
 	}
 
 	/* the lightstyles as the lightmap takes them (rm_light.c): the refdef's rgb times r_modulate */
@@ -926,8 +952,6 @@ RM_RTDir_View(const rm_view_t *view)
 	/* r_rt_direct_exposure's, else the map's fit (TASK188 slice 3c) */
 	exposure = rm_rtdir_exposure(RM_Effect(r_rt_direct_exposure), dir_fit, &dir_fixed);
 
-	RM_GB_TargetSize(&w, &h);
-
 	if (!rm_rtdir_view(view->proj, view->world, &view->vp, r_newrefdef.vieworg, gl_znear->value, exposure,
 			(unsigned)dir_nlights, (unsigned)rm_rtdir_show(r_rt_direct_show->value), &v) ||
 		(!dir_lent && !rmb_rtdir_prepare((unsigned long)w, (unsigned long)h)))
@@ -974,11 +998,9 @@ RM_RTDir_View(const rm_view_t *view)
 	rm_rtdir_view_bounce(&v, RM_Effect(r_rt_direct_bounce));
 
 	/*
-	 * TASK433: the brightness that follows the light in view (0 while r_rt_adapt is off) and the live returned light
-	 * in the bounce's place, each with the head room and the soft end of the light; with both off, the view as it is
+	 * TASK433: the followed brightness and the live returned light in the bounce's place, each with the head room and
+	 * the soft end of the light; with both off, the view as it is
 	 */
-	adapt = dir_lent ? 0 : RM_RTDir_Adapt();
-
 	/* TASK455: the light of the screens, as bright as they are themselves, whatever the brightness of the room's */
 	{
 		const long screens = RM_RTDir_Screens();
@@ -992,7 +1014,7 @@ RM_RTDir_View(const rm_view_t *view)
 		rmb_rtdir_set_room((unsigned long)dir_nlights);
 	}
 
-	if (rmb_rtdir_set_tone(((adapt > 0) || live) ? contrast : 0, (unsigned long)w, (unsigned long)h))
+	if ((adapt > 0) || live)
 	{
 		const float bounce = v.bounce[0], traced = rm_rtdir_view_head(&v, (adapt > 0) ? adapt : 1.0f);
 		mtl_rtlive_t k;
@@ -1011,6 +1033,7 @@ RM_RTDir_View(const rm_view_t *view)
 	else
 	{
 		rmb_rtdir_set_view(&v, dir_styles);
+		RM_RTDir_Measure(0, 0);
 		rmb_rtdir_set_live(NULL, 0, 0);
 	}
 
@@ -1029,5 +1052,6 @@ RM_RTDir_View(const rm_view_t *view)
 	 * the trace's light is the resolve's, bit for bit
 	 */
 	rmb_rtdir_temporal(RM_RTT_ViewFor(view), (unsigned long)w, (unsigned long)h);
+	dir_bright = adapt;
 	dir_viewed = 1;
 }

@@ -129,6 +129,7 @@ struct rmb_rtfx_io_s
 	const void *resolve;                  /* resolve: the stock resolve's uniforms */
 	size_t resolve_len;
 	int (*open)(rmb_rtfx_io_t *io);       /* post: a pass over target into enc; 0 when none opened */
+	int (*open_albedo)(rmb_rtfx_io_t *io);   /* post: a pass over the albedo into enc, for what is drawn into both (TASK426); 0 when none opened */
 	id<MTLRenderPipelineState> pipe;      /* forward: the pipeline put there */
 };
 

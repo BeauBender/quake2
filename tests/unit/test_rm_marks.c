@@ -16,6 +16,7 @@
  * =======================================================================
  */
 
+#include <float.h>
 #include <math.h>
 #include <string.h>
 
@@ -677,7 +678,8 @@ t_wall_light(float angle, float *light)
 	light[1] = RM_MARK_LIGHT_X * u[0] + RM_MARK_LIGHT_Y * u[1] + RM_MARK_LIGHT_Z * u[2];
 }
 
-/* a grey wall's albedo after a dent's texel, as rm_marks.metal's fragment works it out (no shift by the view, no fade) */
+/* a grey wall's albedo after a mark's texel, as rm_marks.metal's fragment works it out (no shift by the view, no fade):
+   a dent's where dent is above 0, a blaster's and a blast's where it is 0 */
 static float
 t_frag(int tile, int x, int y, float wall, const float *light, float lighter, float dent)
 {
@@ -685,6 +687,13 @@ t_frag(int tile, int x, int y, float wall, const float *light, float lighter, fl
 	const float lit = mtl_mark_lit(((float)r[0] / 255.0f - MTL_MARK_LEVEL) * MTL_MARK_RELIEF,
 			((float)r[1] / 255.0f - MTL_MARK_LEVEL) * MTL_MARK_RELIEF, light[0], light[1]);
 	const float m = (float)(t[0] + t[1] + t[2]) / 765.0f;
+
+	if (!(dent > 0.0f))
+	{
+		const float shade = fminf(fmaxf(lit, MTL_MARK_SHADE_MIN), MTL_MARK_SHADE_MAX);
+
+		return wall + (mtl_mark_tone(m * shade, m * shade, wall, lighter) - wall) * (float)t[3] / 255.0f * mtl_mark_solid(wall, wall, wall);
+	}
 
 	return mtl_mark_dented(wall, mtl_mark_bare(m, wall, wall, lighter), (float)t[3] / 255.0f,
 			mtl_mark_dent(lit, (float)r[3] / 255.0f, dent), mtl_mark_solid(wall, wall, wall));
@@ -771,20 +780,21 @@ TEST(rm_marks_a_dent_is_no_black_dot)
 	}
 }
 
-/* 30 hits of a burst on the wall x = 0, within spread units of one place, as rm_marksscene.c adds them; then the
+/* so many hits of a burst on the wall x = 0, within spread units of one place, as rm_marksscene.c adds them; then the
    darkest and the brightest the wall (a grey one of that albedo) gets under them, as shares of it: at a point (lo,
    hi) and over a patch of two units by two (plo, phi) */
 static void
-t_burst(float spread, float wall, float *lo, float *hi, float *plo, float *phi)
+t_burst(int shots, float spread, float wall, float *lo, float *hi, float *plo, float *phi)
 {
 	static const float face[4][3] = { { 0, 0, 0 }, { 0, 100, 0 }, { 0, 100, 100 }, { 0, 0, 100 } }, nx[3] = { 1, 0, 0 };
-	static float patch[15][15];
+	static float patch[15][15], dent[RM_MARK_MAX];
 	float y, z;
+	long n = 0;
 	int i, k;
 
 	rm_marks_clear(&ring);
 
-	for (i = 0; i < 30; i++)
+	for (i = 0; i < shots; i++)
 	{
 		rm_mark_hit_t h = { { 0, 0, 0 }, { 1, 0, 0 }, 1.0f, RM_MARK_BULLET };
 		rm_mark_t m;
@@ -799,6 +809,15 @@ t_burst(float spread, float wall, float *lo, float *hi, float *plo, float *phi)
 		T_REQUIRE(rm_mark_clip(&h, rm_mark_angle(h.origin), &face[0][0], 3, 4, nx, &m, 1) > 0);
 		rm_marks_wear(&ring, &h, m.half);
 		T_REQUIRE(rm_marks_add(&ring, &m, 1) == 1);
+	}
+
+	/* how much of each dent is left is what the renderer hands to the fragment */
+	T_REQUIRE(rm_marks_emit(&ring, 0.0f, NULL, verts, RM_MARK_MAX * RM_MARK_VERTS) > 0);
+
+	for (i = 0; i < ring.count; i++)
+	{
+		dent[i] = verts[n].dent;
+		n += ring.m[i].nv;
 	}
 
 	*lo = *hi = *plo = *phi = 1.0f;
@@ -828,7 +847,7 @@ t_burst(float spread, float wall, float *lo, float *hi, float *plo, float *phi)
 				{
 					c = t_frag(rm_mark_tile(m->kind, m->origin), (int)((st[0] * 0.5f + 0.5f) * 127.0f + 0.5f),
 							(int)((0.5f - st[1] * 0.5f) * 127.0f + 0.5f), c, light, rm_mark_lighter(m->under),
-							powf(RM_MARK_WORN, m->worn));
+							dent[i]);
 				}
 			}
 
@@ -860,7 +879,7 @@ TEST(rm_marks_a_burst_stays_dented_metal)
 	{
 		for (w = 0; w < sizeof(walls) / sizeof(walls[0]); w++)
 		{
-			t_burst(spreads[s], walls[w], &lo, &hi, &plo, &phi);
+			t_burst(30, spreads[s], walls[w], &lo, &hi, &plo, &phi);
 			/* dented: a shadowed and a lit place. Metal: no patch of it is darker than 0.55 of the wall or lighter
 			   than 1.75, and no point, in a burnt edge's shadow or on a lip, than 0.2 and 2.5 */
 			T_CHECK(lo < 0.8f && hi > 1.15f);
@@ -888,6 +907,40 @@ TEST(rm_marks_a_burst_stays_dented_metal)
 	ring.m[3].kind = RM_MARK_ROCKET;
 	T_REQUIRE(rm_marks_emit(&ring, 0.0f, NULL, verts, RM_MARK_VERTS) == 12);
 	T_CHECK(verts[9].dent == 0.0f);
+}
+
+/* TASK436: a dent stays a dent however many lie on it: worn by 200, and 200 hits in one place, whose oldest is worn by
+   199. What is emitted is what the fragment asks (dent above 0), or it draws a blaster's mark there */
+TEST(rm_marks_a_worn_out_dent_is_no_burn)
+{
+	static const float spreads[] = { 0.0f, 1.0f, 4.0f }, walls[] = { 0.12f, 0.6f };
+	static const int kinds[] = { RM_MARK_BULLET, RM_MARK_SHELL };
+	static rm_mark_t m[1];
+	float lo, hi, plo, phi;
+	size_t s, w;
+
+	for (s = 0; s < sizeof(kinds) / sizeof(kinds[0]); s++)
+	{
+		rm_marks_clear(&ring);
+		memset(m, 0, sizeof(m));
+		m[0].nv = 3;
+		m[0].kind = kinds[s];
+		m[0].worn = 200.0f;
+		T_REQUIRE(rm_marks_add(&ring, m, 1) == 1);
+		T_REQUIRE(rm_marks_emit(&ring, 0.0f, NULL, verts, RM_MARK_VERTS) == 3);
+		T_CHECK(verts[0].dent >= FLT_MIN && verts[0].dent < 1e-4f);
+	}
+
+	rm_mark_texture(pic[0]);
+
+	for (s = 0; s < sizeof(spreads) / sizeof(spreads[0]); s++)
+	{
+		for (w = 0; w < sizeof(walls) / sizeof(walls[0]); w++)
+		{
+			t_burst(200, spreads[s], walls[w], &lo, &hi, &plo, &phi);
+			T_CHECK(plo > 0.55f && lo > 0.2f);
+		}
+	}
 }
 
 /* TASK436: a shot at a slant leaves a mark drawn out along the way it flew; a straight one is as wide as long */

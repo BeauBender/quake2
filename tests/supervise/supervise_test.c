@@ -3049,7 +3049,8 @@ c_stopped_end(struct run *r)
 	{
 		return 1;
 	}
-	if (ev_wait(r, "group-empty") == NULL || ev_wait(r, "reaped") == NULL)
+	/* the last probe may have read them: a supervisor that was quick has ended by then */
+	if (!seen(r, "group-empty") || !seen(r, "reaped"))
 	{
 		return fail(r, "no group-empty and reaped events: %s", r->log);
 	}
@@ -3122,7 +3123,7 @@ c_stopped_again(struct run *r)
 	{
 		return fail(r, "a leader that stopped again after a CONT was not said: no \"%s\" (events: %s)", want, r->log);
 	}
-	if (ev_wait(r, "reaped") == NULL)
+	if (!seen(r, "reaped"))
 	{
 		return fail(r, "no reaped event: %s", r->log);
 	}

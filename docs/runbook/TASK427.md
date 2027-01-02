@@ -110,7 +110,7 @@ the deep middle off the dish's middle.
   blaster leaves a burn whose metal ran: a wavy border with a bright, broken lip, ridges of slag round a small, deep
   middle, brown where the metal was hot, and a scorch that ends in rays.
 - **Variants, turn, size.** The tile (`rm_mark_tile`), the turn (`rm_mark_angle`) and, for a bullet and a pellet, a
-  size of 0.7 to 1 follow from a hash of the place: neighbours differ, and the same hit in a demo gives the same mark.
+  size of 0.85 to 1 (0.7 to 1 before [TASK436](TASK436.md)) follow from a hash of the place: neighbours differ, and the same hit in a demo gives the same mark.
 - **Depth.** Each tile has a depth, kept in the picture's lower half: its slope along both axes, the depth itself
   and where a burn glows. The fragment shades the colour by the slope (`mtl_mark_shade`) against one fixed light of
   the map, from above and a little aside, since a lightmap has no direction: the side of a crater towards the light is
@@ -145,7 +145,7 @@ each tile differs from every other, and that a bullet's dark middle is the small
 
 The ring is 512 entries of 1032 bytes (528 KB), the mark being cut 16 of them (16 KB), a frame's vertex array 1.3 MB and the
 picture's bytes 2 MB, all static in the renderer and untouched while the setting is off. With `r_marks 1` the picture is one
-512 by 1024 RGBA8 texture with mipmaps (2.8 MB), and a frame with marks takes 52 bytes a vertex from the frame ring. The
+512 by 1024 RGBA8 texture with mipmaps (2.8 MB), and a frame with marks takes 80 bytes a vertex from the frame ring (52 before TASK436). The
 picture is drawn while a map loads, or at the first hit when `r_marks` is set to 1 in the level
 (`rm_marks_scene_makes_the_picture_with_the_map`). The pipelines are still made at the first draw.
 

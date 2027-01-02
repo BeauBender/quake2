@@ -45,7 +45,7 @@ Tried and dropped:
 - **The detail in one pass alone**: in the raster the first frames showed it on the glow picture alone, and in the forward
   pass not in Ray traced. Pictures in both looks found both.
 - **The light's side sampled at four places beside the model** (it steps with the lightmap's samples), and **TASK432's
-  pattern maker** (not on this branch; the grain is 20 lines of value noise of its own).
+  pattern maker** (it draws by the rows of a wall texture that it knows; the grain is 20 lines of value noise of its own).
 
 ## Which pictures get it
 

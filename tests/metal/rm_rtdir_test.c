@@ -4881,7 +4881,8 @@ test_bounce(void)
 
 		/* with the head room: every term at a sixteenth of the brightness, and the exposure it is shown at kept beside it */
 		b = a;
-		CHECK((rm_rtdir_view_head(&b, 2.0f) == 2.0f / MTL_RTEXP_HEAD) && (b.bounce[1] == 2.0f * a.exposure));
+		CHECK((rm_rtdir_view_head(&b, 2.0f) == 2.0f / MTL_RTEXP_HEAD) && (b.bounce[1] == 2.0f * a.exposure) &&
+			(b.bounce[2] == 2.0f / MTL_RTEXP_HEAD));
 
 		for (i = 0; i < 4; i++)
 		{

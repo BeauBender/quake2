@@ -1195,6 +1195,17 @@ rmb_gbuf_fx_open(rmb_rtfx_io_t *io)
 	return io->enc != nil;
 }
 
+/* the pass of an effect that draws into the albedo what it drew into the picture (TASK426): over the albedo, loaded */
+static int
+rmb_gbuf_fx_open_albedo(rmb_rtfx_io_t *io)
+{
+	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+
+	rmb_gbuf_att(rp, 0, t_albedo, 0);
+	io->enc = rmb_frame_open_pass(rp, 0, 0, 0);
+	return io->enc != nil;
+}
+
 int
 rmb_gbuf_resolve(const rm_gb_resolve_t *r)
 {
@@ -1223,6 +1234,7 @@ rmb_gbuf_resolve(const rm_gb_resolve_t *r)
 		io.resolve = &rv;
 		io.resolve_len = sizeof(rv);
 		io.open = rmb_gbuf_fx_open;
+		io.open_albedo = rmb_gbuf_fx_open_albedo;
 
 		/*
 		 * The ray-traced effects in the table's order (rm_rtfx.c, TASK179).
