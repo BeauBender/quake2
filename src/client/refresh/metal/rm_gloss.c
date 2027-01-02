@@ -156,12 +156,14 @@ rm_gloss_map(const rm_surfrec_t *recs, const rm_gloss_face_t *faces, long nrecs,
 
 #ifndef RM_GLOSS_PURE
 static cvar_t *r_rt_gloss;
+static int gloss_made;   /* the back end has this map's table, or was told that there is none */
 
 void
 RM_Gloss_Init(void)
 {
 	/* the strength is the owner's to slide, 0 to MTL_GLOSS_MOST; off by default and in no preset */
 	r_rt_gloss = ri.Cvar_Get("r_rt_gloss", "0", 0);
+	gloss_made = 0;
 }
 
 /* whether a liquid's picture is lava's, whose banks are not damp */
@@ -174,14 +176,27 @@ gloss_lava(const char *name)
 }
 
 void
-RM_Gloss_Map(const model_t *wm)
+RM_Gloss_Map(void)
 {
-	const rm_world_t *w = wm ? wm->world : NULL;
-	const unsigned long nindices = w ? w->size.indices : 0, nwords = MTL_GLOSS_HEAD + nindices / 3;
-	const long nrecs = w ? (long)w->size.surfs : 0;
-	unsigned *words = (w && w->recs && w->verts && w->indices && (nrecs > 0)) ? malloc(nwords * sizeof(*words)) : NULL;
+	if (gloss_made)
+	{
+		rmb_rtdir_set_gloss_map(NULL, 0);
+		gloss_made = 0;
+	}
+}
+
+/* the table of the map wm (rm_gloss_map) to the back end; none when memory runs out */
+static void
+gloss_make(const model_t *wm)
+{
+	const rm_world_t *w = wm->world;
+	const unsigned long nindices = w->size.indices, nwords = MTL_GLOSS_HEAD + nindices / 3;
+	const long nrecs = (long)w->size.surfs;
+	unsigned *words = (w->recs && w->verts && w->indices && (nrecs > 0)) ? malloc(nwords * sizeof(*words)) : NULL;
 	rm_gloss_face_t *faces = words ? malloc((size_t)nrecs * sizeof(*faces)) : NULL;
 	long s, spots = -1;
+
+	gloss_made = 1;
 
 	for (s = 0; faces && (s < nrecs); s++)
 	{
@@ -202,7 +217,7 @@ RM_Gloss_Map(const model_t *wm)
 		rmb_rtdir_set_gloss_map(NULL, 0);
 	}
 
-	/* with developer 1 the log has, once for a level, where its floors may be damp */
+	/* with developer 1 the log has, each time the table is made, where its floors may be damp */
 	for (s = 0; s < spots; s++)
 	{
 		float at[4];
@@ -224,6 +239,17 @@ RM_Gloss_View(float head, float top)
 	g.strength = r_rt_gloss ? mtl_gloss_strength(r_rt_gloss->value) : 0.0f;
 	g.head = (head > 0.0f) ? head : 1.0f;
 	g.top = ((top > 0.0f) && (top <= 1.0f)) ? top : 1.0f;
+
+	/* off: nothing of it is kept */
+	if (!(g.strength > 0.0f))
+	{
+		RM_Gloss_Map();
+	}
+	else if (!gloss_made && r_worldmodel && r_worldmodel->world)
+	{
+		gloss_make(r_worldmodel);
+	}
+
 	rmb_rtdir_set_gloss(&g);
 }
 #endif /* RM_GLOSS_PURE */

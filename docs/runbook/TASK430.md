@@ -22,13 +22,13 @@ arithmetic is in `common/mtl_gloss_math.h`, shared by the shader and by C.
 The kernel with `r_rt_gloss` runs whether or not a wall's detail is packed, so
 the setting needs neither `r_material` nor `r_detail`.
 
-**What a place is.** When a level loads, `RM_Gloss_Map` (`rm_gloss.c`) makes a
-table with one word for each triangle of the map: the polish of the class of
-its texture, the width of its blur, and whether it is a floor. The class is
-TASK451's (`rm_material_class`, by the texture's name), so one face is one
-thing: a plate, not its texels. A pixel finds its triangle with one short ray
-back onto its own face (`rm_rtgloss_tri`); a model and a door have no word
-and stay as they were.
+**What a place is.** At the first view of a level that has the setting on,
+`RM_Gloss_View` (`rm_gloss.c`) makes a table with one word for each triangle
+of the map: the polish of the class of its texture, the width of its blur, and
+whether it is a floor. The class is TASK451's (`rm_material_class`, by the
+texture's name), so one face is one thing: a plate, not its texels. A pixel
+finds its triangle with one short ray back onto its own face
+(`rm_rtgloss_tri`); a model and a door have no word and stay as they were.
 
 **The step.** A class answers from a polish of 0.25 (`MTL_GLOSS_STEP`) on,
 and in full from 0.6 (`mtl_gloss_smooth`). With TASK451's table that is:
@@ -100,14 +100,13 @@ edges, fewer the farther from the place: about half of the floor right at it,
 a fifth half-way, none from three quarters of its reach on. A damp patch is
 darker (0.7 of its dull light), has a film of water's polish and a finer blur,
 and is only on a floor of a class that has a polish: rock and earth stay dry.
-With `developer 1` the console lists the places when a level loads.
+With `developer 1` the console lists the places when the table is made.
 
 ## What the mirror shows, and what it cannot
 
 - A monster or a thing is a dark shape in the blurred room, as in TASK432's
-  mirror. The walk has one place where a model is hit
-  (`inst[2 * hit.instance_id] == 0xffffffffu`); TASK442's colour at a hit
-  goes there.
+  mirror. With `r_rt_mirror_models 1` (TASK442) it has its own colour and
+  light there, blurred as the room is.
 - The sun and a shot's flash draw no streak: the streaks are of the lamps in
   the light grid.
 - Water and glass are not its part (`r_rt_water`, `r_refract`).

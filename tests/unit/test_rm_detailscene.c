@@ -46,6 +46,7 @@
 /* TASK430: the scene's side of r_rt_gloss with it; what it tells the back end is caught here */
 #define rmb_rtdir_set_gloss t_ds_set_gloss
 #define rmb_rtdir_set_gloss_map t_ds_set_gloss_map
+#define r_worldmodel t_ds_worldmodel
 
 #include "../../src/client/refresh/metal/rm_detailscene.c"
 #include "../../src/client/refresh/metal/rm_gloss.c"
@@ -55,11 +56,13 @@ static rm_gloss_t t_told;
 static unsigned t_gmap[MTL_GLOSS_HEAD + 64];
 static unsigned long t_gwords;
 static int t_gsets, t_gtakes = 1;
+static int t_gtold;                  /* the back end had a table when it was last told of a view */
 
 void
 t_ds_set_gloss(const rm_gloss_t *g)
 {
 	t_told = *g;
+	t_gtold = t_gwords != 0;
 }
 
 /* the back end's side: it keeps what fits, and says whether it took it */
@@ -88,6 +91,7 @@ t_ds_set_gloss_map(const unsigned *words, unsigned long n)
 #define S_SUM 0x787c37966667af5full
 
 image_t gltextures[MAX_GLTEXTURES];
+model_t *r_worldmodel;
 int numgltextures;
 unsigned d_8to24table[256];
 static cvar_t t_full, t_dyn, t_blend, t_cvar[7], t_scr, t_intensity;
@@ -1112,6 +1116,38 @@ TEST(rm_gloss_map_gives_each_triangle_its_class_and_finds_the_damp_places)
 	T_CHECK((at[0] == 2000.0f * (float)(MTL_GLOSS_SPOTS - 1)) && (at[3] == RM_GLOSS_REACH_LIQUID));
 }
 
+/* a view with r_rt_gloss at value */
+static void
+t_gloss_view(float value)
+{
+	t_gloss.value = value;
+	RM_Gloss_View(1.0f, 1.0f);
+}
+
+/* a level of a floor of bare metal, water that is no lava, and lava; pictures by their names */
+static void
+t_gloss_world(model_t *mod, rm_world_t *world, rm_surfrec_t *recs, rm_wvert_t *verts, unsigned *indices)
+{
+	unsigned nverts = 0, nindices = 0;
+
+	t_gface(&recs[0], verts, &nverts, indices, &nindices, 0, 0, 64, 1, 0);
+	t_gface(&recs[1], verts, &nverts, indices, &nindices, 1000, -8, 64, 1, RM_TEX_WARP);
+	t_gface(&recs[2], verts, &nverts, indices, &nindices, 3000, -8, 64, 1, RM_TEX_WARP);
+	Q_strlcpy(gltextures[0].name, "textures/e1u1/metal2_1.wal", sizeof(gltextures[0].name));
+	Q_strlcpy(gltextures[1].name, "textures/e1u1/water4.wal", sizeof(gltextures[1].name));
+	Q_strlcpy(gltextures[2].name, "textures/e1u1/lava1.wal", sizeof(gltextures[2].name));
+	recs[0].image = 0;
+	recs[1].image = 1;
+	recs[2].image = 2;
+	world->recs = recs;
+	world->verts = verts;
+	world->indices = indices;
+	world->size.surfs = 3;
+	world->size.verts = nverts;
+	world->size.indices = nindices;
+	Q_strlcpy(mod->name, "maps/t430.bsp", sizeof(mod->name));
+}
+
 /* TASK430: what a view tells the kernel, and a level's table on its way to the back end */
 TEST(rm_gloss_tells_the_kernel_the_strength_and_hands_over_the_maps_table)
 {
@@ -1121,7 +1157,6 @@ TEST(rm_gloss_tells_the_kernel_the_strength_and_hands_over_the_maps_table)
 	static unsigned indices[18];
 	static rm_world_t world;
 	static model_t mod;
-	unsigned nverts = 0, nindices = 0;
 	float at[4];
 	int i;
 
@@ -1152,41 +1187,29 @@ TEST(rm_gloss_tells_the_kernel_the_strength_and_hands_over_the_maps_table)
 	T_CHECK((t_told.head == 4.0f) && (t_told.top == 1.0f));
 	t_gloss.value = 0;
 
-	/* no map, or one without its buffers: the back end is told that there is no table */
+	/* no map: nothing is made; one without its buffers: the back end is told, once, that there is no table */
+	r_worldmodel = NULL;
 	t_gsets = 0;
-	t_gwords = 7;
-	RM_Gloss_Map(NULL);
-	T_CHECK((t_gsets == 1) && (t_gwords == 0));
+	t_gloss_view(1);
+	T_EQ_INT(t_gsets, 0);
 	memset(&mod, 0, sizeof(mod));
-	RM_Gloss_Map(&mod);
-	T_CHECK((t_gsets == 2) && (t_gwords == 0));
+	r_worldmodel = &mod;
+	t_gloss_view(1);
+	T_EQ_INT(t_gsets, 0);
 	memset(&world, 0, sizeof(world));
 	mod.world = &world;
 	t_gwords = 7;
-	RM_Gloss_Map(&mod);
-	T_CHECK((t_gsets == 3) && (t_gwords == 0));
+	t_gloss_view(1);
+	t_gloss_view(1);
+	T_CHECK((t_gsets == 1) && (t_gwords == 0));
 
-	/* a floor of bare metal, water that is no lava, and lava; pictures by their names, one face with no picture */
-	t_gface(&recs[0], verts, &nverts, indices, &nindices, 0, 0, 64, 1, 0);
-	t_gface(&recs[1], verts, &nverts, indices, &nindices, 1000, -8, 64, 1, RM_TEX_WARP);
-	t_gface(&recs[2], verts, &nverts, indices, &nindices, 3000, -8, 64, 1, RM_TEX_WARP);
-	Q_strlcpy(gltextures[0].name, "textures/e1u1/metal2_1.wal", sizeof(gltextures[0].name));
-	Q_strlcpy(gltextures[1].name, "textures/e1u1/water4.wal", sizeof(gltextures[1].name));
-	Q_strlcpy(gltextures[2].name, "textures/e1u1/lava1.wal", sizeof(gltextures[2].name));
-	recs[0].image = 0;
-	recs[1].image = 1;
-	recs[2].image = 2;
-	world.recs = recs;
-	world.verts = verts;
-	world.indices = indices;
-	world.size.surfs = 3;
-	world.size.verts = nverts;
-	world.size.indices = nindices;
-	Q_strlcpy(mod.name, "maps/t430.bsp", sizeof(mod.name));
+	t_gloss_world(&mod, &world, recs, verts, indices);
+	RM_Gloss_Map();
+	t_gsets = 0;
 	t_lists = 0;
 	t_listed[0] = 0;
-	RM_Gloss_Map(&mod);
-	T_CHECK((t_gsets == 4) && (t_gwords == MTL_GLOSS_HEAD + 6));
+	t_gloss_view(1);
+	T_CHECK((t_gsets == 1) && (t_gwords == MTL_GLOSS_HEAD + 6));
 	T_CHECK((t_gmap[0] == 6u) && (t_gmap[1] == 1u));
 	T_CHECK(t_gmap[MTL_GLOSS_HEAD] == rm_gloss_class_word(rm_material_class("textures/e1u1/metal2_1.wal"), 1.0f));
 	T_CHECK((t_gmap[MTL_GLOSS_HEAD] != 0u) && (t_gmap[MTL_GLOSS_HEAD + 2] == 0u) && (t_gmap[MTL_GLOSS_HEAD + 4] == 0u));
@@ -1200,15 +1223,92 @@ TEST(rm_gloss_tells_the_kernel_the_strength_and_hands_over_the_maps_table)
 	/* a picture's slot outside the table of pictures: the face has no class, and nothing is read outside */
 	recs[0].image = MAX_GLTEXTURES;
 	recs[1].image = -1;
-	RM_Gloss_Map(&mod);
-	T_CHECK((t_gsets == 5) && (t_gmap[MTL_GLOSS_HEAD] == 0u) && (t_gmap[1] == 1u));
+	RM_Gloss_Map();
+	t_gloss_view(1);
+	T_CHECK((t_gwords == MTL_GLOSS_HEAD + 6) && (t_gmap[MTL_GLOSS_HEAD] == 0u) && (t_gmap[1] == 1u));
 
-	/* a back end that does not take the table is told that there is none, so that it keeps no older level's */
+	/* a back end that does not take the table is told that there is none, and is not asked again at each view */
 	t_gtakes = 0;
-	RM_Gloss_Map(&mod);
-	T_CHECK((t_gsets == 7) && (t_gwords == 0));
+	RM_Gloss_Map();
+	t_gsets = 0;
+	t_gloss_view(1);
+	t_gloss_view(1);
+	T_CHECK((t_gsets == 2) && (t_gwords == 0));
 	t_gtakes = 1;
 	memset(gltextures, 0, sizeof(gltextures[0]) * 4);
+	r_worldmodel = NULL;
+	t_gloss.value = 0;
+	RM_Gloss_Init();
+	t_end();
+}
+
+/* TASK430: nothing is built while the setting is off, and a view that wants the table has its own map's, whenever that is */
+TEST(rm_gloss_builds_its_table_at_the_first_view_that_wants_it)
+{
+	static const float off[] = { 0, -1, NAN };
+	static rm_surfrec_t recs[3];
+	static rm_wvert_t verts[12];
+	static unsigned indices[18];
+	static rm_world_t world;
+	static model_t mod;
+	int i;
+
+	t_start();
+	RM_Gloss_Init();
+	memset(&mod, 0, sizeof(mod));
+	memset(&world, 0, sizeof(world));
+	mod.world = &world;
+	t_gloss_world(&mod, &world, recs, verts, indices);
+	r_worldmodel = &mod;
+	t_gsets = 0;
+
+	/* off, over two maps: the back end never hears of a table */
+	for (i = 0; i < 3; i++)
+	{
+		RM_Gloss_Map();
+		t_gloss_view(off[i]);
+		t_gloss_view(off[i]);
+		T_EQ_INT(t_gsets, 0);
+	}
+
+	/* on in the middle of a level: made at that view, before the back end is told of it, and once */
+	t_gloss_view(1);
+	T_CHECK((t_gsets == 1) && (t_gwords == MTL_GLOSS_HEAD + 6) && (t_told.strength == 1.0f) && (t_gtold == 1));
+	t_gloss_view(0.5f);
+	T_CHECK((t_gsets == 1) && (t_gwords != 0));
+
+	/* off again: it is given back, once; and on again: made again */
+	t_gloss_view(0);
+	t_gloss_view(0);
+	T_CHECK((t_gsets == 2) && (t_gwords == 0) && (t_told.strength == 0.0f));
+	t_gloss_view(1);
+	T_CHECK((t_gsets == 3) && (t_gwords != 0));
+
+	/* another map, or the back end opened anew: the old table goes at once, the new one comes with its first view */
+	world.size.surfs = 1;
+	world.size.indices = 6;
+	RM_Gloss_Map();
+	T_CHECK((t_gsets == 4) && (t_gwords == 0));
+	t_gloss_view(1);
+	T_CHECK((t_gsets == 5) && (t_gwords == MTL_GLOSS_HEAD + 2) && (t_gmap[1] == 0u));
+
+	/* and a map that comes while it is off: the old one's goes, and no other is made */
+	RM_Gloss_Map();
+	t_gloss_view(0);
+	T_CHECK((t_gsets == 6) && (t_gwords == 0));
+
+	/* vid_restart: a renderer begun anew has no table, and makes it at its first view */
+	t_gloss_view(1);
+	RM_Gloss_Init();
+	t_gsets = 0;
+	t_gwords = 0;
+	t_gloss_view(1);
+	T_CHECK((t_gsets == 1) && (t_gwords == MTL_GLOSS_HEAD + 2));
+
+	memset(gltextures, 0, sizeof(gltextures[0]) * 4);
+	r_worldmodel = NULL;
+	t_gloss.value = 0;
+	RM_Gloss_Init();
 	t_end();
 }
 

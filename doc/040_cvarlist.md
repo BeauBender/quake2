@@ -2485,8 +2485,8 @@ is.
   water, under pipes and under gratings a floor may have damp patches, a
   few metres wide with soft edges, darker and a clearer mirror; lava has
   none, and rock and earth stay dry. With `developer 1` the console lists
-  the damp places of a level as it loads. Looked at straight a face
-  mirrors next to nothing; it loses as much of its dull light as it
+  the damp places of a level at its first view with it on. Looked at
+  straight a face mirrors next to nothing; it loses as much of its dull light as it
   mirrors, so a room is no lighter for it. A monster or a thing is a dark
   shape in the blurred picture, water and glass are not its part
   (`r_rt_water`), and the sun and a shot's flash draw no streak. The
@@ -2562,9 +2562,10 @@ is.
   sky's and half a warm white. `0` keeps the strength and the colour of
   `r_rt_sunscale`. A map whose sky has no sun gets none.
 
-* **r_rt_mirror_models**: With `1`, polished metal (`r_detail 1` in *Ray
-  traced*) and water (`r_rt_water 1`) mirror the monsters, the items, the
-  rockets and the explosions too, also those outside the view: each in its
+* **r_rt_mirror_models**: With `1`, polished metal (`r_detail 1` or
+  `r_rt_gloss` in *Ray traced*) and water (`r_rt_water 1`) mirror the
+  monsters, the items, the rockets and the explosions too, also those
+  outside the view: each in its
   own skin and in the light of the place where it stands. The weapon in
   the hand and the player's own body are not mirrored, and a see-through
   model is see-through in the mirror. On worn metal a monster is a dark,

@@ -172,13 +172,68 @@ no_number_shifts_nothing(void)
 static void
 the_pixel_stays_in_the_picture(void)
 {
-	CHECK(mtl_rfr_pixel(100.5f, 110.5f, 50.0f, 0.5f, 639.5f) == 110.5f);
-	CHECK(mtl_rfr_pixel(100.5f, 90.25f, 50.0f, 0.5f, 639.5f) == 90.25f);
-	CHECK(mtl_rfr_pixel(100.5f, 400.0f, 50.0f, 0.5f, 639.5f) == 150.5f);    /* the most it looks aside */
-	CHECK(mtl_rfr_pixel(100.5f, -400.0f, 50.0f, 0.5f, 639.5f) == 50.5f);
-	CHECK(mtl_rfr_pixel(3.5f, -20.0f, 50.0f, 0.5f, 639.5f) == 0.5f);        /* the left border */
-	CHECK(mtl_rfr_pixel(630.5f, 660.0f, 50.0f, 0.5f, 639.5f) == 639.5f);    /* the right border */
-	CHECK(mtl_rfr_pixel(3.5f, -20.0f, 50.0f, 16.5f, 639.5f) == 16.5f);      /* a view that is not the whole target */
+	/* far from the borders: the place itself, at most so far aside */
+	CHECK(mtl_rfr_pixel(320.5f, 330.5f, 50.0f, 0.5f, 639.5f) == 330.5f);
+	CHECK(mtl_rfr_pixel(320.5f, 310.25f, 50.0f, 0.5f, 639.5f) == 310.25f);
+	CHECK(mtl_rfr_pixel(320.5f, 600.0f, 50.0f, 0.5f, 639.5f) == 370.5f);
+	CHECK(mtl_rfr_pixel(320.5f, -400.0f, 50.0f, 0.5f, 639.5f) == 270.5f);
+
+	/* at a border, its own row: of the whole target, and of a view that is a part of it */
+	CHECK(mtl_rfr_pixel(0.5f, -20.0f, 50.0f, 0.5f, 639.5f) == 0.5f);
+	CHECK(mtl_rfr_pixel(639.5f, 660.0f, 50.0f, 0.5f, 639.5f) == 639.5f);
+	CHECK(mtl_rfr_pixel(16.5f, -20.0f, 50.0f, 16.5f, 639.5f) == 16.5f);
+}
+
+/* one line of n pixels from first on, each of which looks at shift aside of itself (far more than most, either way) */
+static void
+a_line_keeps_its_order(int first, int n, float most, float shift)
+{
+	const float lo = (float)first + 0.5f, hi = (float)(first + n) - 0.5f;
+	float last = 0.0f, near = 1.0e9f, far = 0.0f;
+	int i, inside = 1;
+
+	for (i = 0; i < n; i++)
+	{
+		const float at = lo + (float)i, to = mtl_rfr_pixel(at, at + shift, most, lo, hi);
+
+		inside = inside && (to >= lo) && (to <= hi);
+
+		if (i)
+		{
+			near = fminf(near, to - last);
+			far = fmaxf(far, to - last);
+		}
+
+		last = to;
+	}
+
+	/* inside the view; no two neighbours see one place, and nothing is drawn more than one and a half times as wide */
+	CHECK(inside);
+	CHECK(near > 1.0f / 1.5f);
+	CHECK(far < 1.5f);
+}
+
+/* the whole bend at all four borders, for every size a view can have: viewsize 40 to 100 of windows from 320 wide, one of them upright */
+static void
+no_row_is_repeated_at_the_borders(void)
+{
+	static const int windows[][2] = { { 320, 200 }, { 320, 240 }, { 640, 360 }, { 1280, 720 }, { 5120, 2880 }, { 320, 1280 } };
+	unsigned i;
+	int size;
+
+	for (i = 0; i < sizeof(windows) / sizeof(windows[0]); i++)
+	{
+		for (size = 40; size <= 100; size++)
+		{
+			const int w = windows[i][0] * size / 100, h = windows[i][1] * size / 100;
+			const float most = MTL_RFR_SCREEN * (float)h;
+
+			a_line_keeps_its_order((windows[i][0] - w) / 2, w, most, 1.0e6f);
+			a_line_keeps_its_order((windows[i][0] - w) / 2, w, most, -1.0e6f);
+			a_line_keeps_its_order((windows[i][1] - h) / 2, h, most, 1.0e6f);
+			a_line_keeps_its_order((windows[i][1] - h) / 2, h, most, -1.0e6f);
+		}
+	}
 }
 
 static void
@@ -546,6 +601,7 @@ main(void)
 	a_place_in_front_of_the_surface_is_never_taken();
 	no_number_shifts_nothing();
 	the_pixel_stays_in_the_picture();
+	no_row_is_repeated_at_the_borders();
 	the_waters_own_warp();
 	deep_water_takes_light_and_colour();
 	water_mirrors_by_the_angle();

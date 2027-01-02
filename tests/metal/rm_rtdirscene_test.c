@@ -97,7 +97,7 @@ void RM_ScreenLight_Init(void) { }
 void RM_Caustic_Init(void) { }
 void RM_Caustic_Map(void) { }
 void RM_Caustic_View(const rm_view_t *view) { (void)view; }
-void RM_Gloss_Map(const model_t *wm) { (void)wm; }
+void RM_Gloss_Map(void) { }
 void RM_Gloss_View(float head, float top) { (void)head; (void)top; }
 int RM_ScreenLight_On(void) { return 0; }
 long RM_ScreenLight_Gather(const model_t *wm, rm_rtdir_light_t *l, long have, long cap) { (void)wm; (void)l; (void)have; (void)cap; return 0; }

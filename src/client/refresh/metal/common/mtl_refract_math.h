@@ -65,6 +65,12 @@
 /* the most a pixel looks aside, as a share of the view's height */
 #define MTL_RFR_SCREEN 0.06f
 
+/*
+ * the strip along each border of the view in which the bend fades to nothing, as so many times the most it looks
+ * aside: the picture is drawn 1 / (1 - 1.5 / this) times as wide there at most
+ */
+#define MTL_RFR_BORDER 6.0f
+
 /* how far the water's own warp tilts its surface; and what the second, finer wave adds to the first */
 #define MTL_RFR_TILT 0.11f
 #define MTL_RFR_FINE 0.45f
@@ -232,7 +238,33 @@ mtl_rfr_take(float side)
 	return side < -MTL_RFR_EDGE;
 }
 
-/* a pixel coordinate of the shifted place, held inside the view's lo to hi and within most of at; at itself for no number */
+/* v held to 0..1; no number is 0 */
+static inline float
+mtl_rfr_01(float v)
+{
+	return !(v > 0.0f) ? 0.0f : ((v < 1.0f) ? v : 1.0f);
+}
+
+/*
+ * How much of the bend a pixel at at has along one axis of the view, lo to
+ * hi: nothing in the first and the last row, all of it from width inside
+ * them on, and between the two it rises softly. So the picture looks no
+ * further than its border and is not cut off there, where every row that
+ * wants to look past the last one would show that one.
+ */
+static inline float
+mtl_rfr_border(float at, float lo, float hi, float width)
+{
+	const float k = mtl_rfr_01(((at - lo < hi - at) ? at - lo : hi - at) / width);
+
+	return k * k * (3.0f - 2.0f * k);
+}
+
+/*
+ * A pixel coordinate of the shifted place: within most of at, and less
+ * toward the view's borders lo and hi (mtl_rfr_border), which it never
+ * passes, since MTL_RFR_BORDER is above 1.125; at itself for no number.
+ */
 static inline float
 mtl_rfr_pixel(float at, float to, float most, float lo, float hi)
 {
@@ -244,8 +276,7 @@ mtl_rfr_pixel(float at, float to, float most, float lo, float hi)
 	}
 
 	d = (d > most) ? most : ((d < -most) ? -most : d);
-	to = at + d;
-	return (to < lo) ? lo : ((to > hi) ? hi : to);
+	return at + d * mtl_rfr_border(at, lo, hi, MTL_RFR_BORDER * most);
 }
 
 /*
@@ -303,13 +334,6 @@ static inline float
 mtl_rfr_dim(float absorb)
 {
 	return 1.0f - (1.0f - MTL_RFR_DARK) * absorb;
-}
-
-/* v held to 0..1; no number is 0 */
-static inline float
-mtl_rfr_01(float v)
-{
-	return !(v > 0.0f) ? 0.0f : ((v < 1.0f) ? v : 1.0f);
 }
 
 /* how light a colour is, 0 to 1 */
