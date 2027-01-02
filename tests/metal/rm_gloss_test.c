@@ -14,15 +14,16 @@
  *
  * =======================================================================
  *
- *
- * The host test of the blurred mirror on worn metal and floors
- * (r_rt_gloss, TASK430), over common/mtl_gloss_math.h, and over the text
- * of the shader's side (rm_rtgloss.h, and the lines of rm_rtdir.metal that
- * call it): what sends a ray and what sends none, how much of its mirror a
- * place shows by its polish and its slant, what one ray and one lamp may
- * bring, and that a strength of 0 leaves every number as it was. It is
- * built and run by tests/check-ref-metal.sh from the repository's top,
- * which also checks that it fails the mutants of the header listed there.
+ * Host test of the floors and metal that answer the room's lamps
+ * (r_rt_gloss, TASK430), over common/mtl_gloss_math.h, the classes of
+ * rm_material.c and the text of the shader's side (rm_rtgloss.h, and the
+ * lines of rm_rtdir.metal that call it): which class sends rays and which
+ * none, that a lamp's streak on a floor that is looked along is long toward
+ * the eye and grows with the slant, what one ray and the whole mirror may
+ * bring, where a floor is damp, and that the kernel has one test of the
+ * strength before its write. It is built and run by
+ * tests/check-ref-metal.sh from the repository's top, which also checks
+ * that it fails the mutants of the header listed there.
  *
  * =======================================================================
  */
@@ -70,120 +71,100 @@ test_strength(void)
 	CHECK(MTL_GLOSS_MOST == 2.0f);
 }
 
-/* what the walls pack with, and the polish that the mirror reads back: r_material's strength changes neither */
+/* a triangle's word: each of the 256 polishes and blurs comes back, with the floor's bit beside them; the table's head */
 static void
-test_packs(void)
+test_word(void)
 {
-	int i;
+	int a, f;
 
-	CHECK(mtl_gloss_packs(0.0f, 0.0f) == 0.0f);
-	CHECK(mtl_gloss_packs(0.0f, 1.0f) == 1.0f);
-	CHECK(mtl_gloss_packs(0.0f, 0.01f) == 1.0f);
-	CHECK(mtl_gloss_packs(0.5f, 0.0f) == 0.5f);
-	CHECK(mtl_gloss_packs(0.5f, 2.0f) == 0.5f);
-	CHECK(mtl_gloss_packs(2.0f, 1.0f) == 2.0f);
-	CHECK(mtl_gloss_polish(0.5f, 0.0f) == 0.0f);
-	CHECK(mtl_gloss_polish(0.5f, -1.0f) == 0.0f);
-	CHECK(near(mtl_gloss_polish(0.45f, 1.0f), 0.45f));
-	CHECK(near(mtl_gloss_polish(0.225f, 0.5f), 0.45f));
-	CHECK(near(mtl_gloss_polish(0.9f, 2.0f), 0.45f));
-	CHECK(mtl_gloss_polish(1.0f, 0.5f) == 1.0f);
-	CHECK(mtl_gloss_polish(7.0f, 1.0f) == 1.0f);
-
-	/* every value that the attachment holds, at the three strengths: never outside 0 to 1 */
-	for (i = 0; i < 256; i++)
-	{
-		const float a = (float)i / 255.0f;
-
-		CHECK((mtl_gloss_polish(a, 0.5f) >= 0.0f) && (mtl_gloss_polish(a, 0.5f) <= 1.0f));
-		CHECK(near(mtl_gloss_polish(a, 1.0f), a));
-		CHECK(near(mtl_gloss_polish(a, 2.0f), 0.5f * a));
-	}
-}
-
-/* the largest polish that a class has anywhere: its middle and all its spread, unstained, near */
-static float
-most_polish(int klass, float stained)
-{
-	const rm_material_shine_t *s = rm_material_shine(klass);
-
-	return mtl_material_polish(s->mid, s->spread, s->stain, 1.0f, stained);
-}
-
-/* what sends a ray: a wall by its class past the step, with the setting on; rock, flesh, wood, concrete and rust send none */
-static void
-test_sends(void)
-{
-	static const int none[] = { RM_MATERIAL_UNKNOWN, RM_MATERIAL_ROCK, RM_MATERIAL_FLESH, RM_MATERIAL_WOOD, RM_MATERIAL_CONCRETE };
-	static const int some[] = { RM_MATERIAL_BARE, RM_MATERIAL_PIPE, RM_MATERIAL_GRATE, RM_MATERIAL_FLOOR, RM_MATERIAL_PAINT };
-	unsigned i;
-	int a, w;
-
-	CHECK(MTL_GLOSS_STEP == 0.25f);
-
-	for (i = 0; i < sizeof(none) / sizeof(none[0]); i++)
-	{
-		CHECK(!mtl_gloss_sends(rm_material_shine(none[i])->width, most_polish(none[i], 0.0f), MTL_GLOSS_MOST));
-	}
-
-	for (i = 0; i < sizeof(some) / sizeof(some[0]); i++)
-	{
-		const rm_material_shine_t *s = rm_material_shine(some[i]);
-
-		CHECK(mtl_gloss_sends(s->width, most_polish(some[i], 0.0f), 0.01f));
-		CHECK(!mtl_gloss_sends(s->width, most_polish(some[i], 0.0f), 0.0f));
-	}
-
-	/* rust: a plate, a pipe, a grate or a floor that is stained through, at its middle, sends none */
-	CHECK(!mtl_gloss_sends(MTL_MATERIAL_MIDDLE, mtl_material_polish(0.58f, 0.3f, 0.85f, 0.0f, 1.0f), MTL_GLOSS_MOST));
-	CHECK(!mtl_gloss_sends(MTL_MATERIAL_NARROW, mtl_material_polish(0.6f, 0.28f, 0.6f, 0.0f, 1.0f), MTL_GLOSS_MOST));
-	CHECK(!mtl_gloss_sends(MTL_MATERIAL_MIDDLE, mtl_material_polish(0.47f, 0.36f, 0.9f, 0.0f, 1.0f), MTL_GLOSS_MOST));
-	CHECK(!mtl_gloss_sends(MTL_MATERIAL_WIDE, mtl_material_polish(0.45f, 0.4f, 0.7f, 0.0f, 1.0f), MTL_GLOSS_MOST));
-	CHECK(!mtl_gloss_sends(MTL_MATERIAL_MIDDLE, most_polish(RM_MATERIAL_BARE, 1.0f), MTL_GLOSS_MOST));
-
-	/* each value of the attachment, each width and no width: at and below the step none, above it one; off none; no class none */
 	for (a = 0; a < 256; a++)
 	{
-		const float p = (float)a / 255.0f;
-
-		for (w = -1; w <= MTL_MATERIAL_NARROW; w++)
+		for (f = 0; f < 2; f++)
 		{
-			CHECK(mtl_gloss_sends(w, p, 1.0f) == ((w >= 0) && (a >= 64)));
-			CHECK(!mtl_gloss_sends(w, p, 0.0f));
-			CHECK(!mtl_gloss_sends(w, p, -1.0f));
-			CHECK(!mtl_gloss_sends(w, p, NAN));
+			const unsigned w = mtl_gloss_word((float)a / 255.0f, (float)(255 - a) / 255.0f, f);
+
+			CHECK(near(mtl_gloss_word_polish(w), (float)a / 255.0f));
+			CHECK(near(mtl_gloss_word_blur(w), (float)(255 - a) / 255.0f));
+			CHECK(mtl_gloss_word_floor(w) == f);
 		}
 	}
 
-	CHECK(!mtl_gloss_sends(MTL_MATERIAL_WIDE, NAN, 1.0f));
-	CHECK(!mtl_gloss_sends(MTL_MATERIAL_WIDE, MTL_GLOSS_STEP, 1.0f));
+	CHECK(mtl_gloss_word(0.0f, 0.0f, 0) == 0u);
+	CHECK(mtl_gloss_word(0.58f, 0.0f, 0) == 148u);   /* the nearest of the 256, not the one below */
+	CHECK(mtl_gloss_word(-1.0f, NAN, 0) == 0u);
+	CHECK(mtl_gloss_word(7.0f, 7.0f, 1) == (0xffffu | MTL_GLOSS_FLOOR));
+	CHECK(!mtl_gloss_word_floor(0xffffu) && mtl_gloss_word_floor(MTL_GLOSS_FLOOR));
+	CHECK(MTL_GLOSS_HEAD == 2u + 4u * MTL_GLOSS_SPOTS);
+	CHECK(MTL_GLOSS_SPOTS == 128u);
 }
 
-/* how much of its mirror a place shows: by the polish with a slope at both ends, by the slant, by the setting, and never all */
+/* what sends rays: by the class's own polish, every class of the real table */
 static void
-test_share(void)
+test_classes(void)
 {
-	float p, last = 0.0f;
+	static const int none[] = { RM_MATERIAL_UNKNOWN, RM_MATERIAL_CONCRETE, RM_MATERIAL_ROCK, RM_MATERIAL_FLESH, RM_MATERIAL_WOOD };
+	static const int some[] = { RM_MATERIAL_BARE, RM_MATERIAL_PAINT, RM_MATERIAL_PIPE, RM_MATERIAL_GRATE, RM_MATERIAL_FLOOR };
+	float last = -1.0f, p;
 	int i;
 
+	CHECK(MTL_GLOSS_STEP == 0.25f);
+	CHECK(sizeof(none) / sizeof(none[0]) + sizeof(some) / sizeof(some[0]) == RM_MATERIAL_CLASSES);
+
+	/* looked along, at the most of the setting, with the lightest texture: still nothing */
+	for (i = 0; i < 5; i++)
+	{
+		CHECK(mtl_gloss_share(MTL_GLOSS_MOST, rm_material_shine(none[i])->mid, MTL_GLOSS_LIGHTEST, 0.0f) == 0.0f);
+		CHECK(!mtl_gloss_sends(mtl_gloss_share(MTL_GLOSS_MOST, rm_material_shine(none[i])->mid, MTL_GLOSS_LIGHTEST, 0.0f)));
+	}
+
+	/* at strength 1, looked along: a share that sends; with the setting off none; a floor of them that is looked at from above hardly any */
+	for (i = 0; i < 5; i++)
+	{
+		const float mid = rm_material_shine(some[i])->mid;
+
+		CHECK(mtl_gloss_sends(mtl_gloss_share(1.0f, mid, 1.0f, 0.1f)));
+		CHECK(mtl_gloss_share(1.0f, mid, 1.0f, 0.1f) > 0.02f);
+		CHECK(!mtl_gloss_sends(mtl_gloss_share(0.0f, mid, 1.0f, 0.1f)));
+		CHECK(!mtl_gloss_sends(mtl_gloss_share(NAN, mid, 1.0f, 0.1f)));
+		CHECK(mtl_gloss_share(1.0f, mid, 1.0f, 1.0f) < 0.05f);
+		CHECK(mtl_gloss_blur(mid) > MTL_GLOSS_BLUR_FINE && mtl_gloss_blur(mid) < MTL_GLOSS_BLUR_DULL);
+	}
+
+	/* a worn floor, which is most of what one walks on, shows at least a quarter of its mirror where it is looked along */
+	CHECK(mtl_gloss_share(1.0f, rm_material_shine(RM_MATERIAL_FLOOR)->mid, 1.0f, 0.15f) > 0.25f);
+
+	/* smooth: nothing to the step, all from the full polish, a slope between and at both ends */
 	CHECK(mtl_gloss_smooth(0.0f) == 0.0f);
 	CHECK(mtl_gloss_smooth(MTL_GLOSS_STEP) == 0.0f);
 	CHECK(mtl_gloss_smooth(MTL_GLOSS_FULL) == 1.0f);
 	CHECK(mtl_gloss_smooth(1.0f) == 1.0f);
 	CHECK(near(mtl_gloss_smooth(0.5f * (MTL_GLOSS_STEP + MTL_GLOSS_FULL)), 0.5f));
-	/* the slope at both ends: a hundredth of the way in is less than a thousandth of the way up */
 	CHECK(mtl_gloss_smooth(MTL_GLOSS_STEP + 0.01f * (MTL_GLOSS_FULL - MTL_GLOSS_STEP)) < 0.001f);
-	CHECK(mtl_gloss_smooth(MTL_GLOSS_FULL - 0.01f * (MTL_GLOSS_FULL - MTL_GLOSS_STEP)) > 0.999f);
 	CHECK(MTL_GLOSS_FULL == 0.6f);
 
-	for (i = 0; i <= 100; i++)
+	for (i = 0; i <= 255; i++)
 	{
-		p = mtl_gloss_smooth((float)i / 100.0f);
+		p = mtl_gloss_smooth((float)i / 255.0f);
 		CHECK(p >= last);
 		last = p;
 	}
 
-	/* the slant: next to nothing straight on, all of it along the face, and it only grows on the way */
+	/* the blur: less as the polish is more, within its two ends, whatever the polish */
+	CHECK(mtl_gloss_blur(0.0f) == MTL_GLOSS_BLUR_DULL);
+	CHECK(mtl_gloss_blur(MTL_GLOSS_STEP) == MTL_GLOSS_BLUR_DULL);
+	CHECK(near(mtl_gloss_blur(1.0f), MTL_GLOSS_BLUR_FINE));
+	CHECK(near(mtl_gloss_blur(7.0f), MTL_GLOSS_BLUR_FINE));
+	CHECK(mtl_gloss_blur(0.45f) > mtl_gloss_blur(0.58f));
+	CHECK(MTL_GLOSS_BLUR_DULL <= 0.2f);
+}
+
+/* the share: the slant, the texture's gentle part, the wall's smaller part */
+static void
+test_share(void)
+{
+	float last = -1.0f, p;
+	int i, j;
+
 	CHECK(mtl_gloss_slant(1.0f) == MTL_GLOSS_FRONT);
 	CHECK(mtl_gloss_slant(2.0f) == MTL_GLOSS_FRONT);
 	CHECK(mtl_gloss_slant(NAN) == MTL_GLOSS_FRONT);
@@ -191,146 +172,186 @@ test_share(void)
 	CHECK(near(mtl_gloss_slant(0.0f), 1.0f));
 	CHECK(near(mtl_gloss_slant(-1.0f), 1.0f));
 	CHECK(near(mtl_gloss_slant(0.5f), MTL_GLOSS_FRONT + (1.0f - MTL_GLOSS_FRONT) * 0.25f));
-	CHECK(mtl_gloss_slant(0.9f) < 0.05f);
-	last = 0.0f;
 
-	for (i = 100; i >= 0; i--)
+	/* it grows with the slant */
+	for (i = 0; i <= 100; i++)
 	{
-		p = mtl_gloss_slant((float)i / 100.0f);
+		p = mtl_gloss_slant(1.0f - (float)i / 100.0f);
 		CHECK(p >= last);
 		last = p;
 	}
 
-	/* the share: the three together, 0 for a strength of 0, twice for 2, and MTL_GLOSS_SHARE_MOST at most */
-	CHECK(mtl_gloss_share(0.0f, 1.0f, 0.0f) == 0.0f);
-	CHECK(mtl_gloss_share(NAN, 1.0f, 0.0f) == 0.0f);
-	CHECK(mtl_gloss_share(1.0f, MTL_GLOSS_STEP, 0.0f) == 0.0f);
-	CHECK(near(mtl_gloss_share(1.0f, 0.425f, 0.5f), 0.5f * mtl_gloss_slant(0.5f)));
-	CHECK(near(mtl_gloss_share(2.0f, 0.425f, 0.5f), mtl_gloss_slant(0.5f)));
-	CHECK(near(mtl_gloss_share(0.5f, 1.0f, 0.5f), 0.5f * mtl_gloss_slant(0.5f)));
-	CHECK(mtl_gloss_share(1.0f, 1.0f, 0.0f) == MTL_GLOSS_SHARE_MOST);
-	CHECK(mtl_gloss_share(2.0f, 1.0f, 0.0f) == MTL_GLOSS_SHARE_MOST);
+	CHECK(mtl_gloss_share(0.0f, 1.0f, 1.0f, 0.0f) == 0.0f);
+	CHECK(mtl_gloss_share(NAN, 1.0f, 1.0f, 0.0f) == 0.0f);
+	CHECK(mtl_gloss_share(1.0f, NAN, 1.0f, 0.0f) == 0.0f);
+	CHECK(mtl_gloss_share(1.0f, 1.0f, NAN, 0.0f) == 0.0f);
+	CHECK(mtl_gloss_share(1.0f, MTL_GLOSS_STEP, 1.0f, 0.0f) == 0.0f);
+	CHECK(near(mtl_gloss_share(1.0f, 0.425f, 1.0f, 0.5f), 0.5f * mtl_gloss_slant(0.5f)));
+	CHECK(near(mtl_gloss_share(2.0f, 0.425f, 1.0f, 0.5f), mtl_gloss_slant(0.5f)));
+	CHECK(near(mtl_gloss_share(1.0f, 0.425f, 0.5f, 0.5f), 0.25f * mtl_gloss_slant(0.5f)));
+	CHECK(mtl_gloss_share(2.0f, 1.0f, 1.0f, 0.0f) == MTL_GLOSS_SHARE_MOST);
 	CHECK(MTL_GLOSS_SHARE_MOST < 1.0f);
-	/* a floor at one's feet (looked at from 60 degrees above it) shows less than a twelfth of its mirror at full polish */
-	CHECK(mtl_gloss_share(1.0f, 1.0f, 0.8660254f) < 1.0f / 12.0f);
+	CHECK(mtl_gloss_sends(MTL_GLOSS_SHARE_LEAST * 2.0f) && !mtl_gloss_sends(MTL_GLOSS_SHARE_LEAST) && !mtl_gloss_sends(NAN));
+
+	/*
+	 * The texture's part is a gentle change and never a switch: 1 for a place as light as its face and not stained,
+	 * within its two ends for every picture, more for a lighter place and less for a stained one, and from one
+	 * step of a picture's 256 to the next by less than a hundredth.
+	 */
+	CHECK(near(mtl_gloss_worn(1.0f, 0.0f), 1.0f));
+	CHECK(near(mtl_gloss_worn(1.0f, 1.0f), MTL_GLOSS_STAINED));
+	CHECK(mtl_gloss_worn(NAN, 0.0f) >= MTL_GLOSS_LEAST);
+	CHECK(mtl_gloss_worn(0.0f, 1.0f) == MTL_GLOSS_LEAST);
+	CHECK(mtl_gloss_worn(100.0f, 0.0f) == MTL_GLOSS_LIGHTEST);
+	CHECK((MTL_GLOSS_LEAST >= 0.4f) && (MTL_GLOSS_LIGHTEST <= 1.25f));
+
+	for (i = 0; i <= 510; i++)
+	{
+		for (j = 0; j <= 10; j++)
+		{
+			const float w = mtl_gloss_worn((float)i / 255.0f, (float)j / 10.0f);
+
+			CHECK((w >= MTL_GLOSS_LEAST) && (w <= MTL_GLOSS_LIGHTEST));
+			CHECK(w <= mtl_gloss_worn((float)(i + 1) / 255.0f, (float)j / 10.0f));
+			CHECK(mtl_gloss_worn((float)(i + 1) / 255.0f, (float)j / 10.0f) - w < 0.01f);
+			CHECK(w <= mtl_gloss_worn((float)i / 255.0f, (float)j / 10.0f - 0.1f));
+		}
+	}
+
+	/* a wall and a ceiling keep less than a floor, so a ledge beside a floor never has more than the floor */
+	CHECK(mtl_gloss_stands(1.0f) == 1.0f);
+	CHECK(mtl_gloss_stands(0.71f) == 1.0f);
+	CHECK(mtl_gloss_stands(0.7f) == MTL_GLOSS_WALL);
+	CHECK(mtl_gloss_stands(0.0f) == MTL_GLOSS_WALL);
+	CHECK(mtl_gloss_stands(-1.0f) == MTL_GLOSS_WALL);
+	CHECK(mtl_gloss_stands(NAN) == MTL_GLOSS_WALL);
+	CHECK(MTL_GLOSS_WALL < 0.75f);
 }
 
-/* what it keeps of its dull light: all without a mirror, less with one, and never less than 1 - MTL_GLOSS_TAKES x the most */
-static void
-test_keep(void)
+/* the lamp's streak at the point (x, y) of a floor at z 0: the eye at (0, 0, eye), the lamp at (far, 0, high) */
+static float
+streak_at(float x, float y, float eye, float far, float high, float blur)
 {
-	CHECK(mtl_gloss_keep(0.0f) == 1.0f);
-	CHECK(mtl_gloss_keep(-1.0f) == 1.0f);
-	CHECK(mtl_gloss_keep(NAN) == 1.0f);
-	CHECK(near(mtl_gloss_keep(0.5f), 1.0f - 0.5f * MTL_GLOSS_TAKES));
-	CHECK(near(mtl_gloss_keep(1.0f), 1.0f - MTL_GLOSS_SHARE_MOST * MTL_GLOSS_TAKES));
-	CHECK(near(mtl_gloss_keep(9.0f), 1.0f - MTL_GLOSS_SHARE_MOST * MTL_GLOSS_TAKES));
-	CHECK(mtl_gloss_keep(1.0f) > 0.0f);
-	CHECK((MTL_GLOSS_TAKES > 0.0f) && (MTL_GLOSS_TAKES <= 1.0f));
-	/* a room whose walls are all as light: what the mirror adds is at most what it took plus the rest of the share */
-	CHECK(mtl_gloss_keep(0.4f) + 0.4f <= 1.0f + 0.4f * (1.0f - MTL_GLOSS_TAKES) + 1e-6f);
+	const float v[3] = { -x, -y, eye }, l[3] = { far - x, -y, high };
+	const float lv = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]), ll = sqrtf(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]);
+	const float h[3] = { v[0] / lv + l[0] / ll, v[1] / lv + l[1] / ll, v[2] / lv + l[2] / ll };
+
+	return mtl_gloss_streak(h[2] / sqrtf(h[0] * h[0] + h[1] * h[1] + h[2] * h[2]), l[2] / ll, v[2] / lv, blur);
 }
 
-/* the lift: a dark plate's mirror is as bright as what it shows, and a black texel's is held */
-static void
-test_lift(void)
+/* how far the streak is at least half of its middle's, from the middle (mid, 0) along dx, dy (one of them 1), in units */
+static float
+streak_reach(float mid, float dx, float dy, float eye, float far, float high, float blur)
 {
-	CHECK(near(mtl_gloss_lift(0.5f), 2.0f));
-	CHECK(near(mtl_gloss_lift(0.25f), 4.0f));
-	CHECK(near(mtl_gloss_lift(1.0f), 1.0f));
-	CHECK(near(mtl_gloss_lift(0.0f), 1.0f / MTL_GLOSS_DARK));
-	CHECK(near(mtl_gloss_lift(-1.0f), 1.0f / MTL_GLOSS_DARK));
-	CHECK(near(mtl_gloss_lift(NAN), 1.0f / MTL_GLOSS_DARK));
-	CHECK(near(mtl_gloss_lift(0.5f * MTL_GLOSS_DARK), 1.0f / MTL_GLOSS_DARK));
-	CHECK(MTL_GLOSS_DARK >= 0.05f);
+	const float top = streak_at(mid, 0.0f, eye, far, high, blur);
+	float t;
+
+	for (t = 0.0f; t < 4000.0f; t += 0.25f)
+	{
+		if (streak_at(mid + dx * t, dy * t, eye, far, high, blur) < 0.5f * top)
+		{
+			break;
+		}
+	}
+
+	return t;
 }
 
-/* a lamp's smear: none without a mirror, by the share, widest and strongest low over the face, and never without end */
+/* a lamp's streak */
 static void
-test_lamp(void)
+test_streak(void)
 {
-	float nh, last = 2.0f;
-	int i, j;
+	const float blur = mtl_gloss_blur(0.45f);   /* a worn floor's */
+	float last = 0.0f, at, along, across;
+	int i;
 
-	CHECK(mtl_gloss_lamp(0.0f, 0.5f) == 0.0f);
-	CHECK(mtl_gloss_lamp(-1.0f, 0.5f) == 0.0f);
-	CHECK(mtl_gloss_lamp(NAN, 0.5f) == 0.0f);
-	CHECK(near(mtl_gloss_lamp(0.2f, 0.5f), MTL_GLOSS_LAMP * 0.2f * 2.0f));
-	CHECK(near(mtl_gloss_lamp(0.4f, 0.5f), 2.0f * mtl_gloss_lamp(0.2f, 0.5f)));
-	CHECK(near(mtl_gloss_lamp(0.2f, 0.0f), MTL_GLOSS_LAMP * 0.2f / MTL_GLOSS_DARK));
+	/* all of it where the face stands half-way, over the square of the blur; less beside; none behind the face or for no number */
+	CHECK(near(mtl_gloss_streak(1.0f, 0.5f, 0.5f, 0.2f) * 0.04f, 1.0f));
+	CHECK(mtl_gloss_streak(0.99f, 0.5f, 0.5f, 0.2f) < mtl_gloss_streak(1.0f, 0.5f, 0.5f, 0.2f));
+	CHECK(fabsf(mtl_gloss_streak(0.9f, 0.5f, 0.5f, 0.2f) - 0.04f / (0.2224f * 0.2224f)) < 0.001f);   /* a rough mirror's fall, squared */
+	CHECK(mtl_gloss_streak(1.0f, 0.0f, 0.5f, 0.2f) == 0.0f);
+	CHECK(mtl_gloss_streak(1.0f, -0.5f, 0.5f, 0.2f) == 0.0f);
+	CHECK(mtl_gloss_streak(NAN, 0.5f, 0.5f, 0.2f) == 0.0f);
+	CHECK(mtl_gloss_streak(1.0f, NAN, 0.5f, 0.2f) == 0.0f);
+	CHECK(mtl_gloss_streak(1.0f, 0.5f, 0.5f, 0.0f) == 0.0f);
+	CHECK(mtl_gloss_streak(1.0f, 0.5f, 0.5f, NAN) == 0.0f);
 
-	/* the middle: 1 where the light and the eye are steep enough, more as they are low, MTL_GLOSS_LOW at most */
-	CHECK(near(mtl_gloss_smear(1.0f, 0.5f, 0.5f, 0.6f), 1.0f));
-	CHECK(near(mtl_gloss_smear(1.0f, 1.0f, 1.0f, 0.6f), 0.25f));
-	CHECK(near(mtl_gloss_smear(1.0f, 0.25f, 0.5f, 0.6f), 2.0f));
-	CHECK(near(mtl_gloss_smear(1.0f, 0.25f, 0.25f, 0.6f), 4.0f));
-	CHECK(near(mtl_gloss_smear(1.0f, 0.1f, 0.1f, 0.6f), MTL_GLOSS_LOW));
-	CHECK(near(mtl_gloss_smear(1.0f, 0.001f, 0.001f, 0.6f), MTL_GLOSS_LOW));
-	CHECK(near(mtl_gloss_smear(1.0f, 0.5f, 0.0f, 0.6f), MTL_GLOSS_LOW));
-	/* a light behind the face has none, and what is no number none */
-	CHECK(mtl_gloss_smear(1.0f, 0.0f, 0.5f, 0.6f) == 0.0f);
-	CHECK(mtl_gloss_smear(1.0f, -0.5f, 0.5f, 0.6f) == 0.0f);
-	CHECK(mtl_gloss_smear(1.0f, NAN, 0.5f, 0.6f) == 0.0f);
-	CHECK(mtl_gloss_smear(NAN, 0.5f, 0.5f, 0.6f) >= 0.0f);
-
-	/* it falls from the middle, slower on a rougher face */
+	/* falling all the way from the middle */
 	for (i = 100; i >= 0; i--)
 	{
-		nh = mtl_gloss_smear((float)i / 100.0f, 0.5f, 0.5f, 0.6f);
-		CHECK((nh <= last) && (nh >= 0.0f));
-		last = nh;
+		at = mtl_gloss_streak((float)i / 100.0f, 0.5f, 0.5f, blur);
+		CHECK((i == 100) || (at < last));
+		last = at;
 	}
 
-	CHECK(mtl_gloss_smear(0.95f, 0.5f, 0.5f, 0.7f) > mtl_gloss_smear(0.95f, 0.5f, 0.5f, 0.4f));
-	CHECK(mtl_gloss_smear(0.95f, 0.5f, 0.5f, 0.4f) < 0.1f);
-	CHECK(mtl_gloss_smear(0.95f, 0.5f, 0.5f, 0.7f) > 0.5f);
+	/* a finer mirror: brighter in the middle and narrower */
+	CHECK(mtl_gloss_streak(1.0f, 0.5f, 0.5f, 0.05f) > mtl_gloss_streak(1.0f, 0.5f, 0.5f, 0.15f));
+	CHECK(mtl_gloss_streak(0.98f, 0.5f, 0.5f, 0.05f) < mtl_gloss_streak(0.98f, 0.5f, 0.5f, 0.15f));
 
-	/* every cosine with every other, and each roughness that a class has: a number from 0 to MTL_GLOSS_LOW */
-	for (i = -2; i <= 12; i++)
+	/* stronger as the lamp and the eye are low, MTL_GLOSS_LOW at most */
+	CHECK(near(mtl_gloss_streak(1.0f, 0.25f, 0.5f, 0.2f) * 0.04f, 2.0f));
+	CHECK(near(mtl_gloss_streak(1.0f, 0.01f, 0.01f, 0.2f) * 0.04f, MTL_GLOSS_LOW));
+	CHECK(near(mtl_gloss_streak(1.0f, 1.0f, 1.0f, 0.2f) * 0.04f, 0.25f));
+	CHECK(MTL_GLOSS_LOW == 8.0f);
+
+	/*
+	 * On a worn floor, the eye 46 units over it and a lamp 100 units up at 600 units: the streak's middle is where the
+	 * floor mirrors the lamp, and it is at least four times as long toward the eye as it is wide. From lower, it is
+	 * longer for its width: it grows with the slant.
+	 */
+	along = streak_reach(600.0f * 46.0f / 146.0f, -1.0f, 0.0f, 46.0f, 600.0f, 100.0f, blur);
+	across = streak_reach(600.0f * 46.0f / 146.0f, 0.0f, 1.0f, 46.0f, 600.0f, 100.0f, blur);
+	CHECK(streak_at(600.0f * 46.0f / 146.0f, 0.0f, 46.0f, 600.0f, 100.0f, blur) >= streak_at(600.0f * 46.0f / 146.0f + 8.0f, 6.0f, 46.0f, 600.0f, 100.0f, blur));
+	CHECK((across > 2.0f) && (along > 4.0f * across));
+	CHECK(along > 40.0f);
+	CHECK(streak_reach(600.0f * 23.0f / 123.0f, -1.0f, 0.0f, 23.0f, 600.0f, 100.0f, blur) /
+			streak_reach(600.0f * 23.0f / 123.0f, 0.0f, 1.0f, 23.0f, 600.0f, 100.0f, blur) > along / across);
+
+	/* no jump anywhere along it: from one unit of the floor to the next it changes by less than a tenth of its middle's */
+	last = streak_at(1.0f, 0.0f, 46.0f, 600.0f, 100.0f, blur);
+
+	for (i = 2; i < 590; i++)
 	{
-		for (j = -2; j <= 12; j++)
-		{
-			const float s = mtl_gloss_smear(1.0f - 0.01f * (float)(i + 2), 0.1f * (float)i, 0.1f * (float)j, 0.34f + 0.03f * (float)(j + 2));
-
-			CHECK((s >= 0.0f) && (s <= MTL_GLOSS_LOW + 1e-4f));
-		}
+		at = streak_at((float)i, 0.0f, 46.0f, 600.0f, 100.0f, blur);
+		CHECK(fabsf(at - last) < 0.1f * streak_at(600.0f * 46.0f / 146.0f, 0.0f, 46.0f, 600.0f, 100.0f, blur));
+		last = at;
 	}
+
+	/* it ends softly where the lamp's light does: nothing at one step of the lightmap, all from MTL_GLOSS_FADE steps */
+	CHECK(mtl_gloss_fade(0.0f) == 0.0f);
+	CHECK(mtl_gloss_fade(1.0f) == 0.0f);
+	CHECK(mtl_gloss_fade(NAN) == 0.0f);
+	CHECK(mtl_gloss_fade(MTL_GLOSS_FADE) == 1.0f);
+	CHECK(mtl_gloss_fade(1000.0f) == 1.0f);
+	CHECK(near(mtl_gloss_fade(0.5f * (1.0f + MTL_GLOSS_FADE)), 0.5f));
+	CHECK((MTL_GLOSS_FADE >= 4.0f) && (MTL_GLOSS_LAMP > 0.0f) && (MTL_GLOSS_LAMPS == 4) && near(MTL_GLOSS_FAINT, 1.0f / 255.0f));
 }
 
-/* the ray: how rough, how far it leans, and what it may bring back */
+/* the room's rays, and how the mirror joins the light */
 static void
-test_ray(void)
+test_room(void)
 {
-	int w, i;
+	float last = -1.0f, p;
+	int i, j;
 
-	for (w = MTL_MATERIAL_WIDE; w <= MTL_MATERIAL_NARROW; w++)
+	/* the lean: none at 0, more with the number and with the blur, MTL_GLOSS_LEAN at most, a number for every number */
+	CHECK(mtl_gloss_lean(0.15f, 0.0f) == 0.0f);
+	CHECK(near(mtl_gloss_lean(0.15f, 0.5f), 0.15f));
+	CHECK(mtl_gloss_lean(0.15f, 0.999f) == MTL_GLOSS_LEAN);
+	CHECK(mtl_gloss_lean(0.15f, 1.0f) == MTL_GLOSS_LEAN);
+	CHECK(mtl_gloss_lean(0.15f, 7.0f) == MTL_GLOSS_LEAN);
+	CHECK(mtl_gloss_lean(0.05f, 0.5f) < mtl_gloss_lean(0.15f, 0.5f));
+	CHECK(MTL_GLOSS_LEAN <= 0.5f);
+	CHECK(MTL_GLOSS_RAYS == 4);
+
+	for (i = 0; i < 100; i++)
 	{
-		for (i = 0; i <= 10; i++)
-		{
-			const float r = mtl_gloss_rough(w, 0.1f * (float)i);
-
-			CHECK((r >= MTL_GLOSS_ROUGH) && (r <= 0.75f));
-			CHECK((r == MTL_GLOSS_ROUGH) || near(r, mtl_material_rough(w, 0.1f * (float)i)));
-		}
+		p = mtl_gloss_lean(0.15f, (float)i / 100.0f);
+		CHECK((p >= last) && (p <= MTL_GLOSS_LEAN));
+		last = p;
 	}
 
-	/* a floor is rougher than a plate, and a plate than a pipe; the smoothest pipe is held at MTL_GLOSS_ROUGH */
-	CHECK(mtl_gloss_rough(MTL_MATERIAL_WIDE, 0.5f) > mtl_gloss_rough(MTL_MATERIAL_MIDDLE, 0.5f));
-	CHECK(mtl_gloss_rough(MTL_MATERIAL_MIDDLE, 0.5f) > mtl_gloss_rough(MTL_MATERIAL_NARROW, 0.5f));
-	CHECK(mtl_gloss_rough(MTL_MATERIAL_NARROW, 1.0f) == MTL_GLOSS_ROUGH);
-	CHECK(mtl_material_rough(MTL_MATERIAL_NARROW, 1.0f) < MTL_GLOSS_ROUGH);
-
-	/* the lean: none for the first number, the square of the roughness at most, and MTL_GLOSS_LEAN at most */
-	CHECK(mtl_gloss_lean(0.5f, 0.0f) == 0.0f);
-	CHECK(near(mtl_gloss_lean(0.5f, 1.0f), 0.25f));
-	CHECK(near(mtl_gloss_lean(0.5f, 0.25f), 0.125f));
-	CHECK(near(mtl_gloss_lean(0.75f, 1.0f), MTL_GLOSS_LEAN));
-	CHECK(near(mtl_gloss_lean(0.75f, 7.0f), MTL_GLOSS_LEAN));
-	CHECK(mtl_gloss_lean(0.75f, -1.0f) == 0.0f);
-	CHECK(mtl_gloss_lean(0.34f, 0.999f) < mtl_gloss_lean(0.5f, 0.999f));
-	CHECK(MTL_GLOSS_LEAN <= 0.35f);
-
-	/* what it brings: as it is below the top, the top above it with its colour, nothing for nothing; with the head room a sixteenth */
+	/* what one ray brings: as it is below the top, the top above it with its colour, nothing for nothing; with the head room a sixteenth */
 	CHECK(mtl_gloss_hold(0.5f, 1.0f) == 1.0f);
 	CHECK(mtl_gloss_hold(MTL_GLOSS_TOP, 1.0f) == 1.0f);
 	CHECK(near(mtl_gloss_hold(4.0f * MTL_GLOSS_TOP, 1.0f), 0.25f));
@@ -341,6 +362,132 @@ test_ray(void)
 	CHECK(near(mtl_gloss_hold(MTL_GLOSS_TOP, 1.0f / 16.0f), 1.0f / 16.0f));
 	CHECK(mtl_gloss_hold(MTL_GLOSS_TOP / 16.0f, 1.0f / 16.0f) == 1.0f);
 	CHECK(MTL_GLOSS_TOP <= 1.0f);
+
+	/* the lift: by the face's mean, one number for a plate; a black face's is bounded */
+	CHECK(near(mtl_gloss_lift(0.5f), 2.0f));
+	CHECK(near(mtl_gloss_lift(1.0f), 1.0f));
+	CHECK(near(mtl_gloss_lift(0.0f), 1.0f / MTL_GLOSS_DARK));
+	CHECK(near(mtl_gloss_lift(NAN), 1.0f / MTL_GLOSS_DARK));
+	CHECK(MTL_GLOSS_DARK >= 0.05f);
+
+	/* the dull light that is left: all without a share, less with it, less again where it is damp, never none */
+	CHECK(mtl_gloss_keep(0.0f, 0.0f) == 1.0f);
+	CHECK(mtl_gloss_keep(-1.0f, 0.0f) == 1.0f);
+	CHECK(mtl_gloss_keep(NAN, NAN) == 1.0f);
+	CHECK(near(mtl_gloss_keep(0.5f, 0.0f), 1.0f - 0.5f * MTL_GLOSS_TAKES));
+	CHECK(near(mtl_gloss_keep(0.0f, 1.0f), 1.0f - MTL_GLOSS_DAMP_DARK));
+	CHECK(near(mtl_gloss_keep(7.0f, 7.0f), (1.0f - MTL_GLOSS_TAKES * MTL_GLOSS_SHARE_MOST) * (1.0f - MTL_GLOSS_DAMP_DARK)));
+	CHECK(mtl_gloss_keep(7.0f, 7.0f) > 0.25f);
+
+	/*
+	 * The fit: what is added never brings the place past the room that is left, however bright it is, a small
+	 * addition is hardly changed, and a brighter one is never the darker (but for the last bit of a float).
+	 */
+	CHECK(mtl_gloss_fit(0.0f, 0.5f) == 0.0f);
+	CHECK(mtl_gloss_fit(1.0f, 0.0f) == 0.0f);
+	CHECK(mtl_gloss_fit(1.0f, -0.5f) == 0.0f);
+	CHECK(mtl_gloss_fit(NAN, 0.5f) == 0.0f);
+	CHECK(mtl_gloss_fit(1.0f, NAN) == 0.0f);
+	CHECK(mtl_gloss_fit(0.001f, 0.5f) > 0.99f);
+
+	for (j = 1; j <= 8; j++)
+	{
+		last = 0.0f;
+
+		for (i = 1; i <= 4000; i++)
+		{
+			const float most = (float)i * (float)i / 1000.0f, room = (float)j / 10.0f;
+
+			p = most * mtl_gloss_fit(most, room);
+			CHECK((p < room) && (p > last - 1e-6f) && ((i > 200) || (p > last)));
+			last = p;
+		}
+	}
+}
+
+/* damp places */
+static void
+test_damp(void)
+{
+	float sum = 0.0f, same = 0.0f, a, b, most = 0.0f;
+	int x, y, wet = 0, half = 0, far = 0, n = 0;
+
+	/* a cell's number: in [0, 1), the same each time, and not the same for its neighbours */
+	for (x = -40; x < 40; x++)
+	{
+		for (y = -40; y < 40; y++)
+		{
+			a = mtl_gloss_cell(x, y);
+			CHECK((a >= 0.0f) && (a < 1.0f) && (a == mtl_gloss_cell(x, y)));
+			sum += a;
+			same += (a == mtl_gloss_cell(x + 1, y)) + (a == mtl_gloss_cell(x, y + 1));
+		}
+	}
+
+	CHECK((sum / 6400.0f > 0.45f) && (sum / 6400.0f < 0.55f));
+	CHECK(same < 4.0f);
+
+	/* the pattern is the cells' numbers at their corners, between 0 and 1 everywhere */
+	CHECK(near(mtl_gloss_pattern(3.0f, -2.0f), mtl_gloss_cell(3, -2)));
+	CHECK(near(mtl_gloss_pattern(-7.0f, 5.0f), mtl_gloss_cell(-7, 5)));
+	CHECK(near(mtl_gloss_pattern(3.5f, -2.0f), 0.5f * (mtl_gloss_cell(3, -2) + mtl_gloss_cell(4, -2))));
+	CHECK(near(mtl_gloss_pattern(3.0f, -1.5f), 0.5f * (mtl_gloss_cell(3, -2) + mtl_gloss_cell(3, -1))));
+	CHECK(near(mtl_gloss_pattern(3.25f, -2.0f), mtl_gloss_cell(3, -2) + 0.15625f * (mtl_gloss_cell(4, -2) - mtl_gloss_cell(3, -2))));   /* no corner at a cell's edge */
+
+	/* how near: all at the place, none at the end of its reach, beyond it and for no reach */
+	CHECK(mtl_gloss_near(0.0f, 200.0f) == 1.0f);
+	CHECK(near(mtl_gloss_near(50.0f, 200.0f), 0.75f));
+	CHECK(mtl_gloss_near(200.0f, 200.0f) == 0.0f);
+	CHECK(mtl_gloss_near(900.0f, 200.0f) == 0.0f);
+	CHECK(mtl_gloss_near(10.0f, 0.0f) == 0.0f);
+	CHECK(mtl_gloss_near(NAN, 200.0f) == 0.0f);
+	CHECK(mtl_gloss_near(10.0f, NAN) == 0.0f);
+
+	/*
+	 * Over 4000 x 4000 units of floor, a point each 4 units: nowhere damp where the map has no damp place in reach;
+	 * right at a damp place about half of the floor is, half-way to the end of its reach between a tenth and
+	 * three tenths, and at three quarters of the way hardly any; from one unit to the next it changes by less than
+	 * 0.15, so a patch's edge is 7 units wide at least and never a line; and the patches of two rooms 3000 units
+	 * apart are not the same.
+	 */
+	same = 0.0f;
+
+	for (x = -2000; x < 2000; x += 4)
+	{
+		for (y = -2000; y < 2000; y += 4)
+		{
+			a = mtl_gloss_damp((float)x, (float)y, 1.0f);
+			b = mtl_gloss_damp((float)x + 1.0f, (float)y, 1.0f);
+			CHECK((a >= 0.0f) && (a <= 1.0f));
+			CHECK(mtl_gloss_damp((float)x, (float)y, 0.0f) == 0.0f);
+			CHECK(mtl_gloss_damp((float)x, (float)y, 0.4f) <= a);
+			most = (fabsf(a - b) > most) ? fabsf(a - b) : most;
+			wet += a > 0.5f;
+			half += mtl_gloss_damp((float)x, (float)y, 0.5f) > 0.5f;
+			far += mtl_gloss_damp((float)x, (float)y, 0.25f) > 0.5f;
+			same += (a > 0.5f) == (mtl_gloss_damp((float)x + 3000.0f, (float)y + 3000.0f, 1.0f) > 0.5f);
+			n++;
+		}
+	}
+
+	CHECK((wet > 4 * (n / 10)) && (wet < 7 * (n / 10)));
+	CHECK((half > n / 10) && (half < 3 * (n / 10)));
+	CHECK(far < n / 50);
+	CHECK(most < 0.15f);
+	CHECK((same > 0.4f * (float)n) && (same < 0.6f * (float)n));
+	CHECK(mtl_gloss_damp(10.0f, 10.0f, NAN) == 0.0f);
+	CHECK(mtl_gloss_damp(10.0f, 10.0f, -1.0f) == 0.0f);
+	CHECK((MTL_GLOSS_PATCH >= 80.0f) && (MTL_GLOSS_PATCH <= 160.0f));   /* two to four metres, at 40 units a metre */
+
+	/* a damp place: towards a film of water's polish and blur, and the class's own where it is dry */
+	CHECK(mtl_gloss_wet_polish(0.45f, 0.0f) == 0.45f);
+	CHECK(near(mtl_gloss_wet_polish(0.45f, 1.0f), MTL_GLOSS_WET));
+	CHECK(near(mtl_gloss_wet_polish(0.14f, 7.0f), MTL_GLOSS_WET));
+	CHECK(mtl_gloss_wet_blur(0.15f, 0.0f) == 0.15f);
+	CHECK(near(mtl_gloss_wet_blur(0.15f, 1.0f), MTL_GLOSS_BLUR_WET));
+	CHECK(mtl_gloss_wet_blur(0.15f, 0.5f) < 0.15f);
+	CHECK(mtl_gloss_smooth(mtl_gloss_wet_polish(0.14f, 1.0f)) == 1.0f);
+	CHECK(MTL_GLOSS_BLUR_WET < mtl_gloss_blur(0.45f));   /* finer than a worn floor's */
 }
 
 static char text[262144], own[65536], work[262144 + 1024];
@@ -382,27 +529,34 @@ static const struct
 	const char *line, *why;
 } pins[] = {
 	{ 1, "#include \"rm_rtgloss.h\"", "the detail unit is without the mirror" },
-	{ 1, "constant rm_rtgloss_u &gl [[buffer(18)]],", "the kernel is not told the mirror" },
-	{ 1, "const float smooth = (classed && (gl.strength > 0.0f)) ? rm_rtgloss_polish(albedo, lm, px, gl.packed) : 0.0f;", "a wall of no class, or the setting off, has a polish for the mirror" },
-	{ 1, "const float mirrors = (mtl_gloss_sends(width, smooth, gl.strength) && (v.show == 0u)) ? mtl_gloss_share(gl.strength, smooth,", "a place below the step, or a development view, mirrors" },
-	{ 1, "const float3 own = (mirrors > 0.0f) ? rm_rtgloss_own(albedo, px) : float3(0.0f);", "a place without a mirror reads its picture" },
-	{ 1, "t.glint = mtl_gloss_lamp(mirrors, rm_rtgloss_lum(own));", "a lamp has no smear by the share" },
-	{ 1, "t.rough = mtl_gloss_rough(width, smooth);", "the smear and the ray have not the class's roughness" },
-	{ 1, "t.gain = (gl.alone > 0.0f) ? 0.0f : t.gain;", "packed for the mirror alone, a class has TASK451's highlight" },
-	{ 1, "const float4 dull = float4(((gl.alone > 0.0f) ? rm_rtdir_out_open(lamps, open + bounce, v.show, v.sun.w) : flat).rgb *\n\t\t\t\t\tmtl_gloss_keep(mirrors), flat.a);", "a place that mirrors keeps all its dull light, or one packed for the mirror alone is darkened as TASK451's" },
-	{ 1, "if (mirrors > 0.0f)\n\t\t\t{\n\t\t\t\tconst float3 p = rm_rtdir_position(v, px, d);\n\n\t\t\t\tgloss += rm_rtgloss_add(gl, rm_rtgloss_ray(v, gl, px, p, t.bent, t.rough, styles,", "a place without a share sends a ray" },
-	{ 1, "\tif (t.glint > 0.0f) \\\n\t{ \\\n\t\tt.sum += (e) * (t.glint * mtl_gloss_smear(dot(t.bent, normalize(normalize(dir) + normalize(v.eye.xyz - p))), dot(t.bent, normalize(dir)), \\\n\t\t\t\tdot(t.bent, normalize(v.eye.xyz - p)), t.rough)); \\\n\t}\n", "a light's highlight is without the smear" },
-	{ 0, "if ((hit.type == intersection_type::none) || (inst[2 * hit.instance_id] == 0xffffffffu))\n\t\t{\n\t\t\treturn float3(0.0f);", "a monster in the mirror is no dark shape" },
-	{ 0, "const float lean = mtl_gloss_lean(rough, w), turn = 6.2831853f * u;", "the ray does not lean by the roughness" },
-	{ 0, "dir = (in < 0.02f) ? normalize(dir + n * (0.02f - in)) : dir;", "a ray goes into its wall" },
-	{ 0, "c += atlas.sample(rm_rtdir_lmsmp, st, slice, level(0.0f)).rgb * gl.head *", "the lightmap at the ray's end is without the head room" },
-	{ 0, "return c * mtl_gloss_hold(max(c.r, max(c.g, c.b)), gl.head);", "one ray brings back more than the top" },
-	{ 0, "const float3 add = seen * (share * mtl_gloss_lift(rm_rtgloss_lum(own)));", "the mirror is as dark as its plate" },
-	{ 0, "const float3 room = max(float3(mtl_material_top(1, lim) * gl.head) - dull, 0.0f) / max(add, 0.0001f);", "the mirror passes the top of a wall by its class" },
-	{ 0, "return add * min(1.0f, min(room.r, min(room.g, room.b)));", "the mirror is cut channel by channel" },
-	{ 0, "if (mtl_material_width(lm.read(at).a) >= 0)", "a place of no class counts into the polish" },
-	{ 0, "sum += mtl_gloss_polish(mtl_material_unpack(albedo.read(at).a), packed);", "the polish is not the one packed" },
-	{ 0, "return (n > 0.0f) ? sum / n : 0.0f;", "the polish is no mean of the places about" },
+	{ 1, "constant rm_gloss &gl [[buffer(20)]],", "the kernel is not told the mirror at its index" },
+	{ 1, "device const uint *gmap [[buffer(21)]],", "the kernel has not the map's table at its index" },
+	{ 1, "float4 lit = float4(dull.rgb + gloss * min(1.0f, min(room.r, min(room.g, room.b))), dull.a);", "the light without the mirror is not the line it was" },
+	{ 1, "if ((gl.strength > 0.0f) && (v.show == 0u))\n\t\t\t{\n\t\t\t\tlit = rm_rtgloss_light(", "the mirror is not behind the one test of its strength, or shows in a development view" },
+	{ 1, "\t\t\tlight_out.write(lit, px);\n#else", "the kernel writes another light than the one it made" },
+	{ 1, "1.0f, 1.0f,\n\t\t\tstyles, ias, inst, tmat, ntris, self, atlas, verts, idx, g, brec);", "TASK432's mirror does not walk with the lightmap and the lamp as they are" },
+	{ 1, "c += atlas.sample(rm_rtdir_lmsmp, st, slice, level(0.0f)).rgb * lit *", "the lightmap at a mirror ray's end is without its factor" },
+	{ 1, "float3 c = float3(lamp.r, lamp.g, lamp.b) * float3(styles[0]) * (MTL_RTDIR_UNIT * v.exposure) * glow;", "a lamp at a mirror ray's end is without its factor" },
+	{ 1, "if (inst[2 * hit.instance_id] == 0xffffffffu)\n\t\t{\n\t\t\treturn float3(0.0f);", "a model in the mirror is no dark shape" },
+	{ 0, "if (!(tri < gl.ntris))\n\t{\n\t\treturn at;", "a place outside the map's table has a share" },
+	{ 0, "const uint word = gmap[MTL_GLOSS_HEAD + tri];", "a triangle's word is not read behind the table's head" },
+	{ 0, "for (uint i = 0; (i < gl.nspots) && (i < MTL_GLOSS_SPOTS); i++)", "the damp places are read past their number or past the table's head" },
+	{ 0, "at.damp = (mtl_gloss_word_floor(word) && (n.z > 0.7f)) ?", "what is no floor is damp" },
+	{ 0, "mtl_gloss_stands(n.z), dot(n, normalize(v.eye.xyz - p)));", "a wall has a floor's share, or the share is without the slant" },
+	{ 0, "at.lift = mtl_gloss_lift(mean);", "the mirror is lifted by a texel and not by the face's mean" },
+	{ 0, "(q < last) && (grid[q] < v.nlights) && (rays < MTL_GLOSS_LAMPS); q++)", "the streaks read lights past the view's, or trace more rays than their bound" },
+	{ 0, "const float fade = (l.spot.w == MTL_RTDIR_EMITTER) ? mtl_gloss_fade(l.pos.w / max(dist * dist, 1.0f)) : 1.0f;", "a far lamp's streak ends in a line" },
+	{ 0, "if (max(c.r, max(c.g, c.b)) > MTL_GLOSS_FAINT)", "a streak that the picture cannot show gets a ray" },
+	{ 0, "(rm_rtdir_seen(ray(o, way / len, 0.0f, len - 1.0f), ias, inst, tmat, ntris, 0u) < 0.5f)) ? float3(0.0f) : c;", "a lamp behind a wall has a streak" },
+	{ 0, "for (uint k = 0; k < uint(MTL_GLOSS_RAYS); k++)", "the room is not the mean of its rays" },
+	{ 0, "const float lean = mtl_gloss_lean(blur, w), turn = 6.2831853f * (u + float(k) / float(MTL_GLOSS_RAYS));", "the rays do not lean by the blur, or all turn alike" },
+	{ 0, "ray(o, normalize(out + n * max(0.02f - dot(out, n), 0.0f)), 0.0f, MTL_RTSUN_RANGE),\n\t\t\t\tgl.head, 0.0f,", "a ray goes into its face, or reads the lightmap without the head room, or a lamp that has its streak" },
+	{ 0, "sum += c * mtl_gloss_hold(max(c.r, max(c.g, c.b)), gl.head);", "one ray brings back more than the top" },
+	{ 0, "return sum / float(MTL_GLOSS_RAYS);", "the room is not the mean of its rays" },
+	{ 0, "if (!mtl_gloss_sends(at.share))\n\t{\n\t\treturn was;", "a place without a share is not the picture it was" },
+	{ 0, "const float3 dull = was.rgb * mtl_gloss_keep(at.share, at.damp);", "a place that mirrors keeps all its dull light" },
+	{ 0, "verts, idx, g, brec) * at.share) * at.lift;", "the room is not by the share, or the mirror not lifted" },
+	{ 0, "return float4(dull + add * mtl_gloss_fit(max(add.r, max(add.g, add.b)),\n\t\t\tmtl_material_top(1, v.sun.w) * gl.head - max(dull.r, max(dull.g, dull.b))), was.a);", "the mirror passes the top of a wall by its class, or is cut channel by channel" },
 };
 
 static const char *
@@ -418,11 +572,11 @@ shader_broken(const char *kernel, const char *gloss)
 		}
 	}
 
-	/* the mirror's reads of the G-buffer are these three and no other; its ray reads the one lightmap */
-	if ((count(gloss, ".read(") != 3) || (count(gloss, "lm.read(at).a") != 1) || (count(gloss, "albedo.read(at).a") != 1) ||
-		(count(gloss, "albedo.read(px).rgb") != 1) || (count(gloss, ".sample(") != 1))
+	/* the one test of the strength in the kernel, and the mirror's reads: the place's own picture, and no lightmap of its own */
+	if ((count(kernel, "gl.") != 1) || (count(kernel, "gmap") != 2) || (count(gloss, ".read(") != 1) ||
+		(count(gloss, "albedo.read(px).rgb") != 1) || (count(gloss, ".sample(") != 0))
 	{
-		return "the mirror reads more of the G-buffer than its three";
+		return "the kernel reads the mirror's setting outside its one test, or the mirror reads more of the G-buffer than the place's picture";
 	}
 
 	return NULL;
@@ -453,23 +607,31 @@ test_shader(void)
 		int kernel;
 		const char *from, *to, *why;
 	} mutants[] = {
-		{ 1, "(classed && (gl.strength > 0.0f)) ? rm_rtgloss_polish(", "classed ? rm_rtgloss_polish(", "a wall of no class, or the setting off, has a polish for the mirror" },
-		{ 1, "(mtl_gloss_sends(width, smooth, gl.strength) && (v.show == 0u)) ?", "(v.show == 0u) ?", "a place below the step, or a development view, mirrors" },
-		{ 1, "(mirrors > 0.0f) ? rm_rtgloss_own(albedo, px) : float3(0.0f);", "rm_rtgloss_own(albedo, px);", "a place without a mirror reads its picture" },
-		{ 1, "t.gain = (gl.alone > 0.0f) ? 0.0f : t.gain;", "", "packed for the mirror alone, a class has TASK451's highlight" },
-		{ 1, "\t\t\t\t\tmtl_gloss_keep(mirrors), flat.a);", "\t\t\t\t\t1.0f, flat.a);", "a place that mirrors keeps all its dull light, or one packed for the mirror alone is darkened as TASK451's" },
-		{ 1, "((gl.alone > 0.0f) ? rm_rtdir_out_open(lamps, open + bounce, v.show, v.sun.w) : flat).rgb", "flat.rgb", "a place that mirrors keeps all its dull light, or one packed for the mirror alone is darkened as TASK451's" },
-		{ 1, "if (mirrors > 0.0f)\n\t\t\t{\n\t\t\t\tconst float3 p = rm_rtdir_position(v, px, d);", "{\n\t\t\t\tconst float3 p = rm_rtdir_position(v, px, d);", "a place without a share sends a ray" },
-		{ 1, "t.glint * mtl_gloss_smear(", "t.gain * mtl_gloss_smear(", "a light's highlight is without the smear" },
-		{ 0, " || (inst[2 * hit.instance_id] == 0xffffffffu))\n\t\t{\n\t\t\treturn float3(0.0f);", ")\n\t\t{\n\t\t\treturn float3(0.0f);", "a monster in the mirror is no dark shape" },
-		{ 0, "mtl_gloss_lean(rough, w)", "w", "the ray does not lean by the roughness" },
-		{ 0, ".rgb * gl.head *", ".rgb *", "the lightmap at the ray's end is without the head room" },
-		{ 0, "return c * mtl_gloss_hold(max(c.r, max(c.g, c.b)), gl.head);", "return c;", "one ray brings back more than the top" },
-		{ 0, "(share * mtl_gloss_lift(rm_rtgloss_lum(own)))", "share", "the mirror is as dark as its plate" },
-		{ 0, "float3(mtl_material_top(1, lim) * gl.head)", "float3(lim)", "the mirror passes the top of a wall by its class" },
-		{ 0, "min(1.0f, min(room.r, min(room.g, room.b)))", "min(float3(1.0f), room)", "the mirror is cut channel by channel" },
-		{ 0, "if (mtl_material_width(lm.read(at).a) >= 0)", "if (lm.read(at).a >= 0.0f)", "a place of no class counts into the polish" },
-		{ 0, "return albedo.read(px).rgb;", "return albedo.read(px).rgb * albedo.read(px + uint2(1u, 0u)).rgb;", "the mirror reads more of the G-buffer than its three" },
+		{ 1, "if ((gl.strength > 0.0f) && (v.show == 0u))\n\t\t\t{\n\t\t\t\tlit = rm_rtgloss_light(", "if (v.show == 0u)\n\t\t\t{\n\t\t\t\tlit = rm_rtgloss_light(", "the mirror is not behind the one test of its strength, or shows in a development view" },
+		{ 1, "if ((gl.strength > 0.0f) && (v.show == 0u))\n\t\t\t{\n\t\t\t\tlit = rm_rtgloss_light(", "if (gl.strength > 0.0f)\n\t\t\t{\n\t\t\t\tlit = rm_rtgloss_light(", "the mirror is not behind the one test of its strength, or shows in a development view" },
+		{ 1, "float4 lit = float4(dull.rgb + gloss * min(1.0f, min(room.r, min(room.g, room.b))), dull.a);", "float4 lit = float4(dull.rgb * mtl_gloss_keep(gl.strength, 0.0f) + gloss * min(1.0f, min(room.r, min(room.g, room.b))), dull.a);", "the light without the mirror is not the line it was" },
+		{ 1, "\t\t\tlight_out.write(lit, px);\n#else", "\t\t\tlight_out.write(lit * (1.0f + gl.strength), px);\n#else", "the kernel writes another light than the one it made" },
+		{ 1, "const float3 room = max(float3(mtl_material_top(classed, v.sun.w)) - dull.rgb, 0.0f) / max(gloss, 0.0001f);", "const float3 room = max(float3(mtl_material_top(classed, v.sun.w)) - dull.rgb, 0.0f) / max(gloss, 0.0001f + gl.head * 0.0f);", "the kernel reads the mirror's setting outside its one test, or the mirror reads more of the G-buffer than the place's picture" },
+		{ 1, "1.0f, 1.0f,\n\t\t\tstyles, ias, inst, tmat, ntris, self, atlas, verts, idx, g, brec);", "1.0f, 0.0f,\n\t\t\tstyles, ias, inst, tmat, ntris, self, atlas, verts, idx, g, brec);", "TASK432's mirror does not walk with the lightmap and the lamp as they are" },
+		{ 1, ".rgb * lit *", ".rgb *", "the lightmap at a mirror ray's end is without its factor" },
+		{ 1, "constant rm_gloss &gl [[buffer(20)]],", "constant rm_gloss &gl [[buffer(18)]],", "the kernel is not told the mirror at its index" },
+		{ 0, "if (!(tri < gl.ntris))", "if (!(tri < 0xffffffffu))", "a place outside the map's table has a share" },
+		{ 0, "(i < gl.nspots) && (i < MTL_GLOSS_SPOTS); i++)", "i < gl.nspots; i++)", "the damp places are read past their number or past the table's head" },
+		{ 0, "(mtl_gloss_word_floor(word) && (n.z > 0.7f)) ?", "mtl_gloss_word_floor(word) ?", "what is no floor is damp" },
+		{ 0, "mtl_gloss_stands(n.z), dot(n, normalize(v.eye.xyz - p)));", "1.0f, dot(n, normalize(v.eye.xyz - p)));", "a wall has a floor's share, or the share is without the slant" },
+		{ 0, "at.lift = mtl_gloss_lift(mean);", "at.lift = mtl_gloss_lift(rm_rtgloss_lum(own));", "the mirror is lifted by a texel and not by the face's mean" },
+		{ 0, " && (grid[q] < v.nlights) && (rays < MTL_GLOSS_LAMPS); q++)", " && (rays < MTL_GLOSS_LAMPS); q++)", "the streaks read lights past the view's, or trace more rays than their bound" },
+		{ 0, " && (rays < MTL_GLOSS_LAMPS); q++)", "; q++)", "the streaks read lights past the view's, or trace more rays than their bound" },
+		{ 0, "(l.spot.w == MTL_RTDIR_EMITTER) ? mtl_gloss_fade(l.pos.w / max(dist * dist, 1.0f)) : 1.0f;", "1.0f;", "a far lamp's streak ends in a line" },
+		{ 0, "if (max(c.r, max(c.g, c.b)) > MTL_GLOSS_FAINT)", "if (max(c.r, max(c.g, c.b)) > 0.0f)", "a streak that the picture cannot show gets a ray" },
+		{ 0, "ntris, 0u) < 0.5f)) ? float3(0.0f) : c;", "ntris, 0u) < 0.5f)) ? c : c;", "a lamp behind a wall has a streak" },
+		{ 0, "mtl_gloss_lean(blur, w), turn = 6.2831853f * (u + float(k) / float(MTL_GLOSS_RAYS));", "mtl_gloss_lean(blur, w), turn = 6.2831853f * u;", "the rays do not lean by the blur, or all turn alike" },
+		{ 0, "\n\t\t\t\tgl.head, 0.0f,", "\n\t\t\t\tgl.head, 1.0f,", "a ray goes into its face, or reads the lightmap without the head room, or a lamp that has its streak" },
+		{ 0, "sum += c * mtl_gloss_hold(max(c.r, max(c.g, c.b)), gl.head);", "sum += c;", "one ray brings back more than the top" },
+		{ 0, "if (!mtl_gloss_sends(at.share))\n\t{\n\t\treturn was;", "if (!mtl_gloss_sends(at.share))\n\t{\n\t\treturn was * mtl_gloss_keep(at.share, at.damp);", "a place without a share is not the picture it was" },
+		{ 0, "const float3 dull = was.rgb * mtl_gloss_keep(at.share, at.damp);", "const float3 dull = was.rgb;", "a place that mirrors keeps all its dull light" },
+		{ 0, "return float4(dull + add * mtl_gloss_fit(max(add.r, max(add.g, add.b)),", "return float4(dull + add * min(1.0f,", "the mirror passes the top of a wall by its class, or is cut channel by channel" },
+		{ 0, "albedo.read(px).rgb,", "albedo.read(px).rgb * albedo.read(px + uint2(1u, 0u)).rgb,", "the kernel reads the mirror's setting outside its one test, or the mirror reads more of the G-buffer than the place's picture" },
 	};
 	const char *why;
 	unsigned i;
@@ -507,13 +669,12 @@ int
 main(void)
 {
 	test_strength();
-	test_packs();
-	test_sends();
+	test_word();
+	test_classes();
 	test_share();
-	test_keep();
-	test_lift();
-	test_lamp();
-	test_ray();
+	test_streak();
+	test_room();
+	test_damp();
 	test_shader();
 	printf("rm_gloss_test: %d checks, %d failed\n", checks, failed);
 	return failed ? 1 : 0;

@@ -25,7 +25,7 @@
  */
 
 /* rm_gloss_t (header/rm_gloss.h), 16 bytes */
-struct rm_rtgloss_u
+struct rm_gloss
 {
 	float strength;   /* r_rt_gloss as it is used; 0: off, and the kernel writes what it wrote */
 	float head;       /* what the view's light is traced at: TASK433's head room, 1 without it */
@@ -33,7 +33,7 @@ struct rm_rtgloss_u
 	uint nspots;      /* its damp places, MTL_GLOSS_SPOTS at most */
 };
 
-static_assert(sizeof(rm_rtgloss_u) == 16, "rm_gloss_t's 16 bytes");
+static_assert(sizeof(rm_gloss) == 16, "rm_gloss_t's 16 bytes");
 
 /* what a place is to the mirror */
 struct rm_rtgloss_place
@@ -72,7 +72,7 @@ rm_rtgloss_tri(constant rm_rtdir_view &v, float3 p, float3 n, instance_accelerat
 
 /* how near the point p is to the nearest of the map's damp places, 0 to 1 (mtl_gloss_near) */
 static float
-rm_rtgloss_near(constant rm_rtgloss_u &gl, device const uint *gmap, float3 p)
+rm_rtgloss_near(constant rm_gloss &gl, device const uint *gmap, float3 p)
 {
 	float near = 0.0f;
 
@@ -94,7 +94,7 @@ rm_rtgloss_near(constant rm_rtgloss_u &gl, device const uint *gmap, float3 p)
  * polished and not damp, has no share.
  */
 static rm_rtgloss_place
-rm_rtgloss_at(constant rm_rtdir_view &v, constant rm_rtgloss_u &gl, float3 p, float3 n, float3 own,
+rm_rtgloss_at(constant rm_rtdir_view &v, constant rm_gloss &gl, float3 p, float3 n, float3 own,
 		instance_acceleration_structure ias, device const uint *inst, device const uint *gmap, device const uint *brec)
 {
 	rm_rtgloss_place at = { 0.0f, 1.0f, 1.0f, 0.0f };
@@ -170,7 +170,7 @@ rm_rtgloss_lamps(constant rm_rtdir_view &v, float3 p, float3 n, float blur, floa
  * streak. Each ray is held to what one may bring (mtl_gloss_hold).
  */
 static float3
-rm_rtgloss_room(constant rm_rtdir_view &v, constant rm_rtgloss_u &gl, uint2 px, float3 p, float3 n, float blur,
+rm_rtgloss_room(constant rm_rtdir_view &v, constant rm_gloss &gl, uint2 px, float3 p, float3 n, float blur,
 		constant packed_float3 *styles, instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat,
 		uint ntris, device const uint *self, device const ushort *tile, texture2d_array<float> atlas, device const float4 *verts,
 		device const uint *idx, constant rm_rtdir_geom &g, device const uint *brec)
@@ -202,7 +202,7 @@ rm_rtgloss_room(constant rm_rtdir_view &v, constant rm_rtgloss_u &gl, uint2 px, 
  * class as a whole (mtl_gloss_fit). A place without a share is what it was.
  */
 static float4
-rm_rtgloss_light(constant rm_rtdir_view &v, constant rm_rtgloss_u &gl, uint2 px, float3 p, float3 n, float4 was,
+rm_rtgloss_light(constant rm_rtdir_view &v, constant rm_gloss &gl, uint2 px, float3 p, float3 n, float4 was,
 		texture2d<float, access::read> albedo, device const uint *gmap, constant packed_float3 *styles,
 		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
 		device const rm_rtdir_light *lights, device const uint *grid, device const uint *self, device const ushort *tile,

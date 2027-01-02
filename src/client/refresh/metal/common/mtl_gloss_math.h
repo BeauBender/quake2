@@ -259,7 +259,7 @@ mtl_gloss_streak(float nh, float nl, float nv, float blur)
 static inline float
 mtl_gloss_fade(float steps)
 {
-	return mtl_clamp01((steps - 1.0f) * (1.0f / (MTL_GLOSS_FADE - 1.0f)));
+	return (steps > 1.0f) ? mtl_clamp01((steps - 1.0f) * (1.0f / (MTL_GLOSS_FADE - 1.0f))) : 0.0f;
 }
 
 /* a lamp whose streak is fainter here than this, in the light's units, gets no ray: the picture cannot show it */
@@ -316,7 +316,9 @@ mtl_gloss_keep(float share, float damp)
 {
 	const float s = (share > 0.0f) ? ((share < MTL_GLOSS_SHARE_MOST) ? share : MTL_GLOSS_SHARE_MOST) : 0.0f;
 
-	return (1.0f - MTL_GLOSS_TAKES * s) * (1.0f - MTL_GLOSS_DAMP_DARK * mtl_clamp01(damp));
+	const float d = (damp > 0.0f) ? ((damp < 1.0f) ? damp : 1.0f) : 0.0f;
+
+	return (1.0f - MTL_GLOSS_TAKES * s) * (1.0f - MTL_GLOSS_DAMP_DARK * d);
 }
 
 /*

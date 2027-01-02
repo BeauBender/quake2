@@ -34,7 +34,7 @@
 #include "../common/mtl_material_math.h"
 #include "../common/mtl_gloss_math.h"
 
-/* what the kernel is told (rm_rtgloss_u in rm_rtgloss.h), 16 bytes */
+/* what the kernel is told (struct rm_gloss in rm_rtgloss.h), 16 bytes */
 typedef struct
 {
 	float strength;    /* r_rt_gloss as it is used; 0: off */

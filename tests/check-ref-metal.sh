@@ -1604,44 +1604,64 @@ EOT
 fi
 seg 7.07 "; dust's scene ${dustsc:-host test}, $dustsc_mut mutants refused"
 
-# the blurred mirror on worn metal and floors (TASK430, r_rt_gloss): tests/metal/rm_gloss_test.c over common/mtl_gloss_math.h, the
+# floors and metal that answer the room's lamps (TASK430, r_rt_gloss): tests/metal/rm_gloss_test.c over common/mtl_gloss_math.h, the
 # classes of rm_material.c (one unit with it) and the text of rm_rtgloss.h and of the kernel's lines that call it
 math_plain rm_gloss_test
 gloss_shader=$(sed -n 's/^rm_gloss_test: \([0-9][0-9]*\) shader mutants refused$/\1/p' "${tmp:?}/out" | tail -n 1)
-[ "${gloss_shader:-0}" = 17 ] || bad "tests/metal/rm_gloss_test.c refused ${gloss_shader:-no} shader mutants, not its 17"
+[ "${gloss_shader:-0}" = 25 ] || bad "tests/metal/rm_gloss_test.c refused ${gloss_shader:-no} shader mutants, not its 25"
 math_mutants rm_gloss_test mtl_gloss_math.h <<'EOT'
 s/return !(v > 0.0f) ? 0.0f : ((v < MTL_GLOSS_MOST) ? v : MTL_GLOSS_MOST);/return (v < MTL_GLOSS_MOST) ? v : MTL_GLOSS_MOST;/
 s/#define MTL_GLOSS_MOST 2.0f/#define MTL_GLOSS_MOST 4.0f/
-s/return (material > 0.0f) ? material : ((gloss > 0.0f) ? 1.0f : 0.0f);/return (material > 0.0f) ? material : ((gloss > 0.0f) ? 0.0f : 0.0f);/
-s/return (material > 0.0f) ? material : ((gloss > 0.0f) ? 1.0f : 0.0f);/return (gloss > 0.0f) ? 1.0f : material;/
-s/return (packed > 0.0f) ? mtl_clamp01(mtl_clamp01(worn) \/ packed) : 0.0f;/return (packed > 0.0f) ? mtl_clamp01(worn) : 0.0f;/
+s/#define MTL_GLOSS_FLOOR 0x10000u/#define MTL_GLOSS_FLOOR 0x8000u/
+s/(mtl_gloss_byte(blur) << 8) | (floor ? MTL_GLOSS_FLOOR : 0u);/(mtl_gloss_byte(blur) << 8) | (floor ? 0u : 0u);/
+s/return (float)((w >> 8) \& 255u) \* (1.0f \/ 255.0f);/return (float)(w \& 255u) * (1.0f \/ 255.0f);/
+s/((v >= 1.0f) ? 255u : (unsigned)(v \* 255.0f + 0.5f));/((v >= 1.0f) ? 255u : (unsigned)(v * 255.0f));/
 s/#define MTL_GLOSS_STEP 0.25f/#define MTL_GLOSS_STEP 0.1f/
-s/return (width >= 0) \&\& (strength > 0.0f) \&\& (polish > MTL_GLOSS_STEP);/return (width >= -9) \&\& (strength > 0.0f) \&\& (polish > MTL_GLOSS_STEP);/
-s/return (width >= 0) \&\& (strength > 0.0f) \&\& (polish > MTL_GLOSS_STEP);/return (width >= 0) \&\& (strength > -9.0f) \&\& (polish > MTL_GLOSS_STEP);/
-s/return (width >= 0) \&\& (strength > 0.0f) \&\& (polish > MTL_GLOSS_STEP);/return (width >= 0) \&\& (strength > 0.0f) \&\& (polish > 0.0f);/
-s/return t \* t \* (3.0f - 2.0f \* t);/return t;/
 s/#define MTL_GLOSS_FULL 0.6f/#define MTL_GLOSS_FULL 0.9f/
-s/return (s > 0.0f) ? MTL_GLOSS_FRONT + (1.0f - MTL_GLOSS_FRONT) \* (s \* s) : MTL_GLOSS_FRONT;/return (s > 0.0f) ? MTL_GLOSS_FRONT + (1.0f - MTL_GLOSS_FRONT) * s : MTL_GLOSS_FRONT;/
-s/#define MTL_GLOSS_FRONT 0.03f/#define MTL_GLOSS_FRONT 0.3f/
-s/return (f < MTL_GLOSS_SHARE_MOST) ? f : MTL_GLOSS_SHARE_MOST;/return f;/
-s/const float f = mtl_gloss_strength(strength) \* mtl_gloss_smooth(polish) \* mtl_gloss_slant(nv);/const float f = mtl_gloss_strength(1.0f + 0.0f * strength) * mtl_gloss_smooth(polish) * mtl_gloss_slant(nv);/
-s/const float f = mtl_gloss_strength(strength) \* mtl_gloss_smooth(polish) \* mtl_gloss_slant(nv);/const float f = mtl_gloss_strength(strength) * mtl_gloss_smooth(polish) * mtl_gloss_slant(0.0f * nv);/
-s/return 1.0f \/ ((own > MTL_GLOSS_DARK) ? own : MTL_GLOSS_DARK);/return 1.0f + 0.0f * own;/
-s/return 1.0f \/ ((own > MTL_GLOSS_DARK) ? own : MTL_GLOSS_DARK);/return 1.0f \/ own;/
-s/return (share > 0.0f) ? MTL_GLOSS_LAMP \* share \* mtl_gloss_lift(own) : 0.0f;/return (share > 0.0f) ? MTL_GLOSS_LAMP * share * mtl_gloss_lift(1.0f + 0.0f * own) : 0.0f;/
+s/^	return t \* t \* (3.0f - 2.0f \* t);/	return t;/
+s/const float t = mtl_clamp01((polish - MTL_GLOSS_STEP) \* (1.0f \/ (MTL_GLOSS_FULL - MTL_GLOSS_STEP)));/const float t = mtl_clamp01(polish * (1.0f \/ MTL_GLOSS_FULL));/
+s/#define MTL_GLOSS_BLUR_DULL 0.15f/#define MTL_GLOSS_BLUR_DULL 0.4f/
+s/return MTL_GLOSS_BLUR_DULL + (MTL_GLOSS_BLUR_FINE - MTL_GLOSS_BLUR_DULL) \* t;/return MTL_GLOSS_BLUR_DULL + 0.0f * t;/
+s/return (f < MTL_GLOSS_LEAST) ? MTL_GLOSS_LEAST : ((f > MTL_GLOSS_LIGHTEST) ? MTL_GLOSS_LIGHTEST : f);/return f;/
+s/#define MTL_GLOSS_LEAST 0.45f/#define MTL_GLOSS_LEAST 0.1f/
+s/const float o = !(own > 0.5f) ? 0.5f : ((own < 1.5f) ? own : 1.5f);/const float o = own;/
+s/(1.0f - (1.0f - MTL_GLOSS_STAINED) \* mtl_clamp01(stained));/(1.0f - 0.0f * mtl_clamp01(stained));/
+s/return (up > MTL_GLOSS_LIES) ? 1.0f : MTL_GLOSS_WALL;/return (up > -2.0f) ? 1.0f : MTL_GLOSS_WALL;/
+s/#define MTL_GLOSS_WALL 0.55f/#define MTL_GLOSS_WALL 1.0f/
+s/MTL_GLOSS_FRONT + (1.0f - MTL_GLOSS_FRONT) \* (s \* s) : MTL_GLOSS_FRONT;/MTL_GLOSS_FRONT + (1.0f - MTL_GLOSS_FRONT) * s : MTL_GLOSS_FRONT;/
+s/#define MTL_GLOSS_FRONT 0.04f/#define MTL_GLOSS_FRONT 0.4f/
+s/return !(f > 0.0f) ? 0.0f : ((f < MTL_GLOSS_SHARE_MOST) ? f : MTL_GLOSS_SHARE_MOST);/return !(f > 0.0f) ? 0.0f : f;/
+s/const float f = mtl_gloss_strength(strength) \* mtl_gloss_smooth(polish) \* worn/const float f = mtl_gloss_strength(1.0f + 0.0f * strength) * mtl_gloss_smooth(polish) * worn/
+s/const float f = mtl_gloss_strength(strength) \* mtl_gloss_smooth(polish) \* worn/const float f = mtl_gloss_strength(strength) * mtl_gloss_smooth(polish + 1.0f) * worn/
+s/mtl_gloss_smooth(polish) \* worn \* mtl_gloss_slant(nv);/mtl_gloss_smooth(polish) * (1.0f + 0.0f * worn) * mtl_gloss_slant(nv);/
+s/mtl_gloss_smooth(polish) \* worn \* mtl_gloss_slant(nv);/mtl_gloss_smooth(polish) * worn * mtl_gloss_slant(0.0f * nv);/
+s/return share > MTL_GLOSS_SHARE_LEAST;/return share >= 0.0f;/
+s/return 1.0f \/ ((mean > MTL_GLOSS_DARK) ? mean : MTL_GLOSS_DARK);/return 1.0f \/ mean;/
 s/const float k = (low \* MTL_GLOSS_LOW > 1.0f) ? 1.0f \/ low : MTL_GLOSS_LOW;/const float k = 1.0f \/ low;/
-s/return ((g > 0.0f) \&\& (nl > 0.0f)) ? g \* g \* k : 0.0f;/return (g > 0.0f) ? g * g * k : 0.0f;/
-s/return ((g > 0.0f) \&\& (nl > 0.0f)) ? g \* g \* k : 0.0f;/return ((g > 0.0f) \&\& (nl > 0.0f)) ? g * k : 0.0f;/
-s/#define MTL_GLOSS_LOW 6.0f/#define MTL_GLOSS_LOW 60.0f/
-s/return (r > MTL_GLOSS_ROUGH) ? r : MTL_GLOSS_ROUGH;/return r;/
-s/return ((a < MTL_GLOSS_LEAN) ? a : MTL_GLOSS_LEAN) \* MTL_SQRT(mtl_clamp01(w));/return a * MTL_SQRT(mtl_clamp01(w));/
-s/return ((a < MTL_GLOSS_LEAN) ? a : MTL_GLOSS_LEAN) \* MTL_SQRT(mtl_clamp01(w));/return ((a < MTL_GLOSS_LEAN) ? a : MTL_GLOSS_LEAN) * mtl_clamp01(w);/
-s/#define MTL_GLOSS_LEAN 0.32f/#define MTL_GLOSS_LEAN 0.9f/
+s/return ((g > 0.0f) \&\& (nl > 0.0f) \&\& (a2 > 0.0f)) ? g \* g \* k \/ a2 : 0.0f;/return ((g > 0.0f) \&\& (a2 > 0.0f)) ? g * g * k \/ a2 : 0.0f;/
+s/(a2 > 0.0f)) ? g \* g \* k \/ a2 : 0.0f;/(a2 > 0.0f)) ? g * g * k : 0.0f;/
+s/(a2 > 0.0f)) ? g \* g \* k \/ a2 : 0.0f;/(a2 > 0.0f)) ? g * k \/ a2 : 0.0f;/
+s/#define MTL_GLOSS_LOW 8.0f/#define MTL_GLOSS_LOW 80.0f/
+s/return (steps > 1.0f) ? mtl_clamp01((steps - 1.0f) \* (1.0f \/ (MTL_GLOSS_FADE - 1.0f))) : 0.0f;/return (steps > 1.0f) ? 1.0f : 0.0f;/
+s/#define MTL_GLOSS_FADE 6.0f/#define MTL_GLOSS_FADE 1.5f/
+s/return (t < MTL_GLOSS_LEAN) ? t : MTL_GLOSS_LEAN;/return t;/
+s/#define MTL_GLOSS_LEAN 0.5f/#define MTL_GLOSS_LEAN 0.9f/
+s/t = blur \* MTL_SQRT(u \/ (1.0f - ((u < 0.96f) ? u : 0.96f)));/t = blur * MTL_SQRT(u);/
 s/return !(most > 0.0f) ? 0.0f : ((most > top) ? top \/ most : 1.0f);/return !(most > 0.0f) ? 0.0f : ((most > top) ? 1.0f : 1.0f);/
 s/const float top = MTL_GLOSS_TOP \* head;/const float top = MTL_GLOSS_TOP + 0.0f * head;/
-s/#define MTL_GLOSS_TOP 1.0f/#define MTL_GLOSS_TOP 4.0f/
-s/#define MTL_GLOSS_TAKES 0.7f/#define MTL_GLOSS_TAKES 1.5f/
-s/return 1.0f - MTL_GLOSS_TAKES \* ((share > 0.0f)/return 1.0f - 0.0f * ((share > 0.0f)/
+s/#define MTL_GLOSS_TOP 0.75f/#define MTL_GLOSS_TOP 4.0f/
+s/return (1.0f - MTL_GLOSS_TAKES \* s) \* (1.0f - MTL_GLOSS_DAMP_DARK \* d);/return (1.0f - MTL_GLOSS_TAKES * s) * (1.0f - 0.0f * d);/
+s/return (1.0f - MTL_GLOSS_TAKES \* s) \* (1.0f - MTL_GLOSS_DAMP_DARK \* d);/return (1.0f - 0.0f * s) * (1.0f - MTL_GLOSS_DAMP_DARK * d);/
+s/#define MTL_GLOSS_TAKES 0.6f/#define MTL_GLOSS_TAKES 1.1f/
+s/? 0.0f : room \/ (room + most);/? 0.0f : ((most > room) ? room \/ most : 1.0f);/
+s/return (float)(h \& 0xffffffu) \* (1.0f \/ 16777216.0f);/return (float)(h \& 0xffu) * (1.0f \/ 16777216.0f);/
+s/const float sx = tx \* tx \* (3.0f - 2.0f \* tx), sy = ty \* ty \* (3.0f - 2.0f \* ty);/const float sx = tx, sy = ty;/
+s/return (near > 0.0f) ? t \* t \* (3.0f - 2.0f \* t) : 0.0f;/return (near > 0.0f) ? ((t > 0.5f) ? 1.0f : 0.0f) : 0.0f;/
+s/#define MTL_GLOSS_PATCH 150.0f/#define MTL_GLOSS_PATCH 15.0f/
+s/(n \* MTL_SQRT(mtl_clamp01(near)) - 0.36f)/(n * 1.0f - 0.36f)/
+s/return ((reach > 0.0f) \&\& (dist < reach)) ? 1.0f - dist \/ reach : 0.0f;/return (reach > 0.0f) ? 1.0f - dist \/ reach : 0.0f;/
+s/return polish + (MTL_GLOSS_WET - polish) \* mtl_clamp01(damp);/return polish + 0.0f * mtl_clamp01(damp);/
+s/return blur + (MTL_GLOSS_BLUR_WET - blur) \* mtl_clamp01(damp);/return blur + 0.0f * mtl_clamp01(damp);/
 EOT
 seg 7.08 "; gloss ${math_said:-host test}, ${gloss_shader:-0} shader mutants and $math_mut mutants refused"
 

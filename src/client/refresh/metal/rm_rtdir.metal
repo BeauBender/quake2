@@ -1004,7 +1004,7 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 #ifdef RM_RTDIR_DETAIL_TU
 		texture2d<float, access::read> albedo [[texture(8)]],
 		constant float &shine [[buffer(17)]],
-		constant rm_rtgloss_u &gl [[buffer(20)]],     /* TASK430 (r_rt_gloss); 18 and 19 are TASK442's */
+		constant rm_gloss &gl [[buffer(20)]],     /* TASK430 (r_rt_gloss); 18 and 19 are TASK442's */
 		device const uint *gmap [[buffer(21)]],       /* the map's table of its triangles' polish and its damp places (rm_gloss_map) */
 #endif
 		uint2 px [[thread_position_in_grid]])
