@@ -134,7 +134,18 @@ R_BurstDraw(const entity_t *currententity, const model_t *currentmodel, const rm
 	d.blend = 1;
 	d.cull = RMB_CULL_NONE;
 	d.znear = d.zfar = RM_BURST_DEPTH;
-	d.burst = 1;
+	d.burst = RM_BURST_DRAW_FIRE;
+
+	/* where the fire cannot be drawn the model is: never nothing */
+	if (!rmb_draw_alias(b_verts, (unsigned)nv, b_idx, (unsigned long)ni, &d, view->mvp, &view->vp))
+	{
+		return 0;
+	}
+
+	/* then the depth of its opaque part, so that a spark behind it is hidden as the model hid it; without it the fire stands */
+	d.blend = 0;
+	d.depth_write = 1;
+	d.burst = RM_BURST_DRAW_DEPTH;
 	(void)rmb_draw_alias(b_verts, (unsigned)nv, b_idx, (unsigned long)ni, &d, view->mvp, &view->vp);
 	return 1;
 }

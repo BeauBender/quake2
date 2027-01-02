@@ -53,7 +53,7 @@ typedef struct
 	float fwd[4];                /* the view's direction; [3]: the life in seconds */
 	float light[4];              /* the light of the room at the burst; [3]: how strong the fire's light is */
 	float a, b;                  /* the projection's depth row */
-	float pad;
+	float col;                   /* how much the burst is a column (mtl_burst_column) */
 	unsigned seed;
 } rm_burst_u_t;
 
@@ -119,8 +119,12 @@ void rm_burst_uniform(const rm_burst_t *b, const float *eye, const float *fwd, c
 /* 1 while the pass that is open can draw a burst: the forward pass of a G-buffer view that has the level's depth, with the pipeline built */
 int rmb_burst_ready(void);
 
-/* the values of the burst's draw that comes next (rmb_draw_alias with burst set) */
+/* the values of the burst's draws that come next (rmb_draw_alias with burst set) */
 void rmb_burst_set(const rm_burst_u_t *u);
+
+/* what rmb_alias_draw_t's burst says: the fire and the smoke, or the depth of the burst's opaque part for what is drawn after it */
+#define RM_BURST_DRAW_FIRE 1
+#define RM_BURST_DRAW_DEPTH 2
 
 /* frees the pipeline (the renderer's restart) */
 void rmb_burst_close(void);

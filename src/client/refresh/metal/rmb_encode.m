@@ -2681,10 +2681,9 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 			(void)rmb_gbuf_soft_bind(frame_enc, pipe, d->soft);
 		}
 
-		/* r_burst: the burst's own pipeline over the stock state; where it cannot be bound nothing is drawn */
-		if (d->burst && !rmb_burst_bind(frame_enc))
+		/* r_burst: the burst's own pipeline over the stock state; where it cannot be bound the caller draws the model (0) */
+		if (d->burst && !rmb_burst_bind(frame_enc, d->burst == 2))
 		{
-			rmb_counts.draw_skips++;
 			return 0;
 		}
 

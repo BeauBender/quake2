@@ -7740,7 +7740,11 @@ seg 21.57 "; glow ${glow:-host test}, $glow_mut mutants refused"
 # taken for a burst; a frame alone in its run given an age; a box of any size; two bursts at one place with one seed; the
 # near faces drawn too; more left than the game's own burst hides; a cover past what is left; something at the rim; the
 # ellipsoid for an outline; no cooling; a light that falls as the heat rises; smoke that shines in a dark room; a seed
-# the noise does not read.
+# the noise does not read. TASK457's second round: a fade that starts at half a second; a core that is not held; smoke
+# that glows when the burst is cold; a burst eaten away while the game's model is opaque; no skin, so a flat white lump;
+# white after the flash; a thick young skin; a flash that never ends; full size at once; forty samples far away; no
+# thinning before the level; no column, no stem and no cap; a depth that is not mtl_soft_dist's; a depth when the burst
+# is no longer whole, and one wider than what is opaque; a column judged by one of its two widths.
 burst="" burst_mut=0
 burst_from="rm_burstpure.c common/mtl_shader_math.h common/mtl_burst_math.h"
 burst_copy() { for f in $burst_from; do cp "$rm_dir/$f" "${tmp:?}/burstm/$f" || return 1; done; }
@@ -7786,17 +7790,34 @@ rm_burstpure@s/f\[3\] = yaw;/f[3] = yaw * 0.0f;/
 rm_burstpure@s/if (!((float)s \* d - b->half\[i\] < 0.0f))/if (d != d)/
 rm_burstpure@s/rows\[i\]\[k\] = b->axis\[i\]\[k\] \/ b->half\[i\];/rows[i][k] = b->axis[i][k];/
 rm_burstpure@s/u->light\[k\] = mtl_clamp01(light\[k\]);/u->light[k] = light[k];/
-mtl_burst_math@s/return 0.34f \* t \* t;/return 0.5f * t * t;/
+mtl_burst_math@s/return 0.34f \* t \* (0.4f + 0.6f \* t);/return 0.5f * t * (0.4f + 0.6f * t);/
+mtl_burst_math@s/(age - 0.87f) \/ (MTL_BURST_OPAQUE - 0.87f)/(age - 0.5f) \/ (MTL_BURST_OPAQUE - 0.5f)/
 mtl_burst_math@s/return 1.0f - 0.66f \* mtl_burst_ease(/return 1.0f - 0.2f * mtl_burst_ease(/
 mtl_burst_math@s/return (a > left) ? ((a > 0.0f) ? (left \/ a) : 0.0f) : 1.0f;/return (a > left + 1.0f) ? ((a > 0.0f) ? (left \/ a) : 0.0f) : 1.0f;/
 mtl_burst_math@s/return body \* holes \* mtl_clamp01((1.0f - r) \* 6.0f);/return body * holes * mtl_clamp01((1.0f - r) * 6000.0f);/
-mtl_burst_math@s/const float end = MTL_BURST_EDGE + MTL_BURST_LOBE \* (lobe - 0.5f);/const float end = 1.0f + 0.0f * lobe;/
-mtl_burst_math@s/return mtl_clamp01(at) \* ((cool < 1.0f) ? cool : 1.0f);/return mtl_clamp01(at) * ((cool < 1.0f) ? 1.0f : 1.0f);/
-mtl_burst_math@s/return 1.2f - 0.8f \* mtl_burst_ease(mtl_clamp01(age \/ 1.4f));/return 1.2f - 0.8f * mtl_burst_ease(age \/ 1.4f);/
+mtl_burst_math@s/return (MTL_BURST_EDGE + MTL_BURST_LOBE \* (lobe - 0.5f)) \* mtl_burst_young(age);/return (1.0f + 0.0f * lobe) * mtl_burst_young(age);/
+mtl_burst_math@s/const float c = 1.7f \* MTL_BURST_EXP(-0.75f \* a);/const float c = 1.7f;/
+mtl_burst_math@s/return 1.45f - 1.0f \* mtl_burst_ease(mtl_clamp01((age - 0.6f) \/ 0.9f));/return 1.45f - 1.0f * mtl_burst_ease((age - 0.6f) \/ 0.9f);/
 mtl_burst_math@s/c.g = mtl_clamp01(1.5f \* t \* t - 0.03f);/c.g = mtl_clamp01(3.0f * t * (1.0f - t));/
-mtl_burst_math@s/o.r = 0.20f \* (k \* light.r + 0.5f \* c.r);/o.r = 0.20f * (k + 0.0f * light.r + 0.5f * c.r);/
+mtl_burst_math@s/o.r = 0.20f \* (k \* light.r + 0.5f \* c.r + g);/o.r = 0.20f * (k + 0.0f * light.r + 0.5f * c.r + g);/
+mtl_burst_math@s/const float g = 0.55f \* mtl_clamp01((mtl_burst_cool(age) - 0.3f) \* 1.43f)/const float g = 0.55f * mtl_clamp01((mtl_burst_cool(age) + 1.0f) * 1.43f)/
 mtl_burst_math@s/((unsigned int)z \* 0xcb1ab31fu) ^ (seed \* 0x9e3779b9u);/((unsigned int)z * 0xcb1ab31fu) ^ (seed * 0u);/
-mtl_burst_math@s/const float holes = mtl_clamp01((n - (1.2f \* u - 0.5f)) \* 4.0f);/const float holes = 1.0f + 0.0f * u;/
+mtl_burst_math@s/const float holes = mtl_clamp01((n - mtl_burst_eaten(u)) \* 4.0f);/const float holes = 1.0f + 0.0f * u;/
+mtl_burst_math@s/return 2.8f \* (u - 0.6f) - 0.25f;/return 2.8f * (u - 0.2f) - 0.25f;/
+mtl_burst_math@s/const float face = 0.5f + 0.5f \* mtl_clamp01(inside \/ mtl_burst_skin(a));/const float face = 1.0f + 0.0f * inside;/
+mtl_burst_math@s/const float cap = 1.0f - 0.2f \* mtl_clamp01((a - 0.1f) \/ 0.25f);/const float cap = 1.0f + 0.0f * a;/
+mtl_burst_math@s/return 1.0f - 0.85f \* young \* (/return 1.0f - 0.0f * young * (/
+mtl_burst_math@s/return 1.0f + 0.8f \* mtl_clamp01(1.0f - ((age > 0.0f) ? age : 0.0f) \/ 0.1f);/return 1.8f + 0.0f * age;/
+mtl_burst_math@s/return 0.72f + 0.28f \* mtl_burst_ease(/return 1.0f + 0.0f * mtl_burst_ease(/
+mtl_burst_math@s/#define MTL_BURST_STEPS_FAR 16/#define MTL_BURST_STEPS_FAR 40/
+mtl_burst_math@s/return mtl_clamp01(gap \/ MTL_BURST_SOFT);/return 1.0f + 0.0f * gap;/
+mtl_burst_math@s/return mtl_clamp01((tall \/ wide - 1.05f) \* 3.0f);/return 0.0f * tall * wide;/
+mtl_burst_math@s/const float stem = 1.0f + col \* (1.2f + 2.2f \* u) \* mtl_clamp01((0.25f - ez) \* 1.4f);/const float stem = 1.0f + 0.0f * col * u * ez;/
+mtl_burst_math@s/const float cap = 1.0f - 0.35f \* col \* mtl_clamp01((ez - 0.1f) \* 2.5f);/const float cap = 1.0f + 0.0f * col * ez;/
+mtl_burst_math@s/return 0.5f \* (b \/ dist - a) + 0.5f;/return 0.5f * (b \/ dist - a);/
+mtl_burst_math@s/return ((age >= 0.0f) && (age < 0.87f) && (rho > 0.0f)) ? rho : 0.0f;/return ((age >= 0.0f) \&\& (rho > 0.0f)) ? rho : 0.0f;/
+mtl_burst_math@s/const float rho = mtl_burst_end(lobe, age) - MTL_BURST_SOLID - eaten;/const float rho = mtl_burst_end(lobe, age) + MTL_BURST_SOLID - eaten;/
+rm_burstpure@s/u->col = mtl_burst_column((b->half\[0\] > b->half\[1\]) ? b->half\[0\] : b->half\[1\], b->half\[2\]);/u->col = mtl_burst_column(b->half[0], b->half[2]);/
 EOT
 	fi
 fi

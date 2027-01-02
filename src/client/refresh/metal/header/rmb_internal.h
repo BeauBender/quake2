@@ -107,8 +107,8 @@ int rmb_gbuf_bind_alias(id<MTLRenderCommandEncoder> enc, int pipe, const rm_aver
 int rmb_gbuf_soft_bind(id<MTLRenderCommandEncoder> enc, int pipe, float range);
 /* r_burst: that copy of the depth while the forward pass of a G-buffer view that made it is open, else nil */
 id<MTLTexture> rmb_gbuf_soft_depth(void);
-/* r_burst (rmb_burst.m): after the stock state of an alias draw with burst set, its pipeline, values and the level's depth; 0 and nothing bound where it cannot */
-int rmb_burst_bind(id<MTLRenderCommandEncoder> enc);
+/* r_burst (rmb_burst.m): after the stock state of an alias draw with burst set, its pipeline (the depth's with depth_only), values and the level's depth; 0 and nothing bound where it cannot */
+int rmb_burst_bind(id<MTLRenderCommandEncoder> enc, int depth_only);
 void rmb_gbuf_frame_reset(void);
 void rmb_gbuf_release(void);
 

@@ -281,5 +281,7 @@ rm_burst_uniform(const rm_burst_t *b, const float *eye, const float *fwd, const 
 	u->eye[3] = b->age;
 	u->fwd[3] = b->life;
 	u->light[3] = ((strength > 0.0f) && (strength < 16.0f)) ? strength : 1.0f;
+	/* axis 2 is up: a box that is taller than wide is a column's */
+	u->col = mtl_burst_column((b->half[0] > b->half[1]) ? b->half[0] : b->half[1], b->half[2]);
 	u->seed = b->seed;
 }

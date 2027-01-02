@@ -103,7 +103,7 @@ ray(float R, float y, float z, float age, float life, unsigned seed, float room)
 			continue;
 		}
 
-		at = mtl_burst_at(x, y * R, z * R, x / R, y, z, age, life, seed);
+		at = mtl_burst_at(x, y * R, z * R, x / R, y, z, age, life, 0.0f, seed);
 
 		if (!(at.dens > 0.0f))
 		{
@@ -112,11 +112,11 @@ ray(float R, float y, float z, float age, float life, unsigned seed, float room)
 
 		fire = mtl_burst_fire(at.heat);
 		c = mtl_burst_emit(at.heat);
-		s = mtl_burst_smoke(at.n, r, z, light, c);
+		s = mtl_burst_smoke(at.n, at.r, z, light, c, age);
 		cover = mtl_burst_cover(at.dens, fire, dt, left);
-		o.rgb[0] += trans * cover * mtl_burst_mix(s.r, c.r, fire);
-		o.rgb[1] += trans * cover * mtl_burst_mix(s.g, c.g, fire);
-		o.rgb[2] += trans * cover * mtl_burst_mix(s.b, c.b, fire);
+		o.rgb[0] += trans * cover * mtl_burst_mix(s.r, c.r * mtl_burst_flash(age), fire);
+		o.rgb[1] += trans * cover * mtl_burst_mix(s.g, c.g * mtl_burst_flash(age), fire);
+		o.rgb[2] += trans * cover * mtl_burst_mix(s.b, c.b * mtl_burst_flash(age), fire);
 		hs += trans * cover * at.heat;
 		ws += trans * cover;
 		trans *= 1.0f - cover;
@@ -585,6 +585,8 @@ test_left(void)
 		CHECK(jump < 0.002f);                                  /* it fades and never goes at once */
 		CHECK(mtl_burst_left(0.0f, lives[l]) == 1.0f);
 		CHECK(mtl_burst_left(0.5f, lives[l]) == 1.0f);         /* all of it while it burns */
+		CHECK(mtl_burst_left(0.86f, lives[l]) == 1.0f);        /* nearly to the end of the game's opaque second */
+		CHECK((lives[l] < 1.4f) || (mtl_burst_left(1.05f, lives[l]) > 0.2f)); /* and smoke is left after it */
 		CHECK(mtl_burst_left(1.6f, lives[l]) == 0.0f);         /* gone when the game's is */
 		CHECK(mtl_burst_left(-0.1f, lives[l]) == 0.0f);
 		CHECK(mtl_burst_left(nanf(""), lives[l]) == 0.0f);
@@ -648,18 +650,26 @@ test_colour(void)
 	/* smoke is as dark as its room, and never bright */
 	lit.r = lit.g = lit.b = 1.0f;
 	glow = mtl_burst_emit(0.6f);
-	dark = mtl_burst_smoke(0.5f, 0.8f, 0.0f, none, none);
+	dark = mtl_burst_smoke(0.5f, 0.8f, 0.0f, none, none, 0.5f);
 	CHECK((dark.r == 0.0f) && (dark.g == 0.0f) && (dark.b == 0.0f));
-	c = mtl_burst_smoke(0.5f, 0.8f, 0.0f, lit, none);
+	c = mtl_burst_smoke(0.5f, 0.8f, 0.0f, lit, none, 9.0f);
 	CHECK((c.r > 0.05f) && (c.r < 0.35f) && (c.g < 0.35f) && (c.b < 0.35f));
 	CHECK(c.b >= c.r);                                          /* soot, a little cold: never brown by itself */
-	dark = mtl_burst_smoke(0.5f, 0.2f, 0.0f, lit, none);
+	dark = mtl_burst_smoke(0.5f, 0.2f, 0.0f, lit, none, 9.0f);
 	CHECK(dark.r < c.r);                                        /* a cleft takes less of the room's light than a lump that stands out */
-	dark = mtl_burst_smoke(0.5f, 0.8f, -1.0f, lit, none);
-	lit = mtl_burst_smoke(0.5f, 0.8f, 1.0f, lit, none);
-	CHECK(dark.r < lit.r);                                      /* the top more than the bottom */
-	c = mtl_burst_smoke(0.5f, 0.8f, 0.0f, none, glow);
+	dark = mtl_burst_smoke(0.5f, 0.8f, -1.0f, lit, none, 9.0f);
+	c = mtl_burst_smoke(0.5f, 0.8f, 1.0f, lit, none, 9.0f);
+	CHECK(dark.r < 0.6f * c.r);                                 /* the top more than the bottom: the lower side is the darker one */
+	c = mtl_burst_smoke(0.5f, 0.8f, 0.0f, none, glow, 9.0f);
 	CHECK((c.r > 0.0f) && (c.r > c.b));                         /* in a black room it is lit by what burns in it */
+
+	/* the side that faces the burst's middle has the light of what burns there: warm, weak, and gone when that is cold */
+	c = mtl_burst_smoke(0.5f, 0.3f, 0.0f, none, none, 0.5f);
+	dark = mtl_burst_smoke(0.5f, 0.7f, 0.0f, none, none, 0.5f);
+	CHECK((c.r > 0.03f) && (c.r < 0.15f) && (c.r > c.g) && (c.g > c.b));
+	CHECK(dark.r < 0.5f * c.r);
+	c = mtl_burst_smoke(0.5f, 0.3f, 0.0f, none, none, 2.5f);
+	CHECK(c.r + c.g + c.b < 0.01f);                             /* in a dark room old smoke is dark */
 
 	/* more smoke or more fire in the way covers more, and nothing covers nothing */
 	CHECK(mtl_burst_cover(0.0f, 1.0f, 3.0f, 1.0f) == 0.0f);
@@ -757,7 +767,7 @@ test_burst(void)
 
 				seed = seed * 1664525u + 1013904223u;
 				worst = fmaxf(worst, r.alpha - game_alpha(age));
-				worst = fmaxf(worst, fmaxf(r.rgb[0], fmaxf(r.rgb[1], r.rgb[2])) - 1.0f);
+				worst = fmaxf(worst, fmaxf(r.rgb[0], fmaxf(r.rgb[1], r.rgb[2])) - mtl_burst_flash(age)); /* brighter than white in the flash alone */
 				rim = fmaxf(rim, ray(radius(age), 0.995f * cosf(ang), 0.995f * sinf(ang), age, 1.5f, seed, 0.5f).alpha);
 			}
 		}
@@ -810,16 +820,33 @@ test_burst(void)
 		float prev = 2.0f;
 		int cooling = 1, inside_hotter = 1;
 
-		CHECK(mtl_burst_heat(0.2f, 0.5f, 0.1f) == 1.0f);
-		CHECK(mtl_burst_fire(mtl_burst_heat(0.3f, 0.5f, 0.4f)) == 1.0f);         /* fire, 0.4 s old */
-		CHECK(mtl_burst_fire(mtl_burst_heat(0.8f, 0.5f, 0.9f)) == 0.0f);         /* its outside is smoke at 0.9 s */
-		CHECK(mtl_burst_fire(mtl_burst_heat(0.7f, 0.5f, 1.3f)) == 0.0f);
-		CHECK(mtl_burst_heat(0.1f, 0.5f, 1.0f) < 0.5f);                          /* a dull red at the most after a second */
-		CHECK(mtl_burst_heat(0.1f, 0.5f, 1.0f) > 0.12f);                         /* but its core still glows */
+		mtl_burst_rgb_t c;
+
+		CHECK(mtl_burst_heat(0.2f, 0.5f, 1.0f, 0.05f) == 1.0f);                       /* white under its skin at first */
+		CHECK(fabsf(mtl_burst_heat(0.2f, 0.5f, 0.0f, 0.05f) - 0.5f) < 1e-6f);         /* and its skin's face is orange */
+		c = mtl_burst_emit(mtl_burst_heat(0.2f, 0.5f, 0.0f, 0.05f));
+		CHECK((c.r > 0.9f) && (c.g > 0.2f) && (c.g < 0.5f) && (c.b == 0.0f));
+		CHECK(mtl_burst_heat(0.2f, 0.5f, 0.5f * mtl_burst_skin(0.05f), 0.05f) > 0.7f); /* yellow between the two */
+		CHECK(mtl_burst_heat(0.2f, 0.5f, 0.5f * mtl_burst_skin(0.05f), 0.05f) < 0.8f);
+		CHECK(mtl_burst_heat(0.3f, 0.5f, 0.0f, 0.5f) == mtl_burst_heat(0.3f, 0.5f, 1.0f, 0.5f)); /* a skin only while it is young */
+		CHECK(mtl_burst_skin(0.0f) > 2.0f * mtl_burst_skin(0.3f));
+		CHECK(mtl_burst_skin(0.3f) == MTL_BURST_SKIN);
+		CHECK(mtl_burst_heat(0.0f, 0.0f, 1.0f, 0.4f) <= 0.8f + 1e-6f);                /* only the flash is white */
+		c = mtl_burst_emit(mtl_burst_heat(0.0f, 0.0f, 1.0f, 0.4f));
+		CHECK((c.r == 1.0f) && (c.g > 0.8f) && (c.b < 0.5f));                          /* yellow */
+		CHECK(mtl_burst_fire(mtl_burst_heat(0.3f, 0.5f, 1.0f, 0.4f)) == 1.0f);        /* fire, 0.4 s old */
+		CHECK(mtl_burst_fire(mtl_burst_heat(0.6f, 0.5f, 1.0f, 0.9f)) == 1.0f);        /* fire at its mean end to the end of the game's opaque time */
+		CHECK(mtl_burst_heat(0.6f, 0.3f, 1.0f, 0.9f) > mtl_burst_heat(0.6f, 0.7f, 1.0f, 0.9f)); /* the clefts more than the lumps */
+		CHECK(mtl_burst_fire(mtl_burst_heat(0.95f, 0.8f, 1.0f, 0.9f)) == 0.0f);       /* the lumps that stand out are smoke by then */
+		CHECK(mtl_burst_fire(mtl_burst_heat(0.6f, 0.5f, 1.0f, 1.3f)) == 0.0f);        /* smoke after */
+		CHECK(mtl_burst_heat(0.1f, 0.5f, 1.0f, 1.2f) < 0.5f);                         /* a dull red at the most at 1.2 s */
+		CHECK(mtl_burst_heat(0.1f, 0.5f, 1.0f, 1.2f) > 0.12f);                        /* but its core still glows */
+		CHECK(mtl_burst_cool(0.5f) == 1.0f);
+		CHECK((mtl_burst_cool(0.9f) > 0.8f) && (mtl_burst_cool(1.4f) < 0.3f));
 
 		for (i = 3; i <= 160; i++)
 		{
-			const float age = (float)i * 0.01f, h = mtl_burst_heat(0.3f, 0.5f, age);
+			const float age = (float)i * 0.01f, h = mtl_burst_heat(0.3f, 0.5f, 1.0f, age);
 
 			cooling = cooling && (h <= prev + 1e-6f);
 			prev = h;
@@ -828,7 +855,8 @@ test_burst(void)
 			{
 				const float r = (float)k * 0.1f;
 
-				inside_hotter = inside_hotter && (mtl_burst_heat(r, 0.5f, age) >= mtl_burst_heat(r + 0.1f, 0.5f, age));
+				inside_hotter = inside_hotter && (mtl_burst_heat(r, 0.5f, 1.0f, age) >= mtl_burst_heat(r + 0.1f, 0.5f, 1.0f, age)) &&
+					(mtl_burst_heat(r, 0.5f, 0.1f, age) >= mtl_burst_heat(r, 0.5f, 0.0f, age));
 			}
 		}
 
@@ -840,23 +868,150 @@ test_burst(void)
 
 	/* a hot core and dark smoke: seen from outside, young it is bright, old it is dark in a dim room */
 	{
-		float young = 0.0f, old = 0.0f, old_black = 0.0f;
+		float young = 0.0f, late = 0.0f, old = 0.0f, old_black = 0.0f, old_cover = 0.0f, late_heat = 0.0f, old_heat = 0.0f;
+		float flash_mid, flash_edge = 0.0f, flash_g = 0.0f;
+		int edge = 0;
 
 		for (k = 0; k < 64; k++)
 		{
 			const float y = ((float)(k % 8) - 3.5f) / 8.0f, z = ((float)(k / 8) - 3.5f) / 8.0f;
-			const ray_t a1 = ray(radius(0.2f), y, z, 0.2f, 1.5f, 77u, 0.3f), a2 = ray(radius(0.9f), y, z, 0.9f, 1.5f, 77u, 0.3f);
-			const ray_t a3 = ray(radius(0.9f), y, z, 0.9f, 1.5f, 77u, 0.0f);
+			const ray_t a1 = ray(radius(0.2f), y, z, 0.2f, 1.5f, 77u, 0.3f), a2 = ray(radius(1.2f), y, z, 1.2f, 1.5f, 77u, 0.3f);
+			const ray_t a3 = ray(radius(1.2f), y, z, 1.2f, 1.5f, 77u, 0.0f), a4 = ray(radius(0.8f), y, z, 0.8f, 1.5f, 77u, 0.3f);
 
 			young += (a1.rgb[0] + a1.rgb[1] + a1.rgb[2]) / (3.0f * 64.0f);
-			old += (a2.rgb[0] + a2.rgb[1] + a2.rgb[2]) / (3.0f * 64.0f);
-			old_black += (a3.rgb[0] + a3.rgb[1] + a3.rgb[2]) / (3.0f * 64.0f);
+			late += (a4.rgb[0] + a4.rgb[1] + a4.rgb[2]) / (3.0f * 64.0f);
+			old += (a2.rgb[0] + a2.rgb[1] + a2.rgb[2]) / 3.0f;
+			old_black += (a3.rgb[0] + a3.rgb[1] + a3.rgb[2]) / 3.0f;
+			old_cover += a2.alpha;
+			late_heat += a4.heat * a4.alpha;
+			old_heat += a2.heat * a2.alpha;
 		}
 
-		CHECK(young > 0.5f);
-		CHECK(old < 0.15f);
-		CHECK(old < young * 0.25f);
+		CHECK(young > 0.3f);
+		CHECK(late > 0.4f * young);                 /* at 0.8 s it still burns: the game's ball is yellow until 0.9 s */
+		CHECK(late_heat > 3.0f * old_heat);
+		CHECK(old_cover > 1.0f);
+		CHECK(old < 0.25f * old_cover);             /* what is left at 1.2 s is dark smoke */
 		CHECK(old_black <= old);
+
+		/* the flash, 0.05 s old: white in its middle, and its edge yellow to orange, never a flat white lump */
+		{
+			const ray_t m = ray(radius(0.05f), 0.0f, 0.0f, 0.05f, 1.5f, 77u, 0.3f);
+
+			flash_mid = m.rgb[2];
+			CHECK((m.rgb[0] > 0.95f) && (m.rgb[1] > 0.9f));
+		}
+
+		for (k = 0; k < 256; k++)
+		{
+			const float ang = (float)(k % 32) * (6.2831853f / 32.0f), rr = 0.2f + 0.1f * (float)(k / 32);
+			const ray_t e = ray(radius(0.05f), rr * cosf(ang), rr * sinf(ang), 0.05f, 1.5f, 77u, 0.3f);
+
+			/* the burst's own edge along this direction: where it covers between a tenth and a half */
+			if ((e.alpha > 0.1f) && (e.alpha < 0.5f))
+			{
+				flash_edge += e.rgb[2] / e.alpha;
+				flash_g += e.rgb[1] / e.alpha;
+				edge++;
+			}
+		}
+
+		CHECK(edge >= 8);
+		CHECK(flash_mid > 0.6f);                                        /* white: blue in it */
+		CHECK(flash_edge < 0.35f * (float)edge);                        /* the edge has little blue: yellow to orange */
+		CHECK(flash_g > 0.3f * (float)edge);                            /* and is no dark red */
+	}
+
+	/* what a ray needs of the burst: its size at first, its flash, the samples, the touch of the level, a column, the depth */
+	{
+		const float pa = -(4096.0f + 4.0f) / (4096.0f - 4.0f), pb = -2.0f * 4096.0f * 4.0f / (4096.0f - 4.0f);
+		int mono = 1, solid_rays = 0, solid_ok = 1, prev = 0;
+
+		CHECK((mtl_burst_young(0.0f) < 0.8f) && (mtl_burst_young(0.1f) == 1.0f) && (mtl_burst_young(3.0f) == 1.0f));
+		CHECK(mtl_burst_young(-1.0f) == mtl_burst_young(0.0f));
+		CHECK(mtl_burst_end(0.5f, 0.0f) < mtl_burst_end(0.5f, 0.1f));   /* smaller for its first tenth of a second */
+		CHECK((mtl_burst_flash(0.0f) == 1.8f) && (mtl_burst_flash(0.1f) == 1.0f) && (mtl_burst_flash(1.0f) == 1.0f));
+		CHECK((mtl_burst_flash(0.05f) > 1.3f) && (mtl_burst_flash(-1.0f) == 1.8f));
+		CHECK(fabsf(mtl_burst_thin(0.0f, 0.0f) - 0.15f) < 1e-6f);        /* the young skin is thin, so the white shows through */
+		CHECK((mtl_burst_thin(1.0f, 0.0f) == 1.0f) && (mtl_burst_thin(0.0f, 0.4f) == 1.0f));
+
+		CHECK((mtl_burst_steps(0.2f, 1.0f) == MTL_BURST_STEPS) && (mtl_burst_steps(5.0f, 1.0f) == MTL_BURST_STEPS));
+		CHECK((mtl_burst_steps(0.06f, 1.0f) == MTL_BURST_STEPS_FAR) && (mtl_burst_steps(0.0f, 1.0f) == MTL_BURST_STEPS_FAR));
+		CHECK(mtl_burst_steps(nanf(""), 1.0f) == MTL_BURST_STEPS_FAR);
+		CHECK(mtl_burst_steps(0.01f, 0.1f) == MTL_BURST_STEPS);          /* a young burst has them all */
+		CHECK((MTL_BURST_STEPS == 40) && (MTL_BURST_STEPS_FAR == 16));
+
+		for (i = 0; i <= 300; i++)
+		{
+			const int n = mtl_burst_steps((float)i * 0.001f, 1.0f);
+
+			mono = mono && (n >= prev) && (n >= MTL_BURST_STEPS_FAR) && (n <= MTL_BURST_STEPS);
+			prev = n;
+		}
+
+		CHECK(mono);
+		CHECK((mtl_burst_steps(0.13f, 1.0f) > 24) && (mtl_burst_steps(0.13f, 1.0f) < 32));
+
+		CHECK((mtl_burst_touch(0.0f) == 0.0f) && (mtl_burst_touch(-3.0f) == 0.0f) && (mtl_burst_touch(MTL_BURST_SOFT) == 1.0f));
+		CHECK((mtl_burst_touch(0.5f * MTL_BURST_SOFT) == 0.5f) && (mtl_burst_touch(1.0e30f) == 1.0f));
+		CHECK((MTL_BURST_SOFT >= 4.0f) && (MTL_BURST_SOFT <= 24.0f));    /* some units: no line, and no burst that stands off its wall */
+
+		CHECK((mtl_burst_column(30.0f, 30.0f) == 0.0f) && (mtl_burst_column(30.0f, 45.0f) == 1.0f));
+		CHECK((mtl_burst_column(30.0f, 36.0f) > 0.0f) && (mtl_burst_column(30.0f, 36.0f) < 1.0f));
+		CHECK((mtl_burst_column(0.0f, 36.0f) == 0.0f) && (mtl_burst_column(nanf(""), 36.0f) == 0.0f) && (mtl_burst_column(45.0f, 30.0f) == 0.0f));
+		CHECK(fabsf(mtl_burst_reach(0.3f, 0.4f, -0.5f, 0.0f, 0.5f) - sqrtf(0.5f)) < 1e-6f);      /* a ball's own distance */
+		CHECK(mtl_burst_reach(0.3f, 0.0f, -0.6f, 1.0f, 0.5f) > 2.0f * mtl_burst_reach(0.3f, 0.0f, 0.0f, 0.0f, 0.5f)); /* the foot thins to a stem */
+		CHECK(mtl_burst_reach(0.3f, 0.0f, -0.6f, 1.0f, 0.8f) > mtl_burst_reach(0.3f, 0.0f, -0.6f, 1.0f, 0.2f)); /* more with its age */
+		CHECK(mtl_burst_reach(0.5f, 0.0f, 0.5f, 1.0f, 0.5f) < sqrtf(0.25f + 0.16f) - 0.05f);                   /* the top stands out as a cap: wider than its height alone makes it */
+		CHECK(mtl_burst_reach(0.0f, 0.0f, 0.7f, 1.0f, 0.5f) < 0.6f);                                            /* and reaches the box's top */
+
+		/* the depth: mtl_soft_dist the other way round */
+		for (i = 1; i < 100; i++)
+		{
+			const float d = (float)i * 0.01f;
+
+			if (fabsf(mtl_burst_depth(mtl_soft_dist(d, pa, pb), pa, pb) - d) > 1e-5f)
+			{
+				CHECK(0);
+			}
+		}
+
+		CHECK(mtl_burst_depth(100.0f, pa, pb) < mtl_burst_depth(200.0f, pa, pb));
+		CHECK(fabsf(mtl_burst_solid(0.5f, 0.3f, 1.4f) - (MTL_BURST_EDGE - MTL_BURST_SOLID)) < 1e-6f);
+		CHECK(mtl_burst_solid(1.0f, 0.3f, 1.4f) > mtl_burst_solid(0.5f, 0.3f, 1.4f));
+		CHECK(mtl_burst_solid(0.0f, 0.3f, 1.4f) == 0.0f);                /* a lobe that ends near the middle has none */
+		CHECK(mtl_burst_solid(1.0f, 0.9f, 1.4f) == 0.0f);                /* none once the burst is no longer whole */
+		CHECK(mtl_burst_solid(1.0f, -0.1f, 1.4f) == 0.0f);
+		CHECK(mtl_burst_solid(0.5f, 0.8f, 1.0f) < mtl_burst_solid(0.5f, 0.8f, 1.4f));  /* less of it where it is eaten away */
+
+		/* where the burst has that depth it hides what is behind it: a spark there is not seen through the fire */
+		for (k = 0; k < 256; k++)
+		{
+			const float y = ((float)(k % 16) - 7.5f) / 8.5f, z = ((float)(k / 16) - 7.5f) / 8.5f;
+			unsigned seed;
+
+			for (seed = 3u; seed <= 5u; seed++)
+			{
+				const float ages[3] = { 0.15f, 0.4f, 0.8f };
+
+				for (a = 0; a < 3; a++)
+				{
+					const float rho = mtl_burst_solid(mtl_burst_lobes(0.0f, y, z, ages[a], seed), ages[a], 1.4f);
+
+					if (sqrtf(y * y + z * z) < rho)
+					{
+						solid_rays++;
+						solid_ok = solid_ok && (ray(radius(ages[a]), y, z, ages[a], 1.4f, seed, 0.3f).alpha >= 0.85f);
+					}
+				}
+			}
+		}
+
+		CHECK(solid_rays > 100);
+		CHECK(solid_ok);
+		CHECK(mtl_burst_eaten(0.6f) < 0.0f);                              /* nothing is eaten while the game's model is opaque */
+		CHECK(mtl_burst_density(0.1f, 0.3f, 0.5f, 0.84f, 1.4f) == 1.0f);
+		CHECK(mtl_burst_eaten(1.0f) > 0.8f);
 	}
 
 	/* two bursts side by side differ, and one burst is itself again */
@@ -886,6 +1041,37 @@ test_burst(void)
 	CHECK(mtl_burst_lump(-1.0f) >= 10.0f);
 }
 
+/* the uniform says how much of a column the burst is: from its box, up being the model's third axis */
+static void
+test_column(void)
+{
+	static const float eye[3] = { 300.0f, 0.0f, 0.0f }, fwd[3] = { -1.0f, 0.0f, 0.0f }, light[3] = { 0.5f, 0.5f, 0.5f };
+	rm_burst_t b;
+	rm_burst_u_t u;
+
+	memset(&b, 0, sizeof(b));
+	b.axis[0][0] = b.axis[1][1] = b.axis[2][2] = 1.0f;
+	b.half[0] = b.half[1] = b.half[2] = 40.0f;
+	b.age = 0.3f;
+	b.life = 1.8f;
+	rm_burst_uniform(&b, eye, fwd, light, 1.0f, &u);
+	CHECK(u.col == 0.0f);
+	b.half[2] = 60.0f;
+	rm_burst_uniform(&b, eye, fwd, light, 1.0f, &u);
+	CHECK(u.col == 1.0f);
+	b.half[0] = 70.0f;                    /* wide one way: no column */
+	rm_burst_uniform(&b, eye, fwd, light, 1.0f, &u);
+	CHECK(u.col == 0.0f);
+	b.half[0] = 40.0f;
+	b.half[1] = 70.0f;                    /* or the other */
+	rm_burst_uniform(&b, eye, fwd, light, 1.0f, &u);
+	CHECK(u.col == 0.0f);
+	b.half[1] = 40.0f;
+	b.half[2] = 48.0f;
+	rm_burst_uniform(&b, eye, fwd, light, 1.0f, &u);
+	CHECK((u.col > 0.3f) && (u.col < 0.6f));
+}
+
 int
 main(void)
 {
@@ -899,6 +1085,7 @@ main(void)
 	test_left();
 	test_colour();
 	test_burst();
+	test_column();
 
 	printf("rm_burst_test: %d passed, %d failed\n", checks - failures, failures);
 	return failures ? 1 : 0;

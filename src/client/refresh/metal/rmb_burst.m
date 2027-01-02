@@ -41,6 +41,7 @@ extern rm_ledger_t rmb_ledger;
 extern rmb_stats_t rmb_counts;
 
 static id<MTLRenderPipelineState> burst_pipe;
+static id<MTLRenderPipelineState> burst_zpipe;   /* the depth of the burst's opaque part, no colour */
 static int burst_state;   /* 0 not asked for, 1 made, -1 refused */
 static rm_burst_u_t burst_u;
 
@@ -63,21 +64,43 @@ rmb_burst_keep(id<MTLRenderPipelineState> p)
 	}
 }
 
+static void
+rmb_burst_zkeep(id<MTLRenderPipelineState> p)
+{
+	if (burst_zpipe)
+	{
+		rm_ledger_destroy(&rmb_ledger, RM_OBJ_STATE);
+	}
+
+	burst_zpipe = p;
+
+	if (p)
+	{
+		rm_ledger_create(&rmb_ledger, RM_OBJ_STATE);
+		rmb_counts.pipelines++;
+	}
+}
+
 void
 rmb_burst_close(void)
 {
 	rmb_burst_keep(nil);
+	rmb_burst_zkeep(nil);
 	burst_state = 0;
 }
 
-/* the forward pass's attachments; what the fragment adds, and one minus its alpha of what is there */
+/*
+ * The forward pass's attachments. The fire's: what the fragment adds, and
+ * one minus its alpha of what is there. The depth's (depth 1): no colour
+ * is written, the fragment gives the depth.
+ */
 static id<MTLRenderPipelineState>
-rmb_burst_new(NSError **e)
+rmb_burst_new(int depth, NSError **e)
 {
 	MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
 
 	d.vertexFunction = [rmb_library() newFunctionWithName:@"rm_vertex_burst"];
-	d.fragmentFunction = [rmb_library() newFunctionWithName:@"rm_fragment_burst"];
+	d.fragmentFunction = [rmb_library() newFunctionWithName:depth ? @"rm_fragment_burst_depth" : @"rm_fragment_burst"];
 
 	if (!d.vertexFunction || !d.fragmentFunction)
 	{
@@ -85,11 +108,20 @@ rmb_burst_new(NSError **e)
 	}
 
 	d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm;
-	d.colorAttachments[0].blendingEnabled = YES;
-	d.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorOne;
-	d.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorOne;
-	d.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
-	d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+
+	if (depth)
+	{
+		d.colorAttachments[0].writeMask = MTLColorWriteMaskNone;
+	}
+	else
+	{
+		d.colorAttachments[0].blendingEnabled = YES;
+		d.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorOne;
+		d.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorOne;
+		d.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+		d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+	}
+
 	d.colorAttachments[1].pixelFormat = MTLPixelFormatRG16Float;
 	d.colorAttachments[1].writeMask = MTLColorWriteMaskNone;
 	d.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
@@ -111,8 +143,14 @@ rmb_burst_ready(void)
 		{
 			NSError *e = nil;
 
-			rmb_burst_keep(rmb_burst_new(&e));
+			rmb_burst_keep(rmb_burst_new(0, &e));
 			burst_state = burst_pipe ? 1 : -1;
+
+			/* without the depth's pipeline the fire is drawn and its sparks are not hidden */
+			if (burst_pipe)
+			{
+				rmb_burst_zkeep(rmb_burst_new(1, NULL));
+			}
 
 			if (burst_state < 0)
 			{
@@ -132,16 +170,16 @@ rmb_burst_set(const rm_burst_u_t *u)
 }
 
 int
-rmb_burst_bind(id<MTLRenderCommandEncoder> enc)
+rmb_burst_bind(id<MTLRenderCommandEncoder> enc, int depth_only)
 {
 	id<MTLTexture> depth = rmb_gbuf_soft_depth();
 
-	if (!enc || !depth || (burst_state <= 0))
+	if (!enc || !depth || (burst_state <= 0) || (depth_only && !burst_zpipe))
 	{
 		return 0;
 	}
 
-	if (!rmb_fmt_bind(enc, burst_pipe))
+	if (!rmb_fmt_bind(enc, depth_only ? burst_zpipe : burst_pipe))
 	{
 		return 0;
 	}

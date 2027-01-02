@@ -42,8 +42,18 @@
 #define MTL_BURST_SQRT sqrtf
 #endif
 
-/* the samples along a ray through the burst */
+/* the samples along a ray through the burst: the most, for one that is near, and the fewest, for one that is far (mtl_burst_steps) */
 #define MTL_BURST_STEPS 40
+#define MTL_BURST_STEPS_FAR 16
+
+/* the units before the level over which the burst thins, so that it meets a wall or a floor without a line */
+#define MTL_BURST_SOFT 10.0f
+
+/* how deep the burst's skin is, in its ellipsoid's radii: it is cooler than what is under it, orange over yellow over white */
+#define MTL_BURST_SKIN 0.1f
+
+/* how far inside its own end the burst is as good as opaque, in radii: there it has a depth for what is drawn after it (mtl_burst_solid) */
+#define MTL_BURST_SOLID 0.22f
 
 /* the game's burst is opaque for its first ten frames of 0.1 s, then alpha (16 - frame) / 16 (CL_AddExplosions, ex_poly) */
 #define MTL_BURST_OPAQUE 1.0f
@@ -146,7 +156,7 @@ mtl_burst_fbm(float x, float y, float z, unsigned int seed)
 
 /*
  * How much of the burst is left at an age, 0..1, of life seconds in all:
- * all of it for 0.85 s, then less, and at every age
+ * all of it for 0.87 s, then less, and at every age
  * no more than the game's own burst hides (mtl_burst_game_alpha), so that
  * a monster behind it is seen no later than behind the model. It falls
  * without a step; the model's alpha has steps.
@@ -162,18 +172,18 @@ mtl_burst_left(float age, float life)
 		return 0.0f;
 	}
 
-	if (age < 0.85f)
+	if (age < 0.87f)
 	{
 		return 1.0f;
 	}
 
 	if (age < MTL_BURST_OPAQUE)
 	{
-		return 1.0f - 0.66f * mtl_burst_ease((age - 0.85f) / (MTL_BURST_OPAQUE - 0.85f));
+		return 1.0f - 0.66f * mtl_burst_ease((age - 0.87f) / (MTL_BURST_OPAQUE - 0.87f));
 	}
 
 	t = 1.0f - (age - MTL_BURST_OPAQUE) / (end - MTL_BURST_OPAQUE);
-	return 0.34f * t * t;
+	return 0.34f * t * (0.4f + 0.6f * t);
 }
 
 /* the size of the noise's largest lumps at an age, in the game's units: they grow as the burst does */
@@ -185,25 +195,53 @@ mtl_burst_lump(float age)
 	return 10.0f + 20.0f * t;
 }
 
+/* the burst's size in its first 0.1 s, of what it is after: small at first */
+static inline float
+mtl_burst_young(float age)
+{
+	return 0.72f + 0.28f * mtl_burst_ease(mtl_clamp01(((age > 0.0f) ? age : 0.0f) / 0.1f));
+}
+
+/* where a burst whose lobes are lobe ends at an age, in its ellipsoid's radii, before the noise tears it */
+static inline float
+mtl_burst_end(float lobe, float age)
+{
+	return (MTL_BURST_EDGE + MTL_BURST_LOBE * (lobe - 0.5f)) * mtl_burst_young(age);
+}
+
+/* the noise below which the burst is eaten away at u of its life: none of it for six tenths, as long as the game's model is opaque, then more and more, nearly all at the end */
+static inline float
+mtl_burst_eaten(float u)
+{
+	return 2.8f * (u - 0.6f) - 0.25f;
+}
+
+/* how deep inside the burst's torn end a place at r is, in radii; past the end it is less than 0 */
+static inline float
+mtl_burst_inside(float r, float n, float lobe, float age, float life)
+{
+	const float u = mtl_clamp01(age / ((life > 0.1f) ? life : 0.1f));
+
+	return mtl_burst_end(lobe, age) + (n - 0.5f) * (1.0f + 0.8f * u) - r;
+}
+
 /*
  * The smoke and fire at r of the ellipsoid's radius (0 its middle, 1 its
  * rim) where the noise is n and the burst's large lobes are lobe (0..1,
  * 0.5 the mean), at an age of a life: 0..1. The burst ends where its lobes
  * say, about MTL_BURST_EDGE of the radius and a third of it more or less,
  * so its outline is a few large lumps of its own and never the ellipsoid;
- * the noise tears that end further the older it is; from a third of its
- * life on the weakest noise is eaten away first, as holes, until nothing
- * is left at its end. At the ellipsoid's rim and past it there is nothing
+ * the noise tears that end further the older it is; from six tenths of
+ * its life on the weakest noise is eaten away first, as holes
+ * (mtl_burst_eaten), until next to nothing is left at its end. At the ellipsoid's rim and past it there is nothing
  * whatever the noise, so neither it nor the box around it shows as an edge.
  */
 static inline float
 mtl_burst_density(float r, float n, float lobe, float age, float life)
 {
 	const float u = mtl_clamp01(age / ((life > 0.1f) ? life : 0.1f));
-	const float tear = 1.0f + 0.8f * u;
-	const float end = MTL_BURST_EDGE + MTL_BURST_LOBE * (lobe - 0.5f);
-	const float body = mtl_clamp01((end + (n - 0.5f) * tear - r) * 24.0f);
-	const float holes = mtl_clamp01((n - (1.2f * u - 0.5f)) * 4.0f);
+	const float body = mtl_clamp01(mtl_burst_inside(r, n, lobe, age, life) * 24.0f);
+	const float holes = mtl_clamp01((n - mtl_burst_eaten(u)) * 4.0f);
 
 	if (!(r < 1.0f))
 	{
@@ -213,30 +251,159 @@ mtl_burst_density(float r, float n, float lobe, float age, float life)
 	return body * holes * mtl_clamp01((1.0f - r) * 6.0f);
 }
 
-/* how far from the middle the burst still burns at an age, in the ellipsoid's radius: past its rim at first, a small core at the end */
+/* the skin's depth at an age, in radii: two and a half times MTL_BURST_SKIN at first, while the burst is small, and that from 0.2 s on */
 static inline float
-mtl_burst_core(float age)
+mtl_burst_skin(float age)
 {
-	return 1.2f - 0.8f * mtl_burst_ease(mtl_clamp01(age / 1.4f));
+	return MTL_BURST_SKIN * (1.0f + 1.5f * mtl_clamp01(1.0f - ((age > 0.0f) ? age : 0.0f) / 0.2f));
 }
 
 /*
- * The heat there, 0..1: it burns inside mtl_burst_core only, white in the
- * middle and less towards that core's end, and what is outside it is
- * smoke, so the lumps that stand out go dark first and the clefts between
- * them burn longest; the strongest noise, which is what stands out, is the
- * coldest; a little more of it for the first 0.3 s. All of it falls with
- * the age from 0.3 s on (dull red after 1 s).
+ * How much of the skin's smoke and fire is there while the burst is
+ * young, 0.15..1: for its first 0.35 s the skin is thin, so the white
+ * under it shows through in the middle of the burst and its edge is torn
+ * and orange, and no flat white lump.
  */
 static inline float
-mtl_burst_heat(float r, float n, float age)
+mtl_burst_thin(float inside, float age)
+{
+	const float young = mtl_clamp01(1.0f - ((age > 0.0f) ? age : 0.0f) / 0.35f);
+
+	return 1.0f - 0.85f * young * (1.0f - mtl_clamp01(inside / mtl_burst_skin(age)));
+}
+
+/* how much brighter than its colours the fire is at an age: 1.8 at first, 1 from 0.1 s on (the flash) */
+static inline float
+mtl_burst_flash(float age)
+{
+	return 1.0f + 0.8f * mtl_clamp01(1.0f - ((age > 0.0f) ? age : 0.0f) / 0.1f);
+}
+
+/*
+ * How much a burst is a column, 0..1, from half its width and half its
+ * height: 0 for a ball (a rocket's), 1 for one that is four tenths
+ * taller than wide or more (a grenade's from its third frame on).
+ */
+static inline float
+mtl_burst_column(float wide, float tall)
+{
+	if (!(wide > 0.0f) || !(tall > 0.0f))
+	{
+		return 0.0f;
+	}
+
+	return mtl_clamp01((tall / wide - 1.05f) * 3.0f);
+}
+
+/*
+ * The distance from the middle that counts for a place ex, ey, ez of the
+ * ellipsoid in a burst that is col a column, at u of its life: a ball's
+ * own (col 0). A column reaches a little higher and lower than a ball,
+ * to the top and the foot of the game's box; what is below a third of the height counts as
+ * farther out than it is, the more the older the burst, so the foot thins
+ * to a stem; what is above counts as nearer, so the top stands out over
+ * the stem as a cap.
+ */
+static inline float
+mtl_burst_reach(float ex, float ey, float ez, float col, float u)
+{
+	const float stem = 1.0f + col * (1.2f + 2.2f * u) * mtl_clamp01((0.25f - ez) * 1.4f);
+	const float cap = 1.0f - 0.35f * col * mtl_clamp01((ez - 0.1f) * 2.5f);
+	const float k = stem * cap, v = (1.0f - 0.2f * col) * ez;
+
+	return MTL_BURST_SQRT((ex * ex + ey * ey) * k * k + v * v);
+}
+
+/* the samples along a ray for a burst whose radius is ratio of its distance from the eye, at an age: 40 from a fifth on, 16 up to 0.06 */
+static inline int
+mtl_burst_steps(float ratio, float age)
+{
+	/* a young burst is small and its skin is thin: all of them */
+	if (age < 0.3f)
+	{
+		return MTL_BURST_STEPS;
+	}
+
+	if (!(ratio > 0.06f))
+	{
+		return MTL_BURST_STEPS_FAR;
+	}
+
+	return MTL_BURST_STEPS_FAR + (int)((float)(MTL_BURST_STEPS - MTL_BURST_STEPS_FAR) * mtl_clamp01((ratio - 0.06f) / 0.14f) + 0.5f);
+}
+
+/* how much of the burst is there gap units before the level along a ray: nothing at the level, all of it MTL_BURST_SOFT units before */
+static inline float
+mtl_burst_touch(float gap)
+{
+	return mtl_clamp01(gap / MTL_BURST_SOFT);
+}
+
+/* the depth buffer's value, 0 near to 1 far, of a place dist units along the view's direction: mtl_soft_dist the other way round */
+static inline float
+mtl_burst_depth(float dist, float a, float b)
+{
+	return 0.5f * (b / dist - a) + 0.5f;
+}
+
+/*
+ * The radius, in the ellipsoid's, inside which a burst whose lobes are
+ * lobe is as good as opaque at an age of a life, 0 for none: while all of
+ * it is left and before it is eaten away. A spark behind that is hidden,
+ * as the game's model hid it.
+ */
+static inline float
+mtl_burst_solid(float lobe, float age, float life)
+{
+	const float u = mtl_clamp01(age / ((life > 0.1f) ? life : 0.1f));
+	const float eaten = (mtl_burst_eaten(u) > 0.0f) ? mtl_burst_eaten(u) : 0.0f;
+	const float rho = mtl_burst_end(lobe, age) - MTL_BURST_SOLID - eaten;
+
+	return ((age >= 0.0f) && (age < 0.87f) && (rho > 0.0f)) ? rho : 0.0f;
+}
+
+/* how far from the middle the burst still burns at an age, in the ellipsoid's radius: well past its rim for the first 0.6 s, at its rim where the game's model stops being opaque, a small core at the end */
+static inline float
+mtl_burst_core(float age)
+{
+	return 1.45f - 1.0f * mtl_burst_ease(mtl_clamp01((age - 0.6f) / 0.9f));
+}
+
+/* how hot what burns still is at an age, 0..1: all of it for 0.7 s, 0.87 at 0.9 s, 0.75 at 1 s, where the game's model stops being opaque, and little after */
+static inline float
+mtl_burst_cool(float age)
 {
 	const float a = (age > 0.0f) ? age : 0.0f;
-	const float cool = 1.5f * MTL_BURST_EXP(-1.3f * a);
-	const float young = mtl_clamp01(1.0f - a / 0.3f);
-	const float at = (mtl_burst_core(a) - r) * 2.6f - 0.8f * (n - 0.5f) + 0.3f * young;
+	const float c = 1.7f * MTL_BURST_EXP(-0.75f * a);
 
-	return mtl_clamp01(at) * ((cool < 1.0f) ? cool : 1.0f);
+	return ((c < 1.0f) ? c : 1.0f) * (1.0f - 0.65f * mtl_burst_ease(mtl_clamp01((a - 0.9f) / 0.5f)));
+}
+
+/*
+ * The heat there, 0..1, inside of the burst's end deep (mtl_burst_inside):
+ * it burns inside mtl_burst_core only, white in the middle and less
+ * towards that core's end, and what is outside it is smoke, so the lumps
+ * that stand out go dark first and the clefts between them burn longest;
+ * the strongest noise, which is what stands out, is the coldest; a little
+ * more of it for the first 0.3 s. While the burst is young its skin,
+ * mtl_burst_skin deep, is never hotter than orange at its face and as hot
+ * as what is under it at its depth, so the burst has a torn edge of
+ * orange and yellow from its first moment; from 0.45 s on the skin is as
+ * hot as the rest. Only the flash is white: from 0.35 s on nothing is
+ * hotter than yellow. All of it falls with mtl_burst_cool.
+ */
+static inline float
+mtl_burst_heat(float r, float n, float inside, float age)
+{
+	const float a = (age > 0.0f) ? age : 0.0f;
+	const float young = mtl_clamp01(1.0f - a / 0.3f);
+	const float at = mtl_clamp01((mtl_burst_core(a) - r) * 0.8f - 0.9f * (n - 0.5f) + 0.3f * young);
+	const float face = 0.5f + 0.5f * mtl_clamp01(inside / mtl_burst_skin(a));
+	const float skin = face + (1.0f - face) * mtl_clamp01((a - 0.15f) / 0.3f);
+	const float cap = 1.0f - 0.2f * mtl_clamp01((a - 0.1f) / 0.25f);
+	const float low = (at < skin) ? at : skin;
+
+	return ((low < cap) ? low : cap) * mtl_burst_cool(a);
 }
 
 /* the light a heat gives: nothing, dull red, orange, yellow, then white; each part rises with the heat and none ever falls */
@@ -277,56 +444,75 @@ mtl_burst_rise(float age)
 	return 1.2f * a + 0.5f * (1.0f - MTL_BURST_EXP(-4.0f * a));
 }
 
+/* the burst's lobes at a place of its ellipsoid, as mtl_burst_at takes them: 0..1 */
+static inline float
+mtl_burst_lobes(float ex, float ey, float ez, float age, unsigned int seed)
+{
+	const float lz = ez - 0.25f * mtl_burst_rise(age);
+
+	return 0.65f * mtl_burst_noise(ex * 1.6f + 5.0f, ey * 1.6f + 9.0f, lz * 1.6f, seed + 13u)
+		+ 0.35f * mtl_burst_noise(ey * 3.3f + 2.0f, lz * 3.3f + 7.0f, ex * 3.3f, seed + 29u);
+}
+
 typedef struct
 {
 	float n;        /* the noise there */
 	float dens;     /* mtl_burst_density */
 	float heat;     /* mtl_burst_heat */
+	float r;        /* mtl_burst_reach: the distance from the middle that counts there */
 } mtl_burst_at_t;
 
 /*
  * The burst at a place x, y, z units from its middle (z up), which is ex,
  * ey, ez in its ellipsoid (a length of 1 is the rim), at an age of a life,
- * for a burst's seed. The lumps rise, and a slower noise turns them a
- * little, so they roll and do not slide; the lobes are a few to a burst
- * whatever its size, and rise slowly.
+ * for a burst's seed that is col a column (mtl_burst_column). The lumps
+ * rise, and a slower noise turns them a little, so they roll and do not
+ * slide; the lobes are a few to a burst whatever its size, and rise
+ * slowly. At the ellipsoid's rim there is nothing, whatever counts.
  */
 static inline mtl_burst_at_t
-mtl_burst_at(float x, float y, float z, float ex, float ey, float ez, float age, float life, unsigned int seed)
+mtl_burst_at(float x, float y, float z, float ex, float ey, float ez, float age, float life, float col, unsigned int seed)
 {
 	const float k = 1.0f / mtl_burst_lump(age), rise = mtl_burst_rise(age);
 	const float qx = x * k, qy = y * k, qz = z * k - rise;
 	const float w = mtl_burst_noise(qx * 0.6f + 11.0f, qy * 0.6f + 3.0f, qz * 0.6f + rise * 0.5f, seed + 7u) - 0.5f;
-	const float lz = ez - 0.25f * rise;
-	const float lobe = 0.65f * mtl_burst_noise(ex * 1.6f + 5.0f, ey * 1.6f + 9.0f, lz * 1.6f, seed + 13u)
-		+ 0.35f * mtl_burst_noise(ey * 3.3f + 2.0f, lz * 3.3f + 7.0f, ex * 3.3f, seed + 29u);
-	const float r = MTL_BURST_SQRT(ex * ex + ey * ey + ez * ez);
+	const float lobe = mtl_burst_lobes(ex, ey, ez, age, seed);
+	const float u = mtl_clamp01(age / ((life > 0.1f) ? life : 0.1f));
+	const float rim = MTL_BURST_SQRT(ex * ex + ey * ey + ez * ez);
+	const float r = mtl_burst_reach(ex, ey, ez, col, u);
 	mtl_burst_at_t o;
+	float inside;
 
 	o.n = mtl_burst_fbm(qx + 1.3f * w, qy - 1.1f * w, qz + 0.9f * w, seed);
-	o.dens = mtl_burst_density(r, o.n, lobe, age, life);
-	o.heat = mtl_burst_heat(r, o.n, age);
+	inside = mtl_burst_inside(r, o.n, lobe, age, life);
+	o.dens = mtl_burst_density(r, o.n, lobe, age, life) * mtl_burst_thin(inside, age) * mtl_clamp01((1.0f - rim) * 6.0f);
+	o.heat = mtl_burst_heat(r, o.n, inside, age);
+	o.r = r;
 	return o;
 }
+
 
 /*
  * The colour of smoke at r of the ellipsoid's radius and up of its height
  * (-1 its bottom, 1 its top) where the noise is n, in a room of this light,
  * lit from inside by what burns there (c): soot, dark and a little cold.
  * The lumps that stand out take the room's light and the clefts between
- * them take little of it, the top more than the bottom, so smoke has a
- * shape and is no flat stain.
+ * them take little of it, the top more than the bottom, and the side
+ * that faces the burst's middle has the light of what still burns there
+ * at that age, warm and weak, and none once it is cold: smoke has a shape
+ * and is no flat stain, and in a dark room it is dark.
  */
 static inline mtl_burst_rgb_t
-mtl_burst_smoke(float n, float r, float up, mtl_burst_rgb_t light, mtl_burst_rgb_t c)
+mtl_burst_smoke(float n, float r, float up, mtl_burst_rgb_t light, mtl_burst_rgb_t c, float age)
 {
 	const float open = 0.3f + 0.9f * mtl_clamp01((r - 0.35f) * 1.7f);
-	const float k = open * (0.7f + 0.6f * n) * (0.85f + 0.3f * ((up > -1.0f) ? ((up < 1.0f) ? up : 1.0f) : -1.0f));
+	const float k = open * (0.7f + 0.6f * n) * (0.72f + 0.4f * ((up > -1.0f) ? ((up < 1.0f) ? up : 1.0f) : -1.0f));
+	const float g = 0.55f * mtl_clamp01((mtl_burst_cool(age) - 0.3f) * 1.43f) * mtl_clamp01(1.15f - 1.5f * r);
 	mtl_burst_rgb_t o;
 
-	o.r = 0.20f * (k * light.r + 0.5f * c.r);
-	o.g = 0.205f * (k * light.g + 0.5f * c.g);
-	o.b = 0.215f * (k * light.b + 0.5f * c.b);
+	o.r = 0.20f * (k * light.r + 0.5f * c.r + g);
+	o.g = 0.205f * (k * light.g + 0.5f * c.g + 0.55f * g);
+	o.b = 0.215f * (k * light.b + 0.5f * c.b + 0.18f * g);
 	return o;
 }
 

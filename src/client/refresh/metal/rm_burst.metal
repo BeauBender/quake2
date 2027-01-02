@@ -61,7 +61,7 @@ struct rm_burst_u
 	float4 fwd;          /* the view's direction; w: the life in seconds */
 	float4 light;        /* the light of the room at the burst; w: how strong the fire's light is */
 	float a, b;          /* the projection's depth row (mtl_soft_dist) */
-	float pad;
+	float col;           /* how much the burst is a column (mtl_burst_column) */
 	uint seed;
 };
 
@@ -108,7 +108,11 @@ rm_fragment_burst(rm_burst_varying in [[stage_in]],
 	const float age = u.eye.w, life = u.fwd.w;
 	const float left = mtl_burst_left(age, life);
 	mtl_burst_rgb_t room;
-	float t0, t1, dt, t, trans = 1.0f, level, along;
+	const float flash = mtl_burst_flash(age) * u.light.w;
+	/* fewer samples for a burst that is small in the picture: its radius over its distance */
+	const int steps = mtl_burst_steps(1.0f / (max(length(u.eye.xyz), 1.0f) *
+			max(min(length(u.m0.xyz), min(length(u.m1.xyz), length(u.m2.xyz))), 1.0e-6f)), age);
+	float t0, t1, dt, t, trans = 1.0f, level, along, wall = 1.0e30f;
 	float3 sum = float3(0.0f);
 	int i;
 
@@ -130,7 +134,8 @@ rm_fragment_burst(rm_burst_varying in [[stage_in]],
 
 	if ((level > 0.0f) && (along > 1.0e-4f))
 	{
-		t1 = min(t1, level / along);
+		wall = level / along;
+		t1 = min(t1, wall);
 	}
 
 	if (!(t1 > t0))
@@ -138,10 +143,11 @@ rm_fragment_burst(rm_burst_varying in [[stage_in]],
 		discard_fragment();
 	}
 
-	dt = (t1 - t0) / float(MTL_BURST_STEPS);
+	dt = (t1 - t0) / float(steps);
 	t = t0 + dt * rm_burst_grain(in.position.xy);
 
-	for (i = 0; (i < MTL_BURST_STEPS) && (trans > 0.02f); i++, t += dt)
+	/* it stops where nothing of what is behind is left to see */
+	for (i = 0; (i < steps) && (trans > 0.02f); i++, t += dt)
 	{
 		const float3 p = ro + rd * t;                 /* from the middle, in units */
 		const float3 e = o + d * t;                   /* in the ellipsoid */
@@ -155,7 +161,8 @@ rm_fragment_burst(rm_burst_varying in [[stage_in]],
 			continue;
 		}
 
-		at = mtl_burst_at(p.x, p.y, p.z, e.x, e.y, e.z, age, life, u.seed);
+		at = mtl_burst_at(p.x, p.y, p.z, e.x, e.y, e.z, age, life, u.col, u.seed);
+		at.dens *= mtl_burst_touch(wall - t);   /* it thins before the level */
 
 		if (!(at.dens > 0.0f))
 		{
@@ -164,12 +171,70 @@ rm_fragment_burst(rm_burst_varying in [[stage_in]],
 
 		fire = mtl_burst_fire(at.heat);
 		c = mtl_burst_emit(at.heat);
-		s = mtl_burst_smoke(at.n, r, e.z, room, c);
+		s = mtl_burst_smoke(at.n, at.r, e.z, room, c, age);
 		cover = mtl_burst_cover(at.dens, fire, dt, left);
-		sum += trans * cover * mix(float3(s.r, s.g, s.b), float3(c.r, c.g, c.b) * u.light.w, fire);
+		sum += trans * cover * mix(float3(s.r, s.g, s.b), float3(c.r, c.g, c.b) * flash, fire);
 		trans *= 1.0f - cover;
 	}
 
 	/* what the burst adds, and what it leaves of the picture behind it (the pipeline blends one, one minus alpha) */
 	return float4(sum, 1.0f - trans) * mtl_burst_keep(1.0f - trans, left);
+}
+
+struct rm_burst_depth_out
+{
+	float depth [[depth(any)]];
+};
+
+/*
+ * The burst's depth for what is drawn after it, its sparks first: where a
+ * ray meets the part of the burst that is as good as opaque
+ * (mtl_burst_solid), the depth of that part's near side; nowhere else, and
+ * no colour. The depth test against what is there keeps the level, a
+ * monster and the view weapon in front of it as they are.
+ */
+fragment rm_burst_depth_out
+rm_fragment_burst_depth(rm_burst_varying in [[stage_in]],
+		constant rm_burst_u &u [[buffer(8)]])
+{
+	const float3 ro = u.eye.xyz;
+	const float3 rd = normalize(in.from - ro);
+	const float3 o = float3(dot(u.m0.xyz, ro), dot(u.m1.xyz, ro), dot(u.m2.xyz, ro));
+	const float3 d = float3(dot(u.m0.xyz, rd), dot(u.m1.xyz, rd), dot(u.m2.xyz, rd));
+	const float qa = dot(d, d), qb = dot(o, d);
+	const float age = u.eye.w, life = u.fwd.w;
+	const float along = dot(rd, u.fwd.xyz);
+	const float lu = clamp(age / max(life, 0.1f), 0.0f, 1.0f);
+	rm_burst_depth_out out;
+	float3 e;
+	float rho, disc, t;
+
+	out.depth = 1.0f;
+
+	if (!(qa > 0.0f) || !(along > 1.0e-4f))
+	{
+		discard_fragment();
+	}
+
+	/* the lobes where the ray is nearest to the middle say how far out the burst is opaque there */
+	e = o - d * (qb / qa);
+	rho = mtl_burst_solid(mtl_burst_lobes(e.x, e.y, e.z, age, u.seed), age, life);
+	disc = qb * qb - qa * (dot(o, o) - rho * rho);
+
+	if (!(rho > 0.0f) || !(disc > 0.0f))
+	{
+		discard_fragment();
+	}
+
+	t = (-qb - sqrt(disc)) / qa;
+	e = o + d * t;
+
+	/* the eye in front of that part, and the place inside it as a column counts it too */
+	if (!(t > 0.0f) || !(mtl_burst_reach(e.x, e.y, e.z, u.col, lu) <= rho + 0.02f))
+	{
+		discard_fragment();
+	}
+
+	out.depth = clamp(mtl_burst_depth(t * along, u.a, u.b), 0.0f, 1.0f);
+	return out;
 }
