@@ -301,8 +301,9 @@ rm_skin_texel(rm_varying_gb in, constant rm_skin_u &sk, texture2d<float> tex, te
 	const float3 dx = dfdx(in.mpos), dy = dfdy(in.mpos);
 	const float nl = length(in.mnrm);
 	const float3 n = in.mnrm / max(nl, 1.0e-6f), v = normalize(sk.eye.xyz - in.mpos);
-	/* TASK460: a row says that what is taken from pixel to pixel, the relief and the steeper borders, is left out where a place is seen from the side, and a grain where it is drawn out to streaks */
-	const float facing = 1.0f - sk.k.z * (1.0f - mtl_skin_facing(dot(n, v)));
+	/* TASK460: a row says that what is taken from pixel to pixel, the relief and the steeper borders, is left out where a place is seen from the side, and a grain where it is drawn out to streaks; the side is the triangle's own, since a rim whose smoothed normal still faces the eye has texels on edge */
+	const float3 ng = cross(dx, dy);
+	const float facing = 1.0f - sk.k.z * (1.0f - mtl_skin_facing(dot(ng, v) / max(length(ng), 1.0e-12f)));
 	const float even = 1.0f - sk.k.z * (1.0f - mtl_skin_even(dot(px, px) + dot(py, py), px.x * py.y - px.y * py.x));
 	float what;
 	const float4 s = rm_skin_colour(rm_skin_smooth(tex, smp, in.uv).rgb, lo, hi, smp, in.uv, sk.k.x * facing, 1.0f, what);
