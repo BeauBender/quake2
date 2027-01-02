@@ -195,3 +195,14 @@ traced looks differ a little from run to run, so a count of differing pixels say
   | `base1`, `viewsize 60` | Ray traced | 12 % | 55 % | 11 % |
   | `base1`, `viewsize 60` | Enhanced | 20 % | 59 % | 20 % |
 - The time: not measured.
+
+## Measured again with the other tickets
+
+Made on the branch that holds all of these tickets, *Ray traced*. A step is the mean change of a picture to the next, in
+levels of 255. Where a run with the setting off was made twice, the two were the same to the byte.
+
+- **A thin bar before water** (fact1, two bars placed before the stream): `r_refract` from 0 to 1 changes no pixel of the
+  bars by more than 1 level, and the water right under them has no colour of theirs in it.
+- **A turning view with MetalFX's denoiser** (1280x720, 1/60 s a picture): the mean step goes from 1.759 to 1.615 over
+  base1's pool, from 0.368 to 0.318 in waste2 and from 1.089 to 1.109 at the bars. No single step grows by more than
+  0.04. With the default denoiser: 1.729 to 1.654 and 0.776 to 0.690.

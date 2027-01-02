@@ -115,3 +115,15 @@ of [TASK432](TASK432.md); with the detailed models, with `r_rt_adapt` and `r_rt_
 
 Since [TASK459](TASK459.md) a model that the water of *Ray traced* mirrors has the light of the room and not the stock
 light of its row, and a figure in moving water keeps its outline. Metal and floors mirror a model as above.
+
+## Measured again with the other tickets
+
+Made on the branch that holds all of these tickets, *Ray traced*. A step is the mean change of a picture to the next, in
+levels of 255. Where a run with the setting off was made twice, the two were the same to the byte.
+
+- **A see-through model over base1's pool** is see-through in the mirror too: fainter than itself, with the floor under
+  the water seen through it.
+- **A turning view with a large mirrored model** (base1's pool, 1280x720, 1/60 s a picture, 315 pictures): from 0 to 1 the
+  mean step goes from 3.831 to 5.409, and with MetalFX's denoiser from 3.359 to 4.048, since a large light shape now
+  moves in the waves. The pixels that blink are fewer (4269 to 3947 in a million; 3026 to 2287). Five pictures in a row
+  show clean edges, no trail and no band. With a small mirrored soldier no step grows by more than 0.1.

@@ -150,3 +150,12 @@ nothing. Its two settings are in `doc/040_cvarlist.md`.
   seen through it, as the air's light is.
 - The explosions, shots and dynamic lights do not light the specks, as they do
   not light the air.
+
+## Measured again with the other tickets
+
+Made on the branch that holds all of these tickets, *Ray traced*. A step is the mean change of a picture to the next, in
+levels of 255. Where a run with the setting off was made twice, the two were the same to the byte.
+
+- **demo1 and demo2 with MetalFX** (640x360, each picture, `r_rt_air 1`), `r_rt_dust` from 0 to 1: with its denoiser the
+  mean step goes from 9.959 to 10.009 and from 9.930 to 10.005; with its temporal scaler from 9.677 to 9.706 and from
+  9.726 to 9.766. The largest gain of one step is 1.2. The motes are small light specks near the lamps; none has a trail.

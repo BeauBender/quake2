@@ -147,3 +147,18 @@ the instance rule at level 0 was put back to `rm_rt_instances` as it was.
   weapon in the hand) are taken along: a third or a fourth (a flag carried in
   a mod) is not in the mirror and throws no shadow.
 - With 127 entities in the list the weapon is left out, with 128 the body too.
+
+## Measured again with the other tickets
+
+Made on the branch that holds all of these tickets, *Ray traced*. A step is the mean change of a picture to the next, in
+levels of 255. Where a run with the setting off was made twice, the two were the same to the byte, but for the end of a unit.
+
+- **The shadow** was looked at in four places with one strong lamp behind the player (power1, mine1, two in base2): legs,
+  arm and weapon are plain on the floor.
+- **The weapon in the hand** over see-through water (cool1), `r_rt_body` 0 against 2: no pixel of the weapon differs by
+  more than 2 levels. What differs is the player's mirror image in the water, at the lower edge of the picture. The pool's
+  floor is seen as before.
+- **The end of a unit** (base1, the camera of the intermission over the pool): while the player is in the game the two
+  runs differ by the body in the water; from the first picture of the intermission on they are the same, in 19 pictures,
+  each tenth one. Later both the setting and a second run with 0 differ by up to 10 levels for a while, so that is not the
+  body's. The film between two units was not photographed.

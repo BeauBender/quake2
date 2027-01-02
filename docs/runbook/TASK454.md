@@ -66,6 +66,15 @@ The other looks and `r_rt_live 0` are as they were: [TASK453](TASK453.md) has th
 
 - The shadow of a beam has a hard edge, as from the one place on it that is nearest. From a long line it would be soft.
 - The strip that is drawn still trembles in its colour, as before. Only its light does not.
-- The beams of a BFG shot are beams like the others and give light too. They were not looked at in a picture, and neither
-  was a laser that moves. The light is made anew from each picture's beams, so it goes with them.
+- The beams of a BFG shot are beams like the others and give light too. They were not looked at in a picture.
 - The cost was not measured.
+
+## Measured again with the other tickets
+
+Made on the branch that holds all of these tickets, *Ray traced*. A step is the mean change of a picture to the next, in
+levels of 255. Where a run with the setting off was made twice, the two were the same to the byte.
+
+- **A laser that moves** (base3, one beam that follows a slow target, `r_rt_live 1`, 1/60 s a picture). The red on the floor
+  goes with the beam. In one place the floor's mean red rises from 68 to 81 while the beam is over it. When the beam goes
+  out it falls back to 68 in about half a second, without a step; it lags that much behind. With `r_rt_live 0` it stays at
+  34.

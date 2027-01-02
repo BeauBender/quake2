@@ -147,3 +147,12 @@ differs.
   than without the setting.
 - Glass between the lamp and the water is passed as the trace passes it; the lines do not bend at it.
 - Not looked at: `r_hdr 1`, flowing water from close by, water in a moving brush entity, and the time it takes.
+
+## Measured again with the other tickets
+
+Made on the branch that holds all of these tickets, *Ray traced*. A step is the mean change of a picture to the next, in
+levels of 255. Where a run with the setting off was made twice, the two were the same to the byte.
+
+- **A turning view with MetalFX's denoiser** (1280x720, 1/60 s a picture), `r_rt_caustics` from 0 to 1: the mean step goes
+  from 0.368 to 0.356 under the sky of waste2, from 0.611 to 0.602 over a pool with a lamp and from 0.308 to 0.293 under
+  its water. No single step grows by more than 0.005. The lines keep their shape from picture to picture.

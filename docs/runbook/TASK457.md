@@ -345,3 +345,16 @@ start it is the other way round: in the first sixtieths of a second it is smalle
   sprite keep their pictures.
 
 Since [TASK459](TASK459.md) the water mirrors the fire: a still pool as a clean picture, moving water as streaks.
+
+## Measured again with the other tickets
+
+Made on the branch that holds all of these tickets, *Ray traced*. A step is the mean change of a picture to the next, in
+levels of 255. Where a run with the setting off was made twice, the two were the same to the byte.
+
+- **The end of a burst has no dark smoke.** A rocket in *Ray traced*, a barrel in that look and in *Enhanced*, at 1/60 s a
+  picture: the fire gets a darker orange and thins without a jump, and ends as a faint orange haze. Against the same place
+  without a burst no pixel is darker by more than 9 levels. By reading: the burst may never be denser than the ball is at
+  that age (`mtl_burst_keep`), and the ball is see-through by then. The largest step is smaller than the ball's: 17.1
+  against 34.8 for the rocket, 22.2 against 26.1 for the barrel.
+- **From 300 and 750 units** the outline is torn in every picture, with no straight edge.
+- **Behind a soldier, a barrel and the weapon** the fire is hidden along the same outline as the ball.
