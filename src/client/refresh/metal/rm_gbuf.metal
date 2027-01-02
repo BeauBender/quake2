@@ -829,9 +829,11 @@ rm_gb_material_px(rm_varying_gb in, constant rm_detail &dt, texture2d<float> tex
 		return;
 	}
 
-	/* the picture round the texel, and the texel a little blurred: a worn place has a slope and no edge */
+	/* the picture round the texel, and the texel a little blurred where it is large on the screen: a worn place has a slope and no edge */
 	const float3 around = tex.sample(rm_gb_dsmp, in.uv, level(dt.worn_level)).rgb;
-	const float3 soft = tex.sample(rm_gb_dsmp, in.uv, level(min(dt.worn_level, MTL_MATERIAL_SOFT))).rgb;
+	const float2 across = in.uv * float2(float(tex.get_width()), float(tex.get_height()));
+	const float3 soft = mix(t.rgb, tex.sample(rm_gb_dsmp, in.uv, level(min(dt.worn_level, MTL_MATERIAL_SOFT))).rgb,
+				mtl_material_blurs(max(length(dfdx(across)), length(dfdy(across)))));
 	const float wear = mtl_material_ease(mtl_material_wear(rm_gb_lum(soft), rm_gb_lum(around)));
 	/* metal's highlight has the metal's colour: a light texel does not shine towards white */
 	const float even = mtl_material_even(max(t.r, max(t.g, t.b)), max(around.r, max(around.g, around.b)), dt.worn_tint);

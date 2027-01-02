@@ -30,7 +30,9 @@ drew before, to the byte (below).
   smaller mip): a lighter texel is worn, an edge or a scratch, and has more
   polish; a darker one is grime and has less. The way from dull to polished has
   a slope at both ends, so a worn place has no
-  outline. A coloured texel (rust, moss: the share of its strongest channel that its
+  outline. The blurred read is only for a texel that covers more than a pixel
+  (all of it from two pixels up): a smaller one is filtered for its distance
+  already, and a read at a fixed level of the picture would flicker there. A coloured texel (rust, moss: the share of its strongest channel that its
   weakest lacks, from 0.2 to 0.45) is a stain and loses the class's share of its
   polish. Paint is coloured itself, so its share is 0. The arithmetic is
   `common/mtl_material_math.h`, for C and the shaders alike.
@@ -139,7 +141,9 @@ The mean colour of the whole picture, off and on, in the last pictures
 | waste2, painted panels | 60.0 30.2 4.0 | 57.9 29.1 3.9 | -3.5 % -3.6 % -3.2 % |
 
 Two pictures of the same place with the setting off have means within 0.01 of
-each other; their pixels differ by the trace's noise.
+each other; their pixels differ by the trace's noise. The table is of the
+commit before the blurred read was kept to near texels; five of its places
+taken again after it are within 0.2 of a percent of these numbers.
 
 **Far walls.** No view from these places is longer than 1250 units. The middle
 of the three longest, a wall 1000, 1100 and 1250 units away, changes by +0.2 %
@@ -158,8 +162,8 @@ full size, within 0.2 of a percent.
 ## What was proven
 
 - `tests/metal/rm_rtdir_test.c` has a line for each rule of the arithmetic
-  (`test_material`) and pins the shaders' lines (`test_material_unit`, with 18
-  mutants of its own); `tests/check-ref-metal.sh` refuses 13 mutants of
+  (`test_material`) and pins the shaders' lines (`test_material_unit`, with 20
+  mutants of its own); `tests/check-ref-metal.sh` refuses 14 mutants of
   `common/mtl_material_math.h`, each by the line that is its own.
   `tests/unit/test_rm_material.c` has the families and the numbers of a wall,
   `tests/unit/test_rm_detailscene.c` what a draw is told.

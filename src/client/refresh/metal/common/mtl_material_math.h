@@ -99,6 +99,19 @@ mtl_material_ease(float wear)
 }
 
 /*
+ * How much of the blurred texel the wear is read from, by how many texels a
+ * pixel spans along its longer side: all of it while a texel covers two
+ * pixels or more, none from one pixel down. There the texel is filtered for
+ * its distance already, and a read at a fixed level of the picture would
+ * flicker as the eye moves.
+ */
+static inline float
+mtl_material_blurs(float texels)
+{
+	return !(texels > 0.5f) ? 1.0f : mtl_clamp01(2.0f - 2.0f * texels);
+}
+
+/*
  * What is left of a texel's polish so that its highlight has the metal's
  * own colour: the light's highlight is multiplied by the picture, so a texel
  * lighter than its surroundings (own and level, the strongest channel of

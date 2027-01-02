@@ -1021,6 +1021,28 @@ test_material(void)
 		CHECK(ease_good);
 	}
 
+	/* the blurred texel only where a texel is large on the screen: all of it from two pixels a texel up, none from one pixel down */
+	{
+		int blurs_good = (mtl_material_blurs(0.0f) == 1.0f) && (mtl_material_blurs(0.25f) == 1.0f) && (mtl_material_blurs(0.5f) == 1.0f) &&
+			(mtl_material_blurs(0.75f) == 0.5f) && (mtl_material_blurs(1.0f) == 0.0f) && (mtl_material_blurs(16.0f) == 0.0f) &&
+			(mtl_material_blurs(nan_f) == 1.0f) && (mtl_material_blurs(-1.0f) == 1.0f);
+
+		for (i = 0, was = 2.0f; i <= 200; i++)
+		{
+			const float v = mtl_material_blurs((float)i / 100.0f);
+
+			blurs_good = blurs_good && (v <= was) && (v >= 0.0f) && (v <= 1.0f);
+			was = v;
+		}
+
+		if (!blurs_good)
+		{
+			printf("material: a far wall's wear is read at a fixed level\n");
+		}
+
+		CHECK(blurs_good);
+	}
+
 	/*
 	 * metal's highlight in the metal's colour: a texel lighter than its surroundings loses of its polish what its lightness would
 	 * add to the highlight, all of it at share 1 (the strength goes by the polish's square), none at 0; one no lighter keeps all
@@ -1228,7 +1250,9 @@ static const struct
 } material_pins[] = {
 	{ 0, "if (!dt.pack || dt.on || !(dt.worn_mid + dt.worn_spread > 0.0f))\n\t{\n\t\treturn;\n\t}", "a look without the trace, or a wall with detail of its own, takes the class's shine" },
 	{ 0, "const float3 around = tex.sample(rm_gb_dsmp, in.uv, level(dt.worn_level)).rgb;", "the texel is not held against its picture's blurred level" },
-	{ 0, "const float3 soft = tex.sample(rm_gb_dsmp, in.uv, level(min(dt.worn_level, MTL_MATERIAL_SOFT))).rgb;", "a worn place has an edge" },
+	{ 0, "const float3 soft = mix(t.rgb, tex.sample(rm_gb_dsmp, in.uv, level(min(dt.worn_level, MTL_MATERIAL_SOFT))).rgb,", "a worn place has an edge" },
+	{ 0, "const float2 across = in.uv * float2(float(tex.get_width()), float(tex.get_height()));", "a far wall's wear is read at a fixed level" },
+	{ 0, "mtl_material_blurs(max(length(dfdx(across)), length(dfdy(across)))));", "a far wall's wear is read at a fixed level" },
 	{ 0, "const float wear = mtl_material_ease(mtl_material_wear(rm_gb_lum(soft), rm_gb_lum(around)));", "a worn place has an edge" },
 	{ 0, "const float even = mtl_material_even(max(t.r, max(t.g, t.b)), max(around.r, max(around.g, around.b)), dt.worn_tint);", "a light texel shines towards white" },
 	{ 0, "mtl_material_stained(soft.r, soft.g, soft.b)) * even * mtl_material_far(length(in.pt.xyz)));", "the class's shine does not fade with the distance" },
@@ -1291,6 +1315,8 @@ test_material_unit(void)
 		{ "level-zero", 0, "level(dt.worn_level)", "level(0.0f)", "the texel is not held against its picture's blurred level" },
 		{ "hard-edge", 0, "level(min(dt.worn_level, MTL_MATERIAL_SOFT))", "level(0.0f)", "a worn place has an edge" },
 		{ "no-ease", 0, "mtl_material_ease(mtl_material_wear(", "(mtl_material_wear(", "a worn place has an edge" },
+		{ "far-unfiltered", 0, "mtl_material_blurs(max(length(dfdx(across)), length(dfdy(across)))));", "1.0f);", "a far wall's wear is read at a fixed level" },
+		{ "across-a-pixel", 0, "const float2 across = in.uv * float2(float(tex.get_width()), float(tex.get_height()));", "const float2 across = in.uv;", "a far wall's wear is read at a fixed level" },
 		{ "towards-white", 0, ", dt.worn_tint);", ", 0.0f);", "a light texel shines towards white" },
 		{ "even-left-out", 0, " * even * mtl_material_far(", " * mtl_material_far(", "the class's shine does not fade with the distance" },
 		{ "dull-packed", 0, "if (polish > 0.0f)\n\t{\n\t\tt.a = polish;", "{\n\t\tt.a = polish;", "a place without polish is packed" },
