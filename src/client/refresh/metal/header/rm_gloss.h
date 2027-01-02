@@ -44,6 +44,8 @@ typedef struct
 	float top;         /* the part of a wall's top that a traced value may reach: 1 over the head room, 1 without it */
 } rm_gloss_t;
 
+_Static_assert(sizeof(rm_gloss_t) == 20, "rm_gloss's 20 bytes in rm_rtgloss.h");
+
 /* what a face of the map is to the table */
 typedef struct
 {

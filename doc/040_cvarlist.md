@@ -2426,9 +2426,9 @@ is.
 
 * **r_rt_gloss**: A trial: in the *Ray traced* look of the Metal renderer
   (`r_presentation 3`), metal floors and walls answer the room's lamps.
-  Each lamp draws a long, soft streak on a floor toward the player, longer
-  the flatter the floor is looked along, and worn metal shows a dim,
-  blurred picture of the room. `0` (the default) is off and draws the
+  Each lamp lays a long streak with no edge in it on a floor, toward the
+  player, longer the flatter the floor is looked along, and worn metal
+  shows a dim, blurred picture of the room. `0` (the default) is off and draws the
   picture as it was; the value is the strength, at most `2`, and `1` is
   the one it was tuned at. A negative value or one that is no number
   counts as `0`. What answers is decided by a wall's class, which is
