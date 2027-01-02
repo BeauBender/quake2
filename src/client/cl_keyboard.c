@@ -59,6 +59,8 @@ qboolean consolekeys[K_LAST]; /* if true, can't be rebound while in console */
 qboolean menubound[K_LAST]; /* if true, can't be rebound while in menu */
 int key_repeats[K_LAST]; /* if > 1, it is autorepeating */
 qboolean keydown[K_LAST];
+static qboolean key_answered[K_LAST];	/* of the keyboard: down, and a menu took the press (FIX580) */
+static int key_last;	/* the key that went down last, or repeats */
 
 qboolean Cmd_IsComplete(const char *cmd);
 
@@ -1223,15 +1225,49 @@ Key_Shutdown(void)
 }
 
 /*
+ * A menu takes the key itself and no character, because SDL sends none where
+ * text input is off: on iOS, tvOS and visionOS in every menu but on a text
+ * field (TASK150, FIX580). A text field takes the character, as do the
+ * console and the chat.
+ */
+qboolean
+Key_IsTheAnswer(int dest, qboolean field)
+{
+	return dest == key_menu && !field;
+}
+
+static qboolean
+Key_MenuAnswers(void)
+{
+	return Key_IsTheAnswer(cls.key_dest, cls.key_dest == key_menu && M_TextFieldActive());
+}
+
+/* The menu may close with the key, which marks all keys up (M_ForceMenuOff): this one is still down. */
+static void
+Key_Menu(int key)
+{
+	const qboolean answered = key_answered[key];
+
+	M_Keydown(key);
+	key_answered[key] = answered;
+}
+
+/*
  * Called every frame for every detected keypress.
- * ASCII input for the console, the menu and the
- * chat window are handled by this function.
- * Anything else is handled by Key_Event().
+ * ASCII input for the console, the chat window and
+ * the text fields of the menu are handled by this
+ * function. Anything else is handled by Key_Event().
  */
 void
 Char_Event(int key)
 {
 	cls.input_time = cls.realtime;
+
+	/* the press was the answer, and may have closed the page or opened another */
+	if (key_answered[key_last] || Key_MenuAnswers())
+	{
+		return;
+	}
 
 	switch (cls.key_dest)
 	{
@@ -1312,6 +1348,18 @@ Key_Event(int key, qboolean down, qboolean special)
 	if (down)
 	{
 		key_repeats[key]++;
+		key_last = key;
+
+		/* one press is one answer, also when the menu is gone */
+		if (key_answered[key])
+		{
+			return;
+		}
+
+		if (key_repeats[key] == 1)
+		{
+			key_answered[key] = key < K_JOY_FIRST_BTN && Key_MenuAnswers();
+		}
 
 		if ((key != K_BACKSPACE) &&
 			(key != K_PAUSE) &&
@@ -1327,6 +1375,7 @@ Key_Event(int key, qboolean down, qboolean special)
 	else
 	{
 		key_repeats[key] = 0;
+		key_answered[key] = false;
 	}
 
 	/* Fullscreen switch through Alt + Return */
@@ -1405,7 +1454,7 @@ Key_Event(int key, qboolean down, qboolean special)
 
 			/* Close menu or one layer up */
 			case key_menu:
-				M_Keydown(key);
+				Key_Menu(key);
 				break;
 
 			/* Pause game and / or leave console,
@@ -1509,9 +1558,9 @@ Key_Event(int key, qboolean down, qboolean special)
 	/* All input subsystems handled after this point only
 	   care for key down events (=> if(!down) returns above). */
 
-	/* Everything that's not a special char
-	   is processed by Char_Event(). */
-	if (!special)
+	/* Everything that's not a special char is processed
+	   by Char_Event(), but for the answer to a menu. */
+	if (!special && !key_answered[key])
 	{
 		return;
 	}
@@ -1526,7 +1575,7 @@ Key_Event(int key, qboolean down, qboolean special)
 
 		/* Menu */
 		case key_menu:
-			M_Keydown(key);
+			Key_Menu(key);
 			break;
 
 		/* Console */
@@ -1549,5 +1598,6 @@ Key_MarkAllUp(void)
 	{
 		key_repeats[key] = 0;
 		keydown[key] = 0;
+		key_answered[key] = false;
 	}
 }

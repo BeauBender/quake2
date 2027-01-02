@@ -143,6 +143,16 @@ mp_both(void (*fn)(void *))
 	}
 }
 
+/* the rule: the key answers a menu, and the character is for a text, whatever SDL sends of the two */
+TEST(menu_press_the_key_answers_and_the_character_is_for_a_text)
+{
+	T_CHECK(Key_IsTheAnswer(key_menu, false));
+	T_CHECK(!Key_IsTheAnswer(key_menu, true));
+	T_CHECK(!Key_IsTheAnswer(key_game, false));
+	T_CHECK(!Key_IsTheAnswer(key_console, false));
+	T_CHECK(!Key_IsTheAnswer(key_message, false));
+}
+
 /* a page that waits for a key takes the key that the game gets for the press when it is played */
 static void
 mp_bind_child(void *arg)
@@ -363,6 +373,7 @@ static void
 mp_yes_child(void *arg)
 {
 	mp_begin();
+	cls.state = ca_disconnected;
 	mp_open("menu_quit");
 	mp_press('x', 'x');    /* no answer */
 	T_REQUIRE(M_GetActiveMenu() != NULL);

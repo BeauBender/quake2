@@ -1669,12 +1669,14 @@ TEST(menu_slots_are_no_config)
 static void
 sl_letters_child(void *arg)
 {
+	sl_start();
+
 	for (int input = SL_KEY; input <= SL_KEY_AND_CHAR; input++)
 	{
 		for (int page = 0; page < 2; page++)
 		{
 			sl_input = input;
-			sl_begin(SL_PLAYER, 0);
+			sl_begin(page ? SL_LEVEL : SL_PLAYER, 0);
 			sl_open(page ? "menu_savegame" : "menu_loadgame", SL_SAVE1);
 			sl_key(K_DEL);
 			T_CHECK(!sl_shows(0));
