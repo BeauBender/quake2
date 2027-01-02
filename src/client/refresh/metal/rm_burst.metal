@@ -14,7 +14,7 @@
  *
  * =======================================================================
  *
- * The shaders of r_burst (docs/runbook/BOOM.md), 0 by default: the fire
+ * The shaders of r_burst (docs/runbook/TASK457.md), 0 by default: the fire
  * and the smoke of an explosion in place of its model, in the forward
  * pass of a G-buffer view. The draw is the far faces of the box around
  * the burst (rm_burst.c), at one depth in front of the level and behind

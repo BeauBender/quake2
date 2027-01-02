@@ -14,7 +14,7 @@
  *
  * =======================================================================
  *
- * The scene's side of r_burst (header/rm_burst.h, docs/runbook/BOOM.md),
+ * The scene's side of r_burst (header/rm_burst.h, docs/runbook/TASK457.md),
  * 0 by default: in a G-buffer view of the looks Enhanced and Ray traced,
  * the model of an explosion is left out of the raster (R_BurstTakes, which
  * R_EntitySplit asks), the view asks for the copy of the level's depth

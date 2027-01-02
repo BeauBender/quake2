@@ -7734,7 +7734,7 @@ EOT
 fi
 seg 21.57 "; glow ${glow:-host test}, $glow_mut mutants refused"
 
-# r_burst (BOOM): the fire and the smoke in place of an explosion's model. common/mtl_burst_math.h, which rm_burst.metal
+# r_burst (TASK457): the fire and the smoke in place of an explosion's model. common/mtl_burst_math.h, which rm_burst.metal
 # runs too, and the rules of rm_burstpure.c, on the host (tests/metal/rm_burst_test.c); scratch mutants of the two must
 # fail it: the setting in a look without it or with no number; a lit model, the view weapon's and one of another name
 # taken for a burst; a frame alone in its run given an age; a box of any size; two bursts at one place with one seed; the

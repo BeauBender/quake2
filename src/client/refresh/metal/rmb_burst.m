@@ -14,7 +14,7 @@
  *
  * =======================================================================
  *
- * The back end of r_burst (header/rm_burst.h, docs/runbook/BOOM.md): the
+ * The back end of r_burst (header/rm_burst.h, docs/runbook/TASK457.md): the
  * pipeline of rm_burst.metal, made at the first burst and freed by
  * rmb_burst_close, and its bind over the stock state of an alias draw
  * (rmb_draw_alias, burst set). The level's depth is TASK428's copy, which

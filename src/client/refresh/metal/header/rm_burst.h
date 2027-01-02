@@ -14,7 +14,7 @@
  *
  * =======================================================================
  *
- * r_burst (docs/runbook/BOOM.md), 0 by default: in the looks Enhanced and
+ * r_burst (docs/runbook/TASK457.md), 0 by default: in the looks Enhanced and
  * Ray traced the explosions of rockets, grenades, barrels and dying
  * machines are fire and smoke made by arithmetic, in the place of the
  * game's model, which is a few balls of 264 faces. The place, the size,

@@ -537,7 +537,7 @@ R_Register(void)
 	gl1_pointparameters = ri.Cvar_Get("gl1_pointparameters", "1", CVAR_ARCHIVE);
 	r_particle_fade = ri.Cvar_Get("r_particle_fade", "1.2", CVAR_ARCHIVE);
 	r_particle_soft = ri.Cvar_Get("r_particle_soft", "0", CVAR_ARCHIVE);
-	r_burst = ri.Cvar_Get("r_burst", "0", CVAR_ARCHIVE);   /* off: the explosions' models; read each frame (docs/runbook/BOOM.md) */
+	r_burst = ri.Cvar_Get("r_burst", "0", CVAR_ARCHIVE);   /* off: the explosions' models; read each frame (docs/runbook/TASK457.md) */
 
 	ri.Cmd_AddCommand("screenshot", R_ScreenShot);
 	ri.Cmd_AddCommand("imagelist", R_ImageList_f);

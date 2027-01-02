@@ -14,7 +14,7 @@
  *
  * =======================================================================
  *
- * r_burst (docs/runbook/BOOM.md), 0 by default: the arithmetic of the fire
+ * r_burst (docs/runbook/TASK457.md), 0 by default: the arithmetic of the fire
  * and the smoke that stand in for the model of an explosion, shared by
  * rm_burst.metal and the host test (tests/metal/rm_burst_test.c), so the
  * test runs what the shader runs. No picture and no table is read: the

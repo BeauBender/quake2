@@ -1,5 +1,5 @@
 /*
- * The host test of r_burst (docs/runbook/BOOM.md): the fire and the smoke
+ * The host test of r_burst (docs/runbook/TASK457.md): the fire and the smoke
  * that stand in for the model of an explosion. It runs the arithmetic the
  * shader runs (common/mtl_burst_math.h, shared with rm_burst.metal) and
  * the rules of rm_burstpure.c: which looks have the setting, which entity

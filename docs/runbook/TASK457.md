@@ -1,4 +1,4 @@
-# BOOM: fire and smoke in place of an explosion's model
+# TASK457: fire and smoke in place of an explosion's model
 
 A trial, with no card yet: the owner asked what can be done about explosions that "look like balloons, like that are
 kind of low polygon", now that the textures beside them are detailed. This page says what the game's explosion is made
