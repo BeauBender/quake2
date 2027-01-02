@@ -27,32 +27,33 @@
 #include "header/rm_detail.h"
 #include "header/rm_screenlight.h"
 
-/* a pane is cut in parts of at most this many units a side, and in no more than SL_PARTS a side */
-#define SL_PART 32.0f
-#define SL_PARTS 3
-
-/* how often a picture can repeat along a face, and the smallest part that gives light, in square units */
+/* how often a picture can repeat along a face, and the smallest part of a pane that gives light, in square units */
 #define SL_REPEATS 32
 #define SL_LEAST 8.0f
 
 /*
- * The light that shines away from the glass: area / (pi x distance^2), as of
- * any small lit surface, times the two cosines (mtl_rtdir_emit_scale). It ends
- * where that is SL_CUT, which no screen is bright enough to show.
+ * A pane's two kinds of light, both points before the glass with qrad3's
+ * linear falloff (mtl_rtdir_scale). A surface's true light, one over the
+ * square of the distance, was tried: it burnt a spot into whatever wall
+ * stood beside the glass and did not reach the floor. A pane is cut in
+ * parts of at most part units a side, no more than SL_PARTS a side, each
+ * with its light front units before its middle; nothing of it is reach
+ * units away. bright is how bright it is at no distance beside a display of
+ * the brightness 1, for a part as large as SL_SIZE a side; a larger one is
+ * brighter as its side, since what is near a large pane sees only a part of it.
  */
-#define SL_CUT 0.02f
+typedef struct
+{
+	float part, front, reach, bright;
+} sl_kind_t;
 
-/*
- * The light for the frame: SL_FRONT units before the glass, and nothing of it
- * SL_REACH units away. SL_FRAME is how bright the frame is beside a display
- * of the brightness 1, for a part of SL_WHOLE square units.
- */
-#define SL_FRONT 6.0f
-#define SL_REACH 44.0f
-#define SL_FRAME 1.0f
-#define SL_WHOLE 700.0f
+static const sl_kind_t kinds[RM_SCREENLIGHT_KINDS] = {
+	{ 32.0f, 6.0f, 44.0f, 4.0f },     /* for the frame round the glass */
+	{ 96.0f, 12.0f, 104.0f, 2.3f },   /* for the floor and who stands there */
+};
 
-#define SL_PI 3.14159265f
+#define SL_PARTS 3
+#define SL_SIZE 30.0f
 
 int
 rm_screenlight_glow(int row, const unsigned char *texels, const unsigned *palette, float *out)
@@ -186,37 +187,36 @@ sl_area(const sl_point_t *p, int n, float *mid)
 	return (float)sum;
 }
 
-/* the two lights of a part of a pane: area square units with their middle mid on a face of the unit normal n */
-static void
-sl_lights(const float *mid, const float *n, float area, int style, rm_rtdir_light_t *out)
+/* into how many parts of at most part units a side of len units is cut */
+static int
+sl_parts(float len, float part)
 {
-	const float away = 255.0f * SL_CUT, frame = 255.0f * SL_FRAME / SL_REACH * area / SL_WHOLE;
+	int n;
+
+	for (n = 1; (n < SL_PARTS) && (len > part * (float)n); n++)
+	{
+	}
+
+	return n;
+}
+
+/* the light of kind before a part whose middle is mid, on a face of the unit normal n; side is how large the part is, as the side of a square */
+static void
+sl_light(const sl_kind_t *kind, const float *mid, const float *n, float side, int style, rm_rtdir_light_t *out)
+{
 	int k;
 
-	memset(out, 0, 2 * sizeof(*out));
+	memset(out, 0, sizeof(*out));
 
 	for (k = 0; k < 3; k++)
 	{
-		out[0].pos[k] = mid[k] + n[k] * RM_RTDIR_EMIT_OFFSET;
-		out[0].color[k] = away;
-		out[0].spot[k] = n[k];
-		out[1].pos[k] = mid[k] + n[k] * SL_FRONT;
-		out[1].color[k] = frame;
+		out->pos[k] = mid[k] + n[k] * kind->front;
+		out->color[k] = 255.0f * kind->bright / kind->reach * side / SL_SIZE;   /* mtl_rtdir_scale is reach at no distance, in bytes of light */
 	}
 
-	out[0].pos[3] = area / (SL_PI * SL_CUT);
-	out[0].color[3] = (float)style;
-	out[0].spot[3] = MTL_RTDIR_EMITTER;
-	out[1].pos[3] = SL_REACH;
-	out[1].color[3] = (float)style;
-	out[1].spot[3] = MTL_RTDIR_NOSPOT;
-}
-
-/* into how many parts a side of len units is cut */
-static int
-sl_parts(float len)
-{
-	return (len > SL_PART * (SL_PARTS - 1)) ? SL_PARTS : ((len > SL_PART) ? (int)ceilf(len / SL_PART) : 1);
+	out->pos[3] = kind->reach;
+	out->color[3] = (float)style;
+	out->spot[3] = MTL_RTDIR_NOSPOT;
 }
 
 long
@@ -225,7 +225,7 @@ rm_screenlight_face(const rm_rtdir_face_t *f, const float vecs[2][4], int row, i
 	const rm_screen_t *s = rm_screen(row);
 	sl_point_t face[SL_POINTS], a[SL_POINTS], b[SL_POINTS];
 	float lo[2] = { 0.0f, 0.0f }, hi[2] = { 0.0f, 0.0f }, unit[2], size[2];
-	int first[2], last[2], i, j, k, u, v, x, y;
+	int first[2], last[2], i, j, k, x, y;
 	long n = 0;
 
 	if (!s || !f || !f->pts || !vecs || !out || (f->n < 3) || (f->n > RM_RTDIR_EMIT_MAXPTS))
@@ -287,14 +287,14 @@ rm_screenlight_face(const rm_rtdir_face_t *f, const float vecs[2][4], int row, i
 	{
 		for (i = first[0]; i <= last[0]; i++)
 		{
-			for (k = 0; (k < s->nrects) && (k < RM_SCREEN_RECTS); k++)
+			for (k = 0; k < RM_SCREENLIGHT_KINDS * s->nrects; k++)
 			{
-				const rm_screen_rect_t *r = &s->rects[k];
-				const float x0 = (float)i * size[0] + (float)r->x0, y0 = (float)j * size[1] + (float)r->y0;
+				const rm_screen_rect_t *r = &s->rects[k / RM_SCREENLIGHT_KINDS];
+				const sl_kind_t *kind = &kinds[k % RM_SCREENLIGHT_KINDS];
 				const float w = (float)(r->x1 - r->x0), h = (float)(r->y1 - r->y0);
-
-				u = sl_parts(w * unit[0]);
-				v = sl_parts(h * unit[1]);
+				const int u = sl_parts(w * unit[0], kind->part), v = sl_parts(h * unit[1], kind->part);
+				const float x0 = (float)i * size[0] + (float)r->x0, y0 = (float)j * size[1] + (float)r->y0;
+				const float whole = w * unit[0] / (float)u * (h * unit[1] / (float)v);
 
 				for (y = 0; y < v; y++)
 				{
@@ -314,13 +314,12 @@ rm_screenlight_face(const rm_rtdir_face_t *f, const float vecs[2][4], int row, i
 							continue;
 						}
 
-						if (n + 2 > cap)
+						if (n >= cap)
 						{
 							return n;
 						}
 
-						sl_lights(mid, f->normal, area, style, &out[n]);
-						n += 2;
+						sl_light(kind, mid, f->normal, area / sqrtf(whole), style, &out[n++]);
 					}
 				}
 			}

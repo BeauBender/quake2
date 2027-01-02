@@ -17,11 +17,10 @@
  * The light that the game's screens give the room before them (TASK455,
  * r_rt_screens), for the lights of the Ray traced look (rm_rtdir.h). A
  * screen of rm_screens.c is a pane of glass in a wall's picture, once for
- * each time the picture repeats on a face. Each pane becomes a few lights:
- * one that shines away from the glass as a small lit surface does, for the
- * floor and whoever stands there, and one just before the glass that
- * reaches its own frame and nothing else, since a flat surface never
- * lights the wall that it is part of.
+ * each time the picture repeats on a face. Each pane becomes a few lights
+ * just before it, of two kinds: some with a very short reach for its own
+ * frame, since a flat surface never lights the wall that it is part of, and
+ * a wider one for the floor and whoever stands there.
  *
  * How bright a screen is, and in what colour, is the mean of its display.
  * It goes through the table of the lightstyles, in a style that no light of
@@ -39,6 +38,9 @@
 
 /* the lights of all screens of a map, at most; what the buffer has left after the map's own can be less */
 #define RM_SCREENLIGHT_MAX 512
+
+/* the kinds of light of a pane: for its frame, and for the floor before it */
+#define RM_SCREENLIGHT_KINDS 2
 
 /* the pictures of one chain, at most: a longer one gives no light */
 #define RM_SCREENLIGHT_FRAMES 16
