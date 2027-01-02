@@ -64,3 +64,79 @@ here.
   light that the server switches moves no screen, and a screen moves no light.
   A map that uses all 255 gives its screens none.
 
+## What was seen and measured
+
+On an M6, 2027-01-01. Nothing was timed.
+
+**Off is the picture as it was, and on changes *Ray traced* alone.** Every
+30th frame of `demo1` at 640x480 (23 frames) with a fixed seed and
+`r_screens 1` in every run, the renderer before this change against this one:
+
+| look | the old one twice | old against `r_rt_screens 0` | `r_rt_screens 0` against `1` |
+| --- | --- | --- | --- |
+| *Stock* | 23 equal | 23 equal | 23 equal |
+| *Enhanced* | 23 equal | 23 equal | 23 equal |
+| *Retro* | 23 equal | 23 equal | 23 equal |
+| *Ray traced* | 23 equal | 23 equal | 8 equal, 15 differ |
+| with `r_rt_live`, `r_detail`, `r_marks`, `r_md5` | 23 equal | 23 equal | 8 equal, 15 differ |
+| with `r_rt_air`, `r_bloom`, `r_detail`, `r_marks`, `r_md5` | 23 equal | 23 equal | 8 equal, 15 differ |
+| with the scaler at half size | 23 equal | 23 equal | 2 equal, 21 differ |
+| with all of these, the denoiser and `r_rt_adapt` | 0 equal | 0 equal | 1 equal, 22 differ |
+
+- Eight frames are equal with the light on: a view that no screen's light
+  reaches does not change by a byte. With the scaler every frame after the first screen
+  differs, since the scaler keeps what it saw.
+- **The last row proves nothing about off.** With all of it on, the old
+  renderer does not draw the same picture twice. Four runs of each, compared in
+  pairs: the old one against itself differs by up to 28 of 255 in a value and
+  moves the mean of a frame by up to 5.5; old against off by up to 40 and 5.4,
+  and off against itself by up to 36 and 4.1. One of the four off runs stands
+  out in all its pairs, also those with the other off runs. The rows above it
+  have every effect of the last one but the denoiser and `r_rt_adapt`, and
+  there off is equal.
+
+**No map is brighter as a whole.** In *Ray traced* the mean of a frame rose by
+0.05 of 255 over the 15 frames that differ but one, by at most 0.16, and by
+0.73 in that one, which looks down at the floor beside a console. With
+`r_rt_adapt`, which follows the brightness of the view, the pictures vary too
+much from run to run to say.
+
+**The pictures,** before and after from the same place, in *Ray traced* alone
+and with all effects on:
+
+- The plan in the corner of `base2` that has no light: the console was a black
+  hole round its display. Its red frame is seen now, and the
+  floor at its foot and the wall beside it have a little of the plan's orange.
+- A soldier before it has a little of the light on his arms and his gun, and his
+  back stays black.
+- The terminals of `base3` light the ledge over them and the desk under them.
+  The room from its door is as dark as it was.
+- The chart is weak on purpose: four lines on a dark pane light the edge of
+  their frame and hardly the floor.
+- With all effects on the rooms are brighter, and the light is then seen on the
+  frame and little elsewhere.
+
+**What is still wrong.**
+
+- The wall right beside a console gets more of the light than the floor, and a
+  ridged wall shows it as an orange edge. The pipes behind the ship's plan in
+  `base3` have such an edge at their foot.
+- On a soldier the light is so weak that it is easily missed.
+- The light is made of points, so it has no soft shadow: a soldier's shadow on
+  the floor has a hard edge.
+- A screen on a moving part of the map (two on `train`) gives none, since the
+  lights are the world's.
+
+## The tests
+
+`tests/unit/test_rm_screenlight.c` has the arithmetic: dark glass gives
+nothing; every light stands before its glass; the frame, the near floor and a
+soldier are lit, each between two bounds, and his back, the other side of the
+wall, the far wall and the floor down the corridor by exactly nothing; a large
+pane is no lamp; a picture that repeats, is scaled or cut; what any map can hold;
+a style that no light has; a fade without a jump.
+`tests/unit/test_rm_screenlightscene.c` has the scene: a wall that the map
+marks as a light, a see-through and a dark one give none; the map's own lights
+stay as they are; the exposure is taken out; the bounds; the switch.
+`tests/check-ref-metal.sh` builds the two alone and refuses 14 mutants, each by
+the check that is its own.
