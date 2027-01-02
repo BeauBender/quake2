@@ -421,6 +421,9 @@ void rm_rtdir_live_dlight(rm_rtdir_dlight_t *d, float reach, float strength);
  */
 int rm_rtdir_live_fire(rm_rtdir_dlight_t *d, float reach, float strength, float time, float *lift);
 
+/* TASK453: whether an entity of these flags is an explosion's model (cl_tempentities.c: fullbright and without a shadow) */
+int rm_rtdir_fire_model(int flags);
+
 /*
  * TASK433: the sun's colour (r_rt_sunscale's, sun[3]) as r_rt_live gives it
  * out: strength (0 to MTL_RTLIVE_SCALE_MAX) in its strongest channel, in a

@@ -160,7 +160,7 @@ rm_rtlive_light(constant rm_rtdir_view &v, float3 p, float3 n, uint tri,
 
 	if ((moving.w > 0.0f) && rm_rtlive_reaches(o, dl[moving.i].pos.xyz, mtl_rtdir_dlight_bit(moving.i), ias, inst, tmat, ntris))
 	{
-		traced += moving.w * mtl_rtlive_odds(moving) * dl[moving.i].color.rgb;
+		traced += moving.w * mtl_rtlive_odds(moving) * mtl_rtmove_return(dl[moving.i].color.w) * dl[moving.i].color.rgb;
 	}
 
 	/* the face's own glow */

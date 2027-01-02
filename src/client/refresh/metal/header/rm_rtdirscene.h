@@ -38,6 +38,9 @@
 void RM_RTDir_Init(const rmb_caps_t *caps);
 void RM_RTDir_Shutdown(void);
 int RM_RTDir_Wanted(void);
+
+/* TASK453: the Ray traced look is asked for with its live light (r_rt_live) */
+int RM_RTDir_Live(void);
 int RM_RTDir_Will(const refdef_t *fd);   /* TASK191 slice 3: Frame traces fd once its scene is built (Frame's own test) */
 void RM_RTDir_Frame(const refdef_t *fd, int scene_ready);
 int RM_RTDir_Active(void);

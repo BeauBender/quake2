@@ -1035,6 +1035,12 @@ rm_rtdir_live_fire(rm_rtdir_dlight_t *d, float reach, float strength, float time
 	return 1;
 }
 
+int
+rm_rtdir_fire_model(int flags)
+{
+	return (flags & (RM_RF_FULLBRIGHT | RM_RF_NOSHADOW | RM_RF_WEAPONMODEL)) == (RM_RF_FULLBRIGHT | RM_RF_NOSHADOW);
+}
+
 void
 rm_rtdir_live_sun(float *sun, float strength)
 {

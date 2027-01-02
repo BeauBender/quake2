@@ -491,7 +491,7 @@ static const char *const kernel_defines[] = {
 
 /*
  * TASK188 slice 3b: the dynamic lights' term, whole: under its own bound
- * (mtl_rtdir_dlight_walk), gl1's radius rule (mtl_rtdir_dlight_add), one
+ * (mtl_rtdir_dlight_walk), its rule (mtl_rtmove_add, gl1's radius rule but for a ball of fire, TASK453), one
  * shadow ray each that passes the model carrying the light, and its
  * colour; and the three terms' sum, the dynamic lights alone under view 4
  */
@@ -499,8 +499,8 @@ static const char *const kernel_defines[] = {
 	"\tfor (uint i = 0; mtl_rtdir_dlight_walk(i, v.ndlights); i++)\n" \
 	"\t{\n" \
 	"\t\tconst rm_rtdir_dlight d = dl[i];\n" \
-	"\t\tconst float a = mtl_rtdir_dlight_add(mtl_rts_v3(p.x, p.y, p.z), mtl_rts_v3(n.x, n.y, n.z),\n" \
-	"\t\t\t\tmtl_rts_v3(d.pos.x, d.pos.y, d.pos.z), d.pos.w);\n" \
+	"\t\tconst float a = mtl_rtmove_add(mtl_rts_v3(p.x, p.y, p.z), mtl_rts_v3(n.x, n.y, n.z),\n" \
+	"\t\t\t\tmtl_rts_v3(d.pos.x, d.pos.y, d.pos.z), d.pos.w, d.color.w);\n" \
 	"\n" \
 	"\t\tif (!(a > 0.0f))\n" \
 	"\t\t{\n" \
@@ -1412,8 +1412,8 @@ test_no_lightmap_kernel(void)
 		{ "dlight-noshadow", { { "\t\t\tif ((len > 1.0f) &&\n\t\t\t\t(rm_rtdir_seen(",
 			"\t\t\tif ((len > 1.0f) && (v.nself == 12345u) &&\n\t\t\t\t(rm_rtdir_seen(" } } },
 		{ "dlight-unbounded", { { "mtl_rtdir_dlight_walk(i, v.ndlights)", "(i < v.ndlights)" } } },
-		{ "dlight-falloff", { { "\t\tconst float a = mtl_rtdir_dlight_add(mtl_rts_v3(p.x, p.y, p.z), mtl_rts_v3(n.x, n.y, n.z),\n"
-			"\t\t\t\tmtl_rts_v3(d.pos.x, d.pos.y, d.pos.z), d.pos.w);\n",
+		{ "dlight-falloff", { { "\t\tconst float a = mtl_rtmove_add(mtl_rts_v3(p.x, p.y, p.z), mtl_rts_v3(n.x, n.y, n.z),\n"
+			"\t\t\t\tmtl_rts_v3(d.pos.x, d.pos.y, d.pos.z), d.pos.w, d.color.w);\n",
 			"\t\tconst float a = d.pos.w - distance(p, d.pos.xyz);\n" } } },
 		{ "dlight-no-carrier", { { "ntris, mtl_rtdir_dlight_bit(i)) < 0.5f))", "ntris, 0u) < 0.5f))" } } },
 		{ "dlight-dropped", { { "(raw + dyn + own)", "(raw + own)" } } },
@@ -4303,6 +4303,37 @@ test_bounce(void)
 		CHECK(rm_rtdir_live(0, 1, 1, 1, NAN, 99, 0, &k) && k.lightmap == 0 && k.rays == MTL_RTLIVE_RAYS);
 	}
 
+	/* TASK453: an explosion's light is a ball of fire of its own age; any other is left alone */
+	{
+		const rm_rtdir_dlight_t born = { { 1, 2, 3, 350 }, { 1, 0.5f, 0.5f, 0 } }, late = { { 400, 2, 3, 350 / 16.0f * 8 }, { 1, 0.5f, 0.5f, 0 } };
+		const rm_rtdir_dlight_t shot = { { 1, 2, 3, 215 }, { 1, 1, 0, 0 } };
+		rm_rtdir_dlight_t d = born, e = late, n = shot, half = born;
+		float lift[3] = { 9, 9, 9 }, other[3];
+
+		/* 12.5 s: into no tenth of a second, so the ages are 0 and 8 */
+		CHECK(rm_rtdir_live_fire(&d, 2.5f, 1, 12.5f, lift) == 1 && d.pos[0] == 1 && d.pos[2] == 3 && d.pos[3] == 875);
+		CHECK(d.color[1] > 0.85f * d.color[0] && d.color[3] == mtl_rtfire(0).size && lift[2] == 0);
+		CHECK(rm_rtdir_live_fire(&e, 2.5f, 1, 12.5f, other) == 1 && e.color[0] < 0.5f * d.color[0] && e.color[1] < 0.5f * e.color[0]);
+		CHECK(e.color[3] > d.color[3] && other[2] == mtl_rtfire(8).rise && fabsf(other[0]) <= 6 && fabsf(other[1]) <= 6);
+		/* between two steps of the client's the ball goes on */
+		CHECK(rm_rtdir_live_fire(&half, 2.5f, 1, 12.55f, other) == 1 && half.color[3] > d.color[3] && half.color[3] < mtl_rtfire(1).size && other[2] > 0);
+		/* the strength, and no strength */
+		d = born;
+		e = born;
+		CHECK(rm_rtdir_live_fire(&d, 1, 1, 12.5f, lift) && rm_rtdir_live_fire(&e, 1, 2, 12.5f, lift) && e.color[1] == 2 * d.color[1] && e.pos[3] == 350);
+		d = born;
+		CHECK(rm_rtdir_live_fire(&d, NAN, NAN, 12.5f, lift) && d.color[0] == 0 && d.pos[3] == 350);
+		/* a time that is no number is the start of a step */
+		d = born;
+		CHECK(rm_rtdir_live_fire(&d, 1, 1, NAN, lift) && d.color[3] == mtl_rtfire(0).size);
+		/* a shot */
+		lift[0] = 9;
+		CHECK(rm_rtdir_live_fire(&n, 2.5f, 1, 12.5f, lift) == 0 && !memcmp(&n, &shot, sizeof(n)) && lift[0] == 9);
+		/* the models that shade nothing: an explosion's, and no shot, smoke or weapon */
+		CHECK(rm_rtdir_fire_model(0x8 | 0x2000) && rm_rtdir_fire_model(0x8 | 0x2000 | 0x20) && !rm_rtdir_fire_model(0x8) &&
+			!rm_rtdir_fire_model(0x2000) && !rm_rtdir_fire_model(0x8 | 0x2000 | 0x4) && !rm_rtdir_fire_model(0));
+	}
+
 	/* TASK433: a moving light given more reach and strength, an explosion's turned toward orange, another hue kept */
 	{
 		rm_rtdir_dlight_t d = { { 1, 2, 3, 350 }, { 1, 0.5f, 0.5f } }, e = { { 0, 0, 0, 700 }, { 0.25f, 0.5f, 1 } };
@@ -4317,6 +4348,7 @@ test_bounce(void)
 		rm_rtdir_live_dlight(&r, 3, 1);
 		CHECK(r.pos[3] == 175 * 1.5f && r.color[0] == 1 && r.color[1] > 0.3f && r.color[2] > 0);
 		rm_rtdir_live_dlight(&n, NAN, NAN);
+		CHECK(d.color[3] == 0 && e.color[3] == 0);
 		CHECK(n.pos[3] == 200 && n.color[0] == 0 && n.color[2] == 0);
 		rm_rtdir_live_sun(none, 2);
 		CHECK(none[0] == 0 && none[1] == 0 && none[2] == 0);

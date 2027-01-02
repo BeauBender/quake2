@@ -535,6 +535,12 @@ RM_RTDir_Wanted(void)
 		rm_rt_wanted(RM_Effect(r_rt_direct), dir_device);
 }
 
+int
+RM_RTDir_Live(void)
+{
+	return RM_RTDir_Wanted() && RM_Effect(r_rt_live);
+}
+
 /*
  * TASK191 slice 3: 1 when RM_RTDir_Frame traces fd once its scene is
  * built (scene_ready), asked as the scene is built (RM_RTModel_Wants): the

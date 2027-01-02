@@ -38,11 +38,18 @@
 #define MTL_RTFIRE_LIGHT 350.0f
 #define MTL_RTFIRE_STEPS 16
 #define MTL_RTFIRE_STEP 0.1f
-/* the steps after which a rocket's burst is over; a grenade's goes on for two more in the dark */
-#define MTL_RTFIRE_END 14.0f
+/* the steps after which a burst gives no more light: a rocket's is drawn for one more, and the kept light of the last pictures fades in it */
+#define MTL_RTFIRE_END 13.0f
 
 /* the light a face takes 100 units from a new ball of fire, straight before it, in the lightmap's units */
-#define MTL_RTFIRE_POWER 800.0f
+#define MTL_RTFIRE_POWER 1000.0f
+
+/*
+ * The share of a ball of fire's light that the walls give back: r_rt_live_scale
+ * makes the returned light of lamps strong, and with the whole of a
+ * burst's it filled every shadow the burst threw
+ */
+#define MTL_RTFIRE_RETURN 0.25f
 
 #ifndef __METAL_VERSION__
 
@@ -89,12 +96,12 @@ mtl_rtfire(float age)
 	/* age, power, green and blue of red 1, radius, rise */
 	static const float c[7][6] = {
 		{ 0.0f, 1.0f, 0.90f, 0.72f, 16.0f, 0.0f },
-		{ 1.0f, 0.95f, 0.80f, 0.48f, 24.0f, 2.0f },
-		{ 2.5f, 0.72f, 0.56f, 0.18f, 32.0f, 6.0f },
-		{ 6.0f, 0.46f, 0.38f, 0.07f, 40.0f, 14.0f },
-		{ 10.0f, 0.24f, 0.24f, 0.03f, 48.0f, 22.0f },
-		{ 12.5f, 0.07f, 0.13f, 0.015f, 52.0f, 26.0f },
-		{ 14.0f, 0.0f, 0.08f, 0.01f, 52.0f, 28.0f }
+		{ 1.0f, 0.92f, 0.80f, 0.48f, 24.0f, 2.0f },
+		{ 2.5f, 0.70f, 0.56f, 0.18f, 32.0f, 6.0f },
+		{ 5.0f, 0.45f, 0.40f, 0.07f, 40.0f, 12.0f },
+		{ 8.5f, 0.22f, 0.26f, 0.03f, 48.0f, 20.0f },
+		{ 11.0f, 0.06f, 0.14f, 0.015f, 52.0f, 25.0f },
+		{ MTL_RTFIRE_END, 0.0f, 0.08f, 0.01f, 52.0f, 28.0f }
 	};
 	mtl_rtfire_t f = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
 	float v[6];
@@ -173,6 +180,13 @@ static inline float
 mtl_rtmove_add(mtl_rts_v3_t p, mtl_rts_v3_t n, mtl_rts_v3_t o, float reach, float size)
 {
 	return (size > 0.0f) ? mtl_rtfire_add(p, n, o, reach, size) : mtl_rtdir_dlight_add(p, n, o, reach);
+}
+
+/* the share of a moving light's light that the walls give back */
+static inline float
+mtl_rtmove_return(float size)
+{
+	return (size > 0.0f) ? MTL_RTFIRE_RETURN : 1.0f;
 }
 
 #endif

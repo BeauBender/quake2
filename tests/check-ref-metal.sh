@@ -82,6 +82,8 @@
 #     tests/metal/rm_rtexp_test.c, the brightness of the Ray traced look that
 #     follows the light in view and the choice of the live returned light's
 #     lights (common/mtl_rtexp_math.h, common/mtl_rtlive_math.h, TASK433),
+#     tests/metal/rm_rtmove_test.c, the moving lights of the live light
+#     (common/mtl_rtmove_math.h, TASK453),
 #     tests/metal/rm_rtptemporal_test.c, RT-primary's temporal accumulation
 #     (common/mtl_rtp_math.h, TASK190 slice 1), with five mutants of the
 #     header it must fail, the bit pattern that the guards read under Metal
@@ -1246,6 +1248,27 @@ s/ \/ (1.0f + 0.15f \* (float)(dx \* dx + dy \* dy));/ + 0.0f * (float)(dx + dy)
 s/return mtl_rtlive_next(x + mtl_rtlive_next(y + mtl_rtlive_next(f)));/return mtl_rtlive_next(x + y + mtl_rtlive_next(f));/
 EOT
 seg 7.2 "; brightness and returned light ${math_said:-host test}, $math_mut mutants refused"
+# the moving lights of the live light: an explosion is a ball of fire (TASK453)
+math_plain rm_rtmove_test
+math_mutants rm_rtmove_test mtl_rtmove_math.h <<'EOT'
+s/const float whole = (float)(int)((left > 0.0f) ? ((left < 17.0f) ? left + 0.5f : 17.0f) : 0.0f);/const float whole = left;/
+s/return (float)MTL_RTFIRE_STEPS - whole + /return whole + /
+s/	if ((r != 1.0f) || (g != 0.5f)/	if ((r != 1.0f) || (g < 0.0f)/
+s/!(whole <= (float)MTL_RTFIRE_STEPS)/(whole < 0.0f)/
+s/!(off > -0.01f)/!(off > -0.9f)/
+s/while ((i < 5) /while ((i < 4) /
+s/if (!(age >= 0.0f) ||/if ((age < 0.0f) ||/
+s/	f.g = v\[1\] \* v\[2\];/	f.g = v[2];/
+s/sum += ((w \& 1) ? -bow : bow)/sum += bow/
+s/const float x = t \* \(.*\) + seed \* .*;/const float x = t * \1 + 0.0f * seed;/
+s/if (!(h > 0.0f) ||/if (!(h > -99.0f) ||/
+s/ \* (1.0f - x) \* (1.0f - x);/;/
+s/ \/ (d2 + size \* size) / \/ (100.0f * MTL_RTS_SQRT(d2) + size * size) /
+s/ \* ((h + soft) \/ (MTL_RTS_SQRT(d2) + soft))//
+s/return (size > 0.0f) ? mtl_rtfire_add/return (size < 0.0f) ? mtl_rtfire_add/
+s/return (size > 0.0f) ? MTL_RTFIRE_RETURN : 1.0f;/return MTL_RTFIRE_RETURN;/
+EOT
+seg 7.3 "; moving lights ${math_said:-host test}, $math_mut mutants refused"
 
 # the RT-primary presentation's direct light (TASK188, PM6): rm_rtdir.c and common/mtl_rtdir_math.h, with
 # rm_rtshadow.c for the view's inverse, rm_rtgate.c for the mode and its overlay (and the effect table's host
@@ -1281,13 +1304,14 @@ seg 7.5 "; direct light ${rtdir:-host test}"
 # Scratch mutants of rm_rtdir.c the test must fail (TASK188 slice 3c): the exposure fit's line test with a
 # leaf never solid, a split segment's first half sent down the wrong side, a point at 0 put behind, the
 # depth cap a level deeper, the visit cap gone; the fixtures sampled; the luxel's s without texturemins;
-# the sample stride rounded down; and five of TASK433's rules, named below
+# the sample stride rounded down; and five of TASK433's rules and three of TASK453's, named below
 rtdir_mutants=0
 if [ -n "$rtdir" ]; then
 	mkdir "${tmp:?}/dirm"
 	if [ "$mskip" != 1 ]; then
 	for dm in leaf-never-solid sides-swapped front-zero-behind depth-cap-off visits-uncapped fixtures-sampled \
-		luxel-s-unshifted every-floor head-not-told adapt-no-sky reach-for-all no-sun-lit live-every-view; do
+		luxel-s-unshifted every-floor head-not-told adapt-no-sky reach-for-all no-sun-lit live-every-view \
+		fire-by-steps fire-unmarked fire-shades; do
 		case $dm in
 			leaf-never-solid) sed 's/return !(nd.contents & RM_RTDIR_CONTENTS_SOLID);/return 1;/' ;;
 			sides-swapped) sed 's/rm_rtdir_clear_node(t, nd.child\[side\], a, mid, depth + 1)/rm_rtdir_clear_node(t, nd.child[!side], a, mid, depth + 1)/' ;;
@@ -1302,6 +1326,10 @@ if [ -n "$rtdir" ]; then
 			reach-for-all) sed 's/- 1.0f) \* size \* size;/- 1.0f) * ((size > 0.0f) ? 1.0f : 0.0f);/' ;;
 			no-sun-lit) sed 's/if (!(m > 0.0f) || !(strength > 0.0f))/if (m < 0.0f)/' ;;
 			live-every-view) sed 's/mtl_rtsky_bounces(show, scale)/mtl_rtsky_bounces(0u * show, scale)/' ;;
+			# TASK453: a ball of fire that jumps with the client's steps; one lit by gl1's rule; an explosion's model that shades
+			fire-by-steps) sed 's/d->color\[2\], steps - floorf(steps));/d->color[2], 0.0f * steps);/' ;;
+			fire-unmarked) sed 's/^\td->color\[3\] = f.size;//' ;;
+			fire-shades) sed 's/return (flags \& (RM_RF_FULLBRIGHT | RM_RF_NOSHADOW | RM_RF_WEAPONMODEL)) ==/return (flags \& RM_RF_WEAPONMODEL) ==/' ;;
 			every-floor) sed 's|return 1 + (total - 1) / cap;|return total / cap;|' ;;
 		esac < "$rm_dir/rm_rtdir.c" > "${tmp:?}/dirm/rm_rtdir.c"
 		if cmp -s "$rm_dir/rm_rtdir.c" "${tmp:?}/dirm/rm_rtdir.c"; then
