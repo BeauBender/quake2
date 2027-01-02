@@ -1601,12 +1601,14 @@ Key_Event(int key, qboolean down, qboolean special)
 /*
  * A menu or the console closes: no key counts as down for what comes then.
  * One that is held repeats all the same, which is no new press until it was
- * up: else it opens again what it closed (FIX580).
+ * up: else it opens again what it closed (FIX580). A controller's button
+ * repeats nothing, and its release may have the number of the other set.
  */
 void
 Key_LetGo(void)
 {
 	memset(keydown, 0, sizeof(keydown));
+	memset(key_repeats + K_JOY_FIRST_BTN, 0, (K_LAST - K_JOY_FIRST_BTN) * sizeof(key_repeats[0]));
 }
 
 /*

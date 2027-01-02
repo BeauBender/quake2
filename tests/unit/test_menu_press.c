@@ -948,6 +948,7 @@ mp_held_out_child(void *arg)
 	for (int n = 0; n < 4; n++)
 	{
 		mp_down(K_F5, 0);
+		mp_line("");
 		T_CHECK(M_GetActiveMenu() == NULL);
 	}
 
