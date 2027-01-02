@@ -400,8 +400,8 @@ mtl_rtw_figure(float amp)
  */
 #define MTL_RTW_FIRE_RAYS 4
 #define MTL_RTW_FIRE_STEPS 5
-#define MTL_RTW_FIRE_FINE 0.75f
-#define MTL_RTW_FIRE_SPREAD 0.5f
+#define MTL_RTW_FIRE_FINE 1.5f
+#define MTL_RTW_FIRE_SPREAD 1.5f
 #define MTL_RTW_FIRE_MOST 4.0f
 
 typedef struct
@@ -416,7 +416,9 @@ typedef struct
  * faster for its length by the warp's clock (50 units in 2 pi seconds), as
  * TASK440's are. The first is r_refract's finer wave (mtl_rfr_wave), so
  * the fire breaks where the pool's floor wobbles. As with the warp, the
- * tilt along s goes by the place along t first. Nothing for no number.
+ * tilt along s goes by the place along t first; the tilt along t is a part
+ * of a turn out of step with it, or the patches stood in a zigzag. Nothing
+ * for no number.
  */
 static inline mtl_rtw_slope_t
 mtl_rtw_fine(float s, float t, float time)
@@ -428,10 +430,10 @@ mtl_rtw_fine(float s, float t, float time)
 		return f;
 	}
 
-	f.s = 0.5f * MTL_RTW_SIN(t * 0.29f + s * 0.17f - time * 1.7f) + 0.3f * MTL_RTW_SIN(s * 0.49f - t * 0.31f + time * 2.16f) +
-		0.2f * MTL_RTW_SIN(t * 0.83f - s * 0.61f - time * 2.87f);
-	f.t = 0.5f * MTL_RTW_SIN(s * 0.29f + t * 0.17f - time * 1.7f) + 0.3f * MTL_RTW_SIN(t * 0.49f - s * 0.31f + time * 2.16f) +
-		0.2f * MTL_RTW_SIN(s * 0.83f - t * 0.61f - time * 2.87f);
+	f.s = 0.4f * MTL_RTW_SIN(t * 0.29f + s * 0.17f - time * 1.7f) + 0.33f * MTL_RTW_SIN(s * 0.49f - t * 0.31f + time * 2.16f) +
+		0.27f * MTL_RTW_SIN(t * 0.83f - s * 0.61f - time * 2.87f);
+	f.t = 0.4f * MTL_RTW_SIN(s * 0.29f + t * 0.17f - time * 1.7f + 1.3f) + 0.33f * MTL_RTW_SIN(t * 0.49f - s * 0.31f + time * 2.16f + 2.1f) +
+		0.27f * MTL_RTW_SIN(s * 0.83f - t * 0.61f - time * 2.87f + 0.7f);
 	return f;
 }
 
@@ -1011,8 +1013,9 @@ mtl_rtw_stored(unsigned cls)
  * is behind the face. The blend adds colour times alpha and cuts a colour
  * at 1 before that; so where colour times alpha is more than the alpha,
  * the alpha rises to that product (to 1 at most) and the colour is what
- * gives the same product again. A colour that the alpha can carry, and
- * one without a number, is returned as it is.
+ * gives the same product again, or the nearest to it of the same hue. A
+ * colour that the alpha can carry, and one without a number, is returned
+ * as it is.
  */
 static inline mtl_rgba_t
 mtl_rtw_carry(float r, float g, float b, float a)
@@ -1031,12 +1034,25 @@ mtl_rtw_carry(float r, float g, float b, float a)
 		return c;
 	}
 
+	/* all three by the one number: a fire that is cut channel by channel turns white */
 	up = (top * a < 1.0f) ? top * a : 1.0f;
-	c.r = r * a / up;
-	c.g = g * a / up;
-	c.b = b * a / up;
+	c.r = r / top;
+	c.g = g / top;
+	c.b = b / top;
 	c.a = up;
 	return c;
+}
+
+/*
+ * TASK459: what the kernel multiplies a reflection with before it stores
+ * it in a frame with a burst in it, top the largest of its three numbers:
+ * 1 / MTL_RTW_FIRE_MOST, and less for one that would still be above 1, so
+ * that it keeps its colour. mtl_rtw_stored gives it back.
+ */
+static inline float
+mtl_rtw_store(float top)
+{
+	return (top > MTL_RTW_FIRE_MOST) ? 1.0f / top : 1.0f / MTL_RTW_FIRE_MOST;
 }
 
 /*

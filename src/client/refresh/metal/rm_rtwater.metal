@@ -1090,7 +1090,9 @@ rm_rtw_fire(constant rm_mirror_u &mir, constant rm_rtw_view &v, constant float *
 		const float4 f = rm_mirror_fire(mir, o, rm_rtw_f3(mtl_rtw_reflect(rm_rtw_v(dir), np, nf)), end,
 				fract(grain + 0.61803399f * float(k)), MTL_RTW_FIRE_STEPS);
 
-		all += float4(f.rgb * mtl_rtw_fire_share(-dot(dir, rm_rtw_f3(np))), f.a) * (mtl_rtw_fire_soft(x) / float(MTL_RTW_FIRE_RAYS));
+		/* no brighter than the picture can show the fire, in its own colour, then as bright as the ripple's angle makes it */
+		all += float4(f.rgb * (mtl_rtw_fire_share(-dot(dir, rm_rtw_f3(np))) / max(1.0f, max(f.r, max(f.g, f.b)))), f.a) *
+			(mtl_rtw_fire_soft(x) / float(MTL_RTW_FIRE_RAYS));
 	}
 
 	all.a = min(all.a, 1.0f);
@@ -1451,7 +1453,7 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 				{
 					/* a still pool is a clean mirror: the room's own ray, and the fire as bright as the angle makes it */
 					f = rm_mirror_fire(mir, o, r3, end, grain, MTL_BURST_MIRROR_STEPS);
-					f.rgb *= mtl_rtw_fire_share(-dot(dir, n));
+					f.rgb *= mtl_rtw_fire_share(-dot(dir, n)) / max(1.0f, max(f.r, max(f.g, f.b)));
 				}
 
 				if (f.a > 0.0f)
@@ -1473,7 +1475,8 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 	{
 		rm_rtw_px s = rm_rtw_px_out(rc, wd, water, trans, eyes, from);
 
-		s.refl = float4(rc * (1.0f / MTL_RTW_FIRE_MOST), float(mtl_rtw_class(1, trans != 0, from | MTL_RTW_CLASS_FIRE)) / 255.0f);
+		s.refl = float4(rc * mtl_rtw_store(max(rc.r, max(rc.g, rc.b))),
+				float(mtl_rtw_class(1, trans != 0, from | MTL_RTW_CLASS_FIRE)) / 255.0f);
 		return s;
 	}
 #endif
