@@ -2726,7 +2726,7 @@ is.
   is counted twice. The sky's colour is the mean of the sky box's five
   upper faces, scaled so its brightest channel is full. The sun's
   direction is the map's line of `scripts/rt/sun-angles.txt`, which the
-  renderer is built with, or else `r_rt_sun_angles`. A map whose sky
+  renderer is built with (its low one with `r_rt_sun_low`), or else `r_rt_sun_angles`. A map whose sky
   faces are under 2 % of its face area is drawn as with the setting off,
   and nothing is traced, built or kept for the sun on it (the renderer
   prints the map's share once). Needs a GPU with ray
@@ -2750,6 +2750,27 @@ is.
   the next frame.
   In the menu it is "sun height" and "sun direction" of "Ray tracing: amounts".
   In the menu it applies at once.
+
+* **r_rt_sun_low**: With `1` a map that has a row with the word `low` in
+  `scripts/rt/sun-angles.txt` takes that row's direction for the sun: a
+  sun that stands low, where the sky of the map shows one, so that light
+  falls in flat through the openings and the shadows are long. It counts
+  for the sun of *Ray traced* and for `r_rt_sun`, and for the shafts of
+  `r_rt_air`. Five maps have such a row: `base1`, `base2`, `base3`,
+  `ware1` and `ware2`; every other map stays as it is. `0` (the default)
+  reads no such row. It applies from the next frame and is not saved.
+
+* **r_rt_sun_soft**: In *Ray traced* (`r_presentation 3`) of the Metal
+  renderer, how wide the sun is, in degrees across, `0` to `12`. A wide
+  sun makes a shadow that is sharp where the thing stands and softer the
+  farther it falls: with `3` the edge is half a unit wide after 10 units
+  and 26 after 500. `0` (the default) is a sun without a width, whose
+  shadows are sharp everywhere. A pixel that faces the sun traces four
+  rays to it in place of one, to other points each frame, and the accumulation
+  (`r_rt_temporal`, or the denoised scaler, `r_rt_denoiser`) makes the
+  soft edge of them; with `r_rt_denoiser 0` the edge is grain. The sun of
+  the other looks (`r_rt_sun`) does not read it. It applies from the next
+  frame and is not saved.
 
 * **r_rt_sun_sky**: Read only, set by the Metal renderer: `1` when the map
   in view has enough sky for `r_rt_sun` (at least 2 % of the world's

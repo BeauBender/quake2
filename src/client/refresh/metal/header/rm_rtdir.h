@@ -342,7 +342,7 @@ typedef struct
 	unsigned nself;     /* the per-triangle table's entries (the back end's, rmb_rtdir_set_self), 0 from rm_rtdir_view */
 	unsigned frame;     /* TASK189: the sky ray's noise frame (rm_rtao_frame of r_rt_direct_seed), 0 from rm_rtdir_view */
 	unsigned nbrec;     /* slice 2: the bounce records' entries (the back end's, rmb_rtdir_set_bounce), 0 from rm_rtdir_view */
-	float sun_dir[4];   /* TASK189: the unit direction toward the sun, 0; 0 from rm_rtdir_view */
+	float sun_dir[4];   /* TASK189: the unit direction toward the sun; the tangent of half its width (rm_rtdir_view_soft); 0 from rm_rtdir_view */
 	float sun[4];       /* TASK189: sky_color x r_rt_sunscale a channel; 0 from rm_rtdir_view (no sun ray); the light's limit, the back end's (HD6) */
 	float sky[4];       /* TASK189: the sky's mean colour x r_rt_direct_sky a channel, 0; 0 from rm_rtdir_view (no sky ray) */
 	float bounce[4];    /* slice 2: r_rt_direct_bounce (rm_rtdir_bounce_scale), 0 from rm_rtdir_view (no bounce ray); TASK433: the exposure the light is shown at, 0 where it is exposure (rm_rtdir_view_head); 0, 0 */
@@ -371,6 +371,14 @@ float rm_rtdir_sky_scale(float v);
  */
 void rm_rtdir_view_open(rm_rtdir_view_t *v, const float *sky, float sky_scale, const float *sun_dir, const float *sun,
 		unsigned frame);
+
+/*
+ * TASK447: the sun's width across in degrees (r_rt_sun_soft) into a view
+ * after rm_rtdir_view_open, which sets it to 0: at most
+ * MTL_RTDIR_SUN_WIDTH_MAX, and 0, one ray as before, for a value that is
+ * not above 0 or not finite.
+ */
+void rm_rtdir_view_soft(rm_rtdir_view_t *v, float degrees);
 
 /* TASK189 slice 2: the bounce's scale (rm_rtdir_bounce_scale of r_rt_direct_bounce) into a view made by rm_rtdir_view */
 void rm_rtdir_view_bounce(rm_rtdir_view_t *v, float scale);
@@ -470,7 +478,7 @@ typedef struct
 	unsigned long fit_n;
 	unsigned long sky_rays;     /* TASK189: the sky rays traced (one a world pixel at most, MTL_RTSKY_RAYS) */
 	unsigned long sky_hits;     /* the ones that reached the sky */
-	unsigned long sun_rays;     /* the sun rays traced (one a world pixel facing the sun at most, MTL_RTSKY_SUN_RAYS) */
+	unsigned long sun_rays;     /* the sun rays traced (one a world pixel facing the sun, MTL_RTSKY_SUN_RAYS where it has a width) */
 	unsigned long sun_lit;      /* the ones that reached the sky toward the sun */
 	unsigned long bounce_rays;  /* slice 2: the bounce rays traced (one a world pixel at most, MTL_RTSKY_BOUNCE_RAYS) */
 	unsigned long bounce_hits;  /* the ones that read a lightmap at their hit */

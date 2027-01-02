@@ -1473,6 +1473,9 @@ else
 	case $sunsc in *", 0 failed") ;; *) bad "tests/metal/rm_rtsunscene_test.c printed no result line"; sunsc="";; esac
 	cat > "${tmp:?}/sunsc" <<'EOF'
 RM_RTSun_Init~RM_RTSun_SkyForget();~
+RM_RTSun_Line~low && RM_Effect(r_rt_sun_low)~low && !RM_Effect(r_rt_sun_low)
+RM_RTSun_Primary~rm_rtsun_table_find_low(sun_table, sun_ntable, key)~NULL
+RM_RTSun_Measure~sun_entry_low = rm_rtsun_table_find_low(sun_table, sun_ntable, key);~
 RM_RTSun_NoSky~ || RM_RTSun_EntityHas(RM_RTSun_FaceSky)~
 RM_RTSun_ViewNoWater~RM_RTSun_EntityHas(RM_RTSun_FaceWarp)~0
 RM_RTSun_SkyBuild~(double)m->leafs[i].nummarksurfaces + ~
@@ -1838,6 +1841,67 @@ EOF
 	fi
 fi
 seg 7.61 "; work left out counted on the host, $cnt_mut mutants refused by name"
+
+# TASK447: the sun's width and the table's low rows. test_sun_width of rm_rtdir_test.c ("-sun" runs it alone) and
+# test_low of rm_rtsun_test.c ran above; each mutant here must compile and fail its test. "~" between the test, the file,
+# the function, what is taken out and what is put in: the rays gathered in the middle, a ray no longer of unit length,
+# a disc that is an ellipse, one turned over where the sun is under the horizon, a width of 0 that moves the ray, the
+# rays of a pixel in one line or all in one ring, the width taken for its half, no end to the width, a width that is no number; the word "low" read without its blank, a
+# low row taken for a second row of its map, and the look-ups that give each other's rows
+sunw_dir=${tmp:?}/sunw sunw_mut=0 sunw_rows=0
+if [ -n "$rtdir" ] && [ -n "$rtsun" ] && [ "$mskip" != 1 ]; then
+	mkdir -p "$sunw_dir/$rm_dir" "$sunw_dir/tests/metal"
+	cp -R "$rm_dir/common" "$rm_dir/header" "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtsun.c" "$sunw_dir/$rm_dir/"
+	cp -R src/client/refresh/constants "$sunw_dir/src/client/refresh/"
+	cp tests/metal/rm_rtdir_test.c tests/metal/rm_rtsun_test.c tests/metal/rm_rtfx_host.h "$sunw_dir/tests/metal/"
+	cat > "$sunw_dir/rows" <<'EOF'
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_dir~spread * MTL_SQRT(w)~spread * w
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_dir~1.0f / MTL_SQRT(1.0f + r * r)~1.0f + 0.0f * r
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_dir~c = r * MTL_RTAO_COS(~c = 0.5f * r * MTL_RTAO_COS(
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_dir~(l.z >= 0.0f) ? 1.0f : -1.0f~(l.z >= -2.0f) ? 1.0f : -1.0f
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_dir~if (!(spread > 0.0f))~if (spread < 0.0f)
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_ray~0.38196601f * (float)k~0.0f * (float)k
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_ray~((float)k + w) / (float)MTL_RTDIR_SUN_RAYS~w
+rtdir~rm_rtdir.c~rm_rtdir_view_soft~M_PI / 360.0~M_PI / 180.0
+rtdir~rm_rtdir.c~rm_rtdir_view_soft~(degrees < MTL_RTDIR_SUN_WIDTH_MAX)~(degrees < 1e9f)
+rtdir~rm_rtdir.c~rm_rtdir_view_soft~!isfinite(degrees) || ~
+rtsun~rm_rtsun.c~rm_rtsun_take_low~ || !rm_rtsun_blank(e[-4])~
+rtsun~rm_rtsun.c~rm_rtsun_table_parse~e.low ? rm_rtsun_table_find_low(out, n, e.map) : ~
+rtsun~rm_rtsun.c~rm_rtsun_table_row~(t[i].low == low) && ~(low < 2) && 
+EOF
+	while IFS='~' read -r sw_t sw_f sw_fn sw_from sw_to; do
+		sunw_rows=$((sunw_rows + 1))
+		sw_n=$(fn_sub "$rm_dir/$sw_f" "$sw_fn" "$sw_from" "$sw_to" "$sunw_dir/$rm_dir/$sw_f")
+		rc=0
+		if [ "$sw_t" = rtdir ]; then
+			# shellcheck disable=SC2086 # flags is a word list
+			cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"$rm_dir" \
+				-o "$sunw_dir/t" "$sunw_dir/tests/metal/rm_rtdir_test.c" "$sunw_dir/$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtgate.c" \
+				"$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
+				"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1 || rc=99
+		else
+			# shellcheck disable=SC2086 # flags is a word list
+			cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "$sunw_dir/t" "$sunw_dir/tests/metal/rm_rtsun_test.c" \
+				"$sunw_dir/$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" \
+				"$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" "$rm_dir/rm_rttemporal.c" \
+				src/common/shared/shared.c -lm > "${tmp:?}/cc.out" 2>&1 || rc=99
+		fi
+		if [ "$sw_n" != 1 ] || [ "$rc" = 99 ]; then
+			cat "${tmp:?}/cc.out"
+			bad "the sun's width: the mutant of $sw_fn does not compile, or its target is there $sw_n times, not once: $sw_from"
+		elif "$sunw_dir/t" -sun > "$sunw_dir/out" 2>&1; then
+			bad "tests/metal/rm_${sw_t}_test.c passes the mutant of $sw_fn ($sw_from -> $sw_to)"
+		elif ! grep -q '^FAIL ' "$sunw_dir/out"; then
+			cat "$sunw_dir/out"
+			bad "the sun's width: the mutant of $sw_fn stops the test, which names nothing: $sw_from"
+		else
+			sunw_mut=$((sunw_mut + 1))
+		fi
+		cp "$rm_dir/$sw_f" "$sunw_dir/$rm_dir/$sw_f"
+	done < "$sunw_dir/rows"
+	[ "$sunw_mut" = "$sunw_rows" ] || bad "the sun's width: the tests refused $sunw_mut of $sunw_rows mutants"
+fi
+seg 7.62 "; the sun's width and its low rows, $sunw_mut mutants refused"
 
 # RT-primary's light on alias models (TASK191 slice 1, PM9): rm_rtmodel.c, common/mtl_rtm_math.h and
 # common/rm_gun_reader.h (the weapon in the scene, FIX474), held

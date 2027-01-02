@@ -63,6 +63,7 @@ static cvar_t *r_rt_adapt_goal;
 static cvar_t *r_rt_adapt_min;
 static cvar_t *r_rt_adapt_max;
 static cvar_t *r_rt_adapt_contrast;
+static cvar_t *r_rt_sun_soft;       /* TASK447: the sun's width across in degrees; 0: a point */
 static cvar_t *r_rt_live;           /* TASK433: the live returned light */
 static cvar_t *r_rt_live_scale;
 static cvar_t *r_rt_live_dlights;
@@ -115,6 +116,7 @@ RM_RTDir_Init(const rmb_caps_t *caps)
 	r_rt_adapt_min = ri.Cvar_Get("r_rt_adapt_min", "0.5", CVAR_ARCHIVE);
 	r_rt_adapt_max = ri.Cvar_Get("r_rt_adapt_max", "4", CVAR_ARCHIVE);
 	r_rt_adapt_contrast = ri.Cvar_Get("r_rt_adapt_contrast", "1.2", CVAR_ARCHIVE);
+	r_rt_sun_soft = ri.Cvar_Get("r_rt_sun_soft", "0", 0);
 	r_rt_live = ri.Cvar_Get("r_rt_live", "0", CVAR_ARCHIVE);
 	r_rt_live_scale = ri.Cvar_Get("r_rt_live_scale", "5", CVAR_ARCHIVE);
 	r_rt_live_dlights = ri.Cvar_Get("r_rt_live_dlights", "1", CVAR_ARCHIVE);
@@ -858,6 +860,8 @@ RM_RTDir_View(const rm_view_t *view)
 			rm_rtdir_view_open(&v, has_sky ? sky : NULL, RM_Effect(r_rt_direct_sky), sun_dir, sun, frame);
 		}
 
+		/* TASK447: the sun's width, and with it how soft a shadow's edge gets with the distance */
+		rm_rtdir_view_soft(&v, RM_Effect(r_rt_sun_soft));
 		dir_count++;
 	}
 

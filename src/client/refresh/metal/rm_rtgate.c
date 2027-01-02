@@ -533,10 +533,14 @@ static const char *const rtg_cvars[] = {
 	   (RM_RTSun_Show needs sun_active) */
 	"r_rt_sun_angles",
 	/* TASK126: the size the sun traces at, a setting (its effect is off without ray tracing) */
+	/* TASK447: whether the sun takes a map's low row of the table, read only where a sun is traced */
+	"r_rt_sun_low",
 	"r_rt_sun_scale",
 	"r_rt_sun_show",
 	/* FIX416: read-only report of whether the map in view has sky for the sun, for the menu: it traces nothing */
 	"r_rt_sun_sky",
+	/* TASK447: the sun's width, which spreads the one sun ray of the direct light: read only while that runs */
+	"r_rt_sun_soft",
 	"r_rt_sunfloor",
 	"r_rt_sunscale",
 	/* RT7's temporal accumulation (TASK59): it blends what the effects traced and traces no ray itself;
