@@ -26,10 +26,11 @@
 #define BAKE_EDGE_LO 0.55f      /* two faces that meet at this angle (radians between their normals) are no edge yet: a round thing of flat strips */
 #define BAKE_EDGE_HI 1.2f       /* and at this one a whole edge */
 #define BAKE_EDGE_FOLD 2.9f     /* from here on a sheet's two sides back to back: no edge */
-#define BAKE_WEAR 2.2f          /* how far from an edge its wear reaches at the most, in texels of the painting */
-#define BAKE_DIRT 3.5f          /* and a corner's dirt */
-#define BAKE_STRETCH 14.0f      /* how many times longer than wide a brushed grain and a scratch are */
-#define BAKE_RELIEF 5.0f        /* the height of the painting's own specks, in fine texels from black to white against the mean about them */
+#define BAKE_WEAR 1.4f          /* how far from an edge its wear reaches at the most, in texels of the painting */
+#define BAKE_DIRT 2.5f          /* and a corner's dirt */
+#define BAKE_STRETCH 14.0f      /* how many times longer than wide a brushed grain is */
+#define BAKE_SCRATCH 45.0f      /* and a scratch */
+#define BAKE_RELIEF 2.0f        /* the height of the painting's own specks, in fine texels from black to white against the mean about them */
 #define BAKE_CHIP 1.1f          /* how deep a chip of the coat is, in fine texels */
 
 typedef struct
@@ -517,33 +518,45 @@ bake_raster(bake_t *b, int *list)
 		}
 	}
 
-	/* a fine texel of the ground beside a piece takes the triangle beside it, a texel a round: along the rows and columns first */
-	for (pass = 0; pass < BAKE_PAD; pass++)
+	/* a fine texel of the ground beside a piece takes the triangle beside it, a texel a round, along the rows and columns first: the first round looks at every texel, the later ones about those of the round before */
+	for (pass = 0, n = 0; pass < BAKE_PAD; pass++)
 	{
-		for (n = 0, y = 0; y < H; y++)
+		static const int about[8][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 }, { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } };
+		const int last = n, all = pass ? last * 8 : W * H;
+
+		for (n = 0, i = 0; i < all; i++)
 		{
-			for (x = 0; x < W; x++)
+			const int at = pass ? list[(i >> 3) * 2] : i;
+
+			x = at % W + (pass ? about[i & 7][0] : 0);
+			y = at / W + (pass ? about[i & 7][1] : 0);
+
+			if ((x < 0) || (x >= W) || (y < 0) || (y >= H) || (b->tri[y * W + x] != -1))
 			{
-				static const int about[8][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 }, { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } };
+				continue;
+			}
 
-				for (k = 0, t = -1; (b->tri[y * W + x] < 0) && (k < 8) && (t < 0); k++)
-				{
-					const int xx = x + about[k][0], yy = y + about[k][1];
+			for (k = 0, t = -1; (k < 8) && (t < 0); k++)
+			{
+				const int xx = x + about[k][0], yy = y + about[k][1];
 
-					t = ((xx >= 0) && (xx < W) && (yy >= 0) && (yy < H)) ? b->tri[yy * W + xx] : -1;
-				}
+				t = ((xx >= 0) && (xx < W) && (yy >= 0) && (yy < H)) ? b->tri[yy * W + xx] : -1;
+			}
 
-				if (t >= 0)
-				{
-					list[n * 2] = y * W + x;
-					list[n * 2 + 1] = t;
-					n++;
-				}
+			/* marked, so that a round takes a texel once and gives nothing on before it ends */
+			if (t >= 0)
+			{
+				b->tri[y * W + x] = -2;
+				list[(W * H + n) * 2] = y * W + x;
+				list[(W * H + n) * 2 + 1] = t;
+				n++;
 			}
 		}
 
 		for (i = 0; i < n; i++)
 		{
+			list[i * 2] = list[(W * H + i) * 2];
+			list[i * 2 + 1] = list[(W * H + i) * 2 + 1];
 			b->tri[list[i * 2]] = list[i * 2 + 1];
 		}
 	}
@@ -679,7 +692,8 @@ bake_ways(bake_t *b)
 		}
 	}
 
-	for (pass = 0; pass < 4; pass++)
+	/* down and to the right, then up and to the left: enough for the few texels a way is long */
+	for (pass = 0; pass < 2; pass++)
 	{
 		const int back = pass & 1;
 
@@ -822,8 +836,8 @@ bake_compose(void *arg, int from, int to)
 			const int at = y * W + x, t = b->tri[at];
 			const float u = ((float)x + 0.5f) / F, v = ((float)y + 0.5f) / F;
 			unsigned char *c = b->colour + at * 4, *s = b->slope + at * 4;
-			float c0[3], m[5], sh[3], p[3], q[3], n[3], along, lum, steel, brass, dull, coat, bare[3];
-			float ragged, patch, grain, streak, scratch, ring, edge, chip, polish, dirt, gloss, height, wide, light;
+			float c0[3], m[5], sh[3], p[3], q[3], r[3], n[3], along, lum, steel, brass, dull, coat, bare[3];
+			float ragged, patch, worn, grain, pit, streak, scratch, ring, edge, chip, rub, polish, dirt, gloss, height, wide, light;
 			const float *axis;
 
 			bake_paint(b, u, v, (t >= 0) ? b->piece[t] : -1, c0);
@@ -855,6 +869,7 @@ bake_compose(void *arg, int from, int to)
 			for (i = 0; i < 3; i++)
 			{
 				q[i] = p[i] + axis[i] * along * (1.0f / BAKE_STRETCH - 1.0f);   /* drawn out along the piece's way */
+				r[i] = p[i] + axis[i] * along * (1.0f / BAKE_SCRATCH - 1.0f);
 			}
 
 			steel = m[0];
@@ -864,14 +879,20 @@ bake_compose(void *arg, int from, int to)
 			lum = m[4];
 			light = (c0[0] * 0.30f + c0[1] * 0.59f + c0[2] * 0.11f) / 255.0f;
 
-			ragged = 0.6f * bake_noise(p[0] * 0.8f + 3.1f, p[1] * 0.8f + 7.7f, p[2] * 0.8f + 1.3f) +
-				0.4f * bake_noise(p[0] * 1.9f + 11.0f, p[1] * 1.9f + 5.0f, p[2] * 1.9f + 9.0f);
-			patch = bake_noise(p[0] * 0.17f + 41.0f, p[1] * 0.17f + 13.0f, p[2] * 0.17f + 29.0f);
+			ragged = 0.65f * bake_noise(p[0] * 0.5f + 3.1f, p[1] * 0.5f + 7.7f, p[2] * 0.5f + 1.3f) +
+				0.35f * bake_noise(p[0] * 1.5f + 11.0f, p[1] * 1.5f + 5.0f, p[2] * 1.5f + 9.0f);
+			patch = 0.65f * bake_noise(p[0] * 0.11f + 41.0f, p[1] * 0.11f + 13.0f, p[2] * 0.11f + 29.0f) +
+				0.35f * bake_noise(p[0] * 0.31f + 43.0f, p[1] * 0.31f + 17.0f, p[2] * 0.31f + 37.0f);
+			worn = bake_smooth(0.32f, 0.68f, patch);   /* where the thing was handled and knocked: stretches of an edge with next to no wear, others with all of it */
 			grain = 0.55f * bake_noise(p[0] * 1.3f + 19.0f, p[1] * 1.3f + 23.0f, p[2] * 1.3f + 31.0f) +
 				0.45f * bake_noise(p[0] * 2.1f + 57.0f, p[1] * 2.1f + 61.0f, p[2] * 2.1f + 67.0f);
+			/* pits: small, sharp, a few to a texel's neighbourhood, where metal or its coat is */
+			pit = bake_smooth(0.86f, 0.91f, bake_noise(p[0] * 2.3f + 211.0f, p[1] * 2.3f + 223.0f, p[2] * 2.3f + 227.0f)) * (1.0f - dull) *
+				bake_smooth(0.35f, 0.75f, patch + 0.5f * (ragged - 0.5f));
 			streak = bake_noise(q[0] * 2.0f + 71.0f, q[1] * 2.0f + 73.0f, q[2] * 2.0f + 79.0f);
-			scratch = bake_noise(q[0] * 0.75f + 83.0f, q[1] * 0.75f + 89.0f, q[2] * 0.75f + 97.0f);
-			scratch = (1.0f - bake_smooth(0.0f, 0.045f, fabsf(scratch - 0.5f))) * bake_smooth(0.45f, 0.7f, patch + 0.3f * ragged);
+			/* a scratch: the crest of a noise drawn out very long, a few where the thing is worn */
+			scratch = bake_smooth(0.9f, 0.95f, bake_noise(r[0] * 1.6f + 83.0f, r[1] * 1.6f + 89.0f, r[2] * 1.6f + 97.0f)) *
+				(0.1f + 0.9f * worn * worn);
 			/* rings go round a piece where its face looks away from its way */
 			n[0] = b->nrm[t][0];
 			n[1] = b->nrm[t][1];
@@ -879,13 +900,14 @@ bake_compose(void *arg, int from, int to)
 			wide = bake_smooth(0.25f, 0.6f, axis[3]) * (1.0f - fabsf(bake_dot(n, axis)));
 			ring = bake_noise(along * 2.2f + 101.0f, 0.5f, 0.5f) * 0.6f + bake_noise(along * 0.9f + 103.0f, 0.5f, 0.5f) * 0.4f;
 
-			/* an edge that stands out: the coat worn through, ragged, where the patch says more and where less */
-			edge = bake_sat(1.0f - b->dv[at] / (BAKE_WEAR * F * (0.45f + 1.1f * patch)));
-			chip = bake_smooth(0.42f, 0.56f, edge + (ragged - 0.5f) * 0.75f);
-			/* and a few flakes off away from any edge */
-			chip = chip + (1.0f - chip) * bake_smooth(0.8f, 0.84f, bake_noise(p[0] * 0.45f + 7.0f, p[1] * 0.45f + 3.0f, p[2] * 0.45f + 5.0f)) *
-				bake_smooth(0.45f, 0.6f, ragged);
-			polish = edge * edge;
+			/* an edge that stands out: the coat chipped off in ragged bits, rubbed thin beside them */
+			edge = bake_sat(1.0f - b->dv[at] / (BAKE_WEAR * F * (0.25f + 0.75f * worn)));
+			chip = bake_smooth(0.5f, 0.62f, edge * (0.35f + 0.8f * worn) + (ragged - 0.5f) * 0.9f) * bake_smooth(0.0f, 0.25f, edge);
+			rub = edge * edge * (0.1f + 0.45f * worn) * bake_smooth(0.25f, 0.6f, ragged + 0.3f * worn);
+			/* and a flake off here and there away from any edge */
+			chip = chip + (1.0f - chip) * bake_smooth(0.88f, 0.91f, bake_noise(p[0] * 0.6f + 7.0f, p[1] * 0.6f + 3.0f, p[2] * 0.6f + 5.0f)) *
+				bake_smooth(0.5f, 0.65f, ragged) * worn;
+			polish = edge * edge * (0.25f + 0.75f * worn) * bake_smooth(0.3f, 0.6f, ragged + 0.3f * worn);
 			dirt = bake_sat(1.0f - b->dc[at] / (BAKE_DIRT * F));
 			dirt = bake_sat(dirt * dirt * (0.5f + 1.1f * patch) + dirt * 0.5f * (ragged - 0.35f));
 
@@ -893,13 +915,13 @@ bake_compose(void *arg, int from, int to)
 			for (i = 0; i < 3; i++)
 			{
 				static const float cold[3] = { 0.95f, 0.99f, 1.06f };
-				const float under = 0.30f + 0.62f * lum - 0.55f * bake_smooth(0.5f, 0.9f, lum) * (lum - 0.42f);
+				const float under = 0.24f + 0.6f * lum - 0.55f * bake_smooth(0.5f, 0.9f, lum) * (lum - 0.42f);
 
 				bare[i] = 255.0f * under * cold[i] * (0.86f + 0.28f * grain);
 			}
 
 			height = BAKE_RELIEF * (light - lum) + (grain - 0.5f) * (0.9f * coat + 0.45f * steel + 0.5f * brass + 1.1f * dull);
-			gloss = 0.1f * coat + 0.75f * steel + 0.85f * brass;
+			gloss = 0.06f * coat + 0.4f * steel + 0.5f * brass;
 
 			for (i = 0; i < 3; i++)
 			{
@@ -909,19 +931,20 @@ bake_compose(void *arg, int from, int to)
 				o *= 1.0f + (grain - 0.5f) * (0.16f * coat + 0.07f * steel + 0.06f * brass + 0.2f * dull);
 				o *= 1.0f + (streak - 0.5f) * (0.22f * steel * (1.0f - wide) + 0.12f * brass + 0.16f * dull) + (ring - 0.5f) * 0.26f * wide * (steel + brass);
 				/* a scratch shows the metal under a coat, and is a bright line on metal */
-				o += (bare[i] - o) * 0.7f * scratch * coat;
+				o *= 1.0f - 0.22f * pit;
+				o += (bare[i] - o) * 0.75f * scratch * coat;
 				o *= 1.0f + 0.3f * scratch * (steel + brass);
 				/* worn: the coat gone, metal polished, wood and rust rubbed lighter */
-				o += (bare[i] - o) * chip * coat;
+				o += (bare[i] - o) * bake_sat(chip + rub) * coat;
 				o *= 1.0f + polish * (0.3f * steel + 0.25f * brass + 0.18f * dull);
 				/* a corner's dirt: darker and browner */
-				o *= 1.0f - dirt * ((i == 0) ? 0.5f : ((i == 1) ? 0.55f : 0.62f));
+				o *= 1.0f - dirt * ((i == 0) ? 0.34f : ((i == 1) ? 0.38f : 0.44f));
 				c0[i] = o;
 			}
 
-			height -= BAKE_CHIP * chip * coat + 0.7f * scratch;
+			height -= BAKE_CHIP * chip * coat + 0.7f * scratch + 0.8f * pit;
 			height += (streak - 0.5f) * 0.5f * (steel * (1.0f - wide) + dull) + (ring - 0.5f) * 0.6f * wide * (steel + brass);
-			gloss = bake_sat(gloss + chip * coat * 0.7f + polish * 0.25f * (steel + brass)) * (1.0f - dirt) * (1.0f - m[3]);
+			gloss = bake_sat(gloss + chip * coat * 0.4f + polish * 0.2f * (steel + brass)) * (1.0f - dirt) * (1.0f - m[3]);
 
 			for (i = 0; i < 3; i++)
 			{
@@ -1052,7 +1075,7 @@ rm_skin_bake(const unsigned char *rgba, int w, int h, const rm_skin_tri_t *tris,
 	b.dc = malloc(N * sizeof(*b.dc));
 	b.height = malloc(N * sizeof(*b.height));
 	b.base = malloc(N * 3);
-	list = malloc(N * 2 * sizeof(*list));
+	list = malloc(N * 4 * sizeof(*list));
 	sum = malloc((size_t)nt * 4 * sizeof(*sum));
 
 	if (b.nrm && b.side && b.axis && b.piece && b.tri && b.pc && b.own && b.mat && b.dv && b.dc && b.height && b.base && list && sum &&
