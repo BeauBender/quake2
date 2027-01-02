@@ -60,6 +60,15 @@ float RM_RT_StageAsked(void);
 unsigned RM_RT_Carried(void);
 
 /*
+ * TASK448: takes the player's own body off the end of a frame's entity
+ * list (rm_rtbody_tail: the client's last entities, flagged
+ * RF_VIEWERMODEL), before anything reads the list: fd's count is the list
+ * without them from here on. RM_RT_Frame takes them back into the traced
+ * scene where r_rt_body and the look ask for it.
+ */
+void RM_RT_BodyTake(refdef_t *fd);
+
+/*
  * TASK126 slice 6: one frame's stats slot of a scaled effect, from the
  * effect's scene as it reads them, in slot order: its frame number,
  * divisor, traced size, drawn size and the upsample's fallbacks, kept in

@@ -60,6 +60,7 @@ using namespace metal::raytracing;
 #include "common/mtl_rtdir_math.h"
 #include "common/mtl_rtsun_math.h"
 #include "common/mtl_rtsky_math.h"
+#include "common/mtl_rtbody_math.h"   /* TASK448: the rays that meet the player's own body */
 
 /*
  * TASK432: rm_rtdir_detail.metal compiles this file once more, with the
@@ -170,8 +171,8 @@ rm_rtdir_position(constant rm_rtdir_view &v, uint2 px, float depth)
  * tmat the map's material id of each of its ntris triangles.
  */
 static float
-rm_rtdir_seen(ray r, instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
-		uint carry)
+rm_rtdir_seen_of(ray r, instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
+		uint carry, uint mask)
 {
 	intersector<triangle_data, instancing> isect;
 
@@ -179,7 +180,7 @@ rm_rtdir_seen(ray r, instance_acceleration_structure ias, device const uint *ins
 
 	for (int layer = 0; layer <= MTL_RTDIR_LAYERS; layer++)
 	{
-		intersection_result<triangle_data, instancing> hit = isect.intersect(r, ias, MTL_RTAO_MASK);
+		intersection_result<triangle_data, instancing> hit = isect.intersect(r, ias, mask);
 		uint b, m = 0xffu;
 
 		if (hit.type == intersection_type::none)
@@ -213,6 +214,14 @@ rm_rtdir_seen(ray r, instance_acceleration_structure ias, device const uint *ins
 	}
 
 	return 0.0f;
+}
+
+/* rm_rtdir_seen_of with the mask of before: a ray that never meets the player's own body (TASK448); for the units that take this file in */
+__attribute__((unused)) static float
+rm_rtdir_seen(ray r, instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
+		uint carry)
+{
+	return rm_rtdir_seen_of(r, ias, inst, tmat, ntris, carry, MTL_RTAO_MASK);
 }
 
 /*
@@ -252,6 +261,7 @@ struct rm_rtdir_tally
 	uint sun_lit;
 	uint bounce_rays;
 	uint bounce_hits;
+	uint own;       /* TASK448: 1 at a pixel of the weapon in the hand, whose shadow rays pass the player's own body */
 #ifdef RM_RTDIR_DETAIL_TU
 	float3 bent;    /* the bump's direction, the face's without one */
 	float polish, gain;    /* TASK430: how it shines (mtl_detail_rough, mtl_detail_gain times r_detail_shine) */
@@ -357,7 +367,8 @@ rm_rtdir_dyn(constant rm_rtdir_view &v, float3 p, float3 n, float3 o, instance_a
 			t.rays++;
 
 			if ((len > 1.0f) &&
-				(rm_rtdir_seen(ray(o, to / len, 0.0f, len - 1.0f), ias, inst, tmat, ntris, mtl_rtdir_dlight_bit(i)) < 0.5f))
+				(rm_rtdir_seen_of(ray(o, to / len, 0.0f, len - 1.0f), ias, inst, tmat, ntris, mtl_rtdir_dlight_bit(i),
+					mtl_rtbody_shadow_ray(MTL_RTAO_MASK, t.own)) < 0.5f))
 			{
 				continue;
 			}
@@ -484,7 +495,8 @@ rm_rtdir_direct(constant rm_rtdir_view &v, float3 p, float3 n, constant packed_f
 
 			t.rays++;
 
-			if ((len > 1.0f) && (rm_rtdir_seen(ray(o, to / len, 0.0f, len - 1.0f), ias, inst, tmat, ntris, 0u) < 0.5f))
+			if ((len > 1.0f) && (rm_rtdir_seen_of(ray(o, to / len, 0.0f, len - 1.0f), ias, inst, tmat, ntris, 0u,
+					mtl_rtbody_shadow_ray(MTL_RTAO_MASK, t.own)) < 0.5f))
 			{
 				continue;
 			}
@@ -522,7 +534,8 @@ rm_rtdir_direct(constant rm_rtdir_view &v, float3 p, float3 n, constant packed_f
  * is left as it is: this is its rule in a function of this file.
  */
 static float
-rm_rtdir_sky_hit(ray r, instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris)
+rm_rtdir_sky_hit_of(ray r, instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
+		uint mask)
 {
 	intersector<triangle_data, instancing> isect;
 
@@ -530,7 +543,7 @@ rm_rtdir_sky_hit(ray r, instance_acceleration_structure ias, device const uint *
 
 	for (int layer = 0; layer <= MTL_RTSUN_LAYERS; layer++)
 	{
-		intersection_result<triangle_data, instancing> hit = isect.intersect(r, ias, MTL_RTAO_MASK);
+		intersection_result<triangle_data, instancing> hit = isect.intersect(r, ias, mask);
 		uint b, m = 0xffu, at;
 
 		if (hit.type == intersection_type::none)
@@ -563,6 +576,13 @@ rm_rtdir_sky_hit(ray r, instance_acceleration_structure ias, device const uint *
 	return 0.0f;
 }
 
+/* rm_rtdir_sky_hit_of with the mask of before: a ray that never meets the player's own body (TASK448) */
+static float
+rm_rtdir_sky_hit(ray r, instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris)
+{
+	return rm_rtdir_sky_hit_of(r, ias, inst, tmat, ntris, MTL_RTAO_MASK);
+}
+
 /*
  * TASK447: how much of the sun the world point at o (a pixel px's, moved
  * off its face) sees, 0 to 1: the one ray to its middle where it has no
@@ -580,7 +600,8 @@ rm_rtdir_sun_seen(constant rm_rtdir_view &v, uint2 px, float3 o, instance_accele
 
 	if (!(v.sun_dir.w > 0.0f))
 	{
-		lit = rm_rtdir_sky_hit(ray(o, v.sun_dir.xyz, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris);
+		lit = rm_rtdir_sky_hit_of(ray(o, v.sun_dir.xyz, 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris,
+			mtl_rtbody_shadow_ray(MTL_RTAO_MASK, t.own));
 		t.sun_rays++;
 		t.sun_lit += (lit > 0.5f) ? 1u : 0u;
 		return lit;
@@ -593,7 +614,8 @@ rm_rtdir_sun_seen(constant rm_rtdir_view &v, uint2 px, float3 o, instance_accele
 	{
 		const mtl_rtao_v3_t d = mtl_rtdir_sun_ray(mtl_rtao_v3(v.sun_dir.x, v.sun_dir.y, v.sun_dir.z), v.sun_dir.w, k, u, w);
 
-		lit += rm_rtdir_sky_hit(ray(o, float3(d.x, d.y, d.z), 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris);
+		lit += rm_rtdir_sky_hit_of(ray(o, float3(d.x, d.y, d.z), 0.0f, MTL_RTSUN_RANGE), ias, inst, tmat, ntris,
+			mtl_rtbody_shadow_ray(MTL_RTAO_MASK, t.own));
 	}
 
 	t.sun_rays += MTL_RTDIR_SUN_RAYS;
@@ -883,7 +905,7 @@ rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constan
 
 	for (int face = 0; face <= MTL_RTDIR_LAYERS; face++)
 	{
-		const intersection_result<triangle_data, instancing> hit = isect.intersect(way, ias, MTL_RTAO_MASK);
+		const intersection_result<triangle_data, instancing> hit = isect.intersect(way, ias, mtl_rtbody_mirror_ray(MTL_RTAO_MASK));
 
 		if ((hit.type == intersection_type::none) || (inst[2 * hit.instance_id] == 0xffffffffu))
 		{

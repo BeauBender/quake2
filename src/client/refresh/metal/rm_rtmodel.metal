@@ -257,6 +257,9 @@ rm_rtm_trace(depth2d<float, access::read> depth [[texture(0)]],
 		const float3 pt = rm_rtm_point(v, p, px, d, f, ias, inst, tmat, ntris);
 		const float3 n = normalize(nn.xyz * 2.0f - 1.0f);
 
+		/* TASK448: the weapon in the hand stands inside the player's own body, whose shadow it never takes */
+		t.own = ((f & MTL_RTM_WEAPON) != 0u) ? 1u : 0u;
+
 		/* the world's terms at the model's point and normal, from their rays alone (no texture reaches them) */
 		const float3 raw = rm_rtdir_direct(v, pt, n, styles, ias, inst, tmat, ntris, lights, grid, dl, self, t);
 		const float3 open = rm_rtdir_open(v, px, pt, n, ias, inst, tmat, ntris, tile, t);

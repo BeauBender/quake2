@@ -170,6 +170,9 @@ typedef struct
 	/* RT5 (TASK57): 1 for the view weapon and the viewer's own model, which AO rays pass (mtl_rtao_inst_mask),
 	   and RT6's reflection rays too (mtl_rtw_inst_mask) */
 	unsigned noao;
+	/* TASK448: the level (1, 2) at which the viewer's own body or its weapon is in the scene (rm_rt_instances_body),
+	   whose mask is mtl_rtbody_inst_mask's alone; 0 for every other instance */
+	unsigned body;
 	/* the object-to-world transform, column-major 4 by 3: three basis columns, then the translation (MTLPackedFloat4x3) */
 	float xform[12];
 } rm_rt_inst_t;
@@ -201,14 +204,27 @@ void rm_rt_transform(const float *origin, const float *angles, int brush, float 
  * (hand 2, rm_alias_drawn), an entity whose model has no structure
  * (nomodel), and one with a float that is not finite (bad). At most n
  * entities (rm_entity_count) and cap instances. The number of instances.
- * An instance of the view weapon (with gunshadow) or of the viewer's own
- * model (RF_VIEWERMODEL, which the client keeps out of the refdef in the
- * first person) has noao 1: AO rays (RT5) pass it (RM_RT_RF_VIEWERMODEL
- * is shared.h's RF_VIEWERMODEL, checked in rm_rtaoscene.c).
+ * An instance of the view weapon (with gunshadow) has noao 1: AO rays
+ * (RT5) pass it. The viewer's own model (RF_VIEWERMODEL, which the
+ * client hands over only for the Ray traced look's r_rt_body) is left out
+ * and counted with the weapon: see rm_rt_instances_body
+ * (RM_RT_RF_VIEWERMODEL is shared.h's RF_VIEWERMODEL, checked in
+ * rm_rtaoscene.c).
  */
 #define RM_RT_RF_VIEWERMODEL 0x2
 int rm_rt_instances(const rm_rt_ent_t *ents, long n, int world, int gunshadow, float hand, rm_rt_inst_t *out,
 		int cap, rm_rt_excl_t *excl);
+
+/*
+ * TASK448: rm_rt_instances with the viewer's own body (an alias entity
+ * with RF_VIEWERMODEL: the body, and the weapon it carries) at the level
+ * body, mtl_rtbody_level's: at 0 it is left out and counted with the view
+ * weapon in excl, which is what rm_rt_instances does; at 1 and 2 it is an
+ * instance with that level in its body field and noao 1. A brush entity
+ * with the flag is never the body and is left out at every level.
+ */
+int rm_rt_instances_body(const rm_rt_ent_t *ents, long n, int world, int gunshadow, float hand, unsigned body,
+		rm_rt_inst_t *out, int cap, rm_rt_excl_t *excl);
 
 /* The bytes of an instance descriptor (MTLAccelerationStructureInstanceDescriptor) and of a lerped vertex. */
 #define RM_RT_INSTANCE_BYTES 64

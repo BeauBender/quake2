@@ -56,6 +56,7 @@
 #include "common/mtl_rtao_math.h"
 #include "common/mtl_gbuf_math.h"
 #include "common/mtl_rtw_math.h"
+#include "common/mtl_rtbody_math.h"
 
 #if !__has_feature(objc_arc)
 #error "rmb_rt.m is written for ARC: compile it with -fobjc-arc"
@@ -991,6 +992,12 @@ rmb_rt_frame(const rm_rt_inst_t *inst, int n, const rmb_rt_lerp_t *lerps, int nl
 				 */
 				desc[j].mask = mtl_rtw_inst_mask_ws(mtl_rtao_inst_mask(mtl_rts_inst_mask(carry), inst[i].noao),
 					inst[i].noao, inst[i].kind == RM_RT_INST_ALIAS);
+			}
+
+			/* TASK448: the viewer's own body has its two bits and no other, so that no ray of before meets it */
+			if (inst[i].body)
+			{
+				desc[j].mask = mtl_rtbody_inst_mask(inst[i].body);
 			}
 
 			j++;

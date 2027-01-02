@@ -42,6 +42,7 @@
 #include "header/rm_rtdirscene.h"
 #include "header/rm_rtmodel.h"
 #include "header/rm_rttemporal.h"
+#include "header/rm_rtbody.h"
 
 #define RT_MAX_AMODELS 512   /* rm_model.c's MAX_MOD_KNOWN */
 #define RT_TIMES 8192        /* the frames whose GPU times the summary spreads */
@@ -51,6 +52,8 @@ _Static_assert(offsetof(daliasframe_t, verts) == RM_MD2_FRAME_HEADER, "a frame's
 
 static cvar_t *r_rt_stats;
 static cvar_t *r_rt_gunshadow;
+static cvar_t *r_rt_body;       /* TASK448: the player's own body in the scene: 1 for the mirrors, 2 for its shadow too */
+static int rt_body_tail;        /* the entities RM_RT_BodyTake took off the end of this frame's list */
 static cvar_t *r_rt_stage;      /* 1 asks for the render stage (development; default 0), read by RM_RT_StageAsked alone (FIX364) */
 
 static int rt_device;           /* rmb_caps_t.raytracing */
@@ -134,6 +137,8 @@ RM_RT_Init(const rmb_caps_t *caps)
 	r_rt_stats = ri.Cvar_Get("r_rt_stats", "0", 0);
 	r_rt_gunshadow = ri.Cvar_Get("r_rt_gunshadow", "0", CVAR_ARCHIVE);
 	r_rt_stage = ri.Cvar_Get("r_rt_stage", "0", 0);
+	r_rt_body = ri.Cvar_Get("r_rt_body", "0", 0);
+	rt_body_tail = 0;
 	rt_device = caps->raytracing != 0;
 	rt_told = 0;
 	rt_refused = 0;
@@ -568,6 +573,25 @@ RM_RT_Carried(void)
 }
 
 void
+RM_RT_BodyTake(refdef_t *fd)
+{
+	rt_body_tail = 0;
+
+	if (fd && fd->entities && (fd->num_entities > 0) && (fd->num_entities <= RM_MAX_ENTITIES))
+	{
+		rt_body_tail = rm_rtbody_tail(&fd->entities[0].flags, sizeof(fd->entities[0]), fd->num_entities);
+		fd->num_entities -= rt_body_tail;
+	}
+}
+
+/* TASK448: the level at which this frame's scene has the player's own body: r_rt_body's, under the Ray traced look alone */
+static unsigned
+RM_RT_Body(void)
+{
+	return rt_body_tail ? mtl_rtbody_level(RM_Effect(r_rt_body), RM_PresentationMode() == RM_PRES_RTPRIMARY) : 0;
+}
+
+void
 RM_RT_Frame(const refdef_t *fd)
 {
 	static rm_rt_ent_t ents[RM_MAX_ENTITIES];
@@ -578,6 +602,7 @@ RM_RT_Frame(const refdef_t *fd)
 	rm_rt_excl_t excl;
 	double ta[RMB_FRAMES_IN_FLIGHT], ti[RMB_FRAMES_IN_FLIGHT];
 	int i, n, ne, nl = 0, k, gun, nlights = 0;
+	unsigned body;
 
 	rt_scene_ready = 0;
 	rt_carried = 0;
@@ -607,7 +632,9 @@ RM_RT_Frame(const refdef_t *fd)
 
 	/* TASK191 slice 3: the weapon casts no shadow while the models are traced, and no ray of its own pixels meets it */
 	gun = rm_rtm_gunshadow(RM_Effect(r_rt_gunshadow) != 0, RM_RTModel_Wants(fd));
-	ne = r_drawentities->value ? rm_entity_count(fd->num_entities) : 0;
+	/* TASK448: with the body, the entities RM_RT_BodyTake took off the list's end, which stand right behind it */
+	body = RM_RT_Body();
+	ne = r_drawentities->value ? rm_entity_count(fd->num_entities + (body ? rt_body_tail : 0)) : 0;
 
 	for (i = 0; i < ne; i++)
 	{
@@ -632,7 +659,8 @@ RM_RT_Frame(const refdef_t *fd)
 			r->kind = RM_RT_ENT_ALIAS;
 
 			/* the model's buffers only for an entity rm_rt_instances can keep */
-			if (!(e->flags & (RF_BEAM | RM_RF_SHELLS)) && (!(e->flags & RF_WEAPONMODEL) || gun))
+			if (!(e->flags & (RF_BEAM | RM_RF_SHELLS)) && (!(e->flags & RF_WEAPONMODEL) || gun) &&
+				(!(e->flags & RF_VIEWERMODEL) || body))
 			{
 				r->model = RM_RT_AliasModel(m);
 			}
@@ -651,7 +679,7 @@ RM_RT_Frame(const refdef_t *fd)
 		}
 	}
 
-	n = rm_rt_instances(ents, ne, 1, gun, gl_lefthand->value, inst, RM_RT_MAX_INSTANCES, &excl);
+	n = rm_rt_instances_body(ents, ne, 1, gun, gl_lefthand->value, body, inst, RM_RT_MAX_INSTANCES, &excl);
 
 	/*
 	 * RT3's shadows: the lights each alias instance carries, which its shadow rays pass (rm_rts_carried);
@@ -670,6 +698,13 @@ RM_RT_Frame(const refdef_t *fd)
 
 			RM_RT_Lerp(&fd->entities[inst[i].ent], inst[i].model, &lerps[nl], mins, maxs);
 			RM_RT_Skin(&fd->entities[inst[i].ent], &lerps[nl++], mins, maxs);   /* the MD5 in the MD2's place (TASK270) */
+
+			/* TASK448: the flash of the player's own shot is a light the body carries, so it throws no shadow of the body */
+			if (inst[i].body)
+			{
+				rm_rtbody_reach(mins, maxs);
+			}
+
 			inst[i].carry = rm_rts_carried(inst[i].xform, mins, maxs, lights, nlights);
 			rt_carried |= inst[i].carry;
 		}
