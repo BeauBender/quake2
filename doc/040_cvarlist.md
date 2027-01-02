@@ -1405,6 +1405,8 @@ every other line of the console is.
   with the view, wide on a rough surface and narrow on a smooth one; the
   worn, lighter places of a wall shine more than its rust, its moss and
   its dirt, and what shines is a little darker beside its highlight.
+  On bare metal, pipes and grates a highlight has the metal's own colour:
+  a light speck of the picture does not shine towards white.
   Concrete hardly shines; rock, flesh, wood and a texture whose name is in
   no family stay as they are. `0` (the default) is off, `1` is on, and a
   value up to `2` makes it stronger. The class comes from the texture's

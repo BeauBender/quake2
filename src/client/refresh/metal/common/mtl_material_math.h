@@ -72,7 +72,7 @@ mtl_material_unpack(float a)
  * are; 0 as its surroundings. A picture that is black there has no worn
  * place, and what is no number counts as dirt.
  */
-#define MTL_MATERIAL_CONTRAST 1.8f   /* a texel 56 % lighter than its surroundings is worn through */
+#define MTL_MATERIAL_CONTRAST 1.2f   /* a texel 83 % lighter than its surroundings is worn through */
 
 static inline float
 mtl_material_wear(float lum, float level)
@@ -80,6 +80,45 @@ mtl_material_wear(float lum, float level)
 	const float w = (lum - level) / ((level > 0.02f) ? level : 0.02f) * MTL_MATERIAL_CONTRAST;
 
 	return !(w > -1.0f) ? -1.0f : (w > 1.0f) ? 1.0f : w;
+}
+
+/*
+ * The wear with a slope at its two ends and no edge: -1, 0 and 1 stay, and
+ * next to -1 and 1 it hardly changes. With it, and with the texel read a
+ * little blurred (MTL_MATERIAL_SOFT, a level of its picture), a worn place
+ * has no outline: hard-edged ones read as chalk on the plate.
+ */
+#define MTL_MATERIAL_SOFT 0.6f
+
+static inline float
+mtl_material_ease(float wear)
+{
+	const float w = !(wear > -1.0f) ? -1.0f : (wear > 1.0f) ? 1.0f : wear;
+
+	return w * (1.5f - 0.5f * (w * w));
+}
+
+/*
+ * What is left of a texel's polish so that its highlight has the metal's
+ * own colour: the light's highlight is multiplied by the picture, so a texel
+ * lighter than its surroundings (own and level, the strongest channel of
+ * each) would shine by that much more, towards white. share 1 takes all of
+ * that away, and the highlight is the texel's colour as bright as its
+ * surroundings; 0 leaves it, as paint shines. A texel no lighter keeps all.
+ * The strength goes by the square of the polish (mtl_material_gain), hence
+ * the root.
+ */
+static inline float
+mtl_material_even(float own, float level, float share)
+{
+	const float s = mtl_clamp01(share);
+
+	if (!(own > level) || !(level >= 0.0f))
+	{
+		return 1.0f;
+	}
+
+	return MTL_SQRT(1.0f - s * (1.0f - level / own));
 }
 
 /*
@@ -202,7 +241,7 @@ mtl_material_keep(float polish)
  * and with HDR no more. Old steel has no spark, and a worn place that
  * went to white looked like chalk.
  */
-#define MTL_MATERIAL_TOP 0.85f
+#define MTL_MATERIAL_TOP 0.8f
 
 static inline float
 mtl_material_top(int classed, float lim)

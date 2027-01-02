@@ -798,6 +798,7 @@ TEST(rm_material_scene_is_off_until_asked_and_only_where_the_trace_runs)
 	T_CHECK(fabsf(t_wall.worn[1] - rm_material_shine(RM_MATERIAL_BARE)->spread) < 1e-6f);
 	T_CHECK(t_wall.worn[3] == rm_material_level(128, 128));
 	T_CHECK(t_wall.worn[4] == (float)rm_material_shine(RM_MATERIAL_BARE)->width);
+	T_CHECK((t_wall.worn[5] == rm_material_shine(RM_MATERIAL_BARE)->tint) && (t_wall.worn[5] > 0.0f));
 	T_EQ_INT(t_shapes, 0);
 	T_EQ_INT(t_plain, 0);
 

@@ -34,16 +34,16 @@ static const struct
 	const char *name;
 	rm_material_shine_t shine;
 } material_classes[RM_MATERIAL_CLASSES] = {
-	{ "unknown", { 0.0f, 0.0f, 0.0f, MTL_MATERIAL_WIDE } },
-	{ "bare metal", { 0.5f, 0.35f, 0.85f, MTL_MATERIAL_MIDDLE } },
-	{ "painted metal", { 0.32f, 0.22f, 0.0f, MTL_MATERIAL_MIDDLE } },
-	{ "pipe", { 0.55f, 0.3f, 0.6f, MTL_MATERIAL_NARROW } },
-	{ "grate", { 0.42f, 0.38f, 0.9f, MTL_MATERIAL_MIDDLE } },
-	{ "worn floor", { 0.4f, 0.4f, 0.7f, MTL_MATERIAL_WIDE } },
-	{ "concrete", { 0.14f, 0.1f, 0.0f, MTL_MATERIAL_WIDE } },
-	{ "rock", { 0.0f, 0.0f, 0.0f, MTL_MATERIAL_WIDE } },
-	{ "flesh", { 0.0f, 0.0f, 0.0f, MTL_MATERIAL_WIDE } },
-	{ "wood", { 0.0f, 0.0f, 0.0f, MTL_MATERIAL_WIDE } },
+	{ "unknown", { 0.0f, 0.0f, 0.0f, MTL_MATERIAL_WIDE, 0.0f } },
+	{ "bare metal", { 0.58f, 0.3f, 0.85f, MTL_MATERIAL_MIDDLE, 0.65f } },
+	{ "painted metal", { 0.32f, 0.22f, 0.0f, MTL_MATERIAL_MIDDLE, 0.0f } },
+	{ "pipe", { 0.6f, 0.28f, 0.6f, MTL_MATERIAL_NARROW, 0.65f } },
+	{ "grate", { 0.47f, 0.36f, 0.9f, MTL_MATERIAL_MIDDLE, 0.4f } },
+	{ "worn floor", { 0.45f, 0.4f, 0.7f, MTL_MATERIAL_WIDE, 0.0f } },
+	{ "concrete", { 0.14f, 0.1f, 0.0f, MTL_MATERIAL_WIDE, 0.0f } },
+	{ "rock", { 0.0f, 0.0f, 0.0f, MTL_MATERIAL_WIDE, 0.0f } },
+	{ "flesh", { 0.0f, 0.0f, 0.0f, MTL_MATERIAL_WIDE, 0.0f } },
+	{ "wood", { 0.0f, 0.0f, 0.0f, MTL_MATERIAL_WIDE, 0.0f } },
 };
 
 #define BARE RM_MATERIAL_BARE
@@ -187,7 +187,7 @@ rm_material_wall(const char *name, int units_w, int units_h, int upload_w, int u
 	const rm_material_shine_t *s = rm_material_shine(rm_material_class(name));
 	const float k = !(strength > 0.0f) ? 0.0f : (strength > RM_MATERIAL_MOST) ? RM_MATERIAL_MOST : strength;
 
-	worn[0] = worn[1] = worn[2] = worn[3] = worn[4] = 0.0f;
+	worn[0] = worn[1] = worn[2] = worn[3] = worn[4] = worn[5] = 0.0f;
 
 	if (!(k > 0.0f) || !(s->mid + s->spread > 0.0f) || (units_w <= 0) || (units_h <= 0) || (upload_w <= 0) || (upload_h <= 0))
 	{
@@ -199,4 +199,5 @@ rm_material_wall(const char *name, int units_w, int units_h, int upload_w, int u
 	worn[2] = s->stain;
 	worn[3] = rm_material_level((upload_w > upload_h) ? upload_w : upload_h, (upload_w > upload_h) ? units_w : units_h);
 	worn[4] = (float)s->width;
+	worn[5] = s->tint;
 }
