@@ -447,6 +447,7 @@ fast2 check-macos-app.sh
 fast check-memory-rules.sh
 fast check-menu-audit.sh
 fast check-metal-struct-copies.sh
+fast check-metal-struct-fields.sh
 fast check-mode-size.sh
 fast check-no-putenv.sh
 fast check-no-tracked-memory.sh

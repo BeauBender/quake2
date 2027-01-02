@@ -132,7 +132,8 @@
 #     rm_rtgate.c, TASK61 and TASK25; forty-five scratch mutants it must fail), and tests/metal/rm_retro_tex_test.c, Retro's texture upload and 480-line
 #     view (common/mtl_retro_tex.h, TASK185). tests/metal/rm_bloom_test.c holds the bloom's arithmetic
 #     (common/mtl_bloom_math.h, TASK425), tests/metal/rm_glow_test.c what the scene draws for it, and
-#     tests/metal/rmb_look_probe.m draws its pass on the GPU. The gate's
+#     tests/metal/rmb_look_probe.m draws its pass on the GPU, and a wall with r_detail in the raster look and a model's
+#     glow in its three views (FIX582, docs/runbook/FIX582.md). The gate's
 #     table of the r_rt_* cvars is then held to the sources: every
 #     Cvar_Get("r_rt_ name of src/client/refresh/metal's .c and .m files
 #     (a call over several lines included) must have a row, every row
@@ -7208,6 +7209,8 @@ seg 24.5 "; $mode"
 #      TASK435: and it counts the work that the looks leave out, which no picture shows, with the kernels' counts of
 #      r_rt_stats, the threads each kernel is given and a library that counts the rest (hl_count), and draws a small
 #      map by the cells' lists and by a walk over all lights, the same to the byte. docs/runbook/TASK435.md.
+#      FIX582: and a wall with r_detail as Ray traced draws it, whose packed tilt the trace must read: a wall that leans
+#      to the lamp is lighter than a flat one and one that leans away darker. docs/runbook/FIX582.md.
 # The tables' fields are parted by "~": file, function, (the pinned line,) what the mutant takes out, what it puts in.
 hl_build() { # <dir>: 0 when the test builds against the headers and rm_pure.c of <dir>
 	# shellcheck disable=SC2086 # flags is a word list
@@ -7478,6 +7481,7 @@ rmb_rtair.m~rmb_rtair_fx_post~!did || dview.show~!did
 rmb_rtair.m~rmb_rtair_fx_trace~dview = f.plain;~dview = f.view;
 rmb_rtair.m~rmb_rtair_fx_trace~*= mtl_rtexp_air(f.bright)~*= 1.0f
 rmb_rtair.m~rmb_rtair_fx_trace~rmb_rtdir_set_air(t_kept[kept], view.strength);~;
+rmb_rtdir.m~rmb_rtdir_detail~@"rm_rtdir_trace_detail"~@"rm_rtdir_trace_detial"
 EOF
 # TASK420: the kernels' part of the tiles: a sample's history left and the others not, the words read upside down,
 # the denoiser asking the pixel's own tile alone or three of the four, a lane's bits alone in a tile's word, and the
@@ -7550,6 +7554,7 @@ hl_note() { [ ! -f "${GATE_HDR_PROBE:-}" ] || printf '%s\n' "$1" > "$GATE_HDR_PR
 # the note's own words for a probe without its fallback cases: that path needs a broken probe to run (FIX379)
 grep -qx '[[:space:]]*hl_ran="ran without its fallback cases"' tests/check-ref-metal.sh || bad "the gate's note for a probe without its fallback cases is gone (FIX379)"
 hlprobe="GPU probe skipped"
+wall_rt="skipped"   # the wall with detail in the Ray traced look (FIX582)
 hl_without=""   # why the probe did not run, for the first words of the check's last line
 if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ]; then
 	# the skip's guard in (b), or the build, may have reported the cause already: under REQUIRE=1 this one fails the check too (the guard starts its chain, FIX396)
@@ -7581,6 +7586,8 @@ else
 		case $hlprobe in *", 0 failed") ;; *) bad "tests/metal/rmb_light_probe.m printed no result line"; hlprobe="";; esac
 		[ "$(grep -c '^rmb_light_probe: the tiles: [0-9]* views, 0 differ from those without the skips; ' "${tmp:?}/probe.out")" = 1 ] ||
 			bad "the light's GPU probe did not compare the sun's tiles with the library without skips (TASK420)"
+		[ "$(grep -c '^rmb_light_probe: the detailed wall, traced: ' "${tmp:?}/probe.out")" = 1 ] || bad "the light's GPU probe traced no wall with detail (FIX582)"
+		wall_rt="drawn"
 		[ "$(grep -c '^rmb_light_probe: counts: ' "${tmp:?}/probe.out")" = 7 ] || bad "the light's GPU probe did not count the work that is left out (TASK435)"
 		# the render stage's cases ran, or the probe said why not: their mutants need them
 		# (and the gate's note starts "ran:" only where FIX379's 8 fallback cases were drawn)
@@ -7785,10 +7792,10 @@ seg 21.57 "; glow ${glow:-host test}, $glow_mut mutants refused"
 # what the settings from the OpenGL 3.2 renderer draw (TASK382): tests/metal/rmb_look_probe.m, on the GPU with no window
 # and no ray tracing: the real back ends, and rm_rtfx.c with the host's stubs in place of the effects' scenes
 look_mut=0
-look_build() { # <rmb_gbuf.m> <out>: the probe with that file in place of the renderer's own
+look_build() { # <a file in place of the renderer's own of its name, or empty> <out>: the probe built
 	look_ms=$1
 	for f in "$rm_dir"/rmb_*.m; do
-		[ "$f" = "$rm_dir/rmb_gbuf.m" ] || look_ms="$look_ms $f"
+		[ "${f##*/}" = "${1##*/}" ] || look_ms="$look_ms $f"
 	done
 	# shellcheck disable=SC2086 # look_ms is a word list
 	cco -fobjc-arc -std=gnu11 -Wall -Wextra -Werror -g -O1 -fno-strict-aliasing -fwrapv ${psan:-} -I"$rm_dir" -I"$rm_dir/header" -I. \
@@ -7798,13 +7805,13 @@ look_build() { # <rmb_gbuf.m> <out>: the probe with that file in place of the re
 	"$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtmodel.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c \
 	-framework Foundation -framework Metal -framework QuartzCore -framework CoreGraphics -weak_framework MetalFX -lm > "${tmp:?}/probe.out" 2>&1
 }
-look="GPU probe skipped"
+look="GPU probe skipped" wall_look="skipped"
 if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ]; then
 	[ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the look probe cannot run: no ref_metal.metallib (${skip:-the build failed})"
 	echo "check-ref-metal: the look probe skipped: no ref_metal.metallib (${skip:-the build failed})"
 elif ! $cc -c -std=gnu11 -g -O1 ${psan:-} -DRM_RTFX_HOST -I"$rm_dir" -I"$rm_dir/header" -I. -Itests/metal '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' \
 	-o "${tmp:?}/look_rtfx.o" "$rm_dir/rm_rtfx.c" > "${tmp:?}/probe.out" 2>&1 ||
-	! look_build "$rm_dir/rmb_gbuf.m" "${tmp:?}/rmb_look_probe"; then
+	! look_build "" "${tmp:?}/rmb_look_probe"; then
 	cat "${tmp:?}/probe.out"
 	bad "tests/metal/rmb_look_probe.m does not compile"
 elif ! ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rmb_look_probe" "${tmp:?}/tree/release" > "${tmp:?}/probe.out" 2>&1; then
@@ -7818,23 +7825,36 @@ elif ! grep -q '^ref_metal: bloom: .* through a copy$' "${tmp:?}/probe.out"; the
 else
 	look=$(sed -n 's/^rmb_look_probe: //p' "${tmp:?}/probe.out" | tail -n 1)
 	case $look in *", 0 failed") ;; *) bad "tests/metal/rmb_look_probe.m printed no result line"; look="";; esac
-	# TASK428: a back end that hears of no fading sprite, and one that reads the depth wrong, each in a program of its own
+	[ "$(grep -c '^rmb_look_probe: the detailed wall: ' "${tmp:?}/probe.out")$(grep -c '^rmb_look_probe: the glow, path [012]: ' "${tmp:?}/probe.out")" = 13 ] ||
+		bad "the look probe did not draw the wall with detail and the glow of a model in its three views (FIX582)"
+	wall_look="drawn"
+	# TASK428: a back end that hears of no fading sprite, and one that reads the depth wrong. FIX582: the shapes and the plain
+	# picture of a wall with detail exchanged, and a glow that replaces the model's light, in the view with the motion and in
+	# the stock one. Each in a program of its own: <file>~<the probe's case>~<what fails>~<sed>
 	if [ "$mskip" != 1 ]; then
-	for look_m in 's/soft_want = want != 0;/soft_want = want < 0;/' 's/soft_u.b = b;/soft_u.b = 2.0f * b;/'; do
-		sed "$look_m" "$rm_dir/rmb_gbuf.m" > "${tmp:?}/look_gbuf.m"
-		if cmp -s "$rm_dir/rmb_gbuf.m" "${tmp:?}/look_gbuf.m" || ! look_build "${tmp:?}/look_gbuf.m" "${tmp:?}/rmb_look_mutant"; then
+	mkdir "${tmp:?}/lookm"
+	while IFS='~' read -r look_f look_c look_w look_m; do
+		sed "$look_m" "$rm_dir/$look_f" > "${tmp:?}/lookm/$look_f"
+		if cmp -s "$rm_dir/$look_f" "${tmp:?}/lookm/$look_f" || ! look_build "${tmp:?}/lookm/$look_f" "${tmp:?}/rmb_look_mutant"; then
 			bad "the look probe's mutant ($look_m) changes nothing or does not compile"
-		elif ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rmb_look_mutant" "${tmp:?}/tree/release" soft > "${tmp:?}/probe.out" 2>&1 ||
-			! grep -q '^FAIL .*soft_at' "${tmp:?}/probe.out"; then
+		elif ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rmb_look_mutant" "${tmp:?}/tree/release" "$look_c" > "${tmp:?}/probe.out" 2>&1 ||
+			! grep -q "^FAIL .*$look_w" "${tmp:?}/probe.out"; then
 			cat "${tmp:?}/probe.out"
 			bad "tests/metal/rmb_look_probe.m passes a mutant ($look_m), or fails for another reason"
 		else
 			look_mut=$((look_mut + 1))
 		fi
-	done
+	done <<'EOF'
+rmb_gbuf.m~soft~soft_at~s/soft_want = want != 0;/soft_want = want < 0;/
+rmb_gbuf.m~soft~soft_at~s/soft_u.b = b;/soft_u.b = 2.0f * b;/
+rmb_gbuf.m~detail~red > SIDE~s/setFragmentTexture:st atIndex:3/setFragmentTexture:st atIndex:5/; s/setFragmentTexture:wt atIndex:5/setFragmentTexture:wt atIndex:3/
+rmb_gbuf.m~detail~darker == 0~/which == RM_PIPE_ALIAS_GLOW)$/,/^	}/s/destinationRGBBlendFactor = MTLBlendFactorOne;/destinationRGBBlendFactor = MTLBlendFactorZero;/
+rmb_resource.m~detail~darker == 0~/which == RM_PIPE_ALIAS_GLOW)$/,/^	}/s/destinationRGBBlendFactor = MTLBlendFactorOne;/destinationRGBBlendFactor = MTLBlendFactorZero;/
+EOF
+	[ "$look_mut" = 5 ] || bad "the look probe refused $look_mut of its 5 mutants"
 	fi
 fi
-seg 21.6 "; look probe $look, $look_mut mutants refused"
+seg 21.6 "; look probe $look, $look_mut mutants refused; a wall with detail: the raster look and the glow $wall_look, the traced look $wall_rt"
 
 # metal_rate_start is read once, in RI_Init (TASK161): the cvar's value is used nowhere else in
 # rm_main.c, so a per-frame read, which a mid-run set would move, cannot come back. Scratch mutants:
