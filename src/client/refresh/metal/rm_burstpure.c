@@ -212,6 +212,26 @@ rm_burst_side(int crossed)
 	return (crossed > 0) ? RM_BURST_BEHIND : RM_BURST_BEFORE;
 }
 
+int
+rm_burst_when(int side, int denoised)
+{
+	(void)denoised;
+	return side;
+}
+
+int
+rm_burst_late(const float *vp, const float *rect, float jx, float jy, const float *mvp, rm_burst_late_t *out, float *mvp_out)
+{
+	(void)vp;
+	(void)rect;
+	(void)jx;
+	(void)jy;
+	(void)mvp;
+	(void)out;
+	(void)mvp_out;
+	return 0;
+}
+
 /* the length of a frame's name without its trailing digits, at most 16 */
 static int
 rm_burst_stem(const unsigned char *name)

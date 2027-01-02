@@ -345,6 +345,81 @@ mtl_burst_touch(float gap)
 	return mtl_clamp01(gap / MTL_BURST_SOFT);
 }
 
+/*
+ * After a scaler (rm_fragment_burst_late) the burst is drawn over the
+ * picture at its own size, with no pass's depth test, and the depth is
+ * the small view's: a pixel of the picture reads the four places of that
+ * depth around it and is the mean of what each lets through, so the
+ * burst ends softly at a wall's edge, a monster's and the view weapon's,
+ * over one pixel of the small view and without its stairs.
+ */
+
+/* the depth a burst's box is drawn at in its view, where the view weapon's range ends (header/rm_burst.h's RM_BURST_DEPTH) */
+#define MTL_BURST_NEAR 0.3f
+
+/*
+ * How far along a pixel's ray the burst is seen, by the depth d at one of
+ * those places: nowhere (0) where d is nearer than the box is drawn, which
+ * is where the pass's depth test hid it behind the view weapon; else to
+ * the level, mtl_soft_dist's distance along the view's direction over
+ * along, the ray's share of that direction, as rm_fragment_burst has it;
+ * without an end (1.0e30) where that distance or along is not positive.
+ */
+static inline float
+mtl_burst_wall(float d, float a, float b, float along)
+{
+	(void)d;
+	(void)a;
+	(void)b;
+	(void)along;
+	return 0.0f;
+}
+
+/*
+ * Where in the small view's depth the pixel of the picture whose middle
+ * is f stands, along one axis: at the picture's rectangle's first corner,
+ * from the depth's place of that corner, deep the depth's pixels to one of
+ * the picture's. A whole number is the middle of that pixel of the depth.
+ */
+static inline float
+mtl_burst_late_at(float f, float at, float from, float deep)
+{
+	(void)f;
+	(void)at;
+	(void)from;
+	(void)deep;
+	return 0.0f;
+}
+
+/*
+ * The share that one of the four pixels of the depth around such a place
+ * has in it: k 0 the first, 1 the next along x, 2 the next along y, 3 the
+ * one across; (px, py) the place's part past the first, 0 to 1.
+ */
+static inline float
+mtl_burst_share(float px, float py, int k)
+{
+	(void)px;
+	(void)py;
+	(void)k;
+	return 0.0f;
+}
+
+/*
+ * One colour c of a burst that is drawn after the screen's blend (tint,
+ * with the alpha b) was laid over the view, a the burst's own alpha: what
+ * the blend would have made of it. The sum over the blended view is then
+ * what the blend over the burst in the view was.
+ */
+static inline float
+mtl_burst_under(float c, float a, float tint, float b)
+{
+	(void)a;
+	(void)tint;
+	(void)b;
+	return c;
+}
+
 /* the depth buffer's value, 0 near to 1 far, of a place dist units along the view's direction: mtl_soft_dist the other way round */
 static inline float
 mtl_burst_depth(float dist, float a, float b)

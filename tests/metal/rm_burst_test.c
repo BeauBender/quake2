@@ -1414,9 +1414,253 @@ test_column(void)
 	CHECK((u.col > 0.3f) && (u.col < 0.6f));
 }
 
+/* the view's jitter as rm_gb_jitter (rm_gbuf.c) lays it on a matrix, written again: clip x and y take the w row's times the offset */
+static void
+late_jitter(const float *m, float jx, float jy, float vw, float vh, float *out)
+{
+	int c;
+
+	memcpy(out, m, 16 * sizeof(float));
+
+	for (c = 0; c < 4; c++)
+	{
+		out[c * 4 + 0] = m[c * 4 + 0] + 2.0f * jx / vw * m[c * 4 + 3];
+		out[c * 4 + 1] = m[c * 4 + 1] - 2.0f * jy / vh * m[c * 4 + 3];
+	}
+}
+
+/* where m puts the place p in a viewport (x, y, width, height), in pixels, +y down */
+static void
+late_pixel(const float *m, const float *p, const float *vp, float *px)
+{
+	float c[4];
+	int r;
+
+	for (r = 0; r < 4; r++)
+	{
+		c[r] = m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r];
+	}
+
+	px[0] = vp[0] + (c[0] / c[3] * 0.5f + 0.5f) * vp[2];
+	px[1] = vp[1] + (0.5f - c[1] / c[3] * 0.5f) * vp[3];
+}
+
+/* the share of a pixel of the picture, x pixels from the rectangle's corner, that a small view's row of depths lets through: open[i] 1 or 0 */
+static float
+late_open(const rm_burst_late_t *l, float x, const int *open, int n)
+{
+	const float s = mtl_burst_late_at(l->at[0] + x + 0.5f, l->at[0], l->from[0], l->deep);
+	const float first = floorf(s);
+	float sum = 0.0f;
+	int k;
+
+	for (k = 0; k < 4; k++)
+	{
+		int i = (int)first + (k & 1);
+
+		i = (i < 0) ? 0 : ((i > n - 1) ? n - 1 : i);
+		sum += mtl_burst_share(s - first, 0.25f, k) * (float)open[i];
+	}
+
+	return sum;
+}
+
+/* under MetalFX's denoiser a burst before the see-through faces is drawn after the scaler, at the picture's size */
+static void
+test_late(void)
+{
+	static const float mvp[16] = {
+		1.2f, 0.1f, 0.0f, 0.0f,
+		-0.2f, 1.7f, 0.1f, 0.1f,
+		0.3f, 0.0f, -1.0f, -1.0f,
+		0.5f, -0.4f, 7.0f, 8.0f
+	};
+	static const float vp[4] = { 8.0f, 4.0f, 320.0f, 180.0f }, rect[4] = { 100.0f, 50.0f, 640.0f, 360.0f };
+	static const float none[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, flat[4] = { 100.0f, 50.0f, 640.0f, 0.0f };
+	static const float place[3][3] = { { 0.5f, -0.25f, -3.0f }, { -2.0f, 1.0f, -6.0f }, { 0.0f, 0.0f, -1.5f } };
+	static const float jit[5][2] = { { 0.0f, 0.0f }, { 0.25f, -0.375f }, { -0.5f, 0.5f }, { 0.4375f, 0.0625f }, { -0.3f, -0.2f } };
+	const float a = -1.002f, b = -8.008f;   /* a projection's depth row, near 4 and far 4096 */
+	rm_burst_late_t l;
+	float jm[16], um[16], keep[16];
+	int i, j, k;
+
+	/* who is drawn when: only the burst on the eye's side of the see-through faces, and only under the denoiser */
+	CHECK(rm_burst_when(RM_BURST_BEFORE, 1) == RM_BURST_LATE);
+	CHECK(rm_burst_when(RM_BURST_BEHIND, 1) == RM_BURST_BEHIND);
+	CHECK(rm_burst_when(RM_BURST_BEFORE, 0) == RM_BURST_BEFORE);
+	CHECK(rm_burst_when(RM_BURST_BEHIND, 0) == RM_BURST_BEHIND);
+	CHECK((RM_BURST_LATE != RM_BURST_BEFORE) && (RM_BURST_LATE != RM_BURST_BEHIND));
+	CHECK(MTL_BURST_NEAR == (float)RM_BURST_DEPTH);
+	CHECK(sizeof(rm_burst_late_t) == 48);
+
+	/* no rectangle, no draw, and nothing written */
+	memset(&l, 0, sizeof(l));
+	memset(um, 0, sizeof(um));
+	CHECK(!rm_burst_late(vp, none, 0.25f, 0.25f, mvp, &l, um));
+	CHECK(!rm_burst_late(vp, flat, 0.25f, 0.25f, mvp, &l, um));
+	CHECK(!rm_burst_late(none, rect, 0.25f, 0.25f, mvp, &l, um));
+	CHECK((l.deep == 0.0f) && (um[0] == 0.0f));
+
+	for (j = 0; j < 5; j++)
+	{
+		const float jx = jit[j][0], jy = jit[j][1];
+
+		/* the view's matrix as the view was drawn: with the jitter */
+		late_jitter(mvp, jx, jy, vp[2], vp[3], jm);
+		memcpy(keep, jm, sizeof(keep));
+		memset(&l, 0, sizeof(l));
+		l.blend[0] = 0.5f;
+		l.blend[3] = 0.25f;
+		CHECK(rm_burst_late(vp, rect, jx, jy, jm, &l, um));
+		CHECK(!memcmp(keep, jm, sizeof(keep)));
+		CHECK((l.blend[0] == 0.5f) && (l.blend[3] == 0.25f));      /* the caller's */
+		CHECK(l.deep == 0.5f);
+		CHECK((l.at[0] == rect[0]) && (l.at[1] == rect[1]));
+
+		/* the matrix is the view's without the jitter */
+		for (i = 0; i < 16; i++)
+		{
+			CHECK(fabsf(um[i] - mvp[i]) < 1.0e-5f);
+		}
+
+		for (i = 0; i < 3; i++)
+		{
+			float small[2], big[2], s[2];
+
+			/* a place of the world: where the small view has it, and where the late draw puts it in the picture */
+			late_pixel(jm, place[i], vp, small);
+			late_pixel(um, place[i], rect, big);
+			s[0] = mtl_burst_late_at(big[0], l.at[0], l.from[0], l.deep);
+			s[1] = mtl_burst_late_at(big[1], l.at[1], l.from[1], l.deep);
+			/* the depth that is read there is the small view's at that place: a pixel's middle is a whole number */
+			CHECK(fabsf(s[0] - (small[0] - 0.5f)) < 2.0e-3f);
+			CHECK(fabsf(s[1] - (small[1] - 0.5f)) < 2.0e-3f);
+		}
+	}
+
+	/* the four shares: all of it at a pixel's middle, half and half between two, one in all */
+	CHECK((mtl_burst_share(0.0f, 0.0f, 0) == 1.0f) && (mtl_burst_share(0.0f, 0.0f, 1) == 0.0f) &&
+		(mtl_burst_share(0.0f, 0.0f, 2) == 0.0f) && (mtl_burst_share(0.0f, 0.0f, 3) == 0.0f));
+	CHECK(mtl_burst_share(1.0f, 0.0f, 1) == 1.0f);
+	CHECK(mtl_burst_share(0.0f, 1.0f, 2) == 1.0f);
+	CHECK(mtl_burst_share(1.0f, 1.0f, 3) == 1.0f);
+	CHECK((mtl_burst_share(0.5f, 0.0f, 0) == 0.5f) && (mtl_burst_share(0.5f, 0.0f, 1) == 0.5f));
+	CHECK((mtl_burst_share(0.0f, 0.5f, 0) == 0.5f) && (mtl_burst_share(0.0f, 0.5f, 2) == 0.5f));
+	CHECK((mtl_burst_share(0.25f, 0.75f, 1) == 0.0625f) && (mtl_burst_share(0.25f, 0.75f, 2) == 0.5625f));
+
+	for (i = 0; i <= 8; i++)
+	{
+		for (j = 0; j <= 8; j++)
+		{
+			float sum = 0.0f;
+
+			for (k = 0; k < 4; k++)
+			{
+				sum += mtl_burst_share((float)i / 8.0f, (float)j / 8.0f, k);
+			}
+
+			CHECK(fabsf(sum - 1.0f) < 1.0e-6f);
+		}
+	}
+
+	/* the level as the fire in the view has it; nothing behind the view weapon's range, which the pass's depth test hid */
+	for (i = 0; i < 6; i++)
+	{
+		static const float d[6] = { 0.3f, 0.5f, 0.9f, 0.99f, 0.999f, 1.0f };
+		const float level = mtl_soft_dist(d[i], a, b);
+
+		CHECK(level > 0.0f);
+		CHECK(mtl_burst_wall(d[i], a, b, 0.8f) == level / 0.8f);
+		CHECK(mtl_burst_wall(d[i], a, b, 1.0f) == level);
+		CHECK(mtl_burst_wall(d[i], a, b, 1.0e-5f) == 1.0e30f);   /* a ray across the view's direction: no end */
+		CHECK(mtl_burst_wall(d[i], a, b, -0.5f) == 1.0e30f);
+	}
+
+	CHECK(mtl_burst_wall(0.29f, a, b, 0.8f) == 0.0f);
+	CHECK(mtl_burst_wall(0.0f, a, b, 0.8f) == 0.0f);
+	CHECK(mtl_burst_wall(0.1f, a, b, -0.5f) == 0.0f);
+	CHECK(mtl_burst_wall(0.5f, a, -b, 0.8f) == 1.0e30f);         /* a distance that is not positive: no end */
+	CHECK(mtl_burst_touch(mtl_burst_wall(0.1f, a, b, 0.8f) - 1.0f) == 0.0f);
+
+	/*
+	 * A wall's edge in the small view, half the picture's size: the wall hides the burst left of the edge. Across it the
+	 * burst comes in without a stair: each pixel of the picture has at most half more than the one before, never less,
+	 * and the place where half of it shows is within half a pixel of the small view of the edge, whatever the jitter.
+	 */
+	for (j = 0; j < 5; j++)
+	{
+		static const float edge[3] = { 19.0f, 19.5f, 20.3f };
+
+		for (i = 0; i < 3; i++)
+		{
+			const float jx = jit[j][0];
+			int open[40];
+			float before = 0.0f, half = -1.0f;
+
+			late_jitter(mvp, jx, 0.0f, 40.0f, 180.0f, jm);
+			{
+				static const float v40[4] = { 0.0f, 0.0f, 40.0f, 180.0f }, r80[4] = { 0.0f, 0.0f, 80.0f, 360.0f };
+
+				CHECK(rm_burst_late(v40, r80, jx, 0.0f, jm, &l, um));
+			}
+
+			/* a pixel of the jittered view shows the wall when its middle, less the jitter, is left of the edge */
+			for (k = 0; k < 40; k++)
+			{
+				open[k] = ((float)k + 0.5f - jx) >= edge[i];
+			}
+
+			for (k = 0; k < 80; k++)
+			{
+				const float now = late_open(&l, (float)k, open, 40);
+
+				CHECK((now >= before) && (now - before <= 0.5f + 1.0e-5f));
+				CHECK((now >= 0.0f) && (now <= 1.0f + 1.0e-6f));
+
+				if ((half < 0.0f) && (now >= 0.5f))
+				{
+					/* between the middles of this pixel and the one before */
+					half = ((float)k + 0.5f) - ((now > before) ? (now - 0.5f) / (now - before) : 0.0f);
+				}
+
+				before = now;
+			}
+
+			CHECK(before == 1.0f);
+			CHECK(late_open(&l, 0.0f, open, 40) == 0.0f);
+			CHECK((half >= 0.0f) && (fabsf(half * 0.5f - edge[i]) <= 0.5f + 1.0e-4f));
+		}
+	}
+
+	/* drawn after the screen's blend, over the blended view: the same as the blend over the burst in the view */
+	for (i = 0; i < 4; i++)
+	{
+		static const float fire[4][2] = { { 0.9f, 1.0f }, { 0.3f, 0.5f }, { 0.0f, 0.2f }, { 0.0f, 0.0f } };   /* colour, alpha */
+		static const float tint[4][2] = { { 1.0f, 0.5f }, { 0.2f, 0.25f }, { 0.0f, 1.0f }, { 0.7f, 0.0f } };  /* colour, alpha */
+
+		for (j = 0; j < 4; j++)
+		{
+			for (k = 0; k <= 4; k++)
+			{
+				const float view = (float)k / 4.0f, c = fire[i][0], al = fire[i][1], t = tint[j][0], tb = tint[j][1];
+				const float in_view = (1.0f - tb) * (c + (1.0f - al) * view) + tb * t;
+				const float late = mtl_burst_under(c, al, t, tb) + (1.0f - al) * ((1.0f - tb) * view + tb * t);
+
+				CHECK(fabsf(in_view - late) < 1.0e-6f);
+			}
+
+			CHECK((tint[j][1] != 0.0f) || (mtl_burst_under(fire[i][0], fire[i][1], tint[j][0], 0.0f) == fire[i][0]));
+		}
+	}
+
+	CHECK(mtl_burst_under(0.5f, 1.0f, 1.0f, 0.5f) == 0.75f);
+	CHECK(mtl_burst_under(0.5f, 0.5f, 0.0f, 0.5f) == 0.25f);
+}
+
 int
 main(void)
 {
+	test_late();
 	test_setting();
 	test_takes();
 	test_file();

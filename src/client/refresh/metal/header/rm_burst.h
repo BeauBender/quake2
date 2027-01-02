@@ -162,6 +162,45 @@ int rm_burst_crossed(const float *from, const float *to, const void *verts, long
 #define RM_BURST_BEFORE 1
 int rm_burst_side(int crossed);
 
+/*
+ * Under MetalFX's denoiser (docs/runbook/TASK457.md, "The scalers"): the
+ * denoiser is given the wall's colour, normal and depth at a burst's
+ * pixels, since the fire is in no G-buffer, and makes the wall's lines
+ * of the fire and keeps its smoke. So a burst on the eye's side of the
+ * see-through faces is not drawn into the small view then: it waits for
+ * the scaler and is drawn over the picture at its own size
+ * (rmb_burst_fx_late), as TASK443's specks are. rm_burst_when is the turn
+ * of a burst of side under a scaler that is the denoiser (denoised) or is
+ * not: its side, or RM_BURST_LATE. A burst behind a see-through face
+ * keeps its turn in the view: after the scaler the face could no longer
+ * be painted over it.
+ */
+#define RM_BURST_LATE 2
+int rm_burst_when(int side, int denoised);
+
+/* what the late fragment function reads beside rm_burst_u_t (rm_burst.metal's rm_burst_late) */
+typedef struct
+{
+	float from[2];   /* where the first corner of the picture's rectangle is in the small view's depth: the view's own corner and its jitter */
+	float at[2];     /* that corner in the picture */
+	float blend[4];  /* the screen's blend, which the view under the fire has already (R_PolyBlend); [3] is 0 for none */
+	float deep;      /* the depth's pixels to one of the picture's */
+	float pad[3];
+} rm_burst_late_t;
+
+/*
+ * A burst that waited, made ready for the picture: vp the rectangle of
+ * the small view it was kept in (x, y, width, height), rect the
+ * picture's, which the scaler has written, (jx, jy) the jitter the view
+ * was drawn with, in its pixels, +x right and +y down (rm_gb_jitter), mvp
+ * the view's matrix, which holds that jitter. out's from, at and deep
+ * are set (its blend is the caller's) and mvp_out is the matrix without
+ * the jitter, for a viewport that is rect. 0, and nothing written, for a
+ * rectangle without an area.
+ */
+int rm_burst_late(const float *vp, const float *rect, float jx, float jy, const float *mvp, rm_burst_late_t *out,
+		float *mvp_out);
+
 /* what the fragment function reads for b seen from eye along fwd, in a room of this light, the fire's light strength times */
 void rm_burst_uniform(const rm_burst_t *b, const float *eye, const float *fwd, const float *light, float strength,
 		rm_burst_u_t *u);
@@ -177,6 +216,29 @@ void rmb_burst_set(const rm_burst_u_t *u);
 /* what rmb_alias_draw_t's burst says: the fire and the smoke, or the depth of the burst's opaque part for what is drawn after it */
 #define RM_BURST_DRAW_FIRE 1
 #define RM_BURST_DRAW_DEPTH 2
+
+/* forgets the bursts that wait for the scaler: each view begins with it, so none is left from a view whose scaler did not run */
+void rmb_burst_late_drop(void);
+
+/*
+ * Keeps a burst for after the scaler (rm_burst_when's RM_BURST_LATE): its
+ * values u, the ni corners of its box's faces (idx into v), the view's
+ * matrix mvp and rectangle vp (x, y, width, height), the screen's blend
+ * (rgba, NULL for none). 0 where it cannot be drawn there, no pipeline
+ * or no room: the caller draws it in the view, as without the denoiser.
+ */
+int rmb_burst_late_keep(const rm_burst_u_t *u, const rm_avert_t *v, const unsigned short *idx, int ni, const float *mvp,
+		const float *vp, const float *blend);
+
+#ifdef __OBJC__
+/*
+ * The bursts that were kept, over the frame, whose rectangle rect the
+ * scaler has just written, hidden by the small view's depth; (jx, jy) the
+ * scaler's jitter. From far to near, as they were kept. Nothing when none
+ * wait.
+ */
+void rmb_burst_fx_late(id<MTLTexture> frame, id<MTLTexture> depth, const float *rect, float jx, float jy);
+#endif
 
 /* frees the pipeline (the renderer's restart) */
 void rmb_burst_close(void);
