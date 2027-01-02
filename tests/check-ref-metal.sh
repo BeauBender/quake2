@@ -6974,7 +6974,8 @@ for m_to in '/^	RM_MSAA_Init();/d' '/^	rmb_msaa_next(/d'; do
 	! msaa_wired "${tmp:?}/msaa_main.c" || bad "rm_main.c without its call ($m_to) is not refused"
 done
 if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ] || [ ! -s "${tmp:?}/look_rtfx.o" ]; then
-	# the look probe above has refused that already where the build is required, and its file of rm_rtfx.c is this one's too
+	# where the build is required this fails, as the look probe above does, whose file of rm_rtfx.c this one links too
+	[ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the multisampling probe cannot run: no ref_metal.metallib (${skip:-the build failed})"
 	echo "check-ref-metal: the multisampling probe skipped: no ref_metal.metallib (${skip:-the build failed})"
 else
 	rc=0
