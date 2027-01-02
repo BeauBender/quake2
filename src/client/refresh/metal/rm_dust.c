@@ -91,6 +91,7 @@ RM_Dust_View(const rm_view_t *view, mtl_rta_view_t *a)
 		/* times MTL_DUST_SHOW here: as a factor in the shader it is folded into the fades, into code the check of the library's math refuses */
 		d.strength = strength * MTL_DUST_SHOW;
 		d.count = n;
+		d.cool = a->cool;
 	}
 
 	rmb_dust_set_view(n ? &d : NULL, motes, n);

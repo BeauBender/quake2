@@ -146,6 +146,7 @@ main(void)
 	a.strength = 2.0f;
 	a.reach = 1024.0f;
 	a.keep = 0.5f;
+	a.cool = 0.625f;
 	was = a;
 
 	/* off: the air's view is what it was, to the byte, and the back end has no speck */
@@ -172,6 +173,7 @@ main(void)
 	CHECK(fabsf(got_view.focal - 360.0f / tanf(29.5f * (float)M_PI / 180.0f)) < 0.5f);
 	CHECK(!memcmp(got_view.mvp, view.mvp, sizeof(view.mvp)));
 	CHECK(got_view.scale == 1.0f);
+	CHECK(got_view.cool == 0.625f);   /* TASK446: the specks' sun is as cold as the air's */
 	CHECK(leaf_asks > (int)got_n);
 
 	for (i = 0; i < got_n; i++)

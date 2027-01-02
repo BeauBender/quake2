@@ -69,6 +69,8 @@ nothing. Its two settings are in `doc/040_cvarlist.md`.
   and the air about a lamp show all of them.
 - **Pale.** A speck's colour is a little more than half way from its light's to
   grey (`MTL_DUST_PALE`). An orange speck by an orange lamp reads as a spark.
+- **As cold as the air.** With `r_rt_mood` the sun's light on a speck loses the warmth that the sun's light in the air
+  loses (`cool`, handed on by `RM_Dust_View`). A lamp's light on it keeps its own, as in the air.
 - **Under water: none.** No speck in water, and none at all for an eye under
   water. The haze is as uneven there as elsewhere.
 - **Under the open sky: none from the sun.** The air keeps a tenth of the sun's
@@ -116,7 +118,7 @@ nothing. Its two settings are in `doc/040_cvarlist.md`.
 - `tests/metal/rm_dustscene_test.c` over `rm_dust.c`, the map and the back end
   stubbed: off changes nothing and gives no speck; on, the specks are in air
   only; strength 0, an eye under water and no map give none; the picture's size and
-  the scale of a view under a scaler. 13 mutants.
+  the scale of a view under a scaler; the mood's cold is the air's. 14 mutants.
 - Not tested on the host: the two shaders and `rmb_dust.m`. They are proven by
   the pictures alone.
 

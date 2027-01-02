@@ -144,13 +144,14 @@ typedef struct
 	float strength;     /* r_rt_dust_strength, held, times MTL_DUST_SHOW: the host multiplies, see rm_dust.c */
 	unsigned count;     /* the specks of this view */
 	float scale;        /* the size the view is drawn at beside the picture's: 1, or less under a scaler */
+	float cool;         /* mtl_rta_view_t's: the share of its warmth that the sun's light in the air loses (TASK446) */
 } mtl_dust_view_t;
 
 #ifdef __METAL_VERSION__
-static_assert(sizeof(mtl_dust_view_t) == 96, "mtl_dust_view_t's 96 bytes");
+static_assert(sizeof(mtl_dust_view_t) == 100, "mtl_dust_view_t's 100 bytes");
 static_assert(sizeof(mtl_dust_mote_t) == 16, "mtl_dust_mote_t's 16 bytes");
 #else
-_Static_assert(sizeof(mtl_dust_view_t) == 96, "mtl_dust_view_t's 96 bytes");
+_Static_assert(sizeof(mtl_dust_view_t) == 100, "mtl_dust_view_t's 100 bytes");
 _Static_assert(sizeof(mtl_dust_mote_t) == 16, "mtl_dust_mote_t's 16 bytes");
 #endif
 

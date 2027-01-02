@@ -69,8 +69,9 @@ rm_dust_light(constant rm_rtdir_view &v [[buffer(0)]],
 	const float3 p = float3(m.x, m.y, m.z);
 	const float3 to = p - v.eye.xyz;
 	const float3 dir = to / max(length(to), 0.001f);
-	const float3 sun = MTL_RTA_SUN * mtl_rta_phase(dot(v.sun_dir.xyz, dir)) *
-			mix(v.sun.rgb, max(v.sun.r, max(v.sun.g, v.sun.b)) * float3(1.0f, 0.86f, 0.66f), MTL_RTA_PALE);
+	/* with the mood as cold as the air's: a speck is not warmer than the shaft it hangs in */
+	const float3 sun = rm_rta_mood(MTL_RTA_SUN * mtl_rta_phase(dot(v.sun_dir.xyz, dir)) *
+			mix(v.sun.rgb, max(v.sun.r, max(v.sun.g, v.sun.b)) * float3(1.0f, 0.86f, 0.66f), MTL_RTA_PALE), d.cool);
 	float3 sum = float3(0.0f);
 	float shaft = 0.0f;
 

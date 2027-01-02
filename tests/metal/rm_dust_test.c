@@ -558,7 +558,7 @@ settings(void)
 	CHECK(mtl_dust_strength(1.0f) == 1.0f);
 	CHECK(mtl_dust_strength(INFINITY) == MTL_DUST_STRENGTH_MAX);
 	CHECK(sizeof(mtl_dust_mote_t) == 16);
-	CHECK(sizeof(mtl_dust_view_t) == 96);
+	CHECK(sizeof(mtl_dust_view_t) == 100);
 }
 
 int

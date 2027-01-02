@@ -1713,6 +1713,7 @@ s/strength = mtl_dust_strength(r_rt_dust_strength->value);/strength = r_rt_dust_
 s/if ((strength > 0.0f) \&\&/if ((strength >= 0.0f) \&\&/
 s/a->time = r_newrefdef.time;/a->time = 0.0f;/
 s/d.count = n;/d.count = n + 1u;/
+s/d.cool = a->cool;/d.cool = 0.0f;/
 s/d.scale = (float)view->vp.h \/ d.height;/d.scale = 1.0f;/
 s/const int rows = RM_ViewOutRows();/const int rows = 0;/
 s/r_rt_dust = ri.Cvar_Get("r_rt_dust", "0", 0);/r_rt_dust = ri.Cvar_Get("r_rt_dust", "1", 0);/
