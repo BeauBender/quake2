@@ -671,7 +671,7 @@ refresh/metal/rm_rtdir.metal~1~isect.intersect(way, ias, mtl_rtbody_mirror_ray(m
 refresh/metal/rm_rtmodel.metal~1~t.own = ((f & MTL_RTM_WEAPON) != 0u) ? 1u : 0u;
 refresh/metal/rm_rtmtemporal.metal~1~t.own = ((f & MTL_RTM_WEAPON) != 0u) ? 1u : 0u;
 refresh/metal/rm_rtwater.metal~1~#define RM_RTW_WS_MASK mtl_rtbody_mirror_ray(MTL_RTW_MASK)
-refresh/metal/rm_rtwater.metal~1~ias, RM_RTW_WS_MASK);
+refresh/metal/rm_rtwater.metal~2~ias, RM_RTW_WS_MASK);
 refresh/metal/rm_rtwater.metal~1~uint qmask = RM_RTW_WS_MASK;
 refresh/metal/rm_rtscene.c~1~own |= (inst[i].body != 0);
 refresh/metal/rm_rtscene.c~1~if ((inst[i].body ? 0 : (!all || (inst[i].noao & 1u))) || (l->mid <= 0))
