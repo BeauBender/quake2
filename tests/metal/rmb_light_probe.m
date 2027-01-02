@@ -301,6 +301,7 @@ int rmb_fx_ready(void) { return 0; }
 int rmb_fx_held(void) { return 0; }
 void rmb_fx_set_gbuffer(id<MTLTexture> normal, id<MTLTexture> albedo) { (void)normal; (void)albedo; }
 void rmb_fx_set_glass(id<MTLTexture> material) { (void)material; }   /* TASK450 */
+void rmb_fx_unscaled(id<MTLTexture> frame, id<MTLTexture> depth, const float *rect) { (void)frame; (void)depth; (void)rect; }
 int rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion, id<MTLTexture> frame)
 { (void)color; (void)depth; (void)motion; (void)frame; return 0; }
 

@@ -8653,6 +8653,56 @@ awk '/copyFromTexture:fx_out/ { c = NR } /if \(fx_denoised\)/ { if (c) { f = NR 
 grep -q 'return rm_burst_walk(in.from, in.position.xy, u, float4(wall), float4(1.0f, 0.0f, 0.0f, 0.0f), 1);' "$rm_dir/rm_burst.metal" &&
 	grep -q 'out = rm_burst_walk(in.from, in.position.xy, u, walls, shares, 4);' "$rm_dir/rm_burst.metal" ||
 	bad "rm_burst.metal: the fire in the view reads one place of the depth, and the fire after the scaler the four around its pixel"
+# I2 of TASK457's last review: where the scaler gives nothing after a view's fire was handed on to it, the fire is drawn
+# over the stretched view all the same (rmb_fx_unscaled): rmb_gbuf.m calls it once, after the scaler's answer and after the
+# stretch's draw, and it draws the specks and then the fire with no jitter taken out (the host test has that arithmetic).
+# Four mutants, each of which compiles: the call gone; the call before the stretch, the fire under the view; the fire's
+# draw gone; the scaler's jitter taken out of a view that still has it.
+late_gbuf() { # <rmb_gbuf.m>: 0 when it draws what waited after the stretch
+	awk 'index($0, "upscaled = rmb_fx_upscale(t_rcolor, t_depth, t_motion, color);") { u = NR }
+		index($0, "[enc setFragmentTexture:t_rcolor atIndex:0];") { if (u) { s = NR } }
+		index($0, "rmb_fx_unscaled(color, t_depth, (const float[4]){ (float)dst->x, (float)dst->y, (float)dst->w, (float)dst->h });") { n++; b = NR }
+		END { exit !(u && s && (n == 1) && (u < s) && (s < b)) }' "$1"
+}
+late_fx() { # <rmb_metalfx.m>: 0 when rmb_fx_unscaled draws the specks and then the fire, with a jitter of 0
+	awk '/^rmb_fx_unscaled\(/ { if (!f) { f = NR } } index($0, "rmb_dust_fx_late(frame, depth, rect, 0.0f, 0.0f);") { if (f) { a = NR } }
+		index($0, "rmb_burst_fx_late(frame, depth, rect, 0.0f, 0.0f);") { if (f) { b = NR } } END { exit !(f && a && b && (a < b)) }' "$1"
+}
+late_gbuf "$rm_dir/rmb_gbuf.m" && late_fx "$rm_dir/rmb_metalfx.m" ||
+	bad "a view whose scaler gives nothing is stretched without the fire that was handed on to the scaler: an explosion is not drawn at all in that frame"
+# I1 of TASK429's last review: the walls' detail is made when the level is loaded, before RI_EndRegistration can return
+walls_loaded() { # <rm_model.c>
+	awk '/^RI_EndRegistration\(void\)/ { r = NR } index($0, "RM_Detail_MapLoaded();") { if (r && !m) { m = NR } }
+		index($0, "if (Mod_HasFreeSpace() && R_ImageHasFreeSpace())") { if (r && !e) { e = NR } } END { exit !(r && m && e && (r < m) && (m < e)) }' "$1"
+}
+walls_loaded "$rm_dir/rm_model.c" || bad "rm_model.c does not make the walls' detail when the level is loaded: the first view makes it, and the game stands still"
+if [ "$mskip" != 1 ]; then
+	while IFS='@' read -r late_f late_m; do
+		sed "$late_m" "$rm_dir/$late_f" > "${tmp:?}/late.src"
+		rc=0
+		case $late_f in rmb_gbuf.m) late_gbuf "${tmp:?}/late.src" ;; rm_model.c) walls_loaded "${tmp:?}/late.src" ;; *) late_fx "${tmp:?}/late.src" ;; esac || rc=$?
+		if cmp -s "$rm_dir/$late_f" "${tmp:?}/late.src"; then
+			bad "the mutant ($late_m) of $late_f changes nothing"
+		elif [ "$rc" = 0 ]; then
+			bad "the source check passes a mutant ($late_m) of $late_f"
+		else
+			burst_mut=$((burst_mut + 1))
+		fi
+	done <<'EOT'
+rmb_gbuf.m@/rmb_fx_unscaled(color, t_depth,/d
+rmb_metalfx.m@/rmb_burst_fx_late(frame, depth, rect, 0\.0f, 0\.0f);/d
+rmb_metalfx.m@s/rmb_burst_fx_late(frame, depth, rect, 0\.0f, 0\.0f);/rmb_burst_fx_late(frame, depth, rect, fx_jx, fx_jy);/
+rm_model.c@/RM_Detail_MapLoaded();/d
+EOT
+	late_line=$(grep -F 'rmb_fx_unscaled(color, t_depth,' "$rm_dir/rmb_gbuf.m" || true)
+	awk -v l="$late_line" 'index($0, "rmb_fx_unscaled(color, t_depth,") { next } { print } index($0, "rmb_fx_set_gbuffer(nil, nil);") { print l }' \
+		"$rm_dir/rmb_gbuf.m" > "${tmp:?}/late.src"
+	if cmp -s "$rm_dir/rmb_gbuf.m" "${tmp:?}/late.src" || late_gbuf "${tmp:?}/late.src"; then
+		bad "the source check passes the fire drawn before the stretch, under the stretched view"
+	else
+		burst_mut=$((burst_mut + 1))
+	fi
+fi
 seg 21.58 "; burst ${burst:-host test}, $burst_mut mutants refused"
 
 # what the settings from the OpenGL 3.2 renderer draw (TASK382): tests/metal/rmb_look_probe.m, on the GPU with no window

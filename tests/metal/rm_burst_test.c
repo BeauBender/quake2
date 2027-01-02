@@ -1538,6 +1538,37 @@ test_late(void)
 		}
 	}
 
+	/*
+	 * I2 of the last review: the scaler gave nothing and the view was only stretched into the rectangle. With a
+	 * jitter of 0 the matrix is the view's as it was drawn, the fire lies where the stretched view has each place,
+	 * jitter and all, and the depth is read at that place of the small view.
+	 */
+	for (j = 0; j < 5; j++)
+	{
+		late_jitter(mvp, jit[j][0], jit[j][1], vp[2], vp[3], jm);
+		memset(&l, 0, sizeof(l));
+		CHECK(mtl_burst_late(vp, rect, 0.0f, 0.0f, jm, &l, um));
+
+		for (i = 0; i < 16; i++)
+		{
+			CHECK(um[i] == jm[i]);
+		}
+
+		for (i = 0; i < 3; i++)
+		{
+			float small[2], big[2];
+
+			late_pixel(jm, place[i], vp, small);
+			late_pixel(um, place[i], rect, big);
+
+			for (k = 0; k < 2; k++)
+			{
+				CHECK(fabsf(big[k] - (rect[k] + (small[k] - vp[k]) * 2.0f)) < 2.0e-3f);
+				CHECK(fabsf(mtl_burst_late_at(big[k], l.at[k], l.from[k], l.deep) - (small[k] - 0.5f)) < 2.0e-3f);
+			}
+		}
+	}
+
 	/* the four shares: all of it at a pixel's middle, half and half between two, one in all */
 	CHECK((mtl_burst_share(0.0f, 0.0f, 0) == 1.0f) && (mtl_burst_share(0.0f, 0.0f, 1) == 0.0f) &&
 		(mtl_burst_share(0.0f, 0.0f, 2) == 0.0f) && (mtl_burst_share(0.0f, 0.0f, 3) == 0.0f));
