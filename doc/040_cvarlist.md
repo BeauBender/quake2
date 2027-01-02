@@ -1379,6 +1379,23 @@ every other line of the console is.
   count, size, colour and life of the particles are the same either way.
   Saved with the configuration; applies from the next frame.
 
+* **r_refract**: `0` (the default) is the picture as it was. `1` makes
+  the water and the glass of the Metal renderer bend what is behind
+  them: the floor of a pool is seen where the bent ray meets it and
+  moves with the water's own waves, and a pane seen at a slant shifts
+  what is behind it a little. The rim of a pool is clearer than before,
+  and deep water takes light and colour away. In *Ray traced* the water
+  then mirrors by the angle, next to nothing seen from above and nearly
+  all along the surface; in *Enhanced* the mirror is `r_rt_water`'s as
+  before. Only in the looks *Ray traced* (`r_presentation 3`) and
+  *Enhanced*: that is `r_presentation 1`, and also `0` with one or more
+  of `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` on, which is
+  how the menu and the presets write it. `0` with none of them, *Stock*,
+  and *Retro* never have it, whatever is set. It needs a GPU of Apple's
+  own design; on another the engine's log says once that it is off. No
+  preset turns it on and no menu has it. Saved with the configuration;
+  applies from the next frame.
+
 The `r_metalfx*` cvars choose the MetalFX upscaler of the Metal
 renderer's 3D view (decision 0011), a development option for comparing
 the scalers. The 3D view is drawn at a smaller size and MetalFX scales it
