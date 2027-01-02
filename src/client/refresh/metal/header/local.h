@@ -359,6 +359,9 @@ int RM_Screens_Glow(const image_t *image, float *glow);
 const float *R_LightSpot(void);
 void R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color);
 void R_LightPointAt(const vec3_t p, vec3_t color);   /* TASK428: a particle's, the shadows' light point kept */
+void R_LightPointDynamic(const vec3_t origin, vec3_t color);   /* FIX585: the dynamic lights' part of R_LightPoint's colour */
+/* TASK446, FIX585: a model's stock light with the mood (rm_mesh.c); shadelight is left as it is without it */
+void R_MoodModelLight(int flags, int rdflags, float time, const vec3_t origin, const vec3_t point, vec3_t shadelight);
 void R_SetLightLevel(void);
 const byte *R_Minlight(void);
 

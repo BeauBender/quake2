@@ -581,16 +581,52 @@ R_RecursiveLightPoint(mnode_t *node, vec3_t start, vec3_t end)
 	return R_RecursiveLightPoint(node->children[!side], mid, end);
 }
 
+/* from gl1_light.c, R_LightPoint's loop: what the frame's dynamic lights add to color for an entity at origin */
+static void
+rm_light_dynamic(const vec3_t origin, vec3_t color)
+{
+	const int n = rm_dlight_count(r_newrefdef.num_dlights);
+	dlight_t *dl = r_newrefdef.dlights;
+	vec3_t dist;
+	float add;
+	int lnum;
+
+	for (lnum = 0; lnum < n; lnum++, dl++)
+	{
+		VectorSubtract(origin, dl->origin, dist);
+		add = dl->intensity - VectorLength(dist);
+		add *= (1.0 / 256);
+
+		if (add > 0)
+		{
+			VectorMA(color, add, dl->color, color);
+		}
+	}
+}
+
+/*
+ * FIX585: the part of R_LightPoint's colour for an entity at origin that
+ * the dynamic lights gave (a shot, an explosion, a bolt), r_modulate
+ * included; none where R_LightPoint gives full light.
+ */
+void
+R_LightPointDynamic(const vec3_t origin, vec3_t color)
+{
+	VectorClear(color);
+
+	if (r_worldmodel && r_worldmodel->lightdata)
+	{
+		rm_light_dynamic(origin, color);
+		VectorScale(color, r_modulate->value, color);
+	}
+}
+
 /* from gl1_light.c (N7 lights the models with it) */
 void
 R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color)
 {
 	vec3_t end;
 	float r;
-	int lnum, n;
-	dlight_t *dl;
-	vec3_t dist;
-	float add;
 
 	if (!r_worldmodel || !r_worldmodel->lightdata || !currententity)
 	{
@@ -621,21 +657,7 @@ R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color)
 	}
 
 	/* add dynamic lights */
-	dl = r_newrefdef.dlights;
-	n = rm_dlight_count(r_newrefdef.num_dlights);
-
-	for (lnum = 0; lnum < n; lnum++, dl++)
-	{
-		VectorSubtract(currententity->origin, dl->origin, dist);
-		add = dl->intensity - VectorLength(dist);
-		add *= (1.0 / 256);
-
-		if (add > 0)
-		{
-			VectorMA(color, add, dl->color, color);
-		}
-	}
-
+	rm_light_dynamic(currententity->origin, color);
 	VectorScale(color, r_modulate->value, color);
 }
 

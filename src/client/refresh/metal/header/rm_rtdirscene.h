@@ -41,6 +41,7 @@ int RM_RTDir_Wanted(void);
 
 /* TASK453: the Ray traced look is asked for with its live light (r_rt_live) */
 int RM_RTDir_Live(void);
+float RM_RTDir_LiveLift(void);   /* FIX585: the returned light's scale over the stock bounce's in the view just made, 0 without r_rt_live */
 int RM_RTDir_Will(const refdef_t *fd);   /* TASK191 slice 3: Frame traces fd once its scene is built (Frame's own test) */
 void RM_RTDir_Frame(const refdef_t *fd, int scene_ready);
 int RM_RTDir_Active(void);

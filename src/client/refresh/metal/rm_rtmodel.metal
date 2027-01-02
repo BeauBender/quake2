@@ -52,6 +52,7 @@
 #define rm_fragment_rtdir_show rm_rtm_unused_show
 #include "rm_rtdir.metal"
 #include "common/mtl_rtm_math.h"
+#include "common/mtl_mood_math.h"   /* FIX585: what walls give back to a model, with the mood */
 
 /* rm_rtmodelscene.h's rm_rtm_params_t */
 struct rm_rtm_params
@@ -60,10 +61,14 @@ struct rm_rtm_params
 	float glow;         /* RF_GLOW's pulse at the frame's time (rm_rtm_glow_scale) */
 	float overbright;   /* gl1_overbrightbits as rm_alias_shade reads it, 0 for none */
 	uint weapon;        /* 1 when winv holds the frame's weapon view */
+	float lift;         /* FIX585, the mood's four (mtl_mood_traced): the bounce's scale, */
+	float share;        /* what is left of it where it is strong, */
+	float cool;         /* the share of its warmth that goes; 0: the bounce is left as it is, */
+	float flash;        /* and a moving light's strength on a model over its strength on a wall; 1: as it is */
 	uint pad1;
 };
 
-static_assert(sizeof(rm_rtm_params) == 80, "rm_rtm_params_t's 80 bytes");
+static_assert(sizeof(rm_rtm_params) == 96, "rm_rtm_params_t's 96 bytes");
 
 /* the counts, one word each (rmb_rtmodel.m's RMB_RTM_COUNTS): the model pixels traced, their shadow rays, their sky, sun and bounce rays */
 enum
@@ -203,6 +208,41 @@ rm_rtm_out(float3 l, uint f, constant rm_rtm_params &p, constant uchar *tabs)
 	return float4(float(tabs[256 + tabs[i.r]]), float(tabs[256 + tabs[i.g]]), float(tabs[256 + tabs[i.b]]), 255.0f) / 255.0f;
 }
 
+/* FIX585: what walls give back to a model: with the mood at the walls' scale, strength and cold (mtl_mood_room); else as it came */
+static float3
+rm_rtm_room(float3 b, constant rm_rtm_params &p)
+{
+	if (p.cool > 0.0f)
+	{
+		const mtl_mood_rgb_t o = mtl_mood_room(b.r, b.g, b.b, p.lift, p.share, p.cool);
+
+		return float3(o.r, o.g, o.b);
+	}
+
+	return b;
+}
+
+/*
+ * FIX585: with the mood a moving light (a shot, an explosion, a bolt) is
+ * weaker for the walls and not for a model: what is missing of it at the
+ * model's point, to add to the direct light; nothing without the mood. The
+ * tally comes by value: these rays are counted once, in the direct light.
+ */
+static float3
+rm_rtm_flash(constant rm_rtdir_view &v, constant rm_rtm_params &p, float3 pt, float3 n,
+		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
+		constant rm_rtdir_dlight *dl, rm_rtdir_tally t)
+{
+	if ((p.flash > 1.0f) && (v.ndlights > 0u))
+	{
+		const float3 o = pt + n * mtl_rtao_bias(distance(pt, v.eye.xyz), v.bias_k);
+
+		return rm_rtdir_dyn(v, pt, n, o, ias, inst, tmat, ntris, dl, t) * ((p.flash - 1.0f) * MTL_RTDIR_UNIT);
+	}
+
+	return float3(0.0f);
+}
+
 kernel void
 rm_rtm_trace(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::read> normal [[texture(1)]],
@@ -261,9 +301,10 @@ rm_rtm_trace(depth2d<float, access::read> depth [[texture(0)]],
 		t.own = ((f & MTL_RTM_WEAPON) != 0u) ? 1u : 0u;
 
 		/* the world's terms at the model's point and normal, from their rays alone (no texture reaches them) */
-		const float3 raw = rm_rtdir_direct(v, pt, n, styles, ias, inst, tmat, ntris, lights, grid, dl, self, t);
+		const float3 raw = rm_rtdir_direct(v, pt, n, styles, ias, inst, tmat, ntris, lights, grid, dl, self, t) +
+				rm_rtm_flash(v, p, pt, n, ias, inst, tmat, ntris, dl, t);
 		const float3 open = rm_rtdir_open(v, px, pt, n, ias, inst, tmat, ntris, tile, t);
-		const float3 bounce = rm_rtdir_bounce(v, px, pt, n, ias, inst, tmat, ntris, tile, atlas, verts, idx, g, brec, t);
+		const float3 bounce = rm_rtm_room(rm_rtdir_bounce(v, px, pt, n, ias, inst, tmat, ntris, tile, atlas, verts, idx, g, brec, t), p);
 		const float4 l = rm_rtdir_out_open(rm_rtdir_out(raw, v.exposure, v.sun.w), open + bounce, v.show, v.sun.w);
 
 		light_out.write(rm_rtm_out(l.rgb, f, p, tabs), px);

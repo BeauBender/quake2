@@ -256,6 +256,38 @@ R_AliasGlows(const entity_t *e)
 }
 
 /*
+ * TASK446, FIX585: a model's stock light with the mood. point is
+ * R_LightPoint's colour for the model at origin and shadelight what
+ * rm_alias_shade made of it. The room's part of it, the lightmap's under
+ * the model, loses warmth and brightness as the walls' light does and has
+ * a floor (mtl_mood_model); what the frame's moving lights add (a shot,
+ * an explosion, a bolt) is kept whole. A shell and what gives light keep
+ * theirs, and without the mood nothing is changed.
+ */
+void
+R_MoodModelLight(int flags, int rdflags, float time, const vec3_t origin, const vec3_t point, vec3_t shadelight)
+{
+	const float s = R_MoodStrength();
+	vec3_t moving, room, base;
+	mtl_mood_rgb_t o;
+
+	if (!(s > 0.0f) || !rm_alias_lit(flags) || (flags & RM_RF_SHELLS))
+	{
+		return;
+	}
+
+	/* the same light without the moving lights, through the same flags: the difference is theirs */
+	R_LightPointDynamic(origin, moving);
+	VectorSubtract(point, moving, room);
+	rm_alias_shade(flags, rdflags, room, time, gl1_overbrightbits->value, base);
+	o = mtl_mood_model_lit(base[0], base[1], base[2], shadelight[0] - base[0], shadelight[1] - base[1],
+			shadelight[2] - base[2], s);
+	shadelight[0] = o.r;
+	shadelight[1] = o.g;
+	shadelight[2] = o.b;
+}
+
+/*
  * from gl1_mesh.c and gl1_buffer.c (buf_alias): draws the entity, in the
  * pass whose depth writes are depth_write (gl1's glDepthMask). 0 when a
  * model or entity value is refused or the draw is (the caller counts it).
@@ -336,15 +368,7 @@ R_DrawAliasModel(const entity_t *currententity, const model_t *currentmodel, con
 
 	rm_alias_shade(e.flags, r_newrefdef.rdflags, point, r_newrefdef.time, gl1_overbrightbits->value, shadelight);
 
-	/* TASK446: with the mood a model's light loses warmth as the walls' does, and has a floor; a shell and what gives light keep theirs */
-	if ((R_MoodStrength() > 0.0f) && rm_alias_lit(e.flags) && !(e.flags & RM_RF_SHELLS))
-	{
-		const mtl_mood_rgb_t o = mtl_mood_model(shadelight[0], shadelight[1], shadelight[2], R_MoodStrength());
-
-		shadelight[0] = o.r;
-		shadelight[1] = o.g;
-		shadelight[2] = o.b;
-	}
+	R_MoodModelLight(e.flags, r_newrefdef.rdflags, r_newrefdef.time, e.origin, point, shadelight);
 	row = rm_shadedot_row(e.angles[1]);
 
 	/* R_RotateForEntity with the pitch turned, as gl1 calls it */

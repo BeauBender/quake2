@@ -94,7 +94,7 @@
 #     tests/metal/rm_mood_test.c, the mood of the Ray traced look: what keeps
 #     its colour, the dark that is cold and still read, the light that loses
 #     warmth and not brightness, and the limits of the brightness with it
-#     (common/mtl_mood_math.h, TASK446; thirty-two mutants of the header must
+#     (common/mtl_mood_math.h, TASK446, FIX585; forty-three mutants of the header must
 #     fail it),
 #     tests/metal/rm_rtdirscene_test.c, what the direct light's view is
 #     handed over with when the tone pass is refused (rm_rtdirscene.c whole,
@@ -2348,8 +2348,19 @@ s/return k \* s \* (2.0f - s);/return k * s;/
 s/return n + MTL_MOOD_LIFT \* n \* q \* q;/return n + MTL_MOOD_LIFT * n;/
 s/return share + (1.0f - share) \* knee \/ (p + knee);/return share + (1.0f - share) * knee \/ (p + 1.0f);/
 s/const float p = (y > 0.0f) ? y : 0.0f;/const float p = y;/
-s/return (g > 0.0f) ? (int)((float)i \* g + 0.5f) : 0;/return i;/
 s/const float gain = 1.0f + (MTL_MOOD_MODEL_DIM - 1.0f) \* s, /const float gain = 1.0f, /
+s/	o.r += (fr > 0.0f) ? fr : 0.0f;/	o.r += (fr > 0.0f) ? fr * MTL_MOOD_MODEL_DIM : 0.0f;/
+s/	o.g += (fg > 0.0f) ? fg : 0.0f;/	o.g += fg;/
+s/	o.b += (fb > 0.0f) ? fb : 0.0f;/	o.b += (fb > 0.0f) ? fb * (1.0f - 0.5f * s) : 0.0f;/
+s/const float k = lift \* mtl_mood_back(mtl_mood_luma(r, g, b) \* lift, share, MTL_MOOD_LIVE_KNEE);/const float k = lift;/
+s/const float k = lift \* mtl_mood_back(mtl_mood_luma(r, g, b) \* lift,/const float k = mtl_mood_back(mtl_mood_luma(r, g, b) * lift,/
+s/const float k = lift \* mtl_mood_back(mtl_mood_luma(r, g, b) \* lift,/const float k = lift * mtl_mood_back(mtl_mood_luma(r, g, b),/
+s/return mtl_mood_light(r \* k, g \* k, b \* k, cool);/return mtl_mood_light(r * k, g * k, b * k, 0.0f);/
+s/	if ((s > 0.0f) \&\& (scale > 0.0f))/	if (s > 0.0f)/
+s/o.flash = 1.0f \/ mtl_mood_share(MTL_MOOD_FLASH, s);/o.flash = 1.0f;/
+s/o.share = mtl_mood_share(MTL_MOOD_LIVE, s);/o.share = MTL_MOOD_LIVE;/
+s/o.cool = mtl_mood_cool(MTL_MOOD_BACK, s);/o.cool = mtl_mood_cool(MTL_MOOD_MODEL, s);/
+s/o.lift = (scale > 1.0f) ? mtl_mood_mix(1.0f, 1.0f + (scale - 1.0f) \* MTL_MOOD_MODEL_LIFT, s) : 1.0f;/o.lift = scale;/
 EOT
 seg 7.22 "; mood ${math_said:-host test}, $math_mut mutants refused"
 

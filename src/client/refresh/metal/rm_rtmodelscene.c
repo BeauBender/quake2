@@ -166,7 +166,8 @@ RM_RTModel_View(const rm_view_t *view)
 	const byte *ml = R_Minlight();
 	rm_rtm_params_t p;
 	rm_rtm_weapon_t w;
-	const float dim = mtl_mood_mix(1.0f, MTL_MOOD_MODEL_DIM, R_MoodStrength());   /* TASK446: exactly 1 without the mood */
+	/* FIX585: with the mood a model goes by the walls' rule; 1, 1, 0, 1 without it, and the light is not touched */
+	const mtl_mood_traced_t mood = mtl_mood_traced(R_MoodStrength(), RM_RTDir_LiveLift());
 	int i;
 
 	if (!rtm_active)
@@ -178,6 +179,10 @@ RM_RTModel_View(const rm_view_t *view)
 	memset(&p, 0, sizeof(p));
 	p.glow = rm_rtm_glow_scale(r_newrefdef.time);
 	p.overbright = gl1_overbrightbits->value;
+	p.lift = mood.lift;
+	p.share = mood.share;
+	p.cool = mood.cool;
+	p.flash = mood.flash;
 
 	memset(&w, 0, sizeof(w));
 	w.fovy = r_newrefdef.fov_y;
@@ -197,7 +202,7 @@ RM_RTModel_View(const rm_view_t *view)
 	for (i = 0; i < 256; i++)
 	{
 		t[i] = ml ? ml[i] : (unsigned char)i;
-		t[256 + i] = gammatable[mtl_mood_dim(i, dim)];
+		t[256 + i] = gammatable[i];
 	}
 
 	rmb_rtmodel_set_view(&p, t);

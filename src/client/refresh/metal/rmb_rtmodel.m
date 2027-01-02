@@ -53,7 +53,7 @@ extern rm_ledger_t rmb_ledger;
 #define RMB_RTM_GROUP 8         /* the kernel's threadgroup side */
 #define RMB_RTM_COUNTS 4        /* the model pixels, their shadow rays, their sky, sun and bounce rays; slice 4: those that kept a history */
 
-_Static_assert(sizeof(rm_rtm_params_t) == 80, "the parameters are rm_rtmodel.metal's 80 bytes");
+_Static_assert(sizeof(rm_rtm_params_t) == 96, "the parameters are rm_rtmodel.metal's 96 bytes");
 
 static int rtm_open;
 static id<MTLComputePipelineState> rtm_pipe;

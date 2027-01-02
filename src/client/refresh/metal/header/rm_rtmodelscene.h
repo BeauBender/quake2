@@ -34,13 +34,17 @@
 
 #include "rm_rtfx.h"
 
-/* rm_rtmodel.metal's rm_rtm_params: a float4x4 first, so 80 bytes in Metal's layout */
+/* rm_rtmodel.metal's rm_rtm_params: a float4x4 first, so 96 bytes in Metal's layout */
 typedef struct
 {
 	float winv[16];     /* slice 3: the view weapon's GL clip coordinates to world (rm_rtm_weapon_params) */
 	float glow;         /* RF_GLOW's pulse at the frame's time (rm_rtm_glow_scale) */
 	float overbright;   /* gl1_overbrightbits as rm_alias_shade reads it, 0 for none */
 	unsigned weapon;    /* 1 when winv holds the frame's weapon view; 0: a weapon pixel is shaded at the eye */
+	float lift;         /* FIX585: mtl_mood_traced's four, 1, 1, 0, 1 without the mood: the bounce's scale, */
+	float share;        /* what is left of it where it is strong, */
+	float cool;         /* the share of its warmth that goes, */
+	float flash;        /* and a moving light's strength on a model over its strength on a wall */
 	unsigned pad1;
 } rm_rtm_params_t;
 

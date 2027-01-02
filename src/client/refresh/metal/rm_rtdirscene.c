@@ -92,6 +92,7 @@ static int dir_refused;             /* it failed in this context: not tried agai
 static int dir_active;              /* this frame traces the direct light */
 static int dir_lent;                /* TASK426: this frame does not trace it, the air reads its lights */
 static int dir_viewed;              /* RM_RTDir_View handed this frame's view to the back end */
+static float dir_live_lift;         /* FIX585: in that view the returned light's scale over the stock bounce's, 0 without r_rt_live */
 static const rm_world_t *dir_world; /* the map whose lights are uploaded */
 static char dir_map[MAX_QPATH];     /* its model name (a new map's buffers may take the old one's address) */
 static int dir_lmtex;               /* its lightmap array, the bounce's (FIX197: a reload at the same address has a new one) */
@@ -596,6 +597,13 @@ RM_RTDir_Live(void)
 	return RM_RTDir_Wanted() && RM_Effect(r_rt_live);
 }
 
+/* FIX585: how many times the stock bounce's strength the walls' returned light has in the view just made; 0 without r_rt_live */
+float
+RM_RTDir_LiveLift(void)
+{
+	return dir_viewed ? dir_live_lift : 0.0f;
+}
+
 /*
  * TASK191 slice 3: 1 when RM_RTDir_Frame traces fd once its scene is
  * built (scene_ready), asked as the scene is built (RM_RTModel_Wants): the
@@ -888,6 +896,7 @@ RM_RTDir_View(const rm_view_t *view)
 	int w, h, i, n = 0;
 
 	dir_viewed = 0;
+	dir_live_lift = 0.0f;
 
 	if (!dir_active && !dir_lent)
 	{
@@ -1045,6 +1054,7 @@ RM_RTDir_View(const rm_view_t *view)
 		memset(&k, 0, sizeof(k));
 		i = live && rm_rtdir_live(v.show, bounce, traced, RM_Effect(r_rt_live_scale),
 				RM_Effect(r_rt_live_lightmap), RM_Effect(r_rt_live_rays), RM_Effect(r_rt_live_smooth), &k);
+		dir_live_lift = (i && (bounce > 0.0f)) ? k.scale / bounce : 0.0f;
 		k.cool = mtl_mood_cool(MTL_MOOD_BACK, mood);
 		k.share = (mood > 0.0f) ? mtl_mood_share(MTL_MOOD_LIVE, mood) : 1.0f;
 		k.knee = MTL_MOOD_LIVE_KNEE;

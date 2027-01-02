@@ -100,12 +100,25 @@
 #define MTL_MOOD_LIVE_KNEE 0.25f
 
 /*
- * Of a model's brightness, what is left: the walls behind it have lost the
- * light that walls give back, and a monster before a lit wall stays the
- * darker shape that it was. A traced model's colour is scaled after its
- * light (mtl_mood_dim), the stock light itself (mtl_mood_model).
+ * A model goes by the walls' rule (FIX585): the light of a lamp, the sun
+ * and the sky is its own, a shot's and an explosion's is as strong as
+ * without the mood, and only the room's light, what walls give back, goes
+ * down and turns cold.
+ *
+ * A traced model has the two apart. Under r_rt_live its bounce first takes
+ * the share MTL_MOOD_MODEL_LIFT of the scale that the walls' returned light
+ * has over the stock bounce (r_rt_live_scale), which lifts the walls and
+ * did not lift a model; then the walls' strength and cold (mtl_mood_room).
+ * Without r_rt_live the walls lose nothing, and a traced model loses
+ * nothing.
+ *
+ * A model drawn with the stock light has one light for the room and its
+ * lamps, the lightmap's under it: of that MTL_MOOD_MODEL_DIM is left
+ * (mtl_mood_model), and what the moving lights add to it is added whole
+ * (mtl_mood_model_lit).
  */
 #define MTL_MOOD_MODEL_DIM 0.45f
+#define MTL_MOOD_MODEL_LIFT 1.0f
 
 /* r_rt_mood_strength's default: three quarters of the mood */
 #define MTL_MOOD_STRENGTH 0.75f
@@ -260,18 +273,6 @@ mtl_mood_cool(float k, float s)
 	return k * s * (2.0f - s);
 }
 
-/* a traced model's colour index (0 to 255) at the share g of its brightness; the index itself at 1 or more */
-static inline int
-mtl_mood_dim(int i, float g)
-{
-	if (!(g < 1.0f))
-	{
-		return i;
-	}
-
-	return (g > 0.0f) ? (int)((float)i * g + 0.5f) : 0;
-}
-
 /*
  * Of the light that a wall gives back, what is left where its brightness is
  * y: the share where it is strong, nearly all of it where it is weaker than
@@ -347,6 +348,20 @@ mtl_mood_light(float r, float g, float b, float k)
 }
 
 /*
+ * What walls give back to a traced model (FIX585), by the walls' rule
+ * (rm_rtlive.metal): at lift times its strength, the scale that the walls'
+ * returned light has; of that what mtl_mood_back leaves, all of the weak
+ * and the share of the strong; and the share cool of its warmth out.
+ */
+static inline mtl_mood_rgb_t
+mtl_mood_room(float r, float g, float b, float lift, float share, float cool)
+{
+	const float k = lift * mtl_mood_back(mtl_mood_luma(r, g, b) * lift, share, MTL_MOOD_LIVE_KNEE);
+
+	return mtl_mood_light(r * k, g * k, b * k, cool);
+}
+
+/*
  * A model's light with the mood: the light of the room where it stands,
  * which is what a model has where no lamp reaches it. It loses warmth as
  * the other lights do (MTL_MOOD_MODEL), is a little stronger than the
@@ -377,5 +392,58 @@ mtl_mood_model(float r, float g, float b, float s)
 
 	return o;
 }
+
+/*
+ * The stock light of a model with the mood (FIX585): the room's part
+ * (r, g, b: the lightmap's under it) as mtl_mood_model has it, and what
+ * the moving lights add (fr, fg, fb: a shot, an explosion, a bolt) whole.
+ * A part that is under nothing or no number adds nothing.
+ */
+static inline mtl_mood_rgb_t
+mtl_mood_model_lit(float r, float g, float b, float fr, float fg, float fb, float s)
+{
+	mtl_mood_rgb_t o = mtl_mood_model(r, g, b, s);
+
+	o.r += (fr > 0.0f) ? fr : 0.0f;
+	o.g += (fg > 0.0f) ? fg : 0.0f;
+	o.b += (fb > 0.0f) ? fb : 0.0f;
+	return o;
+}
+
+#ifndef __METAL_VERSION__
+/* a traced model's numbers of a view (rm_rtm_params_t): see mtl_mood_traced */
+typedef struct
+{
+	float lift;    /* what the bounce is multiplied with before the walls' rule */
+	float share;   /* of strong returned light, what is left (mtl_mood_back) */
+	float cool;    /* the share of its warmth that the returned light loses; 0: the bounce is left as it is */
+	float flash;   /* a moving light's strength on a model over its strength on a wall */
+} mtl_mood_traced_t;
+
+/*
+ * A traced model's numbers (FIX585) at the mood's strength s, where the
+ * walls' returned light has `scale` times the stock bounce's strength
+ * (r_rt_live_scale; 0 or less: no r_rt_live). Without the mood or without
+ * r_rt_live: 1, 1, 0, 1, with which the model's light is not touched. With
+ * both: the walls' share and cold, the lift by the strength, and a moving
+ * light as much stronger as the walls' is weaker (MTL_MOOD_FLASH). The
+ * host's alone.
+ */
+static inline mtl_mood_traced_t
+mtl_mood_traced(float s, float scale)
+{
+	mtl_mood_traced_t o = {1.0f, 1.0f, 0.0f, 1.0f};
+
+	if ((s > 0.0f) && (scale > 0.0f))
+	{
+		o.lift = (scale > 1.0f) ? mtl_mood_mix(1.0f, 1.0f + (scale - 1.0f) * MTL_MOOD_MODEL_LIFT, s) : 1.0f;
+		o.share = mtl_mood_share(MTL_MOOD_LIVE, s);
+		o.cool = mtl_mood_cool(MTL_MOOD_BACK, s);
+		o.flash = 1.0f / mtl_mood_share(MTL_MOOD_FLASH, s);
+	}
+
+	return o;
+}
+#endif
 
 #endif

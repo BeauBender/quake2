@@ -44,7 +44,6 @@
 #include "header/rm_rtmodel.h"
 #include "header/rm_rttemporal.h"
 #include "header/rm_rthit.h"
-#include "common/mtl_mood_math.h"   /* TASK446: a model's light with the mood */
 #include "header/rm_rtbody.h"
 #include "header/rm_burst.h"    /* TASK459: rmb_rtdir_relit */
 
@@ -738,14 +737,7 @@ RM_RT_Hits(const refdef_t *fd, const rm_rt_inst_t *inst, int n, const rmb_rt_ler
 		rm_alias_shade(e->flags, fd->rdflags, point, fd->time, gl1_overbrightbits->value, shadelight);
 
 		/* TASK446's mood: a mirrored model is as much dimmer and colder as the one that is looked at (R_DrawAliasModel) */
-		if ((R_MoodStrength() > 0.0f) && rm_alias_lit(e->flags) && !(e->flags & RM_RF_SHELLS))
-		{
-			const mtl_mood_rgb_t o = mtl_mood_model(shadelight[0], shadelight[1], shadelight[2], R_MoodStrength());
-
-			shadelight[0] = o.r;
-			shadelight[1] = o.g;
-			shadelight[2] = o.b;
-		}
+		R_MoodModelLight(e->flags, fd->rdflags, fd->time, e->origin, point, shadelight);
 
 		rm_alias_color(1.0f, shadelight, 0, R_Minlight(), gammatable, rm_alias_alpha(e->flags, e->alpha), rgba);
 		say[i].tid = skin->texnum;

@@ -236,13 +236,116 @@ test_model(void)
 	CHECK((dark.b > dark.r) && (none.b > none.r));
 	/* the order of two lights stays */
 	CHECK(luma(mtl_mood_model(0.6f, 0.6f, 0.6f, 1.0f)) > luma(mtl_mood_model(0.4f, 0.4f, 0.4f, 1.0f)));
-	/* a traced model's colour index: itself without the mood, the share with it */
-	CHECK(mtl_mood_dim(200, 1.0f) == 200);
-	CHECK(mtl_mood_dim(200, 0.5f) == 100);
-	CHECK(mtl_mood_dim(255, 0.45f) == 115);
-	CHECK(mtl_mood_dim(7, 0.0f) == 0);
-	CHECK(mtl_mood_dim(0, 0.5f) == 0);
 	CHECK((MTL_MOOD_MODEL_FLOOR > 0.0f) && (MTL_MOOD_MODEL_FLOOR <= 0.3f));
+}
+
+/*
+ * FIX585: a model goes by the walls' rule. The light of a shot, an
+ * explosion or a bolt is not dimmed, at any strength of the mood; the
+ * room's light of a traced model is what the walls' rule leaves of it at
+ * the walls' scale; and without the mood, or without r_rt_live, a traced
+ * model's light is not touched.
+ */
+static void
+test_model_rule(void)
+{
+	static const float flash[4][3] = {{1.0f, 0.8f, 0.2f}, {0.3f, 0.3f, 0.3f}, {2.0f, 0.5f, 0.1f}, {0.02f, 0.01f, 0.0f}};
+	static const float rooms[4][3] = {{0.4f, 0.3f, 0.2f}, {0.0f, 0.0f, 0.0f}, {1.5f, 1.2f, 0.6f}, {0.03f, 0.02f, 0.02f}};
+	const mtl_mood_rgb_t room = mtl_mood_model(0.4f, 0.3f, 0.2f, 0.75f);
+	const mtl_mood_rgb_t none = mtl_mood_model_lit(0.4f, 0.3f, 0.2f, 0.0f, 0.0f, 0.0f, 0.75f);
+	const mtl_mood_rgb_t neg = mtl_mood_model_lit(0.4f, 0.3f, 0.2f, -0.05f, NAN, 0.3f, 0.75f);
+	const mtl_mood_rgb_t off = mtl_mood_model_lit(0.4f, 0.3f, 0.2f, 1.0f, 0.8f, 0.2f, 0.0f);
+	mtl_mood_traced_t t;
+	float last = 0.0f, s;
+	int i, j;
+
+	/* the stock light: every moving light on every room's light, at every strength, adds its own brightness, each colour its own */
+	for (s = 0.0f; s <= 1.0f; s += 0.125f)
+	{
+		for (i = 0; i < 4; i++)
+		{
+			for (j = 0; j < 4; j++)
+			{
+				const mtl_mood_rgb_t m = mtl_mood_model(rooms[i][0], rooms[i][1], rooms[i][2], s);
+				const mtl_mood_rgb_t l = mtl_mood_model_lit(rooms[i][0], rooms[i][1], rooms[i][2], flash[j][0], flash[j][1],
+						flash[j][2], s);
+
+				CHECK(fabsf((l.r - m.r) - flash[j][0]) < 1e-5f);
+				CHECK(fabsf((l.g - m.g) - flash[j][1]) < 1e-5f);
+				CHECK(fabsf((l.b - m.b) - flash[j][2]) < 1e-5f);
+			}
+		}
+	}
+
+	/* no moving light: the room's light alone; one under nothing or no number adds nothing */
+	CHECK((none.r == room.r) && (none.g == room.g) && (none.b == room.b));
+	CHECK((neg.r == room.r) && (neg.g == room.g) && (fabsf(neg.b - room.b - 0.3f) < 1e-6f));
+	/* without the mood: the two added, which is the light as it was */
+	CHECK((fabsf(off.r - 1.4f) < 1e-6f) && (fabsf(off.g - 1.1f) < 1e-6f) && (fabsf(off.b - 0.4f) < 1e-6f));
+
+	/* a traced model without the mood, and with it without r_rt_live, where the walls lose nothing: not touched */
+	t = mtl_mood_traced(0.0f, 5.0f);
+	CHECK((t.lift == 1.0f) && (t.share == 1.0f) && (t.cool == 0.0f) && (t.flash == 1.0f));
+	t = mtl_mood_traced(0.75f, 0.0f);
+	CHECK((t.lift == 1.0f) && (t.share == 1.0f) && (t.cool == 0.0f) && (t.flash == 1.0f));
+	t = mtl_mood_traced(1.0f, -1.0f);
+	CHECK((t.lift == 1.0f) && (t.share == 1.0f) && (t.cool == 0.0f) && (t.flash == 1.0f));
+
+	/* with both, at every strength: the walls' share and cold, and a moving light as strong as without the mood */
+	for (s = 0.125f; s <= 1.0f; s += 0.125f)
+	{
+		t = mtl_mood_traced(s, 5.0f);
+		CHECK(fabsf(t.flash * mtl_mood_share(MTL_MOOD_FLASH, s) - 1.0f) < 1e-6f);
+		CHECK(t.share == mtl_mood_share(MTL_MOOD_LIVE, s));
+		CHECK(t.cool == mtl_mood_cool(MTL_MOOD_BACK, s));
+		/* the lift grows with the strength, from 1 to the share of the walls' scale */
+		CHECK((t.lift >= last) && (t.lift >= 1.0f) && (t.lift <= 5.0f));
+		last = t.lift;
+	}
+
+	CHECK(fabsf(last - (1.0f + 4.0f * MTL_MOOD_MODEL_LIFT)) < 1e-6f);
+	CHECK((MTL_MOOD_MODEL_LIFT >= 0.0f) && (MTL_MOOD_MODEL_LIFT <= 1.0f));
+	/* walls whose returned light is weaker than the stock bounce take nothing from a model */
+	CHECK(mtl_mood_traced(0.75f, 0.5f).lift == 1.0f);
+
+	/* the room's light of a traced model is the walls' own two lines (rm_rtlive.metal) at the lifted strength */
+	for (i = 0; i < 4; i++)
+	{
+		for (s = 1.0f; s <= 5.0f; s += 2.0f)
+		{
+			const float r = rooms[i][0] * s, g = rooms[i][1] * s, b = rooms[i][2] * s;
+			const float back = mtl_mood_back(mtl_mood_luma(r, g, b), 0.2f, MTL_MOOD_LIVE_KNEE);
+			const mtl_mood_rgb_t want = mtl_mood_light(r * back, g * back, b * back, 0.8f);
+			const mtl_mood_rgb_t got = mtl_mood_room(rooms[i][0], rooms[i][1], rooms[i][2], s, 0.2f, 0.8f);
+
+			CHECK((fabsf(got.r - want.r) < 1e-5f) && (fabsf(got.g - want.g) < 1e-5f) && (fabsf(got.b - want.b) < 1e-5f));
+		}
+	}
+
+	{
+		const mtl_mood_rgb_t weak = mtl_mood_room(0.01f, 0.01f, 0.01f, 1.0f, 0.2f, 0.0f);
+		const mtl_mood_rgb_t strong = mtl_mood_room(2.0f, 2.0f, 2.0f, 1.0f, 0.2f, 0.0f);
+		const mtl_mood_rgb_t lifted = mtl_mood_room(0.01f, 0.02f, 0.03f, 4.0f, 1.0f, 0.0f);
+		const mtl_mood_rgb_t cold = mtl_mood_room(1.0f, 0.7f, 0.4f, 1.0f, 1.0f, 0.8f);
+
+		/* weak light stays, strong light goes down to little more than the share, and more light in is never less out */
+		CHECK((weak.g > 0.0095f) && (weak.g <= 0.01f));
+		CHECK((strong.g > 0.4f) && (strong.g < 0.6f));
+		last = 0.0f;
+
+		for (s = 0.0f; s < 8.0f; s += 0.05f)
+		{
+			const float y = luma(mtl_mood_room(s, s, s, 3.0f, 0.2f, 0.8f));
+
+			CHECK((y >= last) && (y <= 3.0f * s + 1e-5f));
+			last = y;
+		}
+
+		/* the lift alone, and the cold alone: as bright as it came, and colder */
+		CHECK((fabsf(lifted.r - 0.04f) < 1e-6f) && (fabsf(lifted.g - 0.08f) < 1e-6f) && (fabsf(lifted.b - 0.12f) < 1e-6f));
+		CHECK(fabsf(luma(cold) - mtl_mood_luma(1.0f, 0.7f, 0.4f)) < 1e-4f);
+		CHECK(cold.r / cold.b < 1.3f);
+	}
 }
 
 /* the strength: none of the mood at 0, all at 1, and a straight way between; lights by stops */
@@ -349,6 +452,7 @@ main(void)
 	test_night();
 	test_light();
 	test_model();
+	test_model_rule();
 	test_strength();
 	test_adapt();
 	test_nan();
