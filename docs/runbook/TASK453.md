@@ -28,6 +28,9 @@ Card #1852. Part of `r_rt_live` ([the list of settings](../../doc/040_cvarlist.m
 - **No light from inside a wall.** `RM_RTDir_Lift` moves the middle only as far as the place is not solid.
 - **The walls give back a quarter.** `r_rt_live_scale` is 5. With the whole of a burst's light every shadow was filled,
   and a monster beside it threw none that could be seen.
+- **A shot's light has a soft end.** While `r_rt_live` or `r_rt_adapt` is on, the light of a shot is no longer the stock
+  one to the bit: it runs out to nothing where the stock rule stops at 64 of 255, and it is round. Near by it is the
+  stock one. That came later, with [TASK433](TASK433.md). With both off it is the stock one to the bit.
 - **The model shades nothing** (`rm_rtdir_fire_model`, `RM_RT_NOSHADE`): while `r_rt_live` is on, neither its own light
   nor a lamp's nor the corner shade is stopped by an explosion's model. Water still shows it.
 
@@ -40,8 +43,8 @@ Card #1852. Part of `r_rt_live` ([the list of settings](../../doc/040_cvarlist.m
 ## What holds it
 
 - `tests/metal/rm_rtmove_test.c`, on the host: the age of all sixteen strengths and of seventeen lights that are no burst,
-  the curve (never brighter, never less red, no step), the unrest, the rule, and every other light to the bit what gl1's
-  rule gives. 16 mutants of `common/mtl_rtmove_math.h` are refused.
+  the curve (never brighter, never less red, no step), the unrest, the rule, and a light that is neither a ball of fire
+  nor marked as a shot nor a laser to the bit what gl1's rule gives. The check's mutants of `common/mtl_rtmove_math.h` are refused.
 - `tests/metal/rm_rtdir_test.c`: what the host makes of a burst, two bursts of different age at once, a shot left alone,
   and which models shade nothing. Three mutants of `rm_rtdir.c` are refused. The kernel's term is held by its text.
 
