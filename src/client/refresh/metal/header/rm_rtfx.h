@@ -54,16 +54,18 @@ enum
 	RM_RTFX_WATER,     /* RT6 (TASK58): the water reflections */
 	RM_RTFX_DIRECT,    /* TASK188 (PM6): RT-primary's direct light, in the lightmap's place */
 	RM_RTFX_MODELS,    /* TASK191 (PM9): RT-primary's light on rastered alias models, the direct light's switch */
+	RM_RTFX_AIR,       /* TASK426: the light seen in the air, r_rt_air */
 	RM_RTFX_COUNT
 };
 
 /*
  * The order every walk takes, each id once: the direct light, the
- * models, the shadows, the AO, the sun, the water. RT-primary's direct
+ * models, the shadows, the AO, the sun, the water, the air. RT-primary's direct
  * light goes first, since it replaces the lightmap the others' light
  * starts from, and its models after it, since they read its trace;
  * the AO goes before the sun, which adds its term to the lightmap x AO
- * light; the water's reflections go last, from the resolve's lit result.
+ * light; the water's reflections go after them, from the resolve's lit result,
+ * and the air's light goes last, over that.
  */
 extern const int rm_rtfx_order[RM_RTFX_COUNT];
 
@@ -133,6 +135,7 @@ void rm_rtfx_view_end(void);
 void rm_rtfx_init(const rmb_caps_t *caps);
 void rm_rtfx_shutdown(void);
 int rm_rtfx_wanted(void);
+int rm_rtfx_wanted_but(int id);   /* an effect other than id is: for an effect whose own _Wanted asks it (TASK426) */
 int rm_rtfx_will(const refdef_t *fd);
 void rm_rtfx_frame(const refdef_t *fd, int scene_ready);
 int rm_rtfx_active(void);

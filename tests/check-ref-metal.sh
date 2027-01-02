@@ -1099,6 +1099,61 @@ else
 fi
 seg 7 "; sun ${rtsun:-host test}"
 
+# a test of a header's arithmetic alone, and scratch mutants of the header that it must fail (TASK426)
+math_test() { # <test> <a directory with common/, searched first>: builds and runs tests/metal/<test>.c; 99 when it does not compile
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags -I"$2" -I"$rm_dir" -I"$2/common" -I"$rm_dir/common" -o "${tmp:?}/$1" "tests/metal/$1.c" -lm > "${tmp:?}/out" 2>&1 || return 99
+	"${tmp:?}/$1" > "${tmp:?}/out" 2>&1
+}
+math_plain() { # <test>: runs it on the renderer's own headers; its result in math_said
+	math_said="" math_mut=0
+	if ! math_test "$1" "$rm_dir"; then
+		cat "${tmp:?}/out"
+		bad "tests/metal/$1.c failed or does not compile"
+	else
+		math_said=$(tail -n 1 "${tmp:?}/out" | sed "s/^$1: //")
+		case $math_said in *", 0 failed") ;; *) bad "tests/metal/$1.c printed no result line"; math_said="";; esac
+	fi
+}
+math_mutants() { # <test> <header>: the sed lines on stdin, each a mutant of common/<header>; counts the refused in math_mut
+	if [ -z "$math_said" ] || [ "$mskip" = 1 ]; then return 0; fi
+	rm -rf "${tmp:?}/mathm"
+	mkdir -p "${tmp:?}/mathm/common"
+	while IFS= read -r math_m; do
+		sed "$math_m" "$rm_dir/common/$2" > "${tmp:?}/mathm/common/$2"
+		rc=0
+		math_test "$1" "${tmp:?}/mathm" || rc=$?
+		if cmp -s "$rm_dir/common/$2" "${tmp:?}/mathm/common/$2" || [ "$rc" = 99 ]; then
+			bad "the mutant of $2 ($math_m) changes nothing or does not compile"
+		elif [ "$rc" = 0 ]; then
+			bad "tests/metal/$1.c passes a mutant of $2 ($math_m)"
+		else
+			math_mut=$((math_mut + 1))
+		fi
+	done
+}
+
+# the light seen in the air (TASK426)
+math_plain rm_rtair_test
+math_mutants rm_rtair_test mtl_rtair_math.h <<'EOT'
+s/return !(v > lo) ? lo :/return (v < lo) ? lo :/
+s/return (1.0f - g \* g) \/ (b \* MTL_SQRT(b));/return (1.0f - g * g) \/ b;/
+s/if (!mtl_rtdir_reach(intensity, dist, stopdot))/if (!mtl_rtdir_reach(intensity, dist, stopdot) \&\& (dist < 0.0f))/
+s/return (spotdot > 0.0f) ?/return (spotdot > -2.0f) ?/
+s/((e < MTL_RTA_LAMP) ? e : MTL_RTA_LAMP)/e/
+s/if (!(spotdot > stopdot))/if (spotdot < -2.0f)/
+s/return len \/ (1.0f + len \/ MTL_RTA_OPEN);/return len;/
+s/return MTL_RTA_VEIL \/ (MTL_RTA_VEIL + most);/return 1.0f + 0.0f * most;/
+s/return q \* q \/ (1.0f + q \* q);/return q \/ (1.0f + q);/
+s/return q \* q \/ (1.0f + q \* q);/return q * q;/
+s/return (0.5f + ((float)i + u)/return (1.0f + ((float)i + u)/
+s/return MTL_RTA_HIDE \* /return /
+s/return v \/ (1.0f + v);/return v;/
+s/return mtl_rta_clamp(v, 0.0f, MTL_RTA_STORE);/return v;/
+s/const float m = (a < b) ? a : b;/const float m = a;/
+EOT
+seg 7.05 "; air ${math_said:-host test}, $math_mut mutants refused"
+
 # what the sun and the water ask the map (TASK420): rm_rtsunscene.c whole, on small maps, over two starts of the
 # renderer. The mutants, "~" between the function, what is taken out and what is put in: the marks kept over a start,
 # the sky and the water of a brush entity not looked at, each term of the bound of the work, the visibility set, the
@@ -3254,10 +3309,10 @@ if [ -n "$rrp" ]; then
 			'rm_main.c|return rm_dn_metalfx(RM_FX_Denoiser(), rm_rtfx_wanted() && !rm_rtfx_show_asked(),'; do
 			grep -qF "${p#*|}" "$1/${p%%|*}" || echo "${p%%|*} no longer has: ${p#*|}"
 		done
-		# the effect table's views: exactly the five the menu lists, and the models' row, which asks for none
-		vp_rows=$(grep -o 'FX(RM_[A-Za-z]*_ShowAsked)' "$1/rm_rtfx.c" | sort | tr '\n' ' ')
-		[ "$vp_rows" = "FX(RM_RTAO_ShowAsked) FX(RM_RTDir_ShowAsked) FX(RM_RTModel_ShowAsked) FX(RM_RTS_ShowAsked) FX(RM_RTSun_ShowAsked) FX(RM_RTW_ShowAsked) " ] ||
-			echo "rm_rtfx.c's effect table has the views $vp_rows, not the five rm_reader_parity_test.c copies and the models'"
+		# the effect table's views: exactly the five the menu lists, and the models' and the air's rows, which ask for none
+		vp_rows=$(grep -o 'FX(RM_[A-Za-z]*_ShowAsked)' "$1/rm_rtfx.c" | LC_ALL=C sort | tr '\n' ' ')
+		[ "$vp_rows" = "FX(RM_RTAO_ShowAsked) FX(RM_RTAir_ShowAsked) FX(RM_RTDir_ShowAsked) FX(RM_RTModel_ShowAsked) FX(RM_RTS_ShowAsked) FX(RM_RTSun_ShowAsked) FX(RM_RTW_ShowAsked) " ] ||
+			echo "rm_rtfx.c's effect table has the views $vp_rows, not the five rm_reader_parity_test.c copies, the models' and the air's"
 		for f in RM_RTModel_ShowAsked RM_RTModel_Wanted; do
 			[ "$(awk -v f="$f" '$0 == f "(void)" { b = 1; next } b && /return/ { print; exit }' "$1/rm_rtmodelscene.c")" = '	return 0;' ] ||
 				echo "rm_rtmodelscene.c's $f no longer returns 0: the menu counts no view or effect of the models"
@@ -4530,7 +4585,7 @@ fxh_mutants=0
 if [ -n "$rtfx" ]; then
 	mkdir "${tmp:?}/fxm"
 	if [ "$mskip" != 1 ]; then
-	for fxm in order tablesw gatesw surf forward aoswap wframe dirwill postempty resolvego wantedgo drawnempty wdrawn; do
+	for fxm in order tablesw gatesw surf forward aoswap wframe dirwill postempty resolvego wantedgo wantedbut drawnempty wdrawn; do
 		cp "$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtgate.c" "${tmp:?}/fxm/"
 		case $fxm in
 			order) sed 's/RM_RTFX_DIRECT, RM_RTFX_MODELS, RM_RTFX_SHADOWS, RM_RTFX_AO, RM_RTFX_SUN, RM_RTFX_WATER/RM_RTFX_DIRECT, RM_RTFX_MODELS, RM_RTFX_SHADOWS, RM_RTFX_SUN, RM_RTFX_AO, RM_RTFX_WATER/' \
@@ -4552,6 +4607,7 @@ if [ -n "$rtfx" ]; then
 			wdrawn) sed 's/FX(RM_RTW_Drawn)/NULL/' "$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
 			resolvego) awk '/^rm_rtfx_resolve\(/ { f = 1 } f && /return 1;/ { sub(/return 1;/, "continue;"); f = 0 } { print }' \
 				"$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
+			wantedbut) sed 's/(rm_rtfx_order\[k\] != id)/(k != id)/' "$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
 			wantedgo) awk '/^rm_rtfx_wanted\(/ { f = 1 } f && /^\tint k;$/ { $0 = "\tint k, r = 0;" }
 				f && /return 1;/ { sub(/return 1;/, "r = 1;") } f && /return 0;/ { sub(/return 0;/, "return r;") }
 				/^}/ { f = 0 } { print }' "$rm_dir/rm_rtfx.c" > "${tmp:?}/fxm/rm_rtfx.c" ;;
@@ -4570,6 +4626,48 @@ if [ -n "$rtfx" ]; then
 	fi
 fi
 seg 12 ", $fxh_mutants table mutants refused, no effect outside it in rm_main.c or rmb_gbuf.m"
+
+# who has the light in the air (TASK426): tests/metal/rm_rtairscene_test.c over the scene's file, the map's data, and
+# the effect table with the host's stubs for the other effects. The first mutant's walk asks itself and never ends.
+airwho_from="rm_rtairscene.c rm_rtdata.c rm_rtfx.c"
+airwho_test() { # <dir>: the test over its copies of those files, run; 99: it does not compile
+	# shellcheck disable=SC2086 # flags, san and fxhost are word lists
+	cco $flags $san $fxhost -I"$rm_dir" -o "${tmp:?}/rm_rtairscene_test" tests/metal/rm_rtairscene_test.c \
+		"$1/rm_rtairscene.c" "$1/rm_rtdata.c" "$1/rm_rtfx.c" "$rm_dir/rm_rtgate.c" "$rm_dir/rm_rtlights.c" src/common/shared/shared.c \
+		-lm > "${tmp:?}/out" 2>&1 || return 99
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rm_rtairscene_test" > "${tmp:?}/out" 2>&1
+}
+airwho="" airwho_mut=0
+mkdir "${tmp:?}/airwho"
+if ! airwho_test "$rm_dir"; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_rtairscene_test.c failed or does not compile"
+else
+	airwho=$(sed -n 's/^rm_rtairscene_test: //p' "${tmp:?}/out" | tail -n 1)
+	case $airwho in *", 0 failed") ;; *) bad "tests/metal/rm_rtairscene_test.c printed no result line"; airwho="";; esac
+	if [ "$mskip" != 1 ]; then
+	while IFS='@' read -r airwho_f airwho_m; do
+		for f in $airwho_from; do cp "$rm_dir/$f" "${tmp:?}/airwho/"; done
+		sed "$airwho_m" "$rm_dir/$airwho_f.c" > "${tmp:?}/airwho/$airwho_f.c"
+		rc=0
+		airwho_test "${tmp:?}/airwho" || rc=$?
+		if cmp -s "$rm_dir/$airwho_f.c" "${tmp:?}/airwho/$airwho_f.c" || [ "$rc" = 99 ]; then
+			bad "the mutant of who has the air ($airwho_m) changes nothing or does not compile"
+		elif [ "$rc" = 0 ]; then
+			bad "tests/metal/rm_rtairscene_test.c passes a mutant ($airwho_m)"
+		else
+			airwho_mut=$((airwho_mut + 1))
+		fi
+	done <<'EOT'
+rm_rtairscene@s/rm_rtfx_wanted_but(RM_RTFX_AIR))/rm_rtfx_wanted())/
+rm_rtairscene@s/rm_rtfx_wanted_but(RM_RTFX_AIR))/0)/
+rm_rtairscene@s/mode == RM_PRES_RETRO,/0,/
+rm_rtdata@s/(RM_PresentationMode() == RM_PRES_RETRO)/(RM_PresentationMode() != RM_PRES_RTPRIMARY)/
+rm_rtdata@s/if (!rtd_say && (RM_PresentationMode/if (0 \&\& (RM_PresentationMode/
+EOT
+	fi
+fi
+seg 12.1 "; who has the air ${airwho:-host test}, $airwho_mut mutants refused"
 
 # the preset to table script (TASK195, slice 2): the rows it prints for a fixture preset, compiled
 # into rm_rtgate.c as the enhanced overlay, must make rm_pres_value return the preset's values; a
@@ -6525,7 +6623,7 @@ grep -vF "$hl_told" "$rm_dir/rm_rtwaterscene.c" > "${tmp:?}/hl/untold.c"
 
 hl_probe() { # <a directory searched first, or empty> <exe>: the probe built and run, its output in $tmp/probe.out; 99 when it does not build
 	hl_src=""
-	for hl_f in rmb_rt.m rmb_rtsun.m rmb_rtao.m rmb_rtdir.m rmb_rtshadow.m rmb_rtwater.m; do
+	for hl_f in rmb_rt.m rmb_rtsun.m rmb_rtao.m rmb_rtdir.m rmb_rtshadow.m rmb_rtwater.m rmb_rtair.m; do
 		if [ -n "$1" ] && [ -f "$1/$hl_f" ]; then hl_src="$hl_src $1/$hl_f"; else hl_src="$hl_src $rm_dir/$hl_f"; fi
 	done
 	# shellcheck disable=SC2086 # flags is a word list
@@ -6605,10 +6703,14 @@ rmb_gbuf.m~rmb_gbuf_resolve~rmb_hdr_on() && (lt != t_light)~rmb_hdr_on()
 rmb_rtsun.m~rmb_rtsun_trace~offset:ts.was * tiles_n~offset:((ts.was + 1) % MTL_RTD_TILE_SETS) * tiles_n
 rmb_rtsun.m~rmb_rtsun_trace~[ce setBytes:&ts.ok~[ce setBytes:&(uint32_t){ 1 }
 rmb_rtsun.m~rmb_rtsun_encode_lo~tiles_c = 0;~
+rmb_rtdir.m~rmb_rtdir_frame~!(lent || (traced && t_vis))~!(traced && t_vis)
+rmb_rtair.m~rmb_rtair_fx_trace~< 128.0f~< 1.0e9f
+rmb_rtair.m~rmb_rtair_fx_trace~? RMB_RTA_KEEP : 0.0f~? 0.0f : 0.0f
+rmb_rtair.m~rmb_rtair_fx_post~!did || dview.show~!did
 EOF
 # TASK420: the kernels' part of the tiles: a sample's history left and the others not, the words read upside down,
 # the denoiser asking the pixel's own tile alone or three of the four, a lane's bits alone in a tile's word, and the
-# ray cast where none can meet the sky and nowhere else
+# ray cast where none can meet the sky and nowhere else; and the air's light and sun through a roof (TASK426)
 cat > "${tmp:?}/hl/sites-tiles" <<'EOF'
 rm_rtsun~rm_rtsun_temporal~left = mtl_rtd_tile_leave(~left = !mtl_rtd_tile_leave(
 rm_rtsun~rm_rtsun_temporal~tiles_was[mtl_rtd_tile_at(px.x, px.y, w)]~tiles_was[mtl_rtd_tile_at(px.x, px.y, w)] ^ 3u
@@ -6616,6 +6718,9 @@ rm_rtdenoise~rm_rtsun_denoise~tiles[a.t[0]] | tiles[a.t[1]] | tiles[a.t[2]] | ti
 rm_rtdenoise~rm_rtsun_denoise~ | tiles[a.t[3]]~
 rm_rtsun~rm_rtsun_tile_or~simd_or(bits)~bits
 rm_rtsun~rm_rtsun_px_trace~if (!(v.dir.w > 0.0f))~if (v.dir.w > 0.0f)
+rm_rtair~rm_rta_trace~lit.x * part * mtl_rta_before(t)~lit.x * part
+rm_rtair~rm_rta_at~tmat, ntris, 0u) > 0.5f)~tmat, ntris, 0u) > -0.5f)
+rm_rtair~rm_rta_at~MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > 0.5f))~MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > -0.5f))
 EOF
 # TASK435: the work that is left out, done again, in cnt_take's fields: build 1 in the back ends, 2 and 3 in the kernels that count
 cat > "${tmp:?}/hl/sites-counts" <<'EOF'
@@ -9330,6 +9435,7 @@ rm_marksscene.c 1
 rm_md5.c 2
 rm_misc.c 4
 rm_model.c 6
+rm_rtairscene.c 1
 rm_rtaoscene.c 3
 rm_rtdata.c 1
 rm_rtdirscene.c 10

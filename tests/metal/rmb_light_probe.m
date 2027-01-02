@@ -20,8 +20,8 @@
  *
  * Offscreen GPU probe of the ray-traced light's path (TASK196, HD6): the
  * real back ends (rmb_gbuf.m, included here for its attachments, with
- * rmb_rt.m, rmb_rtsun.m, rmb_rtao.m, rmb_rtdir.m, rmb_rtshadow.m and
- * rmb_rtwater.m linked) over the renderer's shader library, on an 8 x 8 view of a floor
+ * rmb_rt.m, rmb_rtsun.m, rmb_rtao.m, rmb_rtdir.m, rmb_rtshadow.m,
+ * rmb_rtwater.m and rmb_rtair.m linked) over the renderer's shader library, on an 8 x 8 view of a floor
  * under a sky triangle, with no window and no layer. Each case traces, resolves through
  * rmb_gbuf_resolve into a target of the path's format and reads one sunlit
  * pixel back: above 1 under r_hdr 1 (the value the arithmetic gives), at
@@ -44,6 +44,10 @@
  * change and a shadow edge on and off the tiles' borders, from the library
  * and from a second one, the same shaders with the tiles' skips taken out
  * of common/mtl_rtd_math.h: every byte of every view's light is the same.
+ *
+ * Then the light in the air (air, TASK426): a lamp, and then the sun, over
+ * a view with a roof above its right half: light in the air on the left and
+ * none on the right, and what a view keeps of the one before it.
  *
  * Then the work that is left out (counts, TASK435), which no picture can
  * show: counted in the numbers the kernels write, in the threads each
@@ -70,6 +74,7 @@
 #include "header/rm_rtshadow.h"
 #include "header/rm_rtsun.h"
 #include "header/rm_rtwater.h"
+#include "header/rm_rtair.h"
 #include "common/mtl_shader_math.h"
 
 /* a probe built where the Metal compiler is not installed names another source of the library here */
@@ -1363,6 +1368,132 @@ counts_threads(void)
 			blur[2], blur[3], blur[4], lo[0], lo[1], lo[2]);
 }
 
+/* ---- the light in the air (TASK426) ---------------------------------------------------- */
+
+/* the pass over the lit picture, black here: what the air adds is what is read */
+static int
+air_open(rmb_rtfx_io_t *io)
+{
+	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+
+	rp.colorAttachments[0].texture = io->target;
+	rp.colorAttachments[0].loadAction = MTLLoadActionClear;
+	rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+	io->enc = [cmdbuf renderCommandEncoderWithDescriptor:rp];
+	return io->enc != nil;
+}
+
+/*
+ * A view from 2 units over the floor, 200 units wide, with the roof over
+ * all of its right half; a lamp over the middle, above the roof. mean[0] is
+ * the air's light over the left half, mean[1] over the right. lamp: how
+ * bright it is; sun: the sun's colour, straight above; x: the eye's place as
+ * the history is told of it; show: r_rt_direct_show.
+ */
+static void
+air_view(float lamp, float sun, float x, unsigned show, float mean[2])
+{
+	static const float inv[16] = { 100, 0, 0, 0, 0, 100, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1 };
+	static const float mvp[16] = { 0.01f, 0, 0, 0, 0, 0.01f, 0, 0, 0, 0, 0.125f, 0, 0, 0, 0, 1 };
+	static const float vp[4] = { 0, 0, SIDE, SIDE };
+	static unsigned seq;
+	const float eye[3] = { x, 0, 2 }, style[3] = { lamp, lamp, lamp };
+	float styles[3 * STYLES] = { 0 };
+	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
+	rm_rtdir_view_t v = { .vp = { 0, 0, SIDE, SIDE }, .eye = { 0, 0, 2, 0 }, .exposure = 1, .nlights = 1, .show = show,
+		.frame = seq++, .sun_dir = { 0, 0, 1, 0 }, .sun = { sun, sun, sun, 0 } };
+	const mtl_rta_view_t a = { .sigma = mtl_rta_sigma(1), .strength = 1, .reach = 1024 };
+	static unsigned char out[SIDE * SIDE * 8];
+	rm_rt_frame_stats_t fs = { 0 };
+	rmb_rtfx_io_t io = { 0 };
+	int i;
+
+	frame_no++;
+	ring_at = 0;
+	cmdbuf = [rmb_queue commandBuffer];
+	CHECK(rmb_rt_frame(&world, 1, NULL, 0, 1, &fs) == 1);
+	memcpy(v.inv, inv, sizeof(inv));
+	memcpy(styles, style, sizeof(style));
+	rmb_rtdir_set_dlights(NULL, 0);
+	rmb_rtdir_set_view(&v, styles);
+	rmb_rtdir_lend();
+	rmb_rtair_set_view(&a, mvp, vp, eye);
+	gbuffer(0.5, 0.5);
+	rmb_frame_close_pass();
+	io.depth = t_depth;
+	io.target = target;
+	io.open = air_open;
+	rmb_rtair_fx_trace(&io);
+	rmb_rtair_fx_post(&io);
+
+	if (!io.enc)
+	{
+		(void)air_open(&io);   /* nothing was drawn: black */
+	}
+
+	[io.enc endEncoding];
+	light_read(target, SIDE, out);
+	mean[0] = mean[1] = 0;
+
+	for (i = 0; i < SIDE * SIDE; i++)
+	{
+		/* not the two columns in the middle, where the roof's edge is */
+		if (((i % SIDE) < SIDE / 2 - 1) || ((i % SIDE) > SIDE / 2))
+		{
+			mean[(i % SIDE) >= SIDE / 2] += (float)((const __fp16 *)out)[4 * i] / (SIDE * (SIDE / 2 - 1));
+		}
+	}
+}
+
+static void
+air(void)
+{
+	static const rm_rtdir_light_t lamp = { { 0, 0, 30, 6000 }, { 1, 1, 1, 0 }, { 0, 0, 0, MTL_RTDIR_NOSPOT } };
+	MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:SIDE
+		height:SIDE mipmapped:NO];
+	float lit[2], dark[2], after[2], jumped[2], sun[2], near[2], shown[2];
+	char err[256] = "";
+
+	what = "the light in the air";
+	step = 0;
+	hdr = 1;
+	td.storageMode = MTLStorageModePrivate;
+	td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+	target = [rmb_device newTextureWithDescriptor:td];
+	rmb_rtdir_close();
+	CHECK(reopen(NULL, 2, err, sizeof(err)) && rmb_rtdir_open(err, sizeof(err)) && rmb_rtdir_set_lights(&lamp, 1) &&
+			rmb_rtair_open(err, sizeof(err)) && rmb_gbuf_textures(RM_GB_PATH_GBUFFER, SIDE, SIDE, 0, 0, 0));
+
+	/* in the dark none; of a lamp, where nothing is between; of the sun too, and the roof is over the right half */
+	air_view(0, 0, 0, 0, dark);
+	CHECK((dark[0] == 0) && (dark[1] == 0));
+	air_view(1, 0, 0, 0, lit);
+	CHECK((lit[0] > 0.002f) && (lit[1] < 0.25f * lit[0]));   /* the smoothing brings a little under the roof */
+	air_view(1, 0, 0, 2, shown);
+	CHECK((shown[0] == 0) && (shown[1] == 0));   /* a view of the direct light is shown as it is */
+	air_view(1, 0, 0, 0, lit);
+
+	/* the lamp goes out: a trace of the view before is left, and none once the player was moved */
+	air_view(0, 0, 0, 0, after);
+	CHECK((after[0] > 0.0005f) && (after[0] < 0.5f * lit[0]));
+	air_view(1, 0, 0, 0, lit);
+	air_view(0, 0, 500, 0, jumped);
+	CHECK((jumped[0] == 0) && (jumped[1] == 0));
+
+	/* the air within 100 units of the eye, sunlit: next to none of a sun of 1, and its roof's edge by a very bright one */
+	air_view(0, 1, 0, 0, near);
+	CHECK((near[0] > 0) && (near[0] < 0.005f));
+	air_view(0, 400, 0, 0, sun);
+	CHECK((sun[0] > 0.01f) && (sun[1] < 0.25f * sun[0]));
+	printf("rmb_light_probe: the light in the air: a lamp %.4f, behind the roof %.4f, gone out %.4f, after a jump %.4f; the sun %.4f and %.4f, a sun of 1 %.5f\n",
+			lit[0], lit[1], after[0], jumped[0], sun[0], sun[1], near[0]);
+	rmb_rtair_close();
+	rmb_rtdir_close();
+	target = nil;
+	hdr = 0;
+	CHECK(rmb_rtdir_open(err, sizeof(err)));
+}
+
 #define LIGHTS 48
 #define LIGHTS_READ 480ull          /* the lights that the 64 pixels read from their cells' lists, at most: 462 on an M6, of 3072 */
 #define LIGHTS_RAYS 64ull           /* their shadow rays, at most: 58 on an M6, of 360 lights in range */
@@ -1581,6 +1712,8 @@ main(int argc, char **argv)
 				printf("rmb_light_probe: the render stage skipped, with its fallback for the shadows, the AO, the sun and the water: "
 						"no supportsRaytracingFromRender\n");
 			}
+
+			air();
 
 			/* the check holds that the counts ran; it leaves them out for the mutants that the views above refuse */
 			if ((argc > 3) && argv[3][0])

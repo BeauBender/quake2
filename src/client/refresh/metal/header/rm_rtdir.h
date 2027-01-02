@@ -653,6 +653,9 @@ int rmb_rtdir_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
 /* the stats of the frames whose pass completed since the last call, at most cap, in slot order; their number */
 int rmb_rtdir_stats(rm_rtdir_stats_t *s, int cap);
 
+/* TASK426: the view just set is not traced: it is there for the air to read alone (rmb_rtdir_frame), to the next set_view */
+void rmb_rtdir_lend(void);
+
 /* TASK179: the effect table's backend rows (rm_rtfx.c): the trace, its light in io's place, and the view */
 void rmb_rtdir_fx_trace(rmb_rtfx_io_t *io);
 void rmb_rtdir_fx_show(rmb_rtfx_io_t *io);
@@ -686,7 +689,7 @@ typedef struct
 	rm_rtt_view_t tview;
 } rmb_rtdir_frame_t;
 
-/* 1 with f filled when this frame's trace was encoded (rmb_rtdir_fx_trace), until the show; else 0 */
+/* 1 with f filled when this frame's trace was encoded (rmb_rtdir_fx_trace), until the show, or its view was lent; else 0 */
 int rmb_rtdir_frame(rmb_rtdir_frame_t *f);
 #endif
 
