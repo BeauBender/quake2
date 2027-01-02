@@ -55,6 +55,13 @@ void rmb_dust_close(void);
 void rmb_dust_fx_light(id<MTLComputeCommandEncoder> ce);
 /* the specks over the air's light, on the pass the air drew in; dv the view the air was traced with (rm_rtdir_view_t) */
 void rmb_dust_fx_draw(rmb_rtfx_io_t *io, const void *dv);
+/*
+ * The same specks where that draw left them for after MetalFX's denoiser:
+ * over the frame, whose rectangle rect the scaler has just written, hidden
+ * by the small view's depth; (jx, jy) the scaler's jitter. Nothing when
+ * none wait.
+ */
+void rmb_dust_fx_late(id<MTLTexture> frame, id<MTLTexture> depth, const float *rect, float jx, float jy);
 #endif
 
 #endif /* RM_DUST_H */

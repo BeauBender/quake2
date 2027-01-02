@@ -1671,6 +1671,13 @@ s/return q2 \/ (1.0f + q2) \* (g \* g \* g);/return q2 \/ (1.0f + q2) * g;/
 s/const float g = (q2 < 1.0f) ? q2 : 1.0f;/const float g = q2;/
 s/const float q2 = q \* q;/const float q2 = q;/
 s/const float q = (!(v > 0.0f) ? 0.0f : ((v < 1.0e6f) ? v : 1.0e6f)) \/ MTL_DUST_KNEE;/const float q = v \/ MTL_DUST_KNEE;/
+s/d->from\[0\] = vp\[0\] + jx;/d->from[0] = vp[0];/
+s/d->from\[1\] = vp\[1\] + jy;/d->from[1] = jy;/
+s/d->off\[0\] = -jx \/ k;/d->off[0] = jx \/ k;/
+s/d->off\[1\] = -jy \/ k;/d->off[1] = -jy;/
+s/^	d->scale \/= k;$//
+s/if (!(k > 0.0f))/if (k < 0.0f)/
+s/		vp\[i\] = rect\[i\];/		vp[i] = vp[i];/
 EOT
 seg 7.06 "; dust ${math_said:-host test}, $math_mut mutants refused"
 

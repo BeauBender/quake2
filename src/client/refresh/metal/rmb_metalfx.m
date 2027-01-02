@@ -51,6 +51,7 @@
 
 #include "header/rmb.h"
 #include "header/rm_metalfx.h"
+#include "header/rm_dust.h"
 #include "header/rmb_internal.h"
 
 #if !__has_feature(objc_arc)
@@ -757,6 +758,14 @@ rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> motion
 					toTexture:frame destinationSlice:0 destinationLevel:0
 					destinationOrigin:MTLOriginMake((NSUInteger)s->ox, (NSUInteger)s->oy, 0)];
 			[blit endEncoding];
+		}
+
+		/* TASK443: the dust that the denoiser would have put out */
+		if (fx_denoised)
+		{
+			const float rect[4] = { (float)s->ox, (float)s->oy, (float)s->ow, (float)s->oh };
+
+			rmb_dust_fx_late(frame, depth, rect, fx_jx, fx_jy);
 		}
 	}
 

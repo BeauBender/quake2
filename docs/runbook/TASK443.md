@@ -113,8 +113,9 @@ nothing. Its two settings are in `doc/040_cvarlist.md`.
   none where the map says solid; never more than the limit, and nothing written
   past it; none nearer than 14 units; the width at 5120x2880; no grid (the
   places within the cells are even and one axis says nothing of another); the
-  haze's mean, range, softness and slowness. `tests/check-ref-metal.sh` runs it
-  and refuses 33 mutants of the header.
+  haze's mean, range, softness and slowness; the place, the width and the depth of
+  a speck that is drawn after the scaler. `tests/check-ref-metal.sh` runs it
+  and refuses 45 mutants of the header.
 - `tests/metal/rm_dustscene_test.c` over `rm_dust.c`, the map and the back end
   stubbed: off changes nothing and gives no speck; on, the specks are in air
   only; strength 0, an eye under water and no map give none; the picture's size and
@@ -125,7 +126,16 @@ nothing. Its two settings are in `doc/040_cvarlist.md`.
 ## What is left
 
 - The strength is the owner's to name (`r_rt_dust_strength`, default 1).
-- The specks are drawn at the size the view is rendered at, before MetalFX. A
+- Under MetalFX's denoiser (`r_rt_denoiser 2`) the specks are drawn after it, over
+  the picture at its own size (`rmb_dust_fx_late`, called by `rmb_fx_upscale`),
+  without the scaler's jitter and hidden by the small view's depth. Drawn before
+  it, as they were at first, the denoiser took a fine bright dot for noise: in
+  base1's hall at half size (1280x720, density 1.5, strength 2) 71 pixels were
+  brighter by 24 of 255 with the dust and 2 by 48. Now it is 696 and 269, at full size
+  without a scaler 728 and 253, and the specks are at the same places. What is drawn
+  into the view after the walls (glass, water's face, smoke, a sprite) no longer
+  lies over a speck behind it there.
+- With any other scaler the specks are drawn at the size the view is rendered at, before MetalFX. A
   speck keeps its share of the picture there (`mtl_dust_drawn`), and one that
   cannot be drawn finer than the view's pixels has its light spread
   (`mtl_dust_spread`): at half the size a fine speck is 3 pixels of the picture
