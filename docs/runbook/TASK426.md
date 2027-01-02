@@ -58,6 +58,12 @@ air stands in the same table, and would ask itself without end.
 - The light is added. What is behind loses at most `MTL_RTA_HIDE` of itself,
   which is what keeps a monster in a dark room visible. Not before the sky, see
   "Before the sky".
+- The kept picture is at half the size, and a traced pixel stands for the first
+  pixel of its block of four, not for the block's middle. `rm_rta_gather` reads the
+  last view's picture with that in the place it asks for. A first version left it
+  out and read a quarter of a traced pixel up and to the left each time: with 0.93
+  of each view kept, an edge of haze in a still view settled some pixels to the
+  right and down, and a thin shaft lost a part of its light.
 - The lights of shots and explosions are left out: the picture is kept over the
   frames, so a flash would leave a trail.
 - It takes the same exposure and the same sun in both looks (`rmb_rtdir_set_plain`), whatever
@@ -115,7 +121,10 @@ changed, neither the picture nor the albedo.
   Seven mutants are refused. Then a view of the sky alone: before a black sky the
   air's light is what is seen and the albedo is the same as the picture, and a sky
   of 0.75 stays 0.75 in both (three mutants: the pass adds, the albedo is left
-  out, the walls' pass draws over the sky too).
+  out, the walls' pass draws over the sky too). Then `air_kept`, the gather alone
+  over a picture that stands still: an edge and a shaft three traced pixels wide
+  lie where a view with nothing kept has them, and the shaft keeps its light (one
+  mutant: the place read without the half pixel).
 
 ## How strong
 

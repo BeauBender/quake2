@@ -235,8 +235,9 @@ rm_rta_gather(depth2d<float, access::read> depth [[texture(0)]],
 		if (h.w > 0.0f)
 		{
 			const float2 n = h.xy / h.w;
-			const float2 uv = float2(a.vp[0] + (n.x * 0.5f + 0.5f) * a.vp[2], a.vp[1] + (0.5f - n.y * 0.5f) * a.vp[3]) /
-					(float2(size) * float(MTL_RTA_DIV));
+			/* a traced pixel stands for the first pixel of its block, whose middle is half a pixel in: the kept picture's is later by the rest */
+			const float2 uv = (float2(a.vp[0] + (n.x * 0.5f + 0.5f) * a.vp[2], a.vp[1] + (0.5f - n.y * 0.5f) * a.vp[3]) +
+					0.5f * float(MTL_RTA_DIV - 1u)) / (float2(size) * float(MTL_RTA_DIV));
 
 			if (all(uv >= 0.0f) && all(uv <= 1.0f))
 			{

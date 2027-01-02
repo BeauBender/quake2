@@ -47,9 +47,11 @@
  *
  * Then the light in the air (air, TASK426): a lamp, and then the sun, over
  * a view with a roof above its right half: light in the air on the left and
- * none on the right, and what a view keeps of the one before it; and a
- * view of the sky alone, where the air's light is not added to a sky
- * brighter than itself and the albedo is made what the picture is.
+ * none on the right, and what a view keeps of the one before it; a view
+ * of the sky alone, where the air's light is not added to a sky brighter
+ * than itself and the albedo is made what the picture is; and the gather
+ * alone over a picture that stands still, whose edge and whose thin shaft
+ * stay where a view with nothing kept has them.
  *
  * Then the Ray traced look's brightness and its returned light (rooms,
  * TASK433): the small map of the counts traced with the head room and
@@ -1489,13 +1491,121 @@ air_view(float lamp, float sun, float x, unsigned show, float mean[2])
 	}
 }
 
+/*
+ * The air's picture kept from view to view (rm_rta_gather alone), over a
+ * traced picture of KEPT x KEPT that is the same in every view, of a wall
+ * 200 units away that stands still: shaft 0 an edge in the middle, 1 a
+ * shaft three traced pixels wide there. at[0]: where the light is half of
+ * its most (the edge) or has its middle (the shaft), in traced pixels;
+ * at[1]: its most.
+ */
+#define KEPT 32
+
+static void
+air_kept(int shaft, float keep, float at[2])
+{
+	static __fp16 px[KEPT * KEPT][4];
+	static unsigned char out[KEPT * KEPT * 8];
+	const float n = 4, f = 4096, z = 200, p = -(f + n) / (f - n), r = -2 * f * n / (f - n);
+	const float mvp[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, p, -1, 0, 0, r, 0 };
+	rm_rtdir_view_t v = { .vp = { 0, 0, 2 * KEPT, 2 * KEPT } };
+	mtl_rta_view_t a = { .vp = { 0, 0, 2 * KEPT, 2 * KEPT }, .sigma = mtl_rta_sigma(1), .strength = 1, .reach = 1024 };
+	MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float width:2 * KEPT
+		height:2 * KEPT mipmapped:NO];
+	MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+	id<MTLFunction> fn = [lib newFunctionWithName:@"rm_rta_gather"];
+	id<MTLComputePipelineState> pipe = fn ? [rmb_device newComputePipelineStateWithFunction:fn error:nil] : nil;
+	id<MTLTexture> depth, now, kept[2];
+	float sum = 0, mid = 0;
+	int i, x;
+
+	at[0] = at[1] = 0;
+	CHECK(pipe != nil);
+
+	if (!pipe)
+	{
+		return;
+	}
+
+	v.inv[0] = v.inv[5] = 1;
+	v.inv[11] = 1 / r;
+	v.inv[14] = -1;
+	v.inv[15] = p / r;
+	memcpy(a.prev, mvp, sizeof(mvp));
+
+	for (i = 0; i < KEPT * KEPT; i++)
+	{
+		const float d = (float)(i % KEPT - KEPT / 2);
+		const float l = 0.05f + 0.5f * (shaft ? expf(-0.5f * d * d / 9) : (float)(d >= 0));
+
+		px[i][0] = px[i][1] = px[i][2] = (__fp16)l;
+		px[i][3] = (__fp16)z;
+	}
+
+	td.storageMode = MTLStorageModePrivate;
+	td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+	depth = [rmb_device newTextureWithDescriptor:td];
+	td.pixelFormat = MTLPixelFormatRGBA16Float;
+	td.width = td.height = KEPT;
+	td.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+	kept[0] = [rmb_device newTextureWithDescriptor:td];
+	kept[1] = [rmb_device newTextureWithDescriptor:td];
+	now = tiles_texture(MTLPixelFormatRGBA16Float, KEPT, px, 8);
+	rp.depthAttachment.texture = depth;
+	rp.depthAttachment.loadAction = MTLLoadActionClear;
+	rp.depthAttachment.clearDepth = 0.5 * (p * -z + r) / z + 0.5;
+	rp.depthAttachment.storeAction = MTLStoreActionStore;
+	cmdbuf = [rmb_queue commandBuffer];
+	[[cmdbuf renderCommandEncoderWithDescriptor:rp] endEncoding];
+
+	/* the first view has nothing kept; 60 more are enough for what is kept to settle */
+	for (i = 0; i <= 60; i++)
+	{
+		id<MTLComputeCommandEncoder> ce = [cmdbuf computeCommandEncoder];
+
+		a.keep = i ? keep : 0;
+		[ce setComputePipelineState:pipe];
+		[ce setTexture:depth atIndex:0];
+		[ce setTexture:now atIndex:1];
+		[ce setTexture:kept[i & 1] atIndex:2];
+		[ce setTexture:kept[1 - (i & 1)] atIndex:3];
+		[ce setBytes:&v length:sizeof(v) atIndex:0];
+		[ce setBytes:&a length:sizeof(a) atIndex:11];
+		[ce dispatchThreads:MTLSizeMake(KEPT, KEPT, 1) threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
+		[ce endEncoding];
+	}
+
+	light_read(kept[0], KEPT, out);
+
+	/* the row in the middle */
+	for (x = 0; x < KEPT; x++)
+	{
+		const float l = (float)((const __fp16 *)out)[4 * (KEPT * (KEPT / 2) + x)] - 0.05f;
+		const float was = x ? (float)((const __fp16 *)out)[4 * (KEPT * (KEPT / 2) + x - 1)] - 0.05f : 0;
+
+		at[1] = (at[1] < l) ? l : at[1];
+		sum += l;
+		mid += l * (float)x;
+
+		if (!shaft && (was < 0.25f) && (l >= 0.25f))
+		{
+			at[0] = (float)(x - 1) + (0.25f - was) / (l - was);
+		}
+	}
+
+	if (shaft)
+	{
+		at[0] = mid / sum;
+	}
+}
+
 static void
 air(void)
 {
 	static const rm_rtdir_light_t lamp = { { 0, 0, 30, 6000 }, { 1, 1, 1, 0 }, { 0, 0, 0, MTL_RTDIR_NOSPOT } };
 	MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:SIDE
 		height:SIDE mipmapped:NO];
-	float lit[2], dark[2], after[2], jumped[2], sun[2], near[2], shown[2], haze[2], sky[2], guide;
+	float lit[2], dark[2], after[2], jumped[2], sun[2], near[2], shown[2], haze[2], sky[2], edge[2][2], shaft[2][2], guide;
 	char err[256] = "";
 
 	what = "the light in the air";
@@ -1548,6 +1658,15 @@ air(void)
 	printf("rmb_light_probe: the sky behind the air: the air's light %.4f before a black sky, its albedo then %.4f; a sky of 0.75 is %.4f, its albedo %.4f\n",
 			haze[0], guide, sky[0], air_albedo[0]);
 
+	/* what is kept of a still view lies where the view itself has it: an edge, and a thin shaft that keeps its light */
+	air_kept(0, 0, edge[0]);
+	air_kept(0, 0.93f, edge[1]);
+	air_kept(1, 0, shaft[0]);
+	air_kept(1, 0.93f, shaft[1]);
+	CHECK((edge[0][0] > 14) && (edge[0][0] < 17) && (fabsf(edge[1][0] - edge[0][0]) < 0.1f));
+	CHECK((shaft[0][1] > 0.3f) && (fabsf(shaft[1][0] - shaft[0][0]) < 0.1f) && (shaft[1][1] > 0.97f * shaft[0][1]));
+	printf("rmb_light_probe: the air's picture kept: an edge at %.2f with nothing kept and at %.2f in a still view; a shaft at %.2f and %.2f, its most %.3f and %.3f\n",
+			edge[0][0], edge[1][0], shaft[0][0], shaft[1][0], shaft[0][1], shaft[1][1]);
 	rmb_rtair_close();
 	rmb_rtdir_close();
 	target = nil;

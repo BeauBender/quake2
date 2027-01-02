@@ -6879,8 +6879,8 @@ rmb_rtair.m~rmb_rtair_fx_post~if (io->albedo)~if (io->albedo && (did > 1))
 EOF
 # TASK420: the kernels' part of the tiles: a sample's history left and the others not, the words read upside down,
 # the denoiser asking the pixel's own tile alone or three of the four, a lane's bits alone in a tile's word, and the
-# ray cast where none can meet the sky and nowhere else; the air's light and sun through a roof, and the sky's pixels left
-# to the pass that adds nothing to a bright sky (TASK426); and the Ray
+# ray cast where none can meet the sky and nowhere else; the air's light and sun through a roof, the sky's pixels left
+# to the pass that adds nothing to a bright sky, and the kept picture read half a pixel off (TASK426); and the Ray
 # traced look's brightness and returned light (TASK433): what cannot show judged by the traced exposure, the head room
 # left in, the pixels counted twice, and the returned light without the lamp, the lamp's style, the lightmap's share or
 # the smoothing's sum, or smoothed over every second pixel, and the mirror's
@@ -6907,6 +6907,7 @@ rm_rtair~rm_rta_trace~lit.x * part * mtl_rta_before(t)~lit.x * part
 rm_rtair~rm_rta_at~tmat, ntris, 0u) > 0.5f)~tmat, ntris, 0u) > -0.5f)
 rm_rtair~rm_rta_at~MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > 0.5f))~MTL_RTSUN_RANGE), ias, inst, tmat, ntris) > -0.5f))
 rm_rtair~rm_rta_light~if (mtl_rtp_below1(z) == sky)~if (false)
+rm_rtair~rm_rta_gather~0.5f * float(MTL_RTA_DIV - 1u)~0.0f * float(MTL_RTA_DIV - 1u)
 EOF
 # TASK435: the work that is left out, done again, in cnt_take's fields: build 1 in the back ends, 2 and 3 in the kernels that count
 cat > "${tmp:?}/hl/sites-counts" <<'EOF'
