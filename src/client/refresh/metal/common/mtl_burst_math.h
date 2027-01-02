@@ -727,4 +727,258 @@ mtl_burst_span(float qa, float qb, float qc, float end)
 	return s;
 }
 
+/*
+ * TASK461 (docs/runbook/TASK461.md): where a bolt hit. The game's own is a
+ * ball of 48 faces; in its place hot light that splashes flat on the face
+ * and dies within the game's three tenths of a second: a small white
+ * middle for an instant and short tongues along the face away from it,
+ * uneven in their number, width, length and run, in the bolt's colour.
+ * The light has a room of its own: within MTL_HIT_REACH units of the hit
+ * along the face and MTL_HIT_HIGH above it, a place of that room is x, y
+ * along the face and z above it, each 0 at the hit and 1 at the room's
+ * end, where there is nothing, so the room shows as no edge. Where no
+ * face was hit the same light faces the eye, smaller, on both sides of
+ * its plane.
+ */
+#ifdef __METAL_VERSION__
+#define MTL_HIT_ATAN2 atan2
+#else
+#define MTL_HIT_ATAN2 atan2f
+#endif
+
+#define MTL_HIT_REACH 13.0f
+#define MTL_HIT_HIGH 4.0f
+
+/* of them where no face was hit */
+#define MTL_HIT_FREE_REACH 0.6f
+#define MTL_HIT_FREE_HIGH 0.5f
+
+/* the game frees its ball at the third tenth of a second (CL_AddExplosions, ex_misc with four frames) */
+#define MTL_HIT_LIFE 0.3f
+
+/* the samples along a ray through the light's room */
+#define MTL_HIT_STEPS 12
+
+/* the light of a unit of full glow along a ray, before the sum is held under 1 (mtl_hit_cover) */
+#define MTL_HIT_GAIN 1.1f
+
+/* what the light hides of the picture behind it, of what it covers; the rest of it is added, so a spark under it shows */
+#define MTL_HIT_HIDES 0.7f
+
+/* what rm_burst_u's m0.w says (header/rm_burst.h's RM_BURST_HIT_FACE and RM_BURST_HIT_FREE) */
+#define MTL_HIT_FACE 1
+#define MTL_HIT_FREE 2
+
+/* a smooth noise around a circle, 0..1: turn is the place around it, 1 once around, cells its lumps, which close the circle */
+static inline float
+mtl_hit_ring(float turn, int cells, unsigned int seed)
+{
+	const float at = (turn - MTL_FLOOR(turn)) * (float)cells;
+	const float f = MTL_FLOOR(at);
+	const int i = (int)f % cells, k = (i + 1) % cells;
+
+	return mtl_burst_mix(mtl_burst_hash(i, cells, 0, seed), mtl_burst_hash(k, cells, 0, seed), mtl_burst_ease(at - f));
+}
+
+/* how much of the light is left at an age: all at first, nothing from MTL_HIT_LIFE on, and it lands there without a step */
+static inline float
+mtl_hit_left(float age)
+{
+	const float t = mtl_clamp01(1.0f - age / MTL_HIT_LIFE);
+
+	return (age >= 0.0f) ? t * t : 0.0f;
+}
+
+/* how far a tongue's head has run at an age, of its length: a quarter at once, all of it within 0.09 s */
+static inline float
+mtl_hit_head(float age)
+{
+	const float t = 1.0f - mtl_clamp01(age / 0.09f);
+
+	return 0.25f + 0.75f * (1.0f - t * t);
+}
+
+/* how far its foot has left the middle, of its length: from 0.05 s on, so the tongue comes off the hit and is no ray */
+static inline float
+mtl_hit_foot(float age)
+{
+	return 0.7f * mtl_burst_ease(mtl_clamp01((age - 0.05f) / 0.2f));
+}
+
+/* the white middle at an age, 0..1: gone within 0.07 s */
+static inline float
+mtl_hit_young(float age)
+{
+	const float t = mtl_clamp01(1.0f - age / 0.07f);
+
+	return t * t;
+}
+
+typedef struct
+{
+	float glow;   /* how much light is there; 0: none */
+	float heat;   /* 0: the bolt's own colour; 1: white */
+} mtl_hit_at_t;
+
+/* the light at a place of its room (z may be under the plane where no face was hit: both sides are one) at an age, for a hit's seed */
+static inline mtl_hit_at_t
+mtl_hit_at(float x, float y, float z, float age, unsigned int seed)
+{
+	const float a = (age > 0.0f) ? age : 0.0f;
+	const float h = (z < 0.0f) ? -z : z;
+	const float r = MTL_BURST_SQRT(x * x + y * y);
+	const float left = mtl_hit_left(age);
+	mtl_hit_at_t o;
+	float turn, wide, len, head, foot, tongue, torn, rim, core, up;
+
+	o.glow = 0.0f;
+	o.heat = 0.0f;
+
+	if (!(r < 1.0f) || !(h < 1.0f) || !(left > 0.0f))
+	{
+		return o;
+	}
+
+	up = (1.0f - h) * (1.0f - h);
+
+	/* the place around the middle; a tongue bends as it runs */
+	turn = ((r > 1.0e-5f) ? MTL_HIT_ATAN2(y, x) : 0.0f) * 0.15915494f + 0.5f +
+		0.07f * (mtl_burst_noise(r * 5.0f, 0.5f, 0.5f, seed + 5u) - 0.5f);
+
+	/* the directions that have a tongue, of uneven width and distance, and how far each reaches */
+	wide = 0.55f * mtl_hit_ring(turn, 5, seed) + 0.45f * mtl_hit_ring(turn, 11, seed + 1u);
+	len = 0.35f + 0.65f * mtl_hit_ring(turn, 7, seed + 2u);
+	head = len * mtl_hit_head(a);
+	foot = len * mtl_hit_foot(a);
+
+	/* it narrows to its head, ends there without a line, and is torn along its run: spatter, no ray */
+	tongue = mtl_clamp01((wide - 0.42f - 0.22f * r / len) * 7.0f) * mtl_clamp01((head - r) / (0.3f * head)) *
+		mtl_clamp01((r - foot) * 10.0f + 1.0f);
+	torn = mtl_clamp01(1.9f * mtl_burst_noise(x * 7.0f + 3.0f, y * 7.0f + 8.0f, a * 5.0f, seed + 3u) - 0.3f);
+	tongue *= torn * up * MTL_BURST_EXP(-3.0f * h);
+
+	/* the middle: small, its rim uneven, white, and gone at once */
+	rim = 0.1f + 0.08f * mtl_hit_ring(turn, 5, seed + 4u);
+	core = 2.5f * mtl_clamp01((rim - r) / (0.5f * rim)) * up * mtl_hit_young(a);
+
+	o.glow = left * (core + 1.3f * tongue);
+
+	if (o.glow > 0.0f)
+	{
+		/* a tongue is hot near the middle while it is young, its own colour else */
+		const float hot = 0.8f * mtl_clamp01(1.0f - 1.6f * r) * mtl_clamp01(1.0f - a / 0.1f);
+
+		o.heat = (core + 1.3f * tongue * hot) / (core + 1.3f * tongue);
+	}
+
+	return o;
+}
+
+/*
+ * The colour of a heat for a bolt's tint, 0 the blaster's orange, 1 the
+ * green and 2 the blue of the addons' bolts (the skin the game gives the
+ * ball): the tint's own at no heat, white at 1; on the way there the
+ * strongest part stays, the next rises first and the weakest last, as
+ * hot metal goes from orange through yellow to white.
+ */
+static inline mtl_burst_rgb_t
+mtl_hit_colour(float heat, int tint)
+{
+	const float w = mtl_clamp01(heat), w2 = w * w, w3 = w2 * w;
+	mtl_burst_rgb_t c;
+
+	if (tint == 1)
+	{
+		c.r = 0.2f + 0.8f * w2;
+		c.g = 1.0f;
+		c.b = 0.16f + 0.84f * w3;
+	}
+	else if (tint == 2)
+	{
+		c.r = 0.24f + 0.76f * w2;
+		c.g = 0.52f + 0.48f * w;
+		c.b = 1.0f;
+	}
+	else
+	{
+		c.r = 1.0f;
+		c.g = 0.44f + 0.56f * w;
+		c.b = 0.06f + 0.94f * w3;
+	}
+
+	return c;
+}
+
+/* what a ray's sum of glow covers of the picture, 0..1: it never reaches 1, so a sum of many is no flat blot */
+static inline float
+mtl_hit_cover(float sum)
+{
+	return (sum > 0.0f) ? (1.0f - MTL_BURST_EXP(-sum)) : 0.0f;
+}
+
+/*
+ * How much of the light is there at a pixel whose level stands under
+ * units behind the face's plane: all of it on the face and before it,
+ * none where the level is 4.5 units behind the plane or more. Past the
+ * face's edge there is no face to light, and no light hangs in the air.
+ */
+static inline float
+mtl_hit_backed(float under)
+{
+	return mtl_clamp01(1.0f - (under - 1.5f) / 3.0f);
+}
+
+/*
+ * The stretch of the ray o + t d, in the room's own space, inside the room:
+ * low <= z <= 1 (low 0 over a face, -1 where none was hit) and within 1 of
+ * its axis, from the ray's start and no further than end. t1 = t0 = 0 for
+ * a ray that misses the room and for no number.
+ */
+static inline mtl_burst_span_t
+mtl_hit_span(float ox, float oy, float oz, float dx, float dy, float dz, float low, float end)
+{
+	const float qa = dx * dx + dy * dy, qb = ox * dx + oy * dy, qc = ox * ox + oy * oy - 1.0f;
+	mtl_burst_span_t s = { 0.0f, 0.0f };
+	float t0 = 0.0f, t1 = end, a, b;
+
+	if (qa > 1.0e-12f)
+	{
+		const float disc = qb * qb - qa * qc;
+
+		if (!(disc > 0.0f))
+		{
+			return s;
+		}
+
+		a = (-qb - MTL_BURST_SQRT(disc)) / qa;
+		b = (-qb + MTL_BURST_SQRT(disc)) / qa;
+		t0 = (a > t0) ? a : t0;
+		t1 = (b < t1) ? b : t1;
+	}
+	else if (!(qc < 0.0f))
+	{
+		return s;
+	}
+
+	if ((dz > 1.0e-6f) || (dz < -1.0e-6f))
+	{
+		a = (low - oz) / dz;
+		b = (1.0f - oz) / dz;
+		t0 = (((a < b) ? a : b) > t0) ? ((a < b) ? a : b) : t0;
+		t1 = (((a < b) ? b : a) < t1) ? ((a < b) ? b : a) : t1;
+	}
+	else if (!(oz > low) || !(oz < 1.0f))
+	{
+		return s;
+	}
+
+	if (t1 > t0)
+	{
+		s.t0 = t0;
+		s.t1 = t1;
+	}
+
+	return s;
+}
+
 #endif

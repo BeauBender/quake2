@@ -48,7 +48,7 @@
 /* what the fragment function reads (rm_burst.metal's rm_burst_u) */
 typedef struct
 {
-	float m0[4], m1[4], m2[4];   /* the rows that take a place from the burst's middle into its ellipsoid, whose rim is at 1 */
+	float m0[4], m1[4], m2[4];   /* the rows that take a place from the burst's middle into its ellipsoid, whose rim is at 1; TASK461: m0[3] rm_burst_t's hit, m1[3] its tint */
 	float eye[4];                /* the eye from the middle; [3]: the age in seconds */
 	float fwd[4];                /* the view's direction; [3]: the life in seconds */
 	float light[4];              /* the light of the room at the burst; [3]: how strong the fire's light is */
@@ -56,6 +56,14 @@ typedef struct
 	float col;                   /* how much the burst is a column (mtl_burst_column) */
 	unsigned seed;
 } rm_burst_u_t;
+
+/* what rm_burst_model says of a name, and rm_burst_takes of an entity: an explosion's fire, or the light of a bolt's hit (TASK461) */
+#define RM_BURST_FIRE 1
+#define RM_BURST_HIT 2
+
+/* rm_burst_t's hit: the light lies on the face that was hit, or no face was hit and it faces the eye */
+#define RM_BURST_HIT_FACE 1
+#define RM_BURST_HIT_FREE 2
 
 /* a burst in the world */
 typedef struct
@@ -65,12 +73,14 @@ typedef struct
 	float half[3];               /* half the ellipsoid's size along each */
 	float age, life;             /* seconds */
 	unsigned seed;
+	int hit;                     /* TASK461: 0 an explosion's fire; RM_BURST_HIT_FACE, RM_BURST_HIT_FREE: a bolt's hit, whose axis 2 is the face's normal */
+	int tint;                    /* a hit's colour: 0 the blaster's, 1 green, 2 blue (the skin the game gives its ball) */
 } rm_burst_t;
 
 /* the setting in a look that has it (R_BloomLook's: Enhanced, Ray traced, and Stock with a ray-traced layer on); no number is off */
 int rm_burst_on(int look, float value);
 
-/* 1 for the models of the game's explosions, by name */
+/* RM_BURST_FIRE for the models of the game's explosions, RM_BURST_HIT for the ball of a bolt's hit, by name; 0 for any other */
 int rm_burst_model(const char *name);
 
 /*
@@ -89,12 +99,33 @@ extern const rm_burst_file_t rm_burst_files[];   /* the list, ended by a row wit
 int rm_burst_file(const char *name, long size, unsigned long long sum);
 
 /*
- * 1 for an entity the fire stands in for: one of those models, the game's
+ * Not 0 for an entity the fire stands in for: one of those models, the game's
  * own file of it (own, rm_burst_file's word when the model was read), as
  * the client draws an explosion (fullbright, not the view weapon, no
- * shell, no beam, no skin of its own).
+ * shell, no beam, no skin of its own). RM_BURST_HIT for the ball of a
+ * bolt's hit, which the client draws lit by the room for the blaster and
+ * at full brightness for the addons' bolts: either.
  */
 int rm_burst_takes(int flags, int has_skin, const char *name, int own);
+
+/*
+ * TASK461: the direction a hit's ball was given, from its angles as the
+ * client makes them of the event's direction (a pitch of acos(z), a yaw of
+ * atan2(y, x), in degrees): 1 and dir, of length 1. 0 for the first
+ * direction of the protocol's table, which the game writes where the bolt
+ * met no plane, and for no number.
+ */
+int rm_burst_hit_dir(float pitch, float yaw, float *dir);
+
+/*
+ * The burst of a bolt's hit at origin: its light lies on the face whose
+ * normal is normal (towards the side that was hit; kind RM_BURST_HIT_FACE)
+ * or, where no face was hit, faces the eye, which is along normal
+ * (RM_BURST_HIT_FREE). skin is the ball's skin number, frames its age in
+ * frames of 0.1 s. 0 for a value that is no number and a normal without a
+ * length.
+ */
+int rm_burst_hit(const float *origin, const float *normal, int kind, int skin, float frames, rm_burst_t *out);
 
 /*
  * The run of frames that frame f belongs to among n frames, whose names

@@ -37,6 +37,11 @@ rm_burst_on(int look, float value)
 int
 rm_burst_model(const char *name)
 {
+	if (name && !strcmp(name, "models/objects/explode/tris.md2"))
+	{
+		return RM_BURST_HIT;
+	}
+
 	return name && (!strcmp(name, "models/objects/r_explode/tris.md2") ||
 		!strcmp(name, "models/objects/r_explode2/tris.md2"));
 }
@@ -77,6 +82,13 @@ rm_burst_file(const char *name, long size, unsigned long long sum)
 int
 rm_burst_takes(int flags, int has_skin, const char *name, int own)
 {
+	/* TASK461: the ball of a bolt's hit is lit by the room for the blaster and bright for the addons' bolts */
+	if (rm_burst_model(name) == RM_BURST_HIT)
+	{
+		return (own && !has_skin && !(flags & (RM_RF_WEAPONMODEL | RM_RF_DEPTHHACK | RM_RF_BEAM | RM_RF_SHELLS))) ?
+			RM_BURST_HIT : 0;
+	}
+
 	if (!(flags & RM_RF_FULLBRIGHT) || has_skin ||
 		(flags & (RM_RF_WEAPONMODEL | RM_RF_DEPTHHACK | RM_RF_BEAM | RM_RF_SHELLS)))
 	{
@@ -325,6 +337,92 @@ rm_burst_shape(const float *scale, const float *translate, const float *oldscale
 	out->age = ((frames > 0.0f) ? frames : 0.0f) * 0.1f;
 	out->life = run * 0.1f;
 	out->seed = 0;
+	out->hit = 0;
+	out->tint = 0;
+	return 1;
+}
+
+int
+rm_burst_hit_dir(float pitch, float yaw, float *dir)
+{
+	/* bytedirs[0] (src/common/shared/shared.c), which MSG_WriteDir writes for a direction without a length */
+	static const float none[3] = { -0.525731f, 0.0f, 0.850651f };
+	const float p = pitch * 0.017453292f, y = yaw * 0.017453292f;
+	float d[3];
+	int k;
+
+	if (!dir || !isfinite(pitch) || !isfinite(yaw))
+	{
+		return 0;
+	}
+
+	d[0] = sinf(p) * cosf(y);
+	d[1] = sinf(p) * sinf(y);
+	d[2] = cosf(p);
+
+	if ((fabsf(d[0] - none[0]) < 1.0e-3f) && (fabsf(d[1] - none[1]) < 1.0e-3f) && (fabsf(d[2] - none[2]) < 1.0e-3f))
+	{
+		return 0;
+	}
+
+	for (k = 0; k < 3; k++)
+	{
+		dir[k] = d[k];
+	}
+
+	return 1;
+}
+
+int
+rm_burst_hit(const float *origin, const float *normal, int kind, int skin, float frames, rm_burst_t *out)
+{
+	const int free_ = (kind == RM_BURST_HIT_FREE);
+	float n[3], t[3], len;
+	int k, least = 0;
+
+	if (!origin || !normal || !out || !isfinite(frames))
+	{
+		return 0;
+	}
+
+	len = sqrtf(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+
+	if (!isfinite(len) || !(len > 1.0e-6f) || !isfinite(origin[0]) || !isfinite(origin[1]) || !isfinite(origin[2]))
+	{
+		return 0;
+	}
+
+	for (k = 0; k < 3; k++)
+	{
+		n[k] = normal[k] / len;
+		least = (fabsf(n[k]) < fabsf(n[least])) ? k : least;
+	}
+
+	/* two directions along the face: the first is square to the normal and to the axis the normal has least of */
+	t[0] = t[1] = t[2] = 0.0f;
+	t[least] = 1.0f;
+	out->axis[0][0] = t[1] * n[2] - t[2] * n[1];
+	out->axis[0][1] = t[2] * n[0] - t[0] * n[2];
+	out->axis[0][2] = t[0] * n[1] - t[1] * n[0];
+	len = sqrtf(out->axis[0][0] * out->axis[0][0] + out->axis[0][1] * out->axis[0][1] + out->axis[0][2] * out->axis[0][2]);
+
+	for (k = 0; k < 3; k++)
+	{
+		out->axis[0][k] /= len;
+		out->axis[2][k] = n[k];
+		out->centre[k] = origin[k];
+	}
+
+	out->axis[1][0] = n[1] * out->axis[0][2] - n[2] * out->axis[0][1];
+	out->axis[1][1] = n[2] * out->axis[0][0] - n[0] * out->axis[0][2];
+	out->axis[1][2] = n[0] * out->axis[0][1] - n[1] * out->axis[0][0];
+	out->half[0] = out->half[1] = MTL_HIT_REACH * (free_ ? MTL_HIT_FREE_REACH : 1.0f);
+	out->half[2] = MTL_HIT_HIGH * (free_ ? MTL_HIT_FREE_HIGH : 1.0f);
+	out->age = ((frames > 0.0f) ? frames : 0.0f) * 0.1f;
+	out->life = MTL_HIT_LIFE;
+	out->seed = 0;
+	out->hit = free_ ? RM_BURST_HIT_FREE : RM_BURST_HIT_FACE;
+	out->tint = ((skin == 1) || (skin == 2)) ? skin : 0;
 	return 1;
 }
 
@@ -449,4 +547,7 @@ rm_burst_uniform(const rm_burst_t *b, const float *eye, const float *fwd, const 
 	/* axis 2 is up: a box that is taller than wide is a column's */
 	u->col = mtl_burst_column((b->half[0] > b->half[1]) ? b->half[0] : b->half[1], b->half[2]);
 	u->seed = b->seed;
+	/* TASK461: what the fragment function draws, the fire (0) or the light of a hit, and in which colour */
+	u->m0[3] = (float)b->hit;
+	u->m1[3] = (float)b->tint;
 }

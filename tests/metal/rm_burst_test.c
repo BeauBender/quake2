@@ -160,7 +160,9 @@ test_takes(void)
 
 	CHECK(rm_burst_model(rocket));
 	CHECK(rm_burst_model("models/objects/r_explode2/tris.md2"));
-	CHECK(!rm_burst_model("models/objects/explode/tris.md2"));       /* the blaster's small one keeps its model */
+	CHECK(rm_burst_model(rocket) == RM_BURST_FIRE);
+	CHECK(rm_burst_model("models/objects/explode/tris.md2") == RM_BURST_HIT);   /* TASK461: the ball of a bolt's hit */
+	CHECK(!rm_burst_model("models/objects/explode/tris.md3"));
 	CHECK(!rm_burst_model("models/objects/r_explode/tris.md5"));
 	CHECK(!rm_burst_model(""));
 	CHECK(!rm_burst_model(NULL));
@@ -173,7 +175,24 @@ test_takes(void)
 	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_DEPTHHACK, 0, rocket, 1));
 	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_BEAM, 0, rocket, 1));
 	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_SHELLS, 0, rocket, 1));
-	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT, 0, "models/objects/explode/tris.md2", 1));
+	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT, 0, "models/objects/rocket/tris.md2", 1));
+	CHECK(rm_burst_takes(RM_RF_FULLBRIGHT, 0, rocket, 1) == RM_BURST_FIRE);
+
+	/* TASK461: a bolt's hit, lit by the room as the blaster's is and bright and blended as the addons' are; the game's own file alone */
+	{
+		static const char *hit = "models/objects/explode/tris.md2";
+
+		CHECK(rm_burst_takes(0, 0, hit, 1) == RM_BURST_HIT);
+		CHECK(rm_burst_takes(RM_RF_TRANSLUCENT, 0, hit, 1) == RM_BURST_HIT);
+		CHECK(rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_TRANSLUCENT, 0, hit, 1) == RM_BURST_HIT);
+		CHECK(!rm_burst_takes(0, 0, hit, 0));
+		CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_TRANSLUCENT, 0, hit, 0));
+		CHECK(!rm_burst_takes(0, 1, hit, 1));
+		CHECK(!rm_burst_takes(RM_RF_WEAPONMODEL, 0, hit, 1));
+		CHECK(!rm_burst_takes(RM_RF_DEPTHHACK, 0, hit, 1));
+		CHECK(!rm_burst_takes(RM_RF_BEAM, 0, hit, 1));
+		CHECK(!rm_burst_takes(RM_RF_SHELLS, 0, hit, 1));
+	}
 	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT, 0, NULL, 1));
 
 	/* a mod's own file under the game's name keeps its picture, in its opaque frames and its last ones */
@@ -1692,9 +1711,469 @@ test_late(void)
 	CHECK(mtl_burst_under(0.5f, 0.5f, 0.0f, 0.5f) == 0.25f);
 }
 
+/*
+ * TASK461: what a pixel shows of a hit's light when it looks straight down
+ * on the face at the place (x, y) of the light's room, marched as
+ * rm_hit_walk marches it: what it covers and its colour, already times
+ * the cover.
+ */
+typedef struct
+{
+	float cover;
+	float rgb[3];
+} hit_ray_t;
+
+static hit_ray_t
+hit_ray(float x, float y, float age, unsigned seed, int tint)
+{
+	const float dt = MTL_HIT_HIGH / (float)MTL_HIT_STEPS;
+	float sum = 0.0f, rgb[3] = { 0.0f, 0.0f, 0.0f };
+	hit_ray_t o;
+	int i;
+
+	for (i = 0; i < MTL_HIT_STEPS; i++)
+	{
+		const mtl_hit_at_t at = mtl_hit_at(x, y, 1.0f - ((float)i + 0.5f) / (float)MTL_HIT_STEPS, age, seed);
+		const mtl_burst_rgb_t c = mtl_hit_colour(at.heat, tint);
+		const float g = at.glow * dt * MTL_HIT_GAIN;
+
+		sum += g;
+		rgb[0] += g * c.r;
+		rgb[1] += g * c.g;
+		rgb[2] += g * c.b;
+	}
+
+	o.cover = mtl_hit_cover(sum);
+
+	for (i = 0; i < 3; i++)
+	{
+		o.rgb[i] = (sum > 0.0f) ? rgb[i] / sum * o.cover : 0.0f;
+	}
+
+	return o;
+}
+
+/* the farthest of 40 places along a direction (turn, 1 once around) where such a pixel covers a tenth or more, 0..1 */
+static float
+hit_reach(float turn, float age, unsigned seed)
+{
+	const float cx = cosf(turn * 6.2831853f), sy = sinf(turn * 6.2831853f);
+	float far_ = 0.0f;
+	int i;
+
+	for (i = 1; i < 40; i++)
+	{
+		const float r = (float)i / 40.0f;
+
+		if (hit_ray(r * cx, r * sy, age, seed, 0).cover >= 0.1f)
+		{
+			far_ = r;
+		}
+	}
+
+	return far_;
+}
+
+static void
+test_hit(void)
+{
+	static const float origin[3] = { 100.0f, -40.0f, 24.0f };
+	float dir[3];
+	rm_burst_t b;
+	rm_burst_u_t u;
+	int i, j, k, s;
+
+	/* the direction the client turned the ball to; the game's "no plane" is none */
+	CHECK(rm_burst_hit_dir(90.0f, 0.0f, dir) && (fabsf(dir[0] - 1.0f) < 1e-5f) && (fabsf(dir[1]) < 1e-5f) && (fabsf(dir[2]) < 1e-5f));
+	CHECK(rm_burst_hit_dir(0.0f, 0.0f, dir) && (fabsf(dir[2] - 1.0f) < 1e-5f));                    /* a floor */
+	CHECK(rm_burst_hit_dir(180.0f, 0.0f, dir) && (fabsf(dir[2] + 1.0f) < 1e-5f));                  /* a ceiling */
+	CHECK(rm_burst_hit_dir(90.0f, 270.0f, dir) && (fabsf(dir[1] + 1.0f) < 1e-5f));
+	CHECK(!rm_burst_hit_dir(acosf(0.850651f) * 57.29578f, 180.0f, dir));                           /* bytedirs[0] */
+	CHECK(rm_burst_hit_dir(acosf(0.850651f) * 57.29578f, 0.0f, dir) && (dir[0] > 0.5f));           /* its mirror is a direction */
+	CHECK(!rm_burst_hit_dir(nanf(""), 0.0f, dir) && !rm_burst_hit_dir(0.0f, INFINITY, dir) && !rm_burst_hit_dir(0.0f, 0.0f, NULL));
+
+	/* the light's room: on the face, its third axis the normal, the three square to each other, whatever the normal */
+	for (i = 0; i < 7; i++)
+	{
+		static const float n[7][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 0, 0, -1 }, { 3, 4, 0 }, { 1, 1, 1 }, { -0.1f, 0.2f, 5 } };
+		const float len = sqrtf(n[i][0] * n[i][0] + n[i][1] * n[i][1] + n[i][2] * n[i][2]);
+
+		memset(&b, 0x55, sizeof(b));
+		CHECK(rm_burst_hit(origin, n[i], RM_BURST_HIT_FACE, 0, 1.5f, &b));
+		CHECK((b.hit == RM_BURST_HIT_FACE) && (b.tint == 0) && (b.seed == 0));
+		CHECK((fabsf(b.age - 0.15f) < 1e-6f) && (b.life == MTL_HIT_LIFE));
+		CHECK((b.half[0] == MTL_HIT_REACH) && (b.half[1] == MTL_HIT_REACH) && (b.half[2] == MTL_HIT_HIGH));
+
+		for (k = 0; k < 3; k++)
+		{
+			const float *a0 = b.axis[k], *a1 = b.axis[(k + 1) % 3];
+
+			CHECK(fabsf(a0[0] * a0[0] + a0[1] * a0[1] + a0[2] * a0[2] - 1.0f) < 1e-5f);
+			CHECK(fabsf(a0[0] * a1[0] + a0[1] * a1[1] + a0[2] * a1[2]) < 1e-5f);
+			CHECK(fabsf(b.axis[2][k] - n[i][k] / len) < 1e-6f);
+			CHECK(b.centre[k] == origin[k]);
+		}
+	}
+
+	/* no face: smaller, and marked so; the skin is the colour, and a skin the game does not give is the blaster's */
+	CHECK(rm_burst_hit(origin, dir, RM_BURST_HIT_FREE, 1, 0.0f, &b) && (b.hit == RM_BURST_HIT_FREE) && (b.tint == 1));
+	CHECK((b.half[0] == MTL_HIT_REACH * MTL_HIT_FREE_REACH) && (b.half[2] == MTL_HIT_HIGH * MTL_HIT_FREE_HIGH));
+	CHECK(rm_burst_hit(origin, dir, RM_BURST_HIT_FACE, 2, -3.0f, &b) && (b.tint == 2) && (b.age == 0.0f));
+	CHECK(rm_burst_hit(origin, dir, RM_BURST_HIT_FACE, 7, 0.0f, &b) && (b.tint == 0));
+	CHECK(rm_burst_hit(origin, dir, RM_BURST_HIT_FACE, -1, 0.0f, &b) && (b.tint == 0));
+	{
+		const float none[3] = { 0.0f, 0.0f, 0.0f }, bad[3] = { nanf(""), 0.0f, 1.0f }, far_[3] = { INFINITY, 0.0f, 0.0f };
+
+		CHECK(!rm_burst_hit(origin, none, RM_BURST_HIT_FACE, 0, 0.0f, &b));
+		CHECK(!rm_burst_hit(origin, bad, RM_BURST_HIT_FACE, 0, 0.0f, &b));
+		CHECK(!rm_burst_hit(bad, dir, RM_BURST_HIT_FACE, 0, 0.0f, &b));
+		CHECK(!rm_burst_hit(far_, dir, RM_BURST_HIT_FACE, 0, 0.0f, &b));
+		CHECK(!rm_burst_hit(origin, dir, RM_BURST_HIT_FACE, 0, nanf(""), &b));
+		CHECK(!rm_burst_hit(NULL, dir, RM_BURST_HIT_FACE, 0, 0.0f, &b) && !rm_burst_hit(origin, dir, RM_BURST_HIT_FACE, 0, 0.0f, NULL));
+	}
+
+	/* the fragment function is told what to draw and in which colour; a fire says 0 */
+	{
+		static const float eye[3] = { 0.0f, 0.0f, 0.0f }, light[3] = { 1.0f, 1.0f, 1.0f };
+		static const float up[3] = { 0.0f, 0.0f, 1.0f };
+
+		CHECK(rm_burst_hit(origin, up, RM_BURST_HIT_FACE, 2, 0.0f, &b));
+		rm_burst_uniform(&b, eye, up, light, 1.0f, &u);
+		CHECK((u.m0[3] == (float)MTL_HIT_FACE) && (u.m1[3] == 2.0f) && (fabsf(u.m2[2] - 1.0f / MTL_HIT_HIGH) < 1e-7f));
+		CHECK(rm_burst_hit(origin, up, RM_BURST_HIT_FREE, 0, 0.0f, &b));
+		rm_burst_uniform(&b, eye, up, light, 1.0f, &u);
+		CHECK((u.m0[3] == (float)MTL_HIT_FREE) && (u.m1[3] == 0.0f));
+		b.hit = 0;
+		rm_burst_uniform(&b, eye, up, light, 1.0f, &u);
+		CHECK((u.m0[3] == 0.0f) && (u.m1[3] == 0.0f) && (u.m2[3] == 0.0f));
+	}
+
+	/* the ring closes, stays in 0..1, and two seeds are two rings */
+	for (s = 0; s < 8; s++)
+	{
+		float differs = 0.0f;
+
+		for (k = 3; k <= 13; k += 2)
+		{
+			CHECK(mtl_hit_ring(0.0f, k, (unsigned)s) == mtl_hit_ring(1.0f, k, (unsigned)s));
+			CHECK(fabsf(mtl_hit_ring(0.9995f, k, (unsigned)s) - mtl_hit_ring(0.0005f, k, (unsigned)s)) < 0.01f);
+
+			for (i = 0; i < 200; i++)
+			{
+				const float v = mtl_hit_ring((float)i / 200.0f - 0.5f, k, (unsigned)s);
+
+				CHECK((v >= 0.0f) && (v <= 1.0f));
+				CHECK(fabsf(v - mtl_hit_ring((float)(i + 1) / 200.0f - 0.5f, k, (unsigned)s)) < 0.12f);
+				differs += fabsf(v - mtl_hit_ring((float)i / 200.0f - 0.5f, k, (unsigned)s + 100u));
+			}
+		}
+
+		CHECK(differs > 20.0f);
+	}
+
+	/* gone when the game's ball is, whatever the place; nothing at the room's end or past it, so the room shows as no edge */
+	for (s = 0; s < 6; s++)
+	{
+		for (i = -12; i <= 12; i++)
+		{
+			for (j = -12; j <= 12; j++)
+			{
+				const float x = (float)i / 10.0f, y = (float)j / 10.0f;
+
+				for (k = 0; k <= 12; k++)
+				{
+					const float z = (float)k / 8.0f - 0.25f;
+
+					CHECK(mtl_hit_at(x, y, z, MTL_HIT_LIFE, (unsigned)s).glow == 0.0f);
+					CHECK(mtl_hit_at(x, y, z, 0.31f, (unsigned)s).glow == 0.0f);
+					CHECK(mtl_hit_at(x, y, z, 5.0f, (unsigned)s).glow == 0.0f);
+					CHECK(mtl_hit_at(x, y, z, -0.01f, (unsigned)s).glow == 0.0f);
+
+					if ((x * x + y * y >= 1.0f) || (z >= 1.0f))
+					{
+						CHECK(mtl_hit_at(x, y, z, 0.05f, (unsigned)s).glow == 0.0f);
+					}
+					else if ((x * x + y * y >= 0.9f) || (z >= 0.9f))
+					{
+						CHECK(mtl_hit_at(x, y, z, 0.05f, (unsigned)s).glow < 0.05f);
+					}
+				}
+			}
+		}
+
+		CHECK(mtl_hit_at(0.0f, 0.0f, 0.1f, 0.0f, (unsigned)s).glow > 1.0f);
+		CHECK(mtl_hit_at(0.0f, 0.0f, 0.1f, 0.29f, (unsigned)s).glow < 0.01f);
+	}
+
+	CHECK((mtl_hit_left(0.0f) == 1.0f) && (mtl_hit_left(MTL_HIT_LIFE) == 0.0f) && (mtl_hit_left(0.299f) < 1e-4f));
+
+	/*
+	 * Tongues, no ball and no star of even rays: around the hit some directions are lit and some are dark, the lit
+	 * ones reach differently far, and they stand at uneven distances from each other. Over 32 hits.
+	 */
+	{
+		int uneven = 0, some = 0;
+
+		for (s = 0; s < 32; s++)
+		{
+			float least = 2.0f, most = 0.0f, gaps[72];
+			int lit = 0, runs = 0, first = -1, last = -1, ngaps = 0;
+
+			for (i = 0; i < 72; i++)
+			{
+				const float reach = hit_reach((float)i / 72.0f, 0.07f, 1000u + (unsigned)s);
+				const int on = reach > 0.3f, before = hit_reach((float)(i + 71) / 72.0f, 0.07f, 1000u + (unsigned)s) > 0.3f;
+
+				CHECK(reach < 0.999f);
+				lit += on;
+
+				if (on)
+				{
+					least = (reach < least) ? reach : least;
+					most = (reach > most) ? reach : most;
+				}
+
+				if (on && !before)
+				{
+					if (last >= 0)
+					{
+						gaps[ngaps++] = (float)(i - last);
+					}
+
+					first = (first < 0) ? i : first;
+					last = i;
+					runs++;
+				}
+			}
+
+			if (runs > 1)
+			{
+				gaps[ngaps++] = (float)(first + 72 - last);
+			}
+
+			/* every hit has a tongue, and none is lit all around */
+			CHECK((lit >= 3) && (lit <= 58));
+			some += (runs >= 2) && (runs <= 9);
+
+			if (runs >= 2)
+			{
+				float gmin = 1000.0f, gmax = 0.0f;
+
+				for (k = 0; k < ngaps; k++)
+				{
+					gmin = (gaps[k] < gmin) ? gaps[k] : gmin;
+					gmax = (gaps[k] > gmax) ? gaps[k] : gmax;
+				}
+
+				uneven += (gmax >= 1.5f * gmin) && (most - least >= 0.15f);
+			}
+		}
+
+		CHECK(some >= 28);
+		CHECK(uneven >= 24);
+	}
+
+	/* the colour: the bolt's own where it is not hot, white where it is, and each part only rises with the heat */
+	for (k = 0; k < 3; k++)
+	{
+		const mtl_burst_rgb_t cold = mtl_hit_colour(0.0f, k), hot = mtl_hit_colour(1.0f, k);
+		mtl_burst_rgb_t before = mtl_hit_colour(-1.0f, k);
+
+		CHECK((hot.r == 1.0f) && (hot.g == 1.0f) && (hot.b == 1.0f));
+		CHECK((before.r == cold.r) && (before.g == cold.g) && (before.b == cold.b));
+
+		if (k == 0)
+		{
+			CHECK((cold.r == 1.0f) && (cold.g < 0.6f * cold.r) && (cold.b < 0.25f * cold.g));      /* orange */
+		}
+		else if (k == 1)
+		{
+			CHECK((cold.g == 1.0f) && (cold.r < 0.3f) && (cold.b < 0.3f));                          /* green */
+		}
+		else
+		{
+			CHECK((cold.b == 1.0f) && (cold.r < 0.3f) && (cold.g < 0.6f) && (cold.g > cold.r));     /* blue */
+		}
+
+		for (i = 1; i <= 20; i++)
+		{
+			const mtl_burst_rgb_t c = mtl_hit_colour((float)i / 20.0f, k);
+
+			CHECK((c.r >= before.r) && (c.g >= before.g) && (c.b >= before.b));
+			CHECK((c.r <= 1.0f) && (c.g <= 1.0f) && (c.b <= 1.0f));
+			before = c;
+		}
+	}
+
+	/* an unknown tint is the blaster's */
+	CHECK(mtl_hit_colour(0.0f, 9).g == mtl_hit_colour(0.0f, 0).g);
+
+	/* the middle is white at once and gone within a tenth of a second; a tongue keeps the bolt's colour */
+	for (s = 0; s < 8; s++)
+	{
+		const hit_ray_t mid = hit_ray(0.0f, 0.0f, 0.0f, 50u + (unsigned)s, 0);
+		int tongues = 0;
+
+		CHECK((mid.cover > 0.9f) && (mid.rgb[0] > 0.85f) && (mid.rgb[1] > 0.85f) && (mid.rgb[2] > 0.85f));
+		CHECK(hit_ray(0.0f, 0.0f, 0.1f, 50u + (unsigned)s, 0).cover < 0.02f);
+		CHECK(hit_ray(0.0f, 0.0f, 0.03f, 50u + (unsigned)s, 0).cover < mid.cover);
+
+		for (i = 0; i < 72; i++)
+		{
+			const float t = (float)i / 72.0f * 6.2831853f;
+
+			for (k = 0; k < 3; k++)
+			{
+				const hit_ray_t at = hit_ray(0.45f * cosf(t), 0.45f * sinf(t), 0.08f, 50u + (unsigned)s, k);
+
+				if (at.cover > 0.1f)
+				{
+					const float r = at.rgb[0] / at.cover, g = at.rgb[1] / at.cover, bl = at.rgb[2] / at.cover;
+
+					tongues++;
+					CHECK((k != 0) || ((r > 0.99f) && (g < 0.62f) && (bl < 0.2f)));
+					CHECK((k != 1) || ((g > 0.99f) && (r < 0.4f) && (bl < 0.4f)));
+					CHECK((k != 2) || ((bl > 0.99f) && (r < 0.45f) && (g < 0.7f)));
+				}
+			}
+		}
+
+		CHECK(tongues > 0);
+	}
+
+	/* nothing jumps: from one sixtieth of a second to the next no pixel changes by more than half, and the picture by little */
+	for (s = 0; s < 4; s++)
+	{
+		static hit_ray_t was[41][41];
+		float worst = 0.0f, worst_mean = 0.0f;
+
+		for (k = 0; k <= 19; k++)
+		{
+			float mean = 0.0f;
+
+			for (i = 0; i <= 40; i++)
+			{
+				for (j = 0; j <= 40; j++)
+				{
+					const hit_ray_t now = hit_ray((float)(i - 20) / 20.0f, (float)(j - 20) / 20.0f, (float)k / 60.0f, 7u + (unsigned)s, 0);
+
+					if (k > 0)
+					{
+						const float d = fabsf(now.rgb[0] - was[i][j].rgb[0]);
+
+						worst = (d > worst) ? d : worst;
+						mean += d;
+					}
+
+					was[i][j] = now;
+				}
+			}
+
+			mean /= 41.0f * 41.0f;
+			worst_mean = (mean > worst_mean) ? mean : worst_mean;
+		}
+
+		CHECK(worst < 0.5f);
+		CHECK(worst_mean < 0.03f);
+		CHECK(was[20][20].cover == 0.0f);      /* the last of them is past the life */
+	}
+
+	/* two hits, two pictures */
+	{
+		float differs = 0.0f;
+
+		for (i = 0; i <= 40; i++)
+		{
+			for (j = 0; j <= 40; j++)
+			{
+				differs += fabsf(hit_ray((float)(i - 20) / 20.0f, (float)(j - 20) / 20.0f, 0.06f, 1u, 0).cover -
+						hit_ray((float)(i - 20) / 20.0f, (float)(j - 20) / 20.0f, 0.06f, 2u, 0).cover);
+			}
+		}
+
+		CHECK(differs / (41.0f * 41.0f) > 0.01f);
+	}
+
+	/*
+	 * A hyperblaster's hits over each other, a new one each tenth of a second at one place, each laid over the one
+	 * before as the pipeline blends them: outside the small middle no pixel is white, and the picture keeps orange.
+	 */
+	for (s = 0; s < 4; s++)
+	{
+		int white = 0, orange = 0;
+
+		for (i = 0; i <= 40; i++)
+		{
+			for (j = 0; j <= 40; j++)
+			{
+				const float x = (float)(i - 20) / 20.0f, y = (float)(j - 20) / 20.0f;
+				float px[3] = { 0.1f, 0.1f, 0.1f };
+
+				for (k = 2; k >= 0; k--)
+				{
+					const hit_ray_t h = hit_ray(x, y, 0.02f + 0.1f * (float)k, 300u + (unsigned)s, 0);
+					int c;
+
+					for (c = 0; c < 3; c++)
+					{
+						px[c] = h.rgb[c] + (1.0f - MTL_HIT_HIDES * h.cover) * px[c];
+					}
+				}
+
+				if (x * x + y * y > 0.2f * 0.2f)
+				{
+					white += (px[0] > 0.9f) && (px[1] > 0.9f) && (px[2] > 0.9f);
+					orange += (px[0] > 0.5f) && (px[2] < 0.5f * px[0]);
+				}
+
+				CHECK((px[0] <= 1.5f) && (px[1] <= 1.5f));
+			}
+		}
+
+		CHECK(white == 0);
+		CHECK(orange > 10);
+	}
+
+	CHECK((mtl_hit_cover(0.0f) == 0.0f) && (mtl_hit_cover(-2.0f) == 0.0f) && (fabsf(mtl_hit_cover(1.0f) - 0.6321206f) < 1e-6f));
+	CHECK((mtl_hit_cover(30.0f) <= 1.0f) && (mtl_hit_cover(2.0f) > mtl_hit_cover(1.0f)));
+	CHECK((MTL_HIT_HIDES > 0.0f) && (MTL_HIT_HIDES < 1.0f));
+
+	/* on the face and before it all of the light; past the face's edge, where the level is far behind the plane, none */
+	CHECK((mtl_hit_backed(-3.0f) == 1.0f) && (mtl_hit_backed(0.0f) == 1.0f) && (mtl_hit_backed(1.5f) == 1.0f));
+	CHECK((fabsf(mtl_hit_backed(3.0f) - 0.5f) < 1e-6f) && (mtl_hit_backed(4.5f) == 0.0f) && (mtl_hit_backed(1.0e30f) == 0.0f));
+
+	/* the ray's stretch in the room */
+	{
+		mtl_burst_span_t sp = mtl_hit_span(0.0f, 0.0f, 5.0f, 0.0f, 0.0f, -1.0f, 0.0f, 1.0e30f);   /* straight down on the face */
+
+		CHECK((sp.t0 == 4.0f) && (sp.t1 == 5.0f));
+		sp = mtl_hit_span(0.0f, 0.0f, 5.0f, 0.0f, 0.0f, -1.0f, 0.0f, 4.5f);                       /* something stands in it */
+		CHECK((sp.t0 == 4.0f) && (sp.t1 == 4.5f));
+		sp = mtl_hit_span(0.0f, 0.0f, 5.0f, 0.0f, 0.0f, -1.0f, 0.0f, 3.0f);                       /* and before it */
+		CHECK((sp.t0 == 0.0f) && (sp.t1 == 0.0f));
+		sp = mtl_hit_span(0.0f, 0.0f, 5.0f, 0.0f, 0.0f, -1.0f, -1.0f, 1.0e30f);                   /* no face: both sides */
+		CHECK((sp.t0 == 4.0f) && (sp.t1 == 6.0f));
+		sp = mtl_hit_span(0.0f, 0.0f, -3.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0e30f);                    /* from behind the face: nothing */
+		CHECK((sp.t0 == 0.0f) && (sp.t1 == 0.0f));
+		sp = mtl_hit_span(-5.0f, 0.0f, 0.5f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0e30f);                    /* along the face */
+		CHECK((sp.t0 == 4.0f) && (sp.t1 == 6.0f));
+		sp = mtl_hit_span(-5.0f, 2.0f, 0.5f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0e30f);                    /* beside the room */
+		CHECK((sp.t0 == 0.0f) && (sp.t1 == 0.0f));
+		sp = mtl_hit_span(-5.0f, 0.0f, 1.5f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0e30f);                    /* over it */
+		CHECK((sp.t0 == 0.0f) && (sp.t1 == 0.0f));
+		sp = mtl_hit_span(0.5f, 0.0f, 0.5f, 0.6f, 0.0f, -0.8f, 0.0f, 1.0e30f);                    /* an eye inside */
+		CHECK((sp.t0 == 0.0f) && (fabsf(sp.t1 - 0.625f) < 1e-6f));
+		sp = mtl_hit_span(0.0f, 0.0f, 5.0f, 0.0f, 0.0f, -1.0f, 0.0f, nanf(""));
+		CHECK((sp.t0 == 0.0f) && (sp.t1 == 0.0f));
+		sp = mtl_hit_span(nanf(""), 0.0f, 5.0f, 0.0f, 0.0f, -1.0f, 0.0f, 1.0e30f);
+		CHECK((sp.t0 == 0.0f) && (sp.t1 == 0.0f));
+	}
+}
+
 int
 main(void)
 {
+	test_hit();
 	test_late();
 	test_setting();
 	test_takes();
