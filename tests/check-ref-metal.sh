@@ -787,14 +787,13 @@ refresh/metal/rm_rtdir.metal~1~return rm_rtdir_mirror_walk(v, way, from, lean, l
 refresh/metal/rm_rtdir.metal~1~return rm_rtdir_under(acc, c * wall);
 refresh/metal/rm_gbuf.metal~1~if (out.material == MTL_GB_MAT_GLASS)
 refresh/metal/rm_gbuf.metal~1~return rm_gb_f4(mtl_gb_glass(rm_gb_rgba(albedo.read(px)), rm_gb_rgba(light.read(px))));
-refresh/metal/rmb_rtdir.m~1~rmb_rtdir_glass(ce, fno, w, h);   /* TASK450 */
+refresh/metal/rmb_rtdir.m~1~rmb_rtdir_glass(ce, fno, w, h, material);   /* TASK450 */
 refresh/metal/rmb_rtdir.m~1~if (!(glass_part[0] > 0.0f))
 refresh/metal/rmb_rtdir.m~1~[ce setBytes:glass_part length:sizeof(glass_part) atIndex:22];
 refresh/metal/rm_rtdirscene.c~1~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);
 refresh/metal/rm_gbuf.metal~1~o_alb.write(float4(glass ? saturate(color.read(gid).rgb) : alb.read(gid).rgb, 1.0f), gid);
-refresh/metal/rmb_gbuf.m~1~rmb_fx_set_glass(rmb_rtdir_glass_ran() ? t_material : nil, t_rcolor);   /* TASK450 */
-refresh/metal/rmb_metalfx.m~1~id<MTLComputePipelineState> glass = rmb_fx_dn_glass(s);
-refresh/metal/rmb_rtdir.m~1~glass_ran = 1;
+refresh/metal/rmb_rtdir.m~1~rmb_fx_set_glass(material);   /* the MetalFX denoiser is told the glass's whole colour (rm_fx_dn_inputs_glass) */
+refresh/metal/rmb_metalfx.m~1~id<MTLComputePipelineState> glass = rmb_fx_dn_glass(s, color);
 refresh/metal/rm_rtdirscene.c~1~r_rt_glass = ri.Cvar_Get("r_rt_glass", "0", 0);
 refresh/metal/rm_rtgate.c~1~"r_rt_glass",
 EOF

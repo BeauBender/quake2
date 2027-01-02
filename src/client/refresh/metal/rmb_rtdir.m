@@ -51,6 +51,7 @@
 #include "header/rm_rthit.h"   /* TASK442: rmb_rt_bind_hits */
 #include "header/rm_gloss.h"
 #include "header/rm_caustic.h"
+#include "header/rm_metalfx.h"   /* TASK450: rmb_fx_set_glass */
 #include "header/rmb_internal.h"
 
 #if !__has_feature(objc_arc)
@@ -94,7 +95,6 @@ static unsigned long nroom;             /* TASK455: the first of them that are t
 static float glass_part[2];             /* TASK450: how much a monitor's glass mirrors and how bright the room is shown (rmb_rtdir_set_glass); 0: nothing */
 static id<MTLComputePipelineState> glass_pipe;   /* rm_rtdir_glass_trace, made at the first view whose glass mirrors */
 static int glass_refused;
-static int glass_ran;                   /* the glass's pass was encoded for the view being drawn (rmb_rtdir_glass_ran takes it) */
 static id<MTLBuffer> grid;              /* TASK414: the lights by world cell (rm_rtdir_grid_build), made with them */
 static id<MTLBuffer> counts;            /* RMB_FRAMES_IN_FLIGHT slots of RMB_RTDIR_COUNTS */
 static id<MTLBuffer> selftab;           /* the map's per-triangle own light (TASK188 slice 3b), at least one word long */
@@ -449,15 +449,6 @@ rmb_rtdir_set_glass(float strength, float bright)
 {
 	glass_part[0] = (strength > 0.0f) ? strength : 0.0f;
 	glass_part[1] = (bright > 0.0f) ? bright : 1.0f;
-}
-
-int
-rmb_rtdir_glass_ran(void)
-{
-	const int ran = glass_ran;
-
-	glass_ran = 0;
-	return ran;
 }
 
 /* a view for the passes that read the room's own lights alone */
@@ -1210,9 +1201,9 @@ rmb_rtdir_detail(void)
  * once, the kernel is not tried again until the pass is closed.
  */
 static void
-rmb_rtdir_glass(id<MTLComputeCommandEncoder> ce, unsigned long fno, NSUInteger w, NSUInteger h)
+rmb_rtdir_glass(id<MTLComputeCommandEncoder> ce, unsigned long fno, NSUInteger w, NSUInteger h, id<MTLTexture> material)
 {
-	glass_ran = 0;
+	rmb_fx_set_glass(nil);
 
 	if (!(glass_part[0] > 0.0f))
 	{
@@ -1241,7 +1232,7 @@ rmb_rtdir_glass(id<MTLComputeCommandEncoder> ce, unsigned long fno, NSUInteger w
 		[ce setComputePipelineState:glass_pipe];
 		[ce setBytes:glass_part length:sizeof(glass_part) atIndex:22];   /* 20 and 21 stay the gloss's */
 		[ce dispatchThreads:MTLSizeMake(w, h, 1) threadsPerThreadgroup:MTLSizeMake(RMB_RTDIR_GROUP, RMB_RTDIR_GROUP, 1)];
-		glass_ran = 1;
+		rmb_fx_set_glass(material);   /* the MetalFX denoiser is told the glass's whole colour (rm_fx_dn_inputs_glass) */
 	}
 }
 
@@ -1396,7 +1387,7 @@ rmb_rtdir_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 		/* TASK189: the sky ray's noise */
 		[ce setBuffer:tile offset:0 atIndex:12];
 		[ce dispatchThreads:MTLSizeMake(w, h, 1) threadsPerThreadgroup:MTLSizeMake(RMB_RTDIR_GROUP, RMB_RTDIR_GROUP, 1)];
-		rmb_rtdir_glass(ce, fno, w, h);   /* TASK450 */
+		rmb_rtdir_glass(ce, fno, w, h, material);   /* TASK450 */
 		[ce endEncoding];
 
 		slot_pending[slot] = 1;

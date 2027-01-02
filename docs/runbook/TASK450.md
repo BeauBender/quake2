@@ -114,10 +114,12 @@ whose glass mirrors now writes the scaler's inputs by a second kernel
 (`rm_fx_dn_inputs_glass`): a pixel of the glass tells the scaler its whole
 colour as its albedo, the frame's own pixel, so the light taken out of it is
 1 whatever stands in the glass. Every other view uses the kernel of before,
-untouched. Looked at after it: the terminal from the front and two frames in
-the middle of the turn before the map, with the small orange signs orange,
-the figures sharp and no trail. The walk's frames were filmed and not looked
-at one by one.
+untouched. The glass's pass hands the G-buffer's materials to the scaler
+(`rmb_fx_set_glass`); the G-buffer's own file names no effect. Looked at
+after it: the terminal from the front, two frames in the middle of the turn
+and two in the middle of the walk before the map, with the small orange
+signs orange, the figures sharp and no trail. The other frames were filmed
+and not looked at one by one.
 
 ## The pictures
 

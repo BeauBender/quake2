@@ -45,7 +45,6 @@
 #include "common/mtl_iq_math.h"    /* TASK110 slice 3a: the forward marks of the region view */
 #include "common/mtl_refract_math.h"   /* TASK439: the kinds of a face that bends */
 #include "header/rm_metalfx.h"
-#include "header/rm_rtdir.h"   /* TASK450: rmb_rtdir_glass_ran */
 #include "header/rmb_internal.h"
 
 #if !__has_feature(objc_arc)
@@ -1407,7 +1406,6 @@ rmb_gbuf_view_end(const rm_viewport_t *src, const rm_viewport_t *dst)
 
 	/* the seam of the G-buffer contract: a prepared MetalFX scaler (TASK111) writes the frame's rectangle */
 	rmb_fx_set_gbuffer(t_normal, t_albedo);   /* TASK113: the denoised scaler's normals and diffuse albedo */
-	rmb_fx_set_glass(rmb_rtdir_glass_ran() ? t_material : nil, t_rcolor);   /* TASK450 */
 	upscaled = rmb_fx_upscale(t_rcolor, t_depth, t_motion, color);
 	rmb_fx_set_gbuffer(nil, nil);
 
