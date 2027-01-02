@@ -31,9 +31,11 @@
  */
 
 #include "header/local.h"
+#include "header/rm_detail.h"
 #include "header/rm_screenlight.h"
 
 static cvar_t *r_rt_screens;
+#define SCREENLIGHT_MOST 4.0f   /* the strength, at most */
 
 /* the chains of pictures that the map's screens show; a screen that stands still is a chain of one */
 #define SCREENLIGHT_CHAINS 64
@@ -56,7 +58,7 @@ RM_ScreenLight_Init(void)
 int
 RM_ScreenLight_On(void)
 {
-	return r_rt_screens && (RM_Effect(r_rt_screens) > 0.0f) && RM_Screens_On();
+	return r_rt_screens && (rm_detail_strength(RM_Effect(r_rt_screens), SCREENLIGHT_MOST) > 0.0f) && RM_Screens_On();
 }
 
 /* the chain of a face's picture, made when it is new, with the screen's row in *row; -1 for no screen, a dark one and one chain too many */
@@ -154,7 +156,7 @@ RM_ScreenLight_Gather(const model_t *wm, rm_rtdir_light_t *l, long have, long ca
 void
 RM_ScreenLight_Styles(float *styles, float exposure)
 {
-	const float k = (exposure > 0.0f) ? RM_Effect(r_rt_screens) / exposure : 0.0f;
+	const float k = (exposure > 0.0f) ? rm_detail_strength(RM_Effect(r_rt_screens), SCREENLIGHT_MOST) / exposure : 0.0f;
 	int i, j;
 
 	for (i = 0; i < nchains; i++)

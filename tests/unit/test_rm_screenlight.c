@@ -149,12 +149,15 @@ TEST(rm_screenlight_lights_stand_before_the_glass)
 	const int row = rm_screen_row(T_EMBLEM);
 	const rm_rtdir_face_t f = t_wall(64, 64);
 	const long n = rm_screenlight_face(&f, (const float (*)[4])t_vecs, row, 77, t_l, RM_SCREENLIGHT_MAX);
+	float across = 0.0f, up = 0.0f;
 	long i;
 
 	T_CHECK((n >= 2) && (n <= 8));
 
 	for (i = 0; i < n; i++)
 	{
+		across += t_l[i].pos[0] / (float)n;
+		up += t_l[i].pos[2] / (float)n;
 		T_CHECK((t_l[i].pos[0] > 2.0f) && (t_l[i].pos[0] < 62.0f));
 		T_CHECK((t_l[i].pos[1] < -3.0f) && (t_l[i].pos[1] > -16.0f));
 		T_CHECK((t_l[i].pos[2] > 64.0f - 55.0f) && (t_l[i].pos[2] < 64.0f - 8.0f));
@@ -162,6 +165,9 @@ TEST(rm_screenlight_lights_stand_before_the_glass)
 		T_CHECK((t_l[i].color[0] > 0.0f) && (t_l[i].color[0] == t_l[i].color[1]) && (t_l[i].color[1] == t_l[i].color[2]));
 		T_EQ_FLT(t_l[i].spot[3], MTL_RTDIR_NOSPOT);
 	}
+
+	/* and their middle is the glass's, not the picture's */
+	T_CHECK((fabsf(across - 32.0f) < 0.01f) && (fabsf(up - (64.0f - 31.5f)) < 0.01f));
 }
 
 /*
