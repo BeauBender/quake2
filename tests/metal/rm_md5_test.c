@@ -97,6 +97,24 @@ R_FindImage(const char *name, imagetype_t type)
 	return &t_image;
 }
 
+/* TASK460: no skin waits here for a model to be baked from */
+int
+RM_Skin_Wait(const image_t *skin)
+{
+	(void)skin;
+	return 0;
+}
+
+void
+RM_Skin_Mesh(image_t *skin, const float *pos, const float (*uv)[2], const unsigned short *idx, int nt)
+{
+	(void)skin;
+	(void)pos;
+	(void)uv;
+	(void)idx;
+	(void)nt;
+}
+
 void
 R_Printf(int level, const char *msg, ...)
 {

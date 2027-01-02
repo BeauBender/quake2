@@ -334,7 +334,7 @@ test_bake(void)
 
 	/* a slope out of its picture: 128 is flat, 255 the steepest, and the bake writes what the shader reads */
 	CHECK(fabsf(mtl_skin_slope(128.0f / 255.0f)) < 1.0e-5f && fabsf(mtl_skin_slope(1.0f) - MTL_SKIN_SLOPE) < 1.0e-5f);
-	CHECK(mtl_skin_slope(1.0f / 255.0f) == -mtl_skin_slope(1.0f) && MTL_SKIN_SLOPE == RM_SKIN_SLOPE);
+	CHECK(fabsf(mtl_skin_slope(1.0f / 255.0f) + mtl_skin_slope(1.0f)) < 1.0e-5f && MTL_SKIN_SLOPE == RM_SKIN_SLOPE);
 
 	memset(pic, 0, sizeof(pic));
 

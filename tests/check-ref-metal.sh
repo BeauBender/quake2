@@ -2959,7 +2959,7 @@ else
 		joined~rm_skinpure.c~rm_skin_mask~((x > 0) && mask[i - 1])~(x >= 0)~mask[4 * W + 4] == 0
 		spread~rm_skinpure.c~rm_skin_make~pass < RM_SKIN_PAD~pass < 0~AT(hi, 1, 3)[3] == 124
 		alpha~rm_skinpure.c~rm_skin_make~glow ? rgba[i * 4 + 3] : 255~glow ? 255 : 255~is(AT(hi, 3, 3), 0, 0, 0)
-		slope~common/mtl_skin_math.h~mtl_skin_slope~- 128.0f~- 127.0f~mtl_skin_slope(128.0f / 255.0f)
+		slope~common/mtl_skin_math.h~mtl_skin_slope~(128.0f * MTL_SKIN_SLOPE~(127.0f * MTL_SKIN_SLOPE~mtl_skin_slope(128.0f / 255.0f)
 		steel~rm_skinbake.c~rm_skin_what~(c[2] * 100 <= c[0] * 80)~(c[2] * 100 <= c[0] * 200)~rm_skin_what(hand, 4, 16, steel) == RM_SKIN_BARE
 		wood~rm_skinbake.c~rm_skin_what~(c[2] * 100 >= c[0] * 44)~(c[2] * 100 >= c[0] * 0)~rm_skin_what(hand, 4, 16, wood) == RM_SKIN_BARE
 		anycolour~rm_skinbake.c~rm_skin_what~(warm || !(b->what & RM_SKIN_WARM))~(warm || (b->what & RM_SKIN_WARM))~rm_skin_what(hand, 4, 16, steel) == RM_SKIN_BARE

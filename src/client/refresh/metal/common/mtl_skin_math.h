@@ -153,7 +153,8 @@ mtl_skin_shine(float ndh, float metal, float strength)
 static inline float
 mtl_skin_slope(float v)
 {
-	return (v * 255.0f - 128.0f) * (MTL_SKIN_SLOPE / 127.0f);
+	/* two constants and no product of a sum: the shader's compiler joined "(v * 255 - 128) * k" into one multiplication that it marked as free of NaN and infinity, which tests/check-ref-metal.sh refuses in the library */
+	return v * (255.0f * MTL_SKIN_SLOPE / 127.0f) - (128.0f * MTL_SKIN_SLOPE / 127.0f);
 }
 
 #ifdef __METAL_VERSION__
