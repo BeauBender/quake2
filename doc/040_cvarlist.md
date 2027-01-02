@@ -1364,6 +1364,18 @@ every other line of the console is.
   default) has 8 of its texels for each of the wall's, `2` has 16. Above
   `4` it is `4`; `0` turns the detail off.
 
+* **r_screens**: A trial: in the look *Ray traced* a monitor of the first
+  two units is dark glass with a display that shines by itself. `0` (the
+  default) is off, `1` on. The text or the picture on a screen is as bright
+  in a dark room as in a bright one, and `r_bloom` gives it its halo; the
+  glass round it is nearly black, with a cool trace of the game's picture
+  left in it; the frame is lit by the room as before. Only the screens of a
+  list in the renderer have it (`docs/runbook/TASK449.md`), and only the
+  original game's picture of one, or one that `upscale_textures` made from
+  that: a mod's own picture of that name is drawn as it is. A screen that
+  the map draws see-through stays as it is too. The other looks read it as
+  `0`. It applies from the next frame and is not saved.
+
 The `r_metalfx*` cvars choose the MetalFX upscaler of the Metal
 renderer's 3D view (decision 0011), a development option for comparing
 the scalers. The 3D view is drawn at a smaller size and MetalFX scales it

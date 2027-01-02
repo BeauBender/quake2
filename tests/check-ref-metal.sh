@@ -25,6 +25,7 @@
 #     ships, TASK270: the raster and the ray-traced scene draw one set of
 #     positions, or both the MD2), with eight text pins of their callers,
 #     tests/metal/rm_gbuf_test.c, the pure part of the G-buffer
+#     tests/unit/test_rm_screens.c, the rule of a screen's glass (TASK449), built alone with a small runner
 #     (rm_gbuf.c and common/mtl_gbuf_math.h, RT2, TASK54),
 #     tests/metal/rm_rtshadow_test.c, the pure part of the dynamic-light
 #     shadows (rm_rtshadow.c and common/mtl_rts_math.h, RT3, TASK55),
@@ -670,6 +671,141 @@ else
 	case $gb in *", 0 failed") ;; *) bad "tests/metal/rm_gbuf_test.c printed no result line"; gb="";; esac
 fi
 seg 3 "; G-buffer ${gb:-host test}"
+
+# TASK449: the rule of a screen's glass: mtl_gb_screen, mtl_gb_screen_lit and mtl_gb_screen_in of
+# common/mtl_gbuf_math.h, the glass's region in common/mtl_iq_math.h, and rm_screens.c with its table.
+# tests/unit/test_rm_screens.c, which `make test` runs with the suite, is built here alone over a copy of what it
+# reads, with a runner of a few lines, and each mutant of the rule must fail it by the check that is its own.
+scr=""
+scr_mutants=0
+scr_root=${tmp:?}/scr
+mkdir -p "$scr_root/tests/unit" "$scr_root/src/client/refresh/files" "$scr_root/src/client/refresh/metal" "$scr_root/src/common"
+if ! { cp tests/unit/test.h tests/unit/test_rm_screens.c "$scr_root/tests/unit/" &&
+	cp -R "$rm_dir/common" "$rm_dir/header" "$scr_root/src/client/refresh/metal/" &&
+	cp "$rm_dir/rm_screens.c" "$scr_root/src/client/refresh/metal/" &&
+	cp src/client/refresh/files/imgsize.h "$scr_root/src/client/refresh/files/" &&
+	cp -R src/common/header "$scr_root/src/common/"; }; then
+	bad "the screens' test and what it reads could not be copied"
+fi
+cat > "$scr_root/run.c" <<'EOF'
+/* the runner of tests/unit/test.h in a few lines: every test, a line for each check that fails and for each test that did */
+#include <stdarg.h>
+#include <stdio.h>
+#include "tests/unit/test.h"
+static t_case_t *cases;
+static jmp_buf out;
+static int failed, now;
+void t_register(t_case_t *tc) { tc->next = cases; cases = tc; }
+void t_abort_test(void) { longjmp(out, 1); }
+void
+t_fail(const char *file, int line, const char *fmt, ...)
+{
+	va_list ap;
+
+	now = 1;
+	printf("%s:%d: ", file, line);
+	va_start(ap, fmt);
+	vprintf(fmt, ap);
+	va_end(ap);
+	printf("\n");
+}
+int
+main(void)
+{
+	t_case_t *c;
+	int n = 0;
+
+	for (c = cases; c; c = c->next)
+	{
+		now = 0;
+		n++;
+		if (!setjmp(out))
+		{
+			c->fn();
+		}
+		if (now)
+		{
+			failed++;
+			printf("not ok %s\n", c->name);
+		}
+	}
+	printf("rm_screens: %d tests, %d failed\n", n, failed);
+	return failed != 0;
+}
+EOF
+scr_build() { # the copy's test, built: 0 when it compiled; its messages in cc.out
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$scr_root" -o "$scr_root/t" "$scr_root/run.c" \
+		"$scr_root/tests/unit/test_rm_screens.c" "$scr_root/src/client/refresh/metal/rm_screens.c" -lm > "${tmp:?}/cc.out" 2>&1
+}
+if ! scr_build; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/unit/test_rm_screens.c does not compile alone"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "$scr_root/t" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/unit/test_rm_screens.c failed"
+else
+	scr=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_screens: //')
+	case $scr in [1-9]*" tests, 0 failed") ;; *) bad "tests/unit/test_rm_screens.c printed no result line"; scr="";; esac
+fi
+if [ -n "$scr" ] && [ "$mskip" != 1 ]; then
+	for sm in glass-a-hole glass-warm trace-gone glass-lit display-flat display-past-white frame-is-glass no-repeat \
+		glass-lit-by-the-room glass-no-region header-unchecked size-unchecked sum-unchecked any-picture \
+		no-screen-mark light-outside; do
+		# the file, and the check that refuses it
+		case $sm in
+			glass-a-hole) sf=common/mtl_gbuf_math.h sline='check failed: c.b >= 4.0f / 255.0f' ;;
+			glass-warm) sf=common/mtl_gbuf_math.h sline='check failed: (c.b > c.g) && (c.g > c.r)' ;;
+			trace-gone) sf=common/mtl_gbuf_math.h sline='check failed: mtl_gb_screen(t_texel(54, 38, 22)).b > mtl_gb_screen(t_texel(8, 4, 2)).b + 4.0f / 255.0f' ;;
+			glass-lit) sf=common/mtl_gbuf_math.h sline='check failed: t_max(c) <= 0.07f' ;;
+			display-flat) sf=common/mtl_gbuf_math.h sline='check failed: lit.r / dim.r > 174.0f / 102.0f * 1.2f' ;;
+			display-past-white) sf=common/mtl_gbuf_math.h sline='check failed: (top.r <= 1.000001f) && (top.r > 0.95f)' ;;
+			frame-is-glass) sf=common/mtl_gbuf_math.h sline='check failed: !mtl_gb_screen_in(u0, v0 - tv, a[0], a[1], b[0], b[1])' ;;
+			no-repeat) sf=common/mtl_gbuf_math.h sline='check failed: mtl_gb_screen_in(u0 + 3.0f, v1 - 2.0f, a[0], a[1], b[0], b[1])' ;;
+			glass-lit-by-the-room) sf=common/mtl_gbuf_math.h sline='&c and &glass differ in the first 16 bytes' ;;
+			glass-no-region) sf=common/mtl_iq_math.h sline='(int)mtl_iq_region(MTL_GB_MAT_GLASS, 0u) == MTL_GB_MAT_WORLD: got 0, want 1' ;;
+			header-unchecked) sf=rm_screens.c sline='check failed: rm_screen_header(row, file, s->size) == NULL' ;;
+			size-unchecked) sf=rm_screens.c sline='check failed: rm_screen_header(row, file, s->size) == NULL' ;;
+			sum-unchecked) sf=rm_screens.c sline='check failed: !rm_screen_listed(path, s->size, s->sum + 1)' ;;
+			any-picture) sf=rm_screens.c sline='check failed: !rm_screen_same(row, rgba, s->w, s->h, texels, palette)' ;;
+			no-screen-mark) sf=rm_screens.c sline='d.on == MTL_GB_SCREEN: got 1, want 2' ;;
+			light-outside) sf=rm_screens.c sline='check failed: !px[0] && !px[1] && !px[2]' ;;
+		esac
+		case $sm in
+			glass-a-hole) sed 's/^#define MTL_GB_SCREEN_GLASS_B 0\.018f$/#define MTL_GB_SCREEN_GLASS_B 0.0f/' ;;
+			glass-warm) sed 's/^#define MTL_GB_SCREEN_GLASS_R 0\.012f$/#define MTL_GB_SCREEN_GLASS_R 0.024f/' ;;
+			trace-gone) sed 's/^#define MTL_GB_SCREEN_TRACE 0\.2f$/#define MTL_GB_SCREEN_TRACE 0.0f/' ;;
+			glass-lit) sed 's/^#define MTL_GB_SCREEN_LO 0\.26f$/#define MTL_GB_SCREEN_LO 0.0f/' ;;
+			display-flat) sed 's/^#define MTL_GB_SCREEN_CURVE 0\.6f$/#define MTL_GB_SCREEN_CURVE 0.0f/' ;;
+			display-past-white) sed 's|gain = (m \* gain > 1\.0f) ? (1\.0f / m) : gain;|gain = (m * gain > 9.0f) ? (1.0f / m) : gain;|' ;;
+			frame-is-glass) sed 's/return (u >= x0) && (u < x1) && (v >= y0) && (v < y1);/return (u >= x0) \&\& (u < x1) \&\& (v >= 0.0f * y0) \&\& (v < 1.0f + y1);/' ;;
+			no-repeat) sed 's/^	u -= MTL_FLOOR(u);$/	u -= 0.0f * MTL_FLOOR(u);/' ;;
+			glass-lit-by-the-room) sed 's/^#define MTL_GB_MAT_GLASS 6\([^0-9].*\)\{0,1\}$/#define MTL_GB_MAT_GLASS MTL_GB_MAT_WORLD/' ;;
+			glass-no-region) sed 's/^	if (material == MTL_GB_MAT_GLASS)$/	if (material == MTL_GB_MAT_GLASS + 7)/' ;;
+			header-unchecked) sed 's/!IMGSIZE_BodyFits(len, (int64_t)ofs, s->w, s->h, 1))$/!IMGSIZE_BodyFits(len + 0x7fffffff, 1 + 0 * (int64_t)ofs, s->w, s->h, 1))/' ;;
+			size-unchecked) sed 's/(screen_le32(b + WAL_HEIGHT) != (unsigned long)s->h) ||$/(screen_le32(b + WAL_HEIGHT) == 0xfffffffful) ||/' ;;
+			sum-unchecked) sed 's/return s && (s->size == size) && (s->sum == sum);/return s \&\& (s->size == size) \&\& ((s->sum == sum) || 1);/' ;;
+			any-picture) sed 's/<= RM_DETAIL_APART;$/<= RM_DETAIL_APART * 1000.0;/' ;;
+			no-screen-mark) sed 's/^	d->on = MTL_GB_SCREEN;$/	d->on = 1;/' ;;
+			light-outside) sed 's/^			float lit = 0\.0f;$/			float lit = 1.0f;/' ;;
+		esac < "$rm_dir/$sf" > "$scr_root/src/client/refresh/metal/$sf"
+		if cmp -s "$rm_dir/$sf" "$scr_root/src/client/refresh/metal/$sf"; then
+			bad "the screens' mutant ($sm) changed nothing"
+		elif ! scr_build; then
+			cat "${tmp:?}/cc.out"
+			bad "the screens' mutant ($sm) does not compile"
+		elif "$scr_root/t" > "${tmp:?}/out" 2>&1; then
+			bad "tests/unit/test_rm_screens.c passes the screens' mutant ($sm)"
+		elif ! grep -qF -- "$sline" "${tmp:?}/out"; then
+			cat "${tmp:?}/out"
+			bad "tests/unit/test_rm_screens.c refuses the screens' mutant ($sm) for another reason"
+		else
+			scr_mutants=$((scr_mutants + 1))
+		fi
+		cp "$rm_dir/$sf" "$scr_root/src/client/refresh/metal/$sf"
+	done
+fi
+seg 3.1 "; screens ${scr:-host test}, $scr_mutants mutants refused"
 
 # the pure part of the dynamic-light shadows (RT3, TASK55): rm_rtshadow.c and common/mtl_rts_math.h,
 # held to gl1's falloff and lightmap store (rm_pure.c), with rm_rt.c for the material ids
@@ -9268,7 +9404,7 @@ seg 7.99 "; image-quality outputs ${iq:-host test}, $iq_mutants mutants refused 
 say_count() { # <dir>
 	(cd "$1" && grep -c PRINT_ALL ./*.c | sed -n 's|^\./\(.*\):\([1-9][0-9]*\)$|\1 \2|p')
 }
-say_want='rm_detailscene.c 2
+say_want='rm_detailscene.c 3
 rm_draw.c 5
 rm_fxscene.c 1
 rm_image.c 7
