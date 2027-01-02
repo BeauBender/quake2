@@ -10,6 +10,19 @@
 - TASK441: returned light goes round one more corner (look)
 - TASK442: metal and water mirror the monsters (look)
 
+The second plan, of 2027-01-01 (below):
+
+- TASK446: Ray traced has a mood: cold shadows in a hostile world (look)
+- TASK447: a low sun with soft shadow edges (look)
+- TASK448: the player sees their own body in mirrors and their own shadow (look)
+- TASK449: a monitor is dark glass with a bright display (look)
+- TASK450: the glass of a monitor mirrors the player and the monsters (look)
+- TASK451: every wall has its own shine: paint, metal, rock and floor (look)
+- TASK452: a monitor's display is sharp (look)
+- TASK453: an explosion lights the room as a fireball (look)
+- TASK454: a laser beam lights what stands beside it (look)
+- TASK455: a monitor lights what stands before it (look)
+
 ---
 
 ## The bar
@@ -49,3 +62,48 @@ Kept against the critic: TASK440 waits for TASK439 and TASK442 waits for TASK439
 
 ### TASK426 (#1800) and TASK433 (#1812): light in the air, live room light
 - Their lines on frame rate and cost go to #1805, so both can land now. TASK433 lands after TASK432 and gives the metal's mirror the scale of the view's light, or the metal is far too bright.
+
+---
+
+# The second plan: what Quake II RTX has and this game does not
+
+Made on 2027-01-01 after a study of NVIDIA's published source and of what its version looks like. The owner asked for it, and finds that version "a little too bright", "warm and sunny", "like California being invaded by monsters": this game is to show a distant hostile world. They want monitors with a higher resolution that reflect the player and the monsters.
+
+## The bar
+
+- A ticket is required when a player sees its absence in ordinary play on a map of the first two units with the other gaps closed, or when a required one smears, flickers or looks wrong without it.
+- Each ticket is one visible change that can be judged from a pair of pictures. Its speed is measured in TASK431.
+- No reason: parity with a feature list for its own sake, a rare room, cleaner code, parallel work.
+- Nothing of another game is used: no texture, map, table, place or list of values. Methods may be learned from.
+
+## The gaps, and where each goes
+
+| Gap | Goes to |
+| --- | --- |
+| Monitors: dark glass, a display that shines, a mirror in the glass | TASK449, TASK450 |
+| The player's own body in mirrors and shadows | TASK448 |
+| Monsters, shots and explosions in mirrors, with their real skins | TASK442 |
+| A mood: cold shadows, less brown, air that is not orange | TASK446 |
+| How shiny each wall is, and a highlight that moves with the view | TASK451 |
+| Mirrors on wet places, smooth floors and glass | TASK430 |
+| Few lamp rays, the useful ones first | TASK421, after the look |
+| Sharp displays | TASK452 |
+| The light of explosions, laser beams and monitors | TASK453, TASK454, TASK455 |
+| A low sun with soft edges | TASK447 |
+| True inputs for MetalFX's denoiser | inside TASK450, if a mirror smears |
+| Water that mirrors by the angle | TASK439 |
+| A moving sky, live security cameras, a red flash at the edge only, relief in returned light | left out: below the bar |
+
+## Order
+
+1. TASK432 and TASK433 land. Then TASK446, under which everything after it is judged, and TASK451 and TASK449 beside it.
+2. TASK439, TASK442, TASK448, TASK450 one after another; TASK452, TASK455 after TASK449; TASK447, TASK453, TASK454 in between.
+3. TASK431 switches everything on and times it; TASK444 takes the pictures for the README.
+
+## The critique
+
+Two critics read 14 drafts and five changes: 86 hours became about 44, 14 tickets became ten. Two drafts went into TASK442, one into TASK450, one into TASK451, and all others shrank. One verdict was not taken in full: TASK450 keeps its line on smearing with both denoisers, because the menu offers both.
+
+## Changes to existing cards (applied on 2027-01-01)
+
+TASK442 shows whole skins and shots. TASK439 takes the water's mirror by the angle. TASK430 waits for TASK451 and mirrors only what is smooth. TASK429 makes rows only for walls with relief. TASK421 is shelved until the look has landed. TASK431 names the new tickets.
