@@ -20,7 +20,7 @@
  * The ripples of light on what lies under water (r_rt_caustics, TASK440),
  * run after the trace and its accumulation while the setting is on and
  * water is in view: for each world pixel the lights that reach it are
- * found again, each with one ray, as rm_rtdir_direct finds them, and the
+ * found again, each with one ray, by the rules of rm_rtdir_direct, and the
  * sun with one. The first water that the ray to a light crosses says
  * whether the pixel is under water and how deep: a light whose way crosses
  * the top of water from below is stronger or weaker by the surface's
@@ -198,7 +198,7 @@ rm_caustic_light(depth2d<float, access::read> depth [[texture(0)]],
 		}
 	}
 
-	/* the map's lights and glowing faces, as rm_rtdir_direct chooses them */
+	/* the map's lights and glowing faces, chosen by the rules of rm_rtdir_direct */
 	{
 		const uint cell = mtl_rtdir_grid_cell(p.x, p.y, p.z, as_type<float>(grid[0]), as_type<float>(grid[1]),
 				as_type<float>(grid[2]), as_type<float>(grid[3]), grid[4], grid[5], grid[6]);
