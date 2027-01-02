@@ -140,3 +140,11 @@ marks as a light, a see-through and a dark one give none; the map's own lights
 stay as they are; the exposure is taken out; the bounds; the switch.
 `tests/check-ref-metal.sh` builds the two alone and refuses 14 mutants, each by
 the check that is its own.
+
+## Measured again with the other tickets
+
+Made on the branch that holds all of these tickets, *Ray traced*. A step is the mean change of a picture to the next, in
+levels of 255. Where a run with the setting off was made twice, the two were the same to the byte.
+
+- **base3, 16 places with a turning view** (379 pictures, `r_screens 1`), `r_rt_screens` from 0 to 1: 290 pictures are the
+  same to the byte. The mean light of all goes from 23.98 to 24.09 of 255, and the most that one picture changes is 0.87.
