@@ -25,7 +25,8 @@ air stands in the same table, and would ask itself without end.
   the wall behind was, and holds it to what this frame shows around the pixel.
 - `rm_fragment_rta` puts the light over the lit picture, after the water's
   reflections and before the translucent faces, particles and sprites, which
-  therefore have no haze before them.
+  therefore have no haze before them. Where the sky is seen,
+  `rm_fragment_rta_sky` does it by another rule, see "Before the sky".
 
 ## What to know before a change
 
@@ -55,7 +56,14 @@ air stands in the same table, and would ask itself without end.
 - The sun's colour in the air goes from the sky's toward a warm white
   (`MTL_RTA_PALE`); a red sky otherwise tints the whole picture.
 - The light is added. What is behind loses at most `MTL_RTA_HIDE` of itself,
-  which is what keeps a monster in a dark room visible.
+  which is what keeps a monster in a dark room visible. Not before the sky, see
+  "Before the sky".
+- The kept picture is at half the size, and a traced pixel stands for the first
+  pixel of its block of four, not for the block's middle. `rm_rta_gather` reads the
+  last view's picture with that in the place it asks for. A first version left it
+  out and read a quarter of a traced pixel up and to the left each time: with 0.93
+  of each view kept, an edge of haze in a still view settled some pixels to the
+  right and down, and a thin shaft lost a part of its light.
 - The lights of shots and explosions are left out: the picture is kept over the
   frames, so a flash would leave a trail.
 - It takes the same exposure and the same sun in both looks (`rmb_rtdir_set_plain`), whatever
@@ -66,6 +74,40 @@ air stands in the same table, and would ask itself without end.
   ray brings is held to `MTL_RTA_STORE`, and a value that is no number is stored as 0.
 - The history starts anew after a view that was left out, a new size, and a jump
   of the eye of 128 units or more.
+
+## Before the sky
+
+Haze before a bright sky veils it and never adds to it: of the air's light and of
+the sky, a pixel keeps the brighter, channel by channel (`rmb_rtair_sky_pipe`, a
+pass of its own over the pixels whose material in the G-buffer is the sky's; the
+sky is drawn at a depth like a wall's, so the depth does not say it). A first version added
+there as over a wall: base3's orange sky, 183 79 3 of 255, went to 245 123 38 and
+cut off at white in red. It is 183 79 35 now: the sky's own red and green, and in
+blue the haze. Before a dark sky the air's light is seen as it is.
+
+With MetalFX's denoiser (`r_metalfx 3`, or `r_rt_denoiser 2`) that sky turned purple
+in blots and dots, in 23 % of its pixels, with blue up to 255. The cause, as far as
+the inputs and the results on base3 show it, in a window of 1280x720:
+
+- The denoiser is given the picture and the G-buffer's albedo as the diffuse
+  albedo (`rm_fx_dn_inputs`). What it does inside is not documented; the results are
+  those of a filter that works on the one divided by the other. Where the two are
+  alike the result is the picture; a picture that the albedo does not explain came
+  back wrong where the albedo is next to 0.
+- The sky's albedo is the sky's texel and its picture is the same texel
+  (`r_rt_gbuffer_show 1` reads 183 79 3 there, as the picture without the air). The
+  air's light was put into the picture alone. In blue the picture was then 38 over
+  an albedo of 3, and of 0 in many texels: twelve times and more what the albedo
+  says, beside red and green at 1.3 and 1.6 times.
+- It is not a value over the range or one that is no number: at `r_hdr 0` the
+  picture has 8 bits. It is not the order of the passes either: the air's light
+  without the denoiser, and the denoiser without the air, show no purple.
+
+So the air's pass over the sky is drawn twice, into the picture and into the
+albedo (`rmb_rtair_fx_post`, in a pass that the G-buffer opens for it): both hold the same over the sky again, and the
+denoiser gives the sky back as it got it. The albedo is read by nothing else after
+that pass but the development view `r_rt_gbuffer_show 1`. Over walls nothing
+changed, neither the picture nor the albedo.
 
 ## What holds it
 
@@ -79,7 +121,13 @@ air stands in the same table, and would ask itself without end.
 - `air()` in `tests/metal/rmb_light_probe.m`, on the GPU: a lamp over a half that a
   roof covers, the sun through an opening, a light switched off, a jump of the eye,
   and the two switches that must show nothing, and the sunlit air right before the eye, which adds nearly nothing.
-  Seven mutants are refused.
+  Seven mutants are refused. Then a view of the sky alone: before a black sky the
+  air's light is what is seen and the albedo is the same as the picture, and a sky
+  of 0.75 stays 0.75 in both (three mutants: the pass adds, the albedo is left
+  out, the sky is taken by its depth and not by its material). Then `air_kept`, the gather alone
+  over a picture that stands still: an edge and a shaft three traced pixels wide
+  lie where a view with nothing kept has them, and the shaft keeps its light (one
+  mutant: the place read without the half pixel).
 
 ## How strong
 

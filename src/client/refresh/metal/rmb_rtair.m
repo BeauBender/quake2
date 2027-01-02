@@ -54,7 +54,7 @@ extern rmb_stats_t rmb_counts;
 
 static int air_open;
 static id<MTLComputePipelineState> trace_pipe, gather_pipe;
-static id<MTLRenderPipelineState> over_pipe;
+static id<MTLRenderPipelineState> over_pipe, sky_pipe, guide_pipe;   /* over the walls; over the sky, in the picture and in the albedo */
 static id<MTLTexture> t_now, t_kept[2];   /* the traced light; the gathered one of this view and the last, in turn */
 static int kept;                          /* the one the last view wrote */
 static mtl_rta_view_t view;
@@ -76,6 +76,28 @@ static struct { int valid; float mvp[16], vp[4], eye[3]; } last, now;
 			rm_ledger_create(&rmb_ledger, RM_OBJ_RT); \
 		} \
 	} while (0)
+
+/*
+ * The sky's pipeline into a target of format f: of the air's light and of
+ * what is there the brighter, channel by channel, so haze before a bright
+ * sky adds nothing to it and shows before a dark one. The alpha stays.
+ */
+static id<MTLRenderPipelineState>
+rmb_rtair_sky_pipe(MTLPixelFormat f, NSError **e)
+{
+	MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+
+	d.vertexFunction = [rmb_library() newFunctionWithName:@"rm_vertex_fullscreen"];
+	d.fragmentFunction = [rmb_library() newFunctionWithName:@"rm_fragment_rta_sky"];
+	d.colorAttachments[0].pixelFormat = f;
+	d.colorAttachments[0].blendingEnabled = YES;
+	d.colorAttachments[0].rgbBlendOperation = MTLBlendOperationMax;
+	d.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorOne;
+	d.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOne;
+	d.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorZero;
+	d.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOne;
+	return (d.vertexFunction && d.fragmentFunction) ? rmb_new_render_pipe(d, e) : nil;
+}
 
 int
 rmb_rtair_open(char *err, size_t errlen)
@@ -112,9 +134,11 @@ rmb_rtair_open(char *err, size_t errlen)
 			RMB_RTA_SET(trace_pipe, [rmb_device newComputePipelineStateWithFunction:k error:&e]);
 			RMB_RTA_SET(gather_pipe, trace_pipe ? [rmb_device newComputePipelineStateWithFunction:g error:&e] : nil);
 			RMB_RTA_SET(over_pipe, gather_pipe ? rmb_new_render_pipe(d, &e) : nil);
+			RMB_RTA_SET(sky_pipe, over_pipe ? rmb_rtair_sky_pipe(MTLPixelFormatBGRA8Unorm, &e) : nil);
+			RMB_RTA_SET(guide_pipe, sky_pipe ? rmb_rtair_sky_pipe(MTLPixelFormatRGBA8Unorm, &e) : nil);
 		}
 
-		if (!over_pipe)
+		if (!guide_pipe)
 		{
 			snprintf(err, errlen, "cannot build its pipelines%s%s", e ? ": " : "",
 					e ? e.localizedDescription.UTF8String : "");
@@ -136,6 +160,8 @@ rmb_rtair_close(void)
 		RMB_RTA_SET(trace_pipe, nil);
 		RMB_RTA_SET(gather_pipe, nil);
 		RMB_RTA_SET(over_pipe, nil);
+		RMB_RTA_SET(sky_pipe, nil);
+		RMB_RTA_SET(guide_pipe, nil);
 		RMB_RTA_SET(t_now, nil);
 		RMB_RTA_SET(t_kept[0], nil);
 		RMB_RTA_SET(t_kept[1], nil);
@@ -277,6 +303,19 @@ rmb_rtair_fx_trace(rmb_rtfx_io_t *io)
 	traced = 1;
 }
 
+/* one of the three draws of the air's light: the view, the air's picture, the depth and the material bound, the triangle drawn */
+static void
+rmb_rtair_draw(id<MTLRenderCommandEncoder> enc, const rmb_rtfx_io_t *io)
+{
+	[enc setFragmentBytes:&dview length:sizeof(dview) atIndex:0];
+	[enc setFragmentBytes:&view length:sizeof(view) atIndex:11];
+	[enc setFragmentTexture:io->depth atIndex:0];
+	[enc setFragmentTexture:t_kept[kept] atIndex:1];
+	[enc setFragmentTexture:io->material atIndex:2];   /* which pixels show the sky */
+	[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+	rmb_counts.draws++;
+}
+
 void
 rmb_rtair_fx_post(rmb_rtfx_io_t *io)
 {
@@ -289,15 +328,30 @@ rmb_rtair_fx_post(rmb_rtfx_io_t *io)
 		return;
 	}
 
-	if (!rmb_fmt_bind(io->enc, over_pipe))
+	/* over the walls it is added, and what is behind loses a little */
+	if (rmb_fmt_bind(io->enc, over_pipe))
+	{
+		rmb_rtair_draw(io->enc, io);
+	}
+
+	/* before the sky it is not added: the brighter of the two stays */
+	if (!rmb_fmt_bind(io->enc, sky_pipe))
 	{
 		return;
 	}
 
-	[io->enc setFragmentBytes:&dview length:sizeof(dview) atIndex:0];
-	[io->enc setFragmentBytes:&view length:sizeof(view) atIndex:11];
-	[io->enc setFragmentTexture:io->depth atIndex:0];
-	[io->enc setFragmentTexture:t_kept[kept] atIndex:1];
-	[io->enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-	rmb_counts.draws++;
+	rmb_rtair_draw(io->enc, io);
+
+	/*
+	 * The sky's picture is its albedo, so what was done to the one is done
+	 * to the other: MetalFX's denoiser (rmb_metalfx.m) works on the picture
+	 * divided by the albedo, and the air's light over a sky whose albedo is
+	 * next to 0 in a channel came out of that many times too bright, in
+	 * blots (an orange sky went purple).
+	 */
+	if (io->open_albedo && io->open_albedo(io))
+	{
+		[io->enc setRenderPipelineState:guide_pipe];
+		rmb_rtair_draw(io->enc, io);
+	}
 }
