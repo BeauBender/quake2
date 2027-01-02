@@ -34,6 +34,7 @@
 #include "header/rm_rtdirscene.h"
 #include "header/rm_rtair.h"
 #include "common/mtl_bloom_math.h"
+#include "common/mtl_mood_math.h"
 
 static cvar_t *r_rt_air;
 static cvar_t *r_rt_air_density;
@@ -157,7 +158,7 @@ RM_RTAir_View(const rm_view_t *view)
 	a.sigma = mtl_rta_sigma(r_rt_air_density->value);
 	a.strength = mtl_rta_clamp(r_rt_air_strength->value, 0.0f, MTL_RTA_STRENGTH_MAX);
 	a.reach = mtl_rta_clamp(r_rt_air_reach->value, MTL_RTA_REACH_MIN, MTL_RTA_REACH_MAX);
-	a.cool = R_MoodOn() ? R_MoodLight(10, 0.7f) : 0.0f;   /* TASK446 */
+	a.cool = R_MoodOn() ? MTL_MOOD_AIR : 0.0f;   /* TASK446 */
 
 	if ((a.sigma > 0.0f) && (a.strength > 0.0f))
 	{

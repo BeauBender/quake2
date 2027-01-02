@@ -1933,10 +1933,9 @@ int rmb_ripple_pass(int x, int y, int w, int h, float time);
 /*
  * r_rt_mood (TASK446; common/mtl_mood_math.h): the rectangle of the frame
  * with the mood (rm_fragment_mood), each pixel from itself through a copy
- * of the rectangle; k is the pass's mtl_mood_t. 0, the frame untouched, as
- * rmb_retro_pass.
+ * of the rectangle. 0, the frame untouched, as rmb_retro_pass.
  */
-int rmb_mood_pass(int x, int y, int w, int h, const void *k, unsigned long len);
+int rmb_mood_pass(int x, int y, int w, int h);
 
 /*
  * r_bloom (TASK425; common/mtl_bloom_math.h), what gives light in the view.

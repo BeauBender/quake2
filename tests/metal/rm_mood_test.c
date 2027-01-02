@@ -1,0 +1,264 @@
+/*
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or (at
+ * your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ *
+ * See the GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA
+ * 02111-1307, USA.
+ *
+ * =======================================================================
+ *
+ * The host test of common/mtl_mood_math.h (TASK446): the mood of the Ray
+ * traced look. What keeps its colour and what loses it, the dark that is
+ * cold and still read, the light that loses warmth and not brightness,
+ * and the limits of the brightness that follows the view. Run by
+ * tests/check-ref-metal.sh.
+ *
+ * =======================================================================
+ */
+
+#include <math.h>
+#include <stdio.h>
+
+#include "common/mtl_mood_math.h"
+#include "common/mtl_rtexp_math.h"
+
+static int checks, failed;
+
+#define CHECK(c) \
+	do \
+	{ \
+		checks++; \
+		if (!(c)) \
+		{ \
+			failed++; \
+			printf("rm_mood_test.c:%d: %s\n", __LINE__, #c); \
+		} \
+	} while (0)
+
+/* the pixel of the bytes (r, g, b) with the mood */
+static mtl_mood_rgb_t
+grade(int r, int g, int b)
+{
+	return mtl_mood_grade((float)r / 255.0f, (float)g / 255.0f, (float)b / 255.0f);
+}
+
+static float
+keep(int r, int g, int b)
+{
+	return mtl_mood_keep((float)r / 255.0f, (float)g / 255.0f, (float)b / 255.0f);
+}
+
+static float
+luma(mtl_mood_rgb_t c)
+{
+	return mtl_mood_luma(c.r, c.g, c.b);
+}
+
+/* whether the pixel of the bytes comes out as it went in */
+static int
+same(int r, int g, int b)
+{
+	const mtl_mood_rgb_t o = grade(r, g, b);
+
+	return (fabsf(o.r - (float)r / 255.0f) < 1e-6f) && (fabsf(o.g - (float)g / 255.0f) < 1e-6f) &&
+		(fabsf(o.b - (float)b / 255.0f) < 1e-6f);
+}
+
+/* max - min of a colour */
+static float
+chroma(mtl_mood_rgb_t c)
+{
+	const float mx = fmaxf(c.r, fmaxf(c.g, c.b)), mn = fminf(c.r, fminf(c.g, c.b));
+
+	return mx - mn;
+}
+
+/* what gives light or warns keeps its colour, to the byte */
+static void
+test_kept(void)
+{
+	CHECK(same(200, 30, 20));     /* a red warning lamp */
+	CHECK(same(255, 100, 0));     /* lava */
+	CHECK(same(120, 10, 10));     /* blood */
+	CHECK(same(40, 230, 40));     /* a display */
+	CHECK(same(255, 180, 0));     /* a lamp's face */
+	CHECK(same(255, 70, 30));     /* the red sky */
+	CHECK(same(30, 60, 255));     /* a blue light */
+	CHECK(same(210, 200, 30));    /* a yellow sign: yellow is not the brown of a wall */
+	CHECK(keep(200, 30, 20) == 1.0f);
+	CHECK(keep(255, 180, 0) == 1.0f);
+}
+
+/* a wall does not: grey, brown, orange in orange light, and a pale thing */
+static void
+test_walls(void)
+{
+	const mtl_mood_rgb_t lit = grade(170, 125, 85), dark = grade(50, 36, 25);
+
+	CHECK(keep(128, 128, 128) == 0.0f);
+	CHECK(keep(110, 80, 55) == 0.0f);
+	CHECK(keep(150, 80, 30) == 0.0f);      /* an orange wall in orange light is still a wall */
+	CHECK(keep(150, 200, 250) == 0.0f);    /* much difference of a bright pixel's channels is not yet a colour */
+	CHECK(keep(0, 0, 0) == 0.0f);
+
+	/* in the light it loses more than half of its colour and stays a little warm */
+	CHECK(chroma(lit) < 0.5f * (170.0f - 85.0f) / 255.0f);
+	CHECK(lit.r > lit.b);
+
+	/* in the dark it is blue-green, not brown */
+	CHECK(dark.g > dark.r);
+	CHECK(dark.b > dark.r);
+	CHECK(chroma(dark) < 0.5f * (50.0f - 25.0f) / 255.0f);
+}
+
+/* black and white stay, no grey gets darker, none overtakes the next, and the dark rises faster than it did */
+static void
+test_greys(void)
+{
+	const mtl_mood_rgb_t black = grade(0, 0, 0), white = grade(255, 255, 255);
+	float last = -1.0f;
+	int i;
+
+	CHECK((black.r == 0.0f) && (black.g == 0.0f) && (black.b == 0.0f));
+	CHECK((fabsf(white.r - 1.0f) < 1e-6f) && (fabsf(white.g - 1.0f) < 1e-6f) && (fabsf(white.b - 1.0f) < 1e-6f));
+
+	for (i = 0; i < 256; i++)
+	{
+		const float y = luma(grade(i, i, i));
+
+		CHECK(y > last);
+		CHECK(y >= (float)i / 255.0f - 1e-6f);
+		last = y;
+	}
+
+	/* a shape of 6 in 255 before a wall of 12: the step between them is more than a third as large again */
+	CHECK(luma(grade(12, 12, 12)) - luma(grade(6, 6, 6)) > 1.35f * 6.0f / 255.0f);
+	/* and the bright is as it was */
+	CHECK(fabsf(luma(grade(230, 230, 230)) - 230.0f / 255.0f) < 0.002f);
+}
+
+/* every colour: a number within the picture's range, and never much darker than it was */
+static void
+test_all(void)
+{
+	int r, g, b;
+
+	for (r = 0; r < 256; r += 15)
+	{
+		for (g = 0; g < 256; g += 15)
+		{
+			for (b = 0; b < 256; b += 15)
+			{
+				const mtl_mood_rgb_t o = grade(r, g, b);
+				const float y = mtl_mood_luma((float)r / 255.0f, (float)g / 255.0f, (float)b / 255.0f);
+
+				CHECK((o.r >= 0.0f) && (o.g >= 0.0f) && (o.b >= 0.0f));
+				CHECK((o.r <= 1.0f + 1e-5f) && (o.g <= 1.0f + 1e-5f) && (o.b <= 1.0f + 1e-5f));
+				CHECK(luma(o) >= 0.8f * y);
+			}
+		}
+	}
+}
+
+/* the dark is weighed as the eye weighs it at night: of two dark things equally bright by day, the red one falls */
+static void
+test_night(void)
+{
+	const float red[3] = { 90.0f / 255.0f, 38.0f / 255.0f, 30.0f / 255.0f };
+	const float y = mtl_mood_luma(red[0], red[1], red[2]);
+	/* a blue-green of the same brightness by day: g = b, r half of them */
+	const float c = y / (0.5f * 0.2126f + 0.7152f + 0.0722f);
+	const mtl_mood_rgb_t a = mtl_mood_grade(red[0], red[1], red[2]), b = mtl_mood_grade(0.5f * c, c, c);
+
+	CHECK(fabsf(mtl_mood_luma(0.5f * c, c, c) - y) < 1e-6f);
+	CHECK(mtl_mood_keep(red[0], red[1], red[2]) < 0.2f);
+	CHECK(luma(b) > luma(a) + 0.01f);
+}
+
+/* a light loses warmth and not brightness */
+static void
+test_light(void)
+{
+	static const float ks[3] = { 0.3f, 0.7f, 1.0f };
+	const mtl_mood_rgb_t same_light = mtl_mood_light(1.0f, 0.6f, 0.3f, 0.0f);
+	float warm = 1.0f / 0.3f;
+	int i;
+
+	CHECK((same_light.r == 1.0f) && (same_light.g == 0.6f) && (same_light.b == 0.3f));
+
+	for (i = 0; i < 3; i++)
+	{
+		const mtl_mood_rgb_t o = mtl_mood_light(1.0f, 0.6f, 0.3f, ks[i]);
+
+		CHECK(fabsf(luma(o) - mtl_mood_luma(1.0f, 0.6f, 0.3f)) < 1e-4f);
+		CHECK(o.r / o.b < warm);
+		CHECK((o.r > 0.0f) && (o.g > 0.0f) && (o.b > 0.0f));
+		warm = o.r / o.b;
+	}
+
+	/* all of it out: colder than white, blue above red */
+	CHECK(warm < 0.8f);
+	/* no light stays none */
+	CHECK(luma(mtl_mood_light(0.0f, 0.0f, 0.0f, 1.0f)) == 0.0f);
+}
+
+/* the brightness that follows the view: a dark room is lifted by less than a stop, a bright one taken down by less than half of one */
+static void
+test_adapt(void)
+{
+	const float dark = mtl_rtexp_goal(0.02f, MTL_MOOD_ADAPT_GOAL, MTL_MOOD_ADAPT_AMOUNT, MTL_MOOD_ADAPT_MIN, MTL_MOOD_ADAPT_MAX);
+	const float bright = mtl_rtexp_goal(3.0f, MTL_MOOD_ADAPT_GOAL, MTL_MOOD_ADAPT_AMOUNT, MTL_MOOD_ADAPT_MIN, MTL_MOOD_ADAPT_MAX);
+	const float room = mtl_rtexp_goal(0.3f, MTL_MOOD_ADAPT_GOAL, MTL_MOOD_ADAPT_AMOUNT, MTL_MOOD_ADAPT_MIN, MTL_MOOD_ADAPT_MAX);
+
+	CHECK((dark > 1.0f) && (dark < 2.0f));
+	CHECK((bright < 1.0f) && (bright > 0.7f));
+	CHECK((room > 0.95f) && (room < 1.1f));
+	/* the setting's own numbers lift the same dark room by two stops */
+	CHECK(mtl_rtexp_goal(0.02f, 0.6f, 0.65f, 0.5f, 4.0f) > 2.0f * dark);
+	CHECK(MTL_MOOD_ADAPT_GOAL < MTL_RTEXP_PIVOT);
+	CHECK((MTL_MOOD_LIVE > 0.0f) && (MTL_MOOD_LIVE < 0.5f));
+	CHECK((MTL_MOOD_FLASH > 0.0f) && (MTL_MOOD_FLASH <= 0.6f));
+	CHECK((MTL_MOOD_FLASH_REACH >= 0.0f) && (MTL_MOOD_FLASH_REACH <= 0.5f));
+	CHECK((MTL_MOOD_BACK > 0.0f) && (MTL_MOOD_BACK <= 1.0f) && (MTL_MOOD_SKY <= 1.0f) && (MTL_MOOD_SUN <= 1.0f) &&
+		(MTL_MOOD_AIR <= 1.0f) && (MTL_MOOD_MODEL <= 1.0f));
+}
+
+/* a value that is not a number */
+static void
+test_nan(void)
+{
+	CHECK(mtl_mood_step(0.0f, 1.0f, NAN) == 0.0f);
+	CHECK(mtl_mood_step(0.0f, 1.0f, -1.0f) == 0.0f);
+	CHECK(mtl_mood_step(0.0f, 1.0f, 2.0f) == 1.0f);
+	CHECK(fabsf(mtl_mood_step(0.0f, 1.0f, 0.5f) - 0.5f) < 1e-6f);
+	CHECK(mtl_mood_keep(NAN, 0.5f, 0.5f) >= 0.0f);
+	CHECK(mtl_mood_brown(NAN, 0.5f, 0.2f) == 0.0f);
+	/* a pixel brighter than white, as the wide target holds them: as it was, since nothing of it is dark or weak */
+	CHECK(fabsf(mtl_mood_grade(4.0f, 1.0f, 0.0f).r - 4.0f) < 1e-5f);
+	CHECK(mtl_mood_lift(2.0f) == 2.0f);
+}
+
+int
+main(void)
+{
+	test_kept();
+	test_walls();
+	test_greys();
+	test_all();
+	test_night();
+	test_light();
+	test_adapt();
+	test_nan();
+	printf("rm_mood_test: %d checks, %d failed\n", checks, failed);
+	return failed ? 1 : 0;
+}

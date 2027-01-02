@@ -21,11 +21,25 @@
  * docs/runbook/TASK446.md): what a lamp or a fire does not reach is cold,
  * low in colour and dark, and still read as shapes. Shared by the pass
  * over the finished view (rm_fragment_mood in rm_shaders.metal), the light
- * of the Ray traced look (rm_rtdirscene.c, rm_rtlive.metal, rm_rtair.metal)
- * and the host test (tests/metal/rm_mood_test.c); plain C that the Metal
- * shading language compiles too.
+ * of the Ray traced look (rm_rtdirscene.c, rm_rtlive.metal, rm_rtair.metal,
+ * rm_mesh.c) and the host test (tests/metal/rm_mood_test.c); plain C that
+ * the Metal shading language compiles too.
  *
- * WIP: the numbers are tried through mtl_mood_t while the look is chosen.
+ * Two parts, both only while r_rt_mood is on in the Ray traced look:
+ * - the light: the sky's light, the sun's, the light that walls give back
+ *   and a model's lose warmth (mtl_mood_light), each by its own share, and
+ *   the brightness that follows the view is held near the map's own, so a
+ *   dark room stays dark (the MTL_MOOD_ADAPT_ numbers);
+ * - the pass over the finished view, each pixel by itself
+ *   (mtl_mood_grade): a weakly coloured pixel goes toward its grey, more in
+ *   the dark; the dark's grey is the eye's at night, when red falls and
+ *   blue-green stays, and is tinted cold; and the dark rises a little
+ *   faster from black, so that a shape in it is read. A strongly coloured
+ *   pixel keeps itself (mtl_mood_keep): a red lamp, blood, a display, and
+ *   of the walls' own browns and oranges what is as bright as a lamp, a
+ *   flame or lava.
+ * Nothing is read but the pixel or the colour itself: no history, no
+ * neighbour, so nothing can trail or flicker that did not before.
  *
  * =======================================================================
  */
@@ -33,28 +47,67 @@
 #ifndef MTL_MOOD_MATH_H
 #define MTL_MOOD_MATH_H
 
-/* the numbers of the pass over the finished view */
-typedef struct
-{
-	float fade_lit;     /* how far a weakly coloured pixel goes to its grey where the view is bright */
-	float fade_dark;    /* and where it is dark */
-	float sat_lo;       /* (max - min) / max: up to here a pixel is weakly coloured */
-	float sat_hi;       /* from here on it keeps itself */
-	float chroma_lo;    /* max - min: up to here a pixel has too little colour to keep */
-	float chroma_hi;
-	float dark_end;     /* the brightness from which nothing counts as dark */
-	float night;        /* how far the dark is weighed as the eye weighs it at night: red falls, blue-green stays */
-	float cold[3];      /* the colour of the dark's grey, of brightness 1 */
-	float contrast;     /* the slope added about pivot, 0: none */
-	float pivot;
-	float pad[3];
-} mtl_mood_t;
+/* how far a weakly coloured pixel goes to its grey where the view is bright, and where it is dark */
+#define MTL_MOOD_FADE_LIT 0.6f
+#define MTL_MOOD_FADE_DARK 0.85f
 
-#ifdef __METAL_VERSION__
-static_assert(sizeof(mtl_mood_t) == 64, "mtl_mood_t's 64 bytes");
-#else
-_Static_assert(sizeof(mtl_mood_t) == 64, "mtl_mood_t's 64 bytes");
-#endif
+/* (max - min) / max of a pixel: weakly coloured up to the first, keeping itself from the second on */
+#define MTL_MOOD_SAT_LO 0.45f
+#define MTL_MOOD_SAT_HI 0.8f
+
+/* max - min: too little colour to keep up to the first, enough from the second on */
+#define MTL_MOOD_CHROMA_LO 0.12f
+#define MTL_MOOD_CHROMA_HI 0.35f
+
+/* the same for the walls' own colours, brown and orange: a wall up to the first; from the second on a lamp, a flame or lava */
+#define MTL_MOOD_BROWN_LO 0.55f
+#define MTL_MOOD_BROWN_HI 0.8f
+
+/* the brightness from which nothing counts as dark */
+#define MTL_MOOD_DARK_END 0.5f
+
+/* how far the dark is weighed as the eye weighs it at night */
+#define MTL_MOOD_NIGHT 0.6f
+
+/* the colour of the dark's grey, blue-green, of about the brightness 1 */
+#define MTL_MOOD_COLD_R 0.74f
+#define MTL_MOOD_COLD_G 1.055f
+#define MTL_MOOD_COLD_B 1.06f
+
+/* how much steeper than 1 the dark's brightness rises from black */
+#define MTL_MOOD_LIFT 1.0f
+
+/* the share of its warmth that the light loses: the sky's, the sun's, the sun's in the air, what walls give back, a model's */
+#define MTL_MOOD_SKY 0.8f
+#define MTL_MOOD_SUN 0.7f
+#define MTL_MOOD_AIR 0.8f
+#define MTL_MOOD_BACK 0.6f
+#define MTL_MOOD_MODEL 0.7f
+
+/* of the strength of the light that walls give back (r_rt_live_scale), what is left */
+#define MTL_MOOD_LIVE 0.12f
+
+/*
+ * A moving light under r_rt_live (an explosion, a muzzle flash): what is
+ * left of its strength, and of the reach that r_rt_live_reach adds to it.
+ * A fire stays warm and small: an explosion lights the place where it is
+ * and not the whole of a vault.
+ */
+#define MTL_MOOD_FLASH 0.5f
+#define MTL_MOOD_FLASH_REACH 0.3f
+
+/*
+ * The brightness that follows the light in view (r_rt_adapt,
+ * mtl_rtexp_goal) with the mood: the mean light it aims at, well under
+ * the middle; how far it goes there; and its limits, a third of a stop
+ * down and two thirds of one up, so that a dark room is not lifted into day. The
+ * contrast is the setting's default.
+ */
+#define MTL_MOOD_ADAPT_GOAL 0.32f
+#define MTL_MOOD_ADAPT_AMOUNT 0.35f
+#define MTL_MOOD_ADAPT_MIN 0.8f
+#define MTL_MOOD_ADAPT_MAX 1.6f
+#define MTL_MOOD_ADAPT_CONTRAST 1.2f
 
 typedef struct
 {
@@ -96,46 +149,78 @@ mtl_mood_night(float r, float g, float b)
 }
 
 /*
- * How much of itself a pixel keeps, 0 to 1: a strongly coloured one (a red
- * lamp, lava, blood, a display, a flame) all of it, a weakly coloured one
- * (a brown wall, a grey floor, skin in the dark) none.
+ * How much a colour is of the family of the walls, the browns and oranges
+ * between red and yellow: 1 there, 0 for red itself, for yellow and for
+ * every other colour.
  */
 static inline float
-mtl_mood_keep(float r, float g, float b, const mtl_mood_t k)
+mtl_mood_brown(float r, float g, float b)
+{
+	float t;
+
+	if (!((r > g) && (g > b)))
+	{
+		return 0.0f;
+	}
+
+	t = (g - b) / (r - b);
+	return mtl_mood_step(0.08f, 0.25f, t) * (1.0f - mtl_mood_step(0.78f, 0.96f, t));
+}
+
+/*
+ * How much of itself a pixel keeps, 0 to 1: a strongly coloured one (a red
+ * lamp, blood, a display) all of it, a weakly coloured one (a grey floor,
+ * skin in the dark) none; and of the walls' own colours only what is as
+ * bright as a lamp, a flame or lava, so that an orange wall in orange light
+ * is still a wall.
+ */
+static inline float
+mtl_mood_keep(float r, float g, float b)
 {
 	const float mx = (r > g) ? ((r > b) ? r : b) : ((g > b) ? g : b);
 	const float mn = (r < g) ? ((r < b) ? r : b) : ((g < b) ? g : b);
+	float w;
 
 	if (!(mx > 0.0f))
 	{
 		return 0.0f;
 	}
 
-	return mtl_mood_step(k.sat_lo, k.sat_hi, (mx - mn) / mx) * mtl_mood_step(k.chroma_lo, k.chroma_hi, mx - mn);
+	w = mtl_mood_brown(r, g, b);
+	return mtl_mood_step(MTL_MOOD_SAT_LO, MTL_MOOD_SAT_HI, (mx - mn) / mx) *
+		mtl_mood_step(MTL_MOOD_CHROMA_LO + (MTL_MOOD_BROWN_LO - MTL_MOOD_CHROMA_LO) * w,
+				MTL_MOOD_CHROMA_HI + (MTL_MOOD_BROWN_HI - MTL_MOOD_CHROMA_HI) * w, mx - mn);
+}
+
+/* the brightness n of the dark's grey, lifted: black stays black, what is bright stays as it is, and no value falls */
+static inline float
+mtl_mood_lift(float n)
+{
+	float q = 1.0f - ((n < 1.0f) ? n : 1.0f);
+
+	q *= q;
+	q *= q;
+	return n + MTL_MOOD_LIFT * n * q * q;
 }
 
 /* the pixel (r, g, b) of the finished view, as it is encoded for the display, with the mood */
 static inline mtl_mood_rgb_t
-mtl_mood_grade(float r, float g, float b, const mtl_mood_t k)
+mtl_mood_grade(float r, float g, float b)
 {
 	const float y = mtl_mood_luma(r, g, b);
-	const float dark = 1.0f - mtl_mood_step(0.0f, k.dark_end, y);
-	const float t = 1.0f - mtl_mood_keep(r, g, b, k);
-	const float fade = (k.fade_lit + (k.fade_dark - k.fade_lit) * dark) * t;
-	float n = y + (mtl_mood_night(r, g, b) - y) * k.night * dark;
+	const float dark = 1.0f - mtl_mood_step(0.0f, MTL_MOOD_DARK_END, y);
+	const float fade = (MTL_MOOD_FADE_LIT + (MTL_MOOD_FADE_DARK - MTL_MOOD_FADE_LIT) * dark) * (1.0f - mtl_mood_keep(r, g, b));
+	const float n = mtl_mood_lift(y + (mtl_mood_night(r, g, b) - y) * MTL_MOOD_NIGHT * dark);
 	mtl_mood_rgb_t o;
 
-	/* the slope about the pivot: 0 stays 0 and 1 stays 1, and no dark value falls to 0 */
-	n += k.contrast * 4.0f * (n - k.pivot) * n * (1.0f - ((n < 1.0f) ? n : 1.0f));
-
-	o.r = r + (n * (1.0f + (k.cold[0] - 1.0f) * dark) - r) * fade;
-	o.g = g + (n * (1.0f + (k.cold[1] - 1.0f) * dark) - g) * fade;
-	o.b = b + (n * (1.0f + (k.cold[2] - 1.0f) * dark) - b) * fade;
+	o.r = r + (n * (1.0f + (MTL_MOOD_COLD_R - 1.0f) * dark) - r) * fade;
+	o.g = g + (n * (1.0f + (MTL_MOOD_COLD_G - 1.0f) * dark) - g) * fade;
+	o.b = b + (n * (1.0f + (MTL_MOOD_COLD_B - 1.0f) * dark) - b) * fade;
 	return o;
 }
 
 /*
- * A light's colour with its warmth taken out by the share k: toward a
+ * A light's colour with the share k of its warmth taken out: toward a
  * cold white of the same brightness. k 0 gives the colour itself.
  */
 static inline mtl_mood_rgb_t
@@ -144,9 +229,9 @@ mtl_mood_light(float r, float g, float b, float k)
 	const float y = mtl_mood_luma(r, g, b);
 	mtl_mood_rgb_t o;
 
-	o.r = r + (y * 0.84f - r) * k;
-	o.g = g + (y * 1.00f - g) * k;
-	o.b = b + (y * 1.47f - b) * k;
+	o.r = r + (y * 0.86f - r) * k;
+	o.g = g + (y * 1.0245f - g) * k;
+	o.b = b + (y * 1.17f - b) * k;
 	return o;
 }
 

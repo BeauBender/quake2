@@ -53,7 +53,6 @@
 #include "common/mtl_retro_math.h"
 #include "common/mtl_hdr_math.h"
 #include "common/mtl_bloom_math.h"
-#include "common/mtl_mood_math.h"
 #include <time.h>
 
 refimport_t ri;
@@ -102,7 +101,6 @@ cvar_t *gl1_waterwarp;
 cvar_t *r_water_ripple;
 static cvar_t *r_bloom;   /* TASK425 */
 static cvar_t *r_rt_mood; /* TASK446 */
-static cvar_t *r_rt_mood_dev, *r_rt_mood_lt; /* WIP */
 cvar_t *r_modulate;
 cvar_t *gl1_minlight;
 cvar_t *gl3_colorlight;
@@ -505,8 +503,6 @@ R_Register(void)
 	r_water_ripple = ri.Cvar_Get("r_water_ripple", "1", CVAR_ARCHIVE);
 	r_bloom = ri.Cvar_Get("r_bloom", "0", CVAR_ARCHIVE);
 	r_rt_mood = ri.Cvar_Get("r_rt_mood", "0", CVAR_ARCHIVE);
-	r_rt_mood_dev = ri.Cvar_Get("r_rt_mood_dev", "", 0);
-	r_rt_mood_lt = ri.Cvar_Get("r_rt_mood_lt", "", 0);
 	r_lightlevel = ri.Cvar_Get("r_lightlevel", "0", 0);
 	gl1_overbrightbits = ri.Cvar_Get("gl1_overbrightbits", "0", CVAR_ARCHIVE);
 	r_modulate = ri.Cvar_Get("r_modulate", "1", CVAR_ARCHIVE);
@@ -1705,24 +1701,6 @@ R_MoodOn(void)
 	return (rm_presentation == RM_PRES_RTPRIMARY) && (RM_Effect(r_rt_mood) > 0.0f);
 }
 
-/* WIP: the i-th number of a trial string, or def */
-static float
-R_MoodNumber(const cvar_t *cv, int i, float def)
-{
-	const char *s = cv ? cv->string : "";
-	float v[16];
-	int n = sscanf(s, "%f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7],
-			&v[8], &v[9], &v[10], &v[11], &v[12], &v[13], &v[14], &v[15]);
-
-	return ((i >= 0) && (i < n)) ? v[i] : def;
-}
-
-float
-R_MoodLight(int i, float def)
-{
-	return R_MoodNumber(r_rt_mood_lt, i, def);
-}
-
 /*
  * r_rt_mood (TASK446; common/mtl_mood_math.h, docs/runbook/TASK446.md),
  * off by default: the pass over the view fd just drawn, after the bloom
@@ -1732,27 +1710,17 @@ R_MoodLight(int i, float def)
 static void
 R_Mood(const refdef_t *fd)
 {
-	static const float def[13] = { 0.45f, 0.8f, 0.45f, 0.8f, 0.12f, 0.35f, 0.45f, 0.6f, 0.80f, 1.03f, 1.12f, 0.0f, 0.3f };
 	rm_viewport_t vp;
-	mtl_mood_t k;
-	float *f = (float *)&k;
-	int tw = 0, th = 0, i;
+	int tw = 0, th = 0;
 
 	if (!R_MoodOn() || (fd->rdflags & RDF_NOWORLDMODEL) || rm_rtfx_show_asked() || RM_GB_Show())
 	{
 		return;
 	}
 
-	memset(&k, 0, sizeof(k));
-
-	for (i = 0; i < 13; i++)
-	{
-		f[i] = R_MoodNumber(r_rt_mood_dev, i, def[i]);
-	}
-
 	rmb_target_size(&tw, &th);
 	rm_view_rect(fd->x, fd->y, fd->width, fd->height, vid.width, vid.height, &rm_place, fd->rdflags, th, &vp);
-	rmb_mood_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h, &k, sizeof(k));
+	rmb_mood_pass((int)vp.x, (int)vp.y, (int)vp.w, (int)vp.h);
 }
 
 /*

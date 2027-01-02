@@ -82,6 +82,11 @@
 #     tests/metal/rm_rtexp_test.c, the brightness of the Ray traced look that
 #     follows the light in view and the choice of the live returned light's
 #     lights (common/mtl_rtexp_math.h, common/mtl_rtlive_math.h, TASK433),
+#     tests/metal/rm_mood_test.c, the mood of the Ray traced look: what keeps
+#     its colour, the dark that is cold and still read, the light that loses
+#     warmth and not brightness, and the limits of the brightness with it
+#     (common/mtl_mood_math.h, TASK446; sixteen mutants of the header must
+#     fail it),
 #     tests/metal/rm_rtptemporal_test.c, RT-primary's temporal accumulation
 #     (common/mtl_rtp_math.h, TASK190 slice 1), with five mutants of the
 #     header it must fail, the bit pattern that the guards read under Metal
@@ -1246,6 +1251,29 @@ s/ \/ (1.0f + 0.15f \* (float)(dx \* dx + dy \* dy));/ + 0.0f * (float)(dx + dy)
 s/return mtl_rtlive_next(x + mtl_rtlive_next(y + mtl_rtlive_next(f)));/return mtl_rtlive_next(x + y + mtl_rtlive_next(f));/
 EOT
 seg 7.2 "; brightness and returned light ${math_said:-host test}, $math_mut mutants refused"
+
+# the mood of the Ray traced look (TASK446): common/mtl_mood_math.h. What keeps its colour, the cold dark that
+# is still read, the light that loses warmth and not brightness, and the limits of the brightness with the mood.
+math_plain rm_mood_test
+math_mutants rm_mood_test mtl_mood_math.h <<'EOT'
+s/return 0.06f \* r + 0.58f \* g + 0.36f \* b;/return 0.2126f * r + 0.7152f * g + 0.0722f * b;/
+s/#define MTL_MOOD_LIFT 1.0f/#define MTL_MOOD_LIFT 0.0f/
+s/#define MTL_MOOD_COLD_R 0.74f/#define MTL_MOOD_COLD_R 1.2f/
+s/#define MTL_MOOD_BROWN_LO 0.55f/#define MTL_MOOD_BROWN_LO 0.12f/
+s/return mtl_mood_step(MTL_MOOD_SAT_LO, MTL_MOOD_SAT_HI, (mx - mn) \/ mx) \*/return/
+s/o.b = b + (y \* 1.17f - b) \* k;/o.b = b + (y * 0.5f - b) * k;/
+s/#define MTL_MOOD_ADAPT_MAX 1.6f/#define MTL_MOOD_ADAPT_MAX 4.0f/
+s/	if (!(v > lo))/	if (v < lo)/
+s/#define MTL_MOOD_FADE_DARK 0.85f/#define MTL_MOOD_FADE_DARK 0.0f/
+s/const float dark = 1.0f - mtl_mood_step(0.0f, MTL_MOOD_DARK_END, y);/const float dark = 1.0f;/
+s/return n + MTL_MOOD_LIFT \* n \* q \* q;/return n + 12.0f * MTL_MOOD_LIFT * n * q * q;/
+s/float q = 1.0f - ((n < 1.0f) ? n : 1.0f);/float q = 1.0f - n;/
+s/ \* (1.0f - mtl_mood_step(0.78f, 0.96f, t));/;/
+s/#define MTL_MOOD_LIVE 0.12f/#define MTL_MOOD_LIVE 1.0f/
+s/#define MTL_MOOD_FLASH 0.5f/#define MTL_MOOD_FLASH 1.0f/
+s/#define MTL_MOOD_FLASH_REACH 0.3f/#define MTL_MOOD_FLASH_REACH 1.0f/
+EOT
+seg 7.22 "; mood ${math_said:-host test}, $math_mut mutants refused"
 
 # the RT-primary presentation's direct light (TASK188, PM6): rm_rtdir.c and common/mtl_rtdir_math.h, with
 # rm_rtshadow.c for the view's inverse, rm_rtgate.c for the mode and its overlay (and the effect table's host

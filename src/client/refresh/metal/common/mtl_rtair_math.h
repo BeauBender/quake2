@@ -108,7 +108,7 @@ typedef struct
 	float strength;
 	float reach;
 	float keep;         /* the history's share of the next picture, 0 to start anew */
-	float cool;         /* TASK446: the share of its warmth that the air's light loses (mtl_mood_light), 0 without the mood */
+	float cool;         /* TASK446: the share of its warmth that the sun's light in the air loses (mtl_mood_light), 0 without the mood */
 	float pad[3];
 } mtl_rta_view_t;
 

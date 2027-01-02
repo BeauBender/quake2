@@ -2394,6 +2394,24 @@ is.
   sky's and half a warm white. `0` keeps the strength and the colour of
   `r_rt_sunscale`. A map whose sky has no sun gets none.
 
+* **r_rt_mood**: With `1`, the Ray traced look (`r_presentation 3`) has a
+  mood: a cold, hostile world in which lamps, fires and the sky are the
+  only warm things. What gives light or warns keeps its colour (a lamp's
+  face, lava, a red warning lamp, blood, a display, the sky); walls,
+  floors, monsters, items and the weapon lose most of theirs, and what is
+  dark turns blue-green instead of brown and is lifted a little, so that
+  a shape in the dark is still seen. The light of the sky, the sun and
+  the sun in the air (`r_rt_air`) loses most of its warmth, and so does
+  the light a model takes. With `r_rt_live`, the light that walls give
+  back is an eighth as strong and cooler, and a moving light is half as
+  strong and reaches less far; with `r_rt_adapt`, a dark room is lifted
+  by two thirds of a stop at most, toward a darker mean, and the
+  setting's own numbers (`r_rt_adapt_goal` and the others) are not read.
+  The numbers of the mood are constants. The status bar, the menus and
+  the console are not changed, and the other three looks are not either.
+  `0` (the default) is the picture without it. In no preset. Saved with
+  the configuration. Applies at once.
+
 * **r_rt_motion**: A development switch of the Metal renderer. When set
   to anything but `0` (and `r_rt_gbuffer` is `0`), a view with the world
   is drawn as by default and also keeps its depth and how far each pixel

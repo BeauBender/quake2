@@ -689,10 +689,10 @@ rm_fragment_ripple(float4 pos [[position]], texture2d<float> src [[texture(0)]],
  * itself (common/mtl_mood_math.h), its alpha as it is.
  */
 fragment float4
-rm_fragment_mood(float4 pos [[position]], texture2d<float, access::read> src [[texture(0)]], constant mtl_mood_t &k [[buffer(0)]])
+rm_fragment_mood(float4 pos [[position]], texture2d<float, access::read> src [[texture(0)]])
 {
 	const float4 c = src.read(uint2(pos.xy));
-	const mtl_mood_rgb_t o = mtl_mood_grade(c.r, c.g, c.b, k);
+	const mtl_mood_rgb_t o = mtl_mood_grade(c.r, c.g, c.b);
 
 	return float4(o.r, o.g, o.b, c.a);
 }

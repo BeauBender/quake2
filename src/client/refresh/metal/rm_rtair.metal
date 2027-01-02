@@ -135,6 +135,20 @@ rm_rta_at(constant rm_rtdir_view &v, float3 p, float3 dir, float pick, float2 tu
 	return sum;
 }
 
+/* TASK446: the sun's light in the air with the mood's share cool of its warmth out; a lamp's glow is not asked, it stays the lamp's */
+static float3
+rm_rta_mood(float3 sun, float cool)
+{
+	if (cool > 0.0f)
+	{
+		const mtl_mood_rgb_t o = mtl_mood_light(sun.r, sun.g, sun.b, cool);
+
+		return float3(o.r, o.g, o.b);
+	}
+
+	return sun;
+}
+
 kernel void
 rm_rta_trace(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::write> out [[texture(1)]],
@@ -178,7 +192,7 @@ rm_rta_trace(depth2d<float, access::read> depth [[texture(0)]],
 	}
 
 	open = mtl_rta_open(open) * a.sigma * (room / max(open, 1.0e-6f));
-	sum = sum * a.sigma + sun * open * mtl_rta_veil(bright * open);
+	sum = sum * a.sigma + rm_rta_mood(sun, a.cool) * open * mtl_rta_veil(bright * open);
 	out.write(float4(mtl_rta_store(sum.r), mtl_rta_store(sum.g), mtl_rta_store(sum.b), (weight > 0.0f) ? mid / weight : 0.5f * len), px);
 }
 
@@ -277,14 +291,6 @@ rm_fragment_rta(rm_fs_varying in [[stage_in]],
 	}
 
 	sum *= a.strength / total;
-
-	/* TASK446: with the mood, the air's light has lost warmth: a shaft under a red sky is pale, and a lamp's glow is still the lamp's */
-	if (a.cool > 0.0f)
-	{
-		const mtl_mood_rgb_t o = mtl_mood_light(sum.r, sum.g, sum.b, a.cool);
-
-		sum = float3(o.r, o.g, o.b);
-	}
 
 	{
 		const float most = max(sum.r, max(sum.g, sum.b)), t = mtl_rta_tone(most);
