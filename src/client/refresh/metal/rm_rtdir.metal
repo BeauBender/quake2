@@ -951,7 +951,7 @@ rm_rtdir_mirror_walk(constant rm_rtdir_view &v, ray way, float from, float lean,
 
 	for (int face = 0; face <= MTL_RTDIR_LAYERS; face++)
 	{
-		const intersection_result<triangle_data, instancing> hit = isect.intersect(way, ias, mtl_rtbody_mirror_ray(mask));
+		const intersection_result<triangle_data, instancing> hit = isect.intersect(way, ias, mtl_rtbody_mirror_ray(mtl_rtbody_walk(mask, (uint)(v.sky.w > 0.0f), MTL_RTAO_MASK)));
 
 		if (hit.type == intersection_type::none)
 		{

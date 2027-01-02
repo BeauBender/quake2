@@ -66,6 +66,13 @@ test_masks(void)
 	CHECK((MTL_RTBODY_MASK_MIRROR != 0) && ((MTL_RTBODY_MASK_MIRROR & (MTL_RTBODY_MASK_MIRROR - 1)) == 0));
 	CHECK((MTL_RTBODY_MASK_SHADOW != 0) && ((MTL_RTBODY_MASK_SHADOW & (MTL_RTBODY_MASK_SHADOW - 1)) == 0));
 	CHECK(MTL_RTBODY_MASK_MIRROR != MTL_RTBODY_MASK_SHADOW);
+
+	/* a mirror's walk: the wider mask only where the models have rows; with the body's rows alone, what it met before */
+	CHECK(mtl_rtbody_walk(0x08u, 1, 0x04u) == 0x08u);
+	CHECK(mtl_rtbody_walk(0x08u, 0, 0x04u) == 0x04u);
+	CHECK(mtl_rtbody_walk(0x04u, 0, 0x04u) == 0x04u);   /* no table: the narrow one either way */
+	CHECK(mtl_rtbody_walk(0x04u, 1, 0x04u) == 0x04u);
+	CHECK(mtl_rtbody_mirror_ray(mtl_rtbody_walk(0x08u, 0, 0x04u)) == (0x04u | MTL_RTBODY_MASK_MIRROR));   /* and the body is met */
 	CHECK(((MTL_RTBODY_MASK_MIRROR | MTL_RTBODY_MASK_SHADOW) & T_OLD) == 0);
 	CHECK((MTL_RTBODY_MASK_MIRROR | MTL_RTBODY_MASK_SHADOW) <= 0xffu);   /* an instance has eight */
 

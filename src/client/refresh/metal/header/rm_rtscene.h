@@ -68,6 +68,9 @@ unsigned RM_RT_Carried(void);
  */
 void RM_RT_BodyTake(refdef_t *fd);
 
+/* TASK448: 1 where a frame's table of hits has rows for the models (r_rt_mirror_models), not for the player's own body alone */
+int RM_RT_HitsModels(void);
+
 /*
  * TASK126 slice 6: one frame's stats slot of a scaled effect, from the
  * effect's scene as it reads them, in slot order: its frame number,

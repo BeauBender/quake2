@@ -637,6 +637,8 @@ shadow-bit-is-the-water's~math~s,MTL_RTBODY_MASK_SHADOW 0x80u,MTL_RTBODY_MASK_SH
 one-bit-for-both~math~s,MTL_RTBODY_MASK_SHADOW 0x80u,MTL_RTBODY_MASK_SHADOW 0x40u,~MTL_RTBODY_MASK_MIRROR != MTL_RTBODY_MASK_SHADOW
 level-1-shadows~math~s,((level == 1u) ? MTL_RTBODY_MASK_MIRROR : 0u),((level == 1u) ? 0xc0u : 0u),~mtl_rtbody_inst_mask(1) == MTL_RTBODY_MASK_MIRROR
 weapon-takes-the-shadow~math~s,return own ? mask,return (own \& 0u) ? mask,~(mtl_rtbody_shadow_ray(MTL_RTAO_MASK, 1) & m) == 0
+walk-keeps-the-wide-mask~math~s,return models ? mask : narrow;,return (models | 1u) ? mask : narrow;,~mtl_rtbody_walk(0x08u, 0, 0x04u) == 0x04u
+walk-never-wide~math~s,return models ? mask : narrow;,return (models \& 0u) ? mask : narrow;,~mtl_rtbody_walk(0x08u, 1, 0x04u) == 0x08u
 mirror-sees-the-body-alone~math~s,return mask | MTL_RTBODY_MASK_MIRROR;,return (mask \& 0u) | MTL_RTBODY_MASK_MIRROR;,~mtl_rtbody_mirror_ray(old) == (old | MTL_RTBODY_MASK_MIRROR)
 own-shot-throws-it~math~s,MTL_RTBODY_REACH 40\.0f,MTL_RTBODY_REACH 20.0f,~hypotf(18.0f, 16.0f) + 30.0f < 16.0f + MTL_RTBODY_REACH
 lamps-carried~math~s,MTL_RTBODY_REACH 40\.0f,MTL_RTBODY_REACH 400.0f,~MTL_RTBODY_REACH <= 48.0f
@@ -670,7 +672,8 @@ while IFS='~' read -r pf pn ptext; do
 	fi
 done <<'EOF'
 refresh/metal/rm_rtdir.metal~4~mtl_rtbody_shadow_ray(MTL_RTAO_MASK, t.own)
-refresh/metal/rm_rtdir.metal~1~isect.intersect(way, ias, mtl_rtbody_mirror_ray(mask));
+refresh/metal/rm_rtdir.metal~1~isect.intersect(way, ias, mtl_rtbody_mirror_ray(mtl_rtbody_walk(mask, (uint)(v.sky.w > 0.0f), MTL_RTAO_MASK)));
+refresh/metal/rm_rtdirscene.c~1~v.sky[3] = RM_RT_HitsModels() ? 1.0f : 0.0f;
 refresh/metal/rm_rtmodel.metal~1~t.own = ((f & MTL_RTM_WEAPON) != 0u) ? 1u : 0u;
 refresh/metal/rm_rtmtemporal.metal~1~t.own = ((f & MTL_RTM_WEAPON) != 0u) ? 1u : 0u;
 refresh/metal/rm_rtwater.metal~1~#define RM_RTW_WS_MASK mtl_rtbody_mirror_ray(MTL_RTW_MASK)
@@ -5987,6 +5990,8 @@ RM_RTDir_View~RM_RTDir_Beams(dl, k, power)~RM_RTDir_Beams(dl, k, strength)
 RM_RTDir_Beams~				power, b))~				(power > 0) ? 1.0f : 0.0f, b))
 RM_RTDir_View~mtl_mood_mix(1.0f, MTL_MOOD_FLASH_REACH, mood)~MTL_MOOD_FLASH_REACH
 RM_RTDir_View~strength * mtl_mood_share(MTL_MOOD_FLASH, mood)~strength * MTL_MOOD_FLASH
+RM_RTDir_View~v.sky[3] = RM_RT_HitsModels() ? 1.0f : 0.0f;~v.sky[3] = 1.0f;
+RM_RTDir_View~v.sky[3] = RM_RT_HitsModels() ? 1.0f : 0.0f;~;
 RM_RTDir_View~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);~rmb_rtdir_set_glass(RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);
 RM_RTDir_View~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), 1.0f);
 RM_RTDir_View~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);~rmb_rtdir_set_glass(dir_lent ? 0.0f : 1.0f, (adapt > 0) ? adapt : 1.0f);
