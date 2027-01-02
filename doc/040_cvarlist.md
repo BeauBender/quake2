@@ -1387,6 +1387,24 @@ every other line of the console is.
   count, size, colour and life of the particles are the same either way.
   Saved with the configuration; applies from the next frame.
 
+* **r_burst**: `0` (the default) is the picture as it was: the explosion
+  of a rocket, a grenade or a barrel is the game's own model, a ball of
+  264 faces with a painted skin. `1` draws fire and smoke in its place
+  in the Metal renderer: a white flash, then a torn ball of fire with a
+  hot core, then dark smoke with fire in its clefts that thins and is
+  gone, with no edge of a polygon and no two alike. It stands where the
+  game's model stands, is as large and lasts as long, frame for frame,
+  and at no moment covers more of what is behind it than the model does.
+  The light an explosion throws, its sparks and its sound are the same
+  either way. Only in the looks *Ray traced* (`r_presentation 3`) and
+  *Enhanced*: that is `r_presentation 1`, and also `0` with one or more
+  of `r_rt_shadows`, `r_rt_sun`, `r_rt_ao` and `r_rt_water` on, which is
+  how the menu and the presets write it. `0` with none of them, *Stock*,
+  and *Retro* never have it, whatever is set. The blaster's small burst
+  and the BFG's keep their own pictures. No preset turns it on and no
+  menu has it. Saved with the configuration; applies from the next
+  frame.
+
 The `r_metalfx*` cvars choose the MetalFX upscaler of the Metal
 renderer's 3D view (decision 0011), a development option for comparing
 the scalers. The 3D view is drawn at a smaller size and MetalFX scales it

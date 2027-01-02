@@ -1,0 +1,905 @@
+/*
+ * The host test of r_burst (docs/runbook/BOOM.md): the fire and the smoke
+ * that stand in for the model of an explosion. It runs the arithmetic the
+ * shader runs (common/mtl_burst_math.h, shared with rm_burst.metal) and
+ * the rules of rm_burstpure.c: which looks have the setting, which entity
+ * is a burst, how old it is, where its ellipsoid stands and which faces of
+ * its box are drawn. Built and run by tests/check-ref-metal.sh with the
+ * system compiler, ASAN and UBSAN where they exist; no Metal, no SDL, no
+ * game data (the frame names below are the names of the game's model, not
+ * its data).
+ *
+ * What a player is promised, as far as arithmetic can hold it: the burst
+ * never covers more of the picture than the game's own does at that age;
+ * its outline is not its ellipsoid; nothing of it is at the ellipsoid's
+ * rim or its box; it changes a little from one frame of 1/60 s to the
+ * next and never at once; it cools, from the outside in; two bursts are
+ * not the same; smoke in a dark room is dark.
+ */
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "header/rm_burst.h"
+#include "mtl_shader_math.h"
+#include "mtl_burst_math.h"
+
+static int checks, failures;
+
+#define CHECK(cond) \
+	do { \
+		checks++; \
+		if (!(cond)) \
+		{ \
+			failures++; \
+			printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+		} \
+	} while (0)
+
+/* the game's own rule, written again from CL_AddExplosions (ex_poly): opaque for ten frames of 0.1 s, then (16 - frame) / 16 */
+static float
+game_alpha(float age)
+{
+	const int f = (int)floorf(age * 10.0f);
+
+	if (age < 0.0f)
+	{
+		return 0.0f;
+	}
+
+	if (f < 10)
+	{
+		return 1.0f;
+	}
+
+	return (f < 16) ? (float)(16 - f) / 16.0f : 0.0f;
+}
+
+typedef struct
+{
+	float alpha;        /* what the ray covers of the picture behind it */
+	float rgb[3];       /* what it adds, already times its cover */
+	float heat;         /* the mean heat of what is seen */
+} ray_t;
+
+/*
+ * A ray through a ball of radius R as rm_fragment_burst walks it: from
+ * (-x, y, z) along x, y and z in the ball's radii, in a room of the given
+ * light. The same functions in the same order, with the grain at a half.
+ */
+static ray_t
+ray(float R, float y, float z, float age, float life, unsigned seed, float room)
+{
+	const float h2 = 1.0f - (y * y + z * z);
+	const float left = mtl_burst_left(age, life);
+	mtl_burst_rgb_t light;
+	ray_t o;
+	float t0, dt, trans = 1.0f, hs = 0.0f, ws = 0.0f;
+	int i;
+
+	memset(&o, 0, sizeof(o));
+	light.r = light.g = light.b = room;
+
+	if (!(h2 > 0.0f) || !(left > 0.0f))
+	{
+		return o;
+	}
+
+	t0 = -sqrtf(h2) * R;
+	dt = -2.0f * t0 / (float)MTL_BURST_STEPS;
+
+	for (i = 0; (i < MTL_BURST_STEPS) && (trans > 0.02f); i++)
+	{
+		const float x = t0 + ((float)i + 0.5f) * dt;
+		const float r = sqrtf(x * x / (R * R) + y * y + z * z);
+		mtl_burst_at_t at;
+		mtl_burst_rgb_t c, s;
+		float fire, cover;
+
+		if (r >= 1.0f)
+		{
+			continue;
+		}
+
+		at = mtl_burst_at(x, y * R, z * R, x / R, y, z, age, life, seed);
+
+		if (!(at.dens > 0.0f))
+		{
+			continue;
+		}
+
+		fire = mtl_burst_fire(at.heat);
+		c = mtl_burst_emit(at.heat);
+		s = mtl_burst_smoke(at.n, r, z, light, c);
+		cover = mtl_burst_cover(at.dens, fire, dt, left);
+		o.rgb[0] += trans * cover * mtl_burst_mix(s.r, c.r, fire);
+		o.rgb[1] += trans * cover * mtl_burst_mix(s.g, c.g, fire);
+		o.rgb[2] += trans * cover * mtl_burst_mix(s.b, c.b, fire);
+		hs += trans * cover * at.heat;
+		ws += trans * cover;
+		trans *= 1.0f - cover;
+	}
+
+	o.alpha = (1.0f - trans) * mtl_burst_keep(1.0f - trans, left);
+	o.heat = (ws > 0.0f) ? hs / ws : 0.0f;
+
+	for (i = 0; i < 3; i++)
+	{
+		o.rgb[i] *= mtl_burst_keep(1.0f - trans, left);
+	}
+
+	return o;
+}
+
+/* the radius of a rocket's burst at an age, about as the game's frames have it times MTL_BURST_GROW */
+static float
+radius(float age)
+{
+	return 20.0f + 70.0f * mtl_clamp01(age);
+}
+
+/* which looks have the setting, and which values are on */
+static void
+test_setting(void)
+{
+	CHECK(rm_burst_on(1, 1.0f) == 1);
+	CHECK(rm_burst_on(1, 2.0f) == 1);
+	CHECK(rm_burst_on(1, 0.0f) == 0);
+	CHECK(rm_burst_on(0, 1.0f) == 0);           /* Retro, and Stock with no ray-traced layer */
+	CHECK(rm_burst_on(1, nanf("")) == 0);
+	CHECK(rm_burst_on(0, 0.0f) == 0);
+}
+
+/* which entity is a burst */
+static void
+test_takes(void)
+{
+	const char *rocket = "models/objects/r_explode/tris.md2";
+
+	CHECK(rm_burst_model(rocket));
+	CHECK(rm_burst_model("models/objects/r_explode2/tris.md2"));
+	CHECK(!rm_burst_model("models/objects/explode/tris.md2"));       /* the blaster's small one keeps its model */
+	CHECK(!rm_burst_model("models/objects/r_explode/tris.md5"));
+	CHECK(!rm_burst_model(""));
+	CHECK(!rm_burst_model(NULL));
+
+	CHECK(rm_burst_takes(RM_RF_FULLBRIGHT, 0, rocket));
+	CHECK(rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_TRANSLUCENT, 0, rocket));   /* its last frames */
+	CHECK(!rm_burst_takes(0, 0, rocket));                                      /* a mod's use of the model, lit */
+	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT, 1, rocket));                       /* a skin of its own */
+	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_WEAPONMODEL, 0, rocket));
+	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_DEPTHHACK, 0, rocket));
+	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_BEAM, 0, rocket));
+	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_SHELLS, 0, rocket));
+	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT, 0, "models/objects/explode/tris.md2"));
+	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT, 0, NULL));
+}
+
+/* the run of frames a frame belongs to: the model's own three runs, by their names */
+static void
+test_run(void)
+{
+	enum { STRIDE = 40, N = 49 };
+	static unsigned char names[N * STRIDE + 16];
+	int i, index = -1, count = -1;
+
+	memset(names, 0xee, sizeof(names));
+
+	for (i = 0; i < N; i++)
+	{
+		char name[16];
+
+		memset(name, 0, sizeof(name));
+
+		if (i < 15)
+		{
+			snprintf(name, sizeof(name), "explode%d", i + 1);
+		}
+		else if (i < 30)
+		{
+			snprintf(name, sizeof(name), "explodb%d", i - 14);
+		}
+		else
+		{
+			snprintf(name, sizeof(name), "explodc%d", i - 29);
+		}
+
+		memcpy(names + i * STRIDE, name, 16);
+	}
+
+	CHECK(rm_burst_run(names, STRIDE, N, 0, &index, &count) && (index == 0) && (count == 15));
+	CHECK(rm_burst_run(names, STRIDE, N, 14, &index, &count) && (index == 14) && (count == 15));
+	CHECK(rm_burst_run(names, STRIDE, N, 15, &index, &count) && (index == 0) && (count == 15));
+	CHECK(rm_burst_run(names, STRIDE, N, 22, &index, &count) && (index == 7) && (count == 15));
+	CHECK(rm_burst_run(names, STRIDE, N, 30, &index, &count) && (index == 0) && (count == 19));
+	CHECK(rm_burst_run(names, STRIDE, N, 48, &index, &count) && (index == 18) && (count == 19));
+
+	/* outside the model, and a table that cannot hold a name */
+	CHECK(!rm_burst_run(names, STRIDE, N, -1, &index, &count));
+	CHECK(!rm_burst_run(names, STRIDE, N, N, &index, &count));
+	CHECK(!rm_burst_run(names, 15, N, 3, &index, &count));
+	CHECK(!rm_burst_run(NULL, STRIDE, N, 3, &index, &count));
+	CHECK(!rm_burst_run(names, STRIDE, 0, 0, &index, &count));
+
+	/* a frame alone in its run has no age to read: the model is drawn as it is */
+	memcpy(names + 20 * STRIDE, "other\0\0\0\0\0\0\0\0\0\0\0", 16);
+	CHECK(!rm_burst_run(names, STRIDE, N, 20, &index, &count));
+	CHECK(rm_burst_run(names, STRIDE, N, 19, &index, &count) && (index == 4) && (count == 5));
+
+	/* a name of 16 bytes with no end, and one that is digits alone */
+	memset(names + 20 * STRIDE, 'x', 16);
+	memset(names + 21 * STRIDE, 'x', 16);
+	CHECK(rm_burst_run(names, STRIDE, N, 20, &index, &count) && (index == 0) && (count == 2));
+	memcpy(names + 20 * STRIDE, "12\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 16);
+	memcpy(names + 21 * STRIDE, "13\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 16);
+	CHECK(!rm_burst_run(names, STRIDE, N, 20, &index, &count));
+}
+
+/* where the ellipsoid stands, and what is refused */
+static void
+test_shape(void)
+{
+	static const float axis[3][3] = { { 0, 1, 0 }, { -1, 0, 0 }, { 0, 0, 1 } };     /* a yaw of 90 */
+	static const float origin[3] = { 100, 200, 300 };
+	const float scale[3] = { 0.2f, 0.2f, 0.4f }, translate[3] = { -25.5f, -25.5f, 0.0f };
+	const float oldscale[3] = { 0.1f, 0.1f, 0.2f }, oldtranslate[3] = { -12.75f, -12.75f, 0.0f };
+	float big[3] = { 0.2f, 9.0f, 0.4f }, bad[3] = { 0.2f, 0.2f, 0.4f }, far_[3] = { -25.5f, -25.5f, 2000.0f };
+	rm_burst_t b;
+
+	memset(&b, 0, sizeof(b));
+	CHECK(rm_burst_shape(scale, translate, oldscale, oldtranslate, 0.0f, origin, axis, 3.0f, 15.0f, &b));
+	CHECK(fabsf(b.half[0] - (25.5f * MTL_BURST_GROW + 2.0f)) < 1e-3f);
+	CHECK(fabsf(b.half[2] - (51.0f * MTL_BURST_GROW + 2.0f)) < 1e-3f);
+	CHECK((fabsf(b.centre[0] - 100.0f) < 1e-3f) && (fabsf(b.centre[1] - 200.0f) < 1e-3f));
+	CHECK(fabsf(b.centre[2] - 351.0f) < 1e-3f);                    /* the middle of the box, above the origin */
+	CHECK((fabsf(b.age - 0.3f) < 1e-5f) && (fabsf(b.life - 1.5f) < 1e-5f));
+
+	/* between two frames: the box between the two boxes, so nothing jumps at a frame's end */
+	CHECK(rm_burst_shape(scale, translate, oldscale, oldtranslate, 0.5f, origin, axis, 2.5f, 15.0f, &b));
+	CHECK(fabsf(b.half[0] - (19.125f * MTL_BURST_GROW + 2.0f)) < 1e-3f);
+	CHECK(fabsf(b.centre[2] - 338.25f) < 1e-3f);
+	CHECK(rm_burst_shape(scale, translate, oldscale, oldtranslate, 1.0f, origin, axis, 2.0f, 15.0f, &b));
+	CHECK(fabsf(b.half[2] - (25.5f * MTL_BURST_GROW + 2.0f)) < 1e-3f);
+
+	/* a middle away from the origin turns with the model */
+	{
+		const float off[3] = { 10.0f, -25.5f, 0.0f };
+
+		CHECK(rm_burst_shape(scale, off, scale, off, 0.0f, origin, axis, 0.0f, 15.0f, &b));
+		CHECK((fabsf(b.centre[0] - 100.0f) < 1e-3f) && (fabsf(b.centre[1] - 235.5f) < 1e-3f));
+	}
+
+	/* a box no burst of the game's has, a value that is no number, a life of nothing */
+	CHECK(!rm_burst_shape(big, translate, oldscale, oldtranslate, 0.0f, origin, axis, 3.0f, 15.0f, &b));
+	CHECK(!rm_burst_shape(scale, translate, big, oldtranslate, 1.0f, origin, axis, 3.0f, 15.0f, &b));
+
+	/* a box that large around the origin itself: its size alone refuses it, and one a little under the limit is taken */
+	{
+		const float mid[3] = { -25.5f, -1147.5f, 0.0f }, under[3] = { 0.2f, 8.0f, 0.4f }, umid[3] = { -25.5f, -1020.0f, 0.0f };
+
+		CHECK(!rm_burst_shape(big, mid, big, mid, 0.0f, origin, axis, 3.0f, 15.0f, &b));
+		CHECK(rm_burst_shape(under, umid, under, umid, 0.0f, origin, axis, 3.0f, 15.0f, &b));
+	}
+	CHECK(!rm_burst_shape(scale, far_, oldscale, oldtranslate, 0.0f, origin, axis, 3.0f, 15.0f, &b));
+	bad[1] = nanf("");
+	CHECK(!rm_burst_shape(bad, translate, oldscale, oldtranslate, 0.0f, origin, axis, 3.0f, 15.0f, &b));
+	bad[1] = INFINITY;
+	CHECK(!rm_burst_shape(bad, translate, oldscale, oldtranslate, 0.0f, origin, axis, 3.0f, 15.0f, &b));
+	bad[1] = -0.2f;
+	CHECK(!rm_burst_shape(bad, translate, oldscale, oldtranslate, 0.0f, origin, axis, 3.0f, 15.0f, &b));
+	CHECK(!rm_burst_shape(scale, translate, oldscale, oldtranslate, nanf(""), origin, axis, 3.0f, 15.0f, &b));
+	CHECK(!rm_burst_shape(scale, translate, oldscale, oldtranslate, 0.0f, origin, axis, 3.0f, 0.0f, &b));
+	CHECK(!rm_burst_shape(scale, translate, oldscale, oldtranslate, 0.0f, origin, axis, nanf(""), 15.0f, &b));
+	CHECK(!rm_burst_shape(NULL, translate, oldscale, oldtranslate, 0.0f, origin, axis, 3.0f, 15.0f, &b));
+
+	/* a flat frame still has a ball to draw */
+	{
+		const float flat[3] = { 0.0f, 0.0f, 0.0f };
+
+		CHECK(rm_burst_shape(flat, translate, flat, translate, 0.0f, origin, axis, 0.0f, 15.0f, &b));
+		CHECK((b.half[0] >= 2.0f) && (b.half[1] >= 2.0f) && (b.half[2] >= 2.0f));
+	}
+}
+
+/* two bursts are two numbers; one burst keeps its own */
+static void
+test_seed(void)
+{
+	const float a[3] = { 100, 200, 300 }, b[3] = { 100, 200, 301 }, c[3] = { 101, 200, 300 }, d[3] = { 100, 201, 300 };
+
+	CHECK(rm_burst_seed(a, 30.0f) == rm_burst_seed(a, 30.0f));
+	CHECK(rm_burst_seed(a, 30.0f) != rm_burst_seed(b, 30.0f));
+	CHECK(rm_burst_seed(a, 30.0f) != rm_burst_seed(c, 30.0f));
+	CHECK(rm_burst_seed(a, 30.0f) != rm_burst_seed(d, 30.0f));
+	CHECK(rm_burst_seed(a, 30.0f) != rm_burst_seed(a, 31.0f));     /* two at one place, as a barrel and a grenade */
+	CHECK(rm_burst_seed(b, 30.0f) != rm_burst_seed(c, 30.0f));
+}
+
+/* how many of the drawn faces a ray from the eye along dir goes through */
+static int
+faces_hit(const rm_avert_t *v, int nv, const float *eye, const float *dir)
+{
+	int f, k, n = 0;
+
+	for (f = 0; f + 3 < nv; f += 4)
+	{
+		float e1[3], e2[3], nrm[3], w[3], denom, t, a, b2;
+
+		for (k = 0; k < 3; k++)
+		{
+			e1[k] = v[f + 1].pos[k] - v[f].pos[k];
+			e2[k] = v[f + 3].pos[k] - v[f].pos[k];
+		}
+
+		nrm[0] = e1[1] * e2[2] - e1[2] * e2[1];
+		nrm[1] = e1[2] * e2[0] - e1[0] * e2[2];
+		nrm[2] = e1[0] * e2[1] - e1[1] * e2[0];
+		denom = nrm[0] * dir[0] + nrm[1] * dir[1] + nrm[2] * dir[2];
+
+		if (fabsf(denom) < 1e-9f)
+		{
+			continue;
+		}
+
+		t = (nrm[0] * (v[f].pos[0] - eye[0]) + nrm[1] * (v[f].pos[1] - eye[1]) + nrm[2] * (v[f].pos[2] - eye[2])) / denom;
+
+		if (!(t > 0.0f))
+		{
+			continue;
+		}
+
+		for (k = 0; k < 3; k++)
+		{
+			w[k] = eye[k] + dir[k] * t - v[f].pos[k];
+		}
+
+		a = (w[0] * e1[0] + w[1] * e1[1] + w[2] * e1[2]) / (e1[0] * e1[0] + e1[1] * e1[1] + e1[2] * e1[2]);
+		b2 = (w[0] * e2[0] + w[1] * e2[1] + w[2] * e2[2]) / (e2[0] * e2[0] + e2[1] * e2[1] + e2[2] * e2[2]);
+
+		if ((a >= 0.0f) && (a <= 1.0f) && (b2 >= 0.0f) && (b2 <= 1.0f))
+		{
+			n++;
+		}
+	}
+
+	return n;
+}
+
+/* the faces that are drawn: each pixel of the box once, from outside and from inside, and what the shader reads */
+static void
+test_box(void)
+{
+	static const float eyes[5][3] = {
+		{ 400, 50, 20 },       /* outside, past two of its sides */
+		{ 80, 60, 0 },         /* outside, straight at one side */
+		{ 5, -3, 8 },          /* inside */
+		{ 0, 0, 0 },           /* in the middle */
+		{ -30, 300, -500 }     /* outside, past three of them, from below */
+	};
+	static const int want[5] = { 4, 5, 6, 6, 3 };
+	rm_burst_t b;
+	rm_avert_t v[RM_BURST_VERTS];
+	unsigned short idx[RM_BURST_INDICES];
+	unsigned rnd = 12345u;
+	int e, i, k, nv, ni;
+
+	memset(&b, 0, sizeof(b));
+	b.axis[0][0] = 0.8f;
+	b.axis[0][1] = 0.6f;
+	b.axis[1][0] = -0.6f;
+	b.axis[1][1] = 0.8f;
+	b.axis[2][2] = 1.0f;
+	b.half[0] = 40.0f;
+	b.half[1] = 50.0f;
+	b.half[2] = 70.0f;
+	b.age = 0.4f;
+	b.life = 1.5f;
+	b.seed = 99u;
+
+	for (e = 0; e < 5; e++)
+	{
+		int once = 1, inside_hit = 1;
+
+		ni = -1;
+		nv = rm_burst_box(&b, eyes[e], v, idx, &ni);
+		CHECK(nv == want[e] * 4);
+		CHECK(ni == want[e] * 6);
+
+		for (i = 0; i < ni; i++)
+		{
+			CHECK(idx[i] < nv);
+		}
+
+		for (i = 0; i < nv; i++)
+		{
+			for (k = 0; k < 3; k++)
+			{
+				/* what the shader takes for the ray: the corner's place from the middle */
+				CHECK(fabsf(v[i].color[k] - (v[i].pos[k] - b.centre[k])) < 1e-3f);
+			}
+
+			CHECK(v[i].pos[3] == 1.0f);
+		}
+
+		/* rays towards places in and around the box: through the box is through one drawn face, past it through none */
+		for (i = 0; i < 4000; i++)
+		{
+			float to[3], dir[3], o[3], d[3], tmin = -1e30f, tmax = 1e30f;
+			int hit, through = 1;
+
+			for (k = 0; k < 3; k++)
+			{
+				rnd = rnd * 1664525u + 1013904223u;
+				to[k] = ((float)(rnd >> 8) / 16777216.0f - 0.5f) * 260.0f;
+				dir[k] = to[k] - eyes[e][k];
+			}
+
+			/* the box itself, by slabs */
+			for (k = 0; k < 3; k++)
+			{
+				float t1, t2;
+
+				o[k] = eyes[e][0] * b.axis[k][0] + eyes[e][1] * b.axis[k][1] + eyes[e][2] * b.axis[k][2];
+				d[k] = dir[0] * b.axis[k][0] + dir[1] * b.axis[k][1] + dir[2] * b.axis[k][2];
+
+				if (fabsf(d[k]) < 1e-6f)
+				{
+					through = through && (fabsf(o[k]) < b.half[k]);
+					continue;
+				}
+
+				t1 = (-b.half[k] - o[k]) / d[k];
+				t2 = (b.half[k] - o[k]) / d[k];
+				tmin = fmaxf(tmin, fminf(t1, t2));
+				tmax = fmaxf(tmax > 1e29f ? fmaxf(t1, t2) : fminf(tmax, fmaxf(t1, t2)), -1e30f);
+			}
+
+			through = through && (tmax > tmin + 1e-3f) && (tmax > 1e-3f);
+			hit = faces_hit(v, nv, eyes[e], dir);
+
+			/* a ray along an edge may count two faces or none: leave those out */
+			if (through && (tmax - fmaxf(tmin, 0.0f) > 0.5f))
+			{
+				once = once && (hit == 1);
+				inside_hit = inside_hit && (hit >= 1);
+			}
+			else if (!through && (tmax < tmin - 0.5f))
+			{
+				once = once && (hit == 0);
+			}
+		}
+
+		CHECK(once);
+		CHECK(inside_hit);
+	}
+
+	CHECK(rm_burst_box(NULL, eyes[0], v, idx, &ni) == 0);
+	CHECK(rm_burst_box(&b, eyes[0], v, idx, NULL) == 0);
+
+	/* what the fragment function reads */
+	{
+		static const float eye[3] = { 400, 50, 20 }, fwd[3] = { -1, 0, 0 };
+		const float light[3] = { 0.25f, 3.0f, -1.0f };
+		rm_burst_u_t u;
+		float rim[3], l[3];
+
+		b.centre[0] = 10.0f;
+		b.centre[1] = 20.0f;
+		b.centre[2] = 30.0f;
+		rm_burst_uniform(&b, eye, fwd, light, 2.0f, &u);
+		CHECK((u.eye[0] == 390.0f) && (u.eye[1] == 30.0f) && (u.eye[2] == -10.0f));
+		CHECK((u.eye[3] == 0.4f) && (u.fwd[3] == 1.5f) && (u.seed == 99u));
+		CHECK((u.fwd[0] == -1.0f) && (u.fwd[1] == 0.0f) && (u.fwd[2] == 0.0f));
+		CHECK((u.light[0] == 0.25f) && (u.light[1] == 1.0f) && (u.light[2] == 0.0f) && (u.light[3] == 2.0f));
+
+		/* the end of each half axis is on the rim, at a length of 1 */
+		for (i = 0; i < 3; i++)
+		{
+			for (k = 0; k < 3; k++)
+			{
+				rim[k] = b.axis[i][k] * b.half[i];
+			}
+
+			l[0] = u.m0[0] * rim[0] + u.m0[1] * rim[1] + u.m0[2] * rim[2];
+			l[1] = u.m1[0] * rim[0] + u.m1[1] * rim[1] + u.m1[2] * rim[2];
+			l[2] = u.m2[0] * rim[0] + u.m2[1] * rim[1] + u.m2[2] * rim[2];
+			CHECK(fabsf(sqrtf(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]) - 1.0f) < 1e-5f);
+			CHECK(fabsf(l[i] - 1.0f) < 1e-5f);
+		}
+
+		/* a strength that is no number or absurd is 1 */
+		rm_burst_uniform(&b, eye, fwd, light, nanf(""), &u);
+		CHECK(u.light[3] == 1.0f);
+		rm_burst_uniform(&b, eye, fwd, light, 1000.0f, &u);
+		CHECK(u.light[3] == 1.0f);
+	}
+
+	CHECK(sizeof(rm_burst_u_t) == 112);
+}
+
+/* the noise: 0..1, the same on every run, smooth, and safe with any number */
+static void
+test_noise(void)
+{
+	float lo = 1.0f, hi = 0.0f, step = 0.0f, mean = 0.0f;
+	int i;
+
+	for (i = 0; i < 20000; i++)
+	{
+		const float x = (float)i * 0.137f - 900.0f, y = (float)i * 0.071f + 3.0f, z = (float)(i % 97) * 0.31f;
+		const float n = mtl_burst_fbm(x, y, z, 7u), n1 = mtl_burst_noise(x, y, z, 7u);
+		const float m = mtl_burst_fbm(x + 0.01f, y, z, 7u);
+
+		lo = fminf(lo, fminf(n, n1));
+		hi = fmaxf(hi, fmaxf(n, n1));
+		step = fmaxf(step, fabsf(m - n));
+		mean += n;
+	}
+
+	CHECK((lo >= 0.0f) && (hi <= 1.0f));
+	CHECK((lo < 0.3f) && (hi > 0.7f));                        /* it is no constant */
+	CHECK(fabsf(mean / 20000.0f - 0.5f) < 0.03f);
+	CHECK(step < 0.06f);                                      /* no jump between two near places */
+	CHECK(mtl_burst_hash(3, -4, 5, 6u) == mtl_burst_hash(3, -4, 5, 6u));
+	CHECK(mtl_burst_hash(3, -4, 5, 6u) != mtl_burst_hash(3, -4, 5, 7u));
+	CHECK(mtl_burst_hash(3, -4, 5, 6u) != mtl_burst_hash(4, -4, 5, 6u));
+	CHECK(isfinite(mtl_burst_fbm(nanf(""), 1e30f, -1e30f, 1u)));
+	CHECK(isfinite(mtl_burst_noise(INFINITY, -INFINITY, nanf(""), 1u)));
+	CHECK(mtl_burst_noise(2.0f, 3.0f, 4.0f, 9u) == mtl_burst_hash(2, 3, 4, 9u));   /* at a lattice point: that point's value */
+}
+
+/* never more than the game's own burst hides, at every age */
+static void
+test_left(void)
+{
+	static const float lives[4] = { 1.5f, 1.9f, 0.5f, 30.0f };
+	int l, i;
+
+	for (i = -20; i < 2400; i++)
+	{
+		const float age = (float)i * 0.001f;
+
+		CHECK(mtl_burst_game_alpha(age) == game_alpha(age));
+	}
+
+	for (l = 0; l < 4; l++)
+	{
+		float worst = 0.0f, jump = 0.0f, prev = mtl_burst_left(0.0f, lives[l]);
+		int in_range = 1;
+
+		for (i = 0; i < 40000; i++)
+		{
+			const float age = (float)i * 0.0001f;
+			const float left = mtl_burst_left(age, lives[l]);
+
+			in_range = in_range && (left >= 0.0f) && (left <= 1.0f);
+			worst = fmaxf(worst, left - game_alpha(age));
+			jump = fmaxf(jump, fabsf(left - prev));
+			prev = left;
+		}
+
+		CHECK(in_range);
+		CHECK(worst <= 0.0f);
+		CHECK(jump < 0.002f);                                  /* it fades and never goes at once */
+		CHECK(mtl_burst_left(0.0f, lives[l]) == 1.0f);
+		CHECK(mtl_burst_left(0.5f, lives[l]) == 1.0f);         /* all of it while it burns */
+		CHECK(mtl_burst_left(1.6f, lives[l]) == 0.0f);         /* gone when the game's is */
+		CHECK(mtl_burst_left(-0.1f, lives[l]) == 0.0f);
+		CHECK(mtl_burst_left(nanf(""), lives[l]) == 0.0f);
+	}
+
+	/* the cap: what a ray covers is never more than is left */
+	for (i = 0; i <= 100; i++)
+	{
+		const float a = (float)i * 0.01f;
+
+		for (l = 0; l <= 100; l++)
+		{
+			const float left = (float)l * 0.01f;
+
+			if (a * mtl_burst_keep(a, left) > left + 1e-6f)
+			{
+				CHECK(0);
+			}
+		}
+	}
+
+	CHECK(mtl_burst_keep(0.5f, 1.0f) == 1.0f);
+	CHECK(mtl_burst_keep(0.0f, 0.0f) == 1.0f);
+	CHECK(fabsf(0.8f * mtl_burst_keep(0.8f, 0.2f) - 0.2f) < 1e-6f);
+}
+
+/* the colours: hotter is never darker in any part, cold is black, the hottest is white; smoke takes the room's light */
+static void
+test_colour(void)
+{
+	mtl_burst_rgb_t prev = mtl_burst_emit(0.0f), c, dark, lit, none, glow;
+	int i, rising = 1, warm = 1;
+
+	memset(&none, 0, sizeof(none));
+	CHECK((prev.r == 0.0f) && (prev.g == 0.0f) && (prev.b == 0.0f));
+
+	for (i = 1; i <= 1000; i++)
+	{
+		c = mtl_burst_emit((float)i * 0.001f);
+		rising = rising && (c.r >= prev.r) && (c.g >= prev.g) && (c.b >= prev.b);
+		warm = warm && (c.r >= c.g) && (c.g >= c.b);           /* red, orange, yellow, white: never green or blue */
+		prev = c;
+	}
+
+	CHECK(rising);
+	CHECK(warm);
+	c = mtl_burst_emit(1.0f);
+	CHECK((c.r == 1.0f) && (c.g == 1.0f) && (c.b == 1.0f));
+	c = mtl_burst_emit(0.4f);
+	CHECK((c.r > 0.5f) && (c.g < 0.35f) && (c.b == 0.0f));     /* a dull red */
+	c = mtl_burst_emit(7.0f);
+	CHECK(c.r == 1.0f);
+	c = mtl_burst_emit(-7.0f);
+	CHECK(c.r == 0.0f);
+
+	CHECK(mtl_burst_fire(0.0f) == 0.0f);
+	CHECK(mtl_burst_fire(0.12f) == 0.0f);
+	CHECK(mtl_burst_fire(0.5f) == 1.0f);
+	CHECK((mtl_burst_fire(0.2f) > 0.0f) && (mtl_burst_fire(0.2f) < 1.0f));
+
+	/* smoke is as dark as its room, and never bright */
+	lit.r = lit.g = lit.b = 1.0f;
+	glow = mtl_burst_emit(0.6f);
+	dark = mtl_burst_smoke(0.5f, 0.8f, 0.0f, none, none);
+	CHECK((dark.r == 0.0f) && (dark.g == 0.0f) && (dark.b == 0.0f));
+	c = mtl_burst_smoke(0.5f, 0.8f, 0.0f, lit, none);
+	CHECK((c.r > 0.05f) && (c.r < 0.35f) && (c.g < 0.35f) && (c.b < 0.35f));
+	CHECK(c.b >= c.r);                                          /* soot, a little cold: never brown by itself */
+	dark = mtl_burst_smoke(0.5f, 0.2f, 0.0f, lit, none);
+	CHECK(dark.r < c.r);                                        /* a cleft takes less of the room's light than a lump that stands out */
+	dark = mtl_burst_smoke(0.5f, 0.8f, -1.0f, lit, none);
+	lit = mtl_burst_smoke(0.5f, 0.8f, 1.0f, lit, none);
+	CHECK(dark.r < lit.r);                                      /* the top more than the bottom */
+	c = mtl_burst_smoke(0.5f, 0.8f, 0.0f, none, glow);
+	CHECK((c.r > 0.0f) && (c.r > c.b));                         /* in a black room it is lit by what burns in it */
+
+	/* more smoke or more fire in the way covers more, and nothing covers nothing */
+	CHECK(mtl_burst_cover(0.0f, 1.0f, 3.0f, 1.0f) == 0.0f);
+	CHECK(mtl_burst_cover(1.0f, 1.0f, 3.0f, 0.0f) == 0.0f);
+	CHECK(mtl_burst_cover(1.0f, 0.0f, 3.0f, 1.0f) < mtl_burst_cover(1.0f, 1.0f, 3.0f, 1.0f));
+	CHECK(mtl_burst_cover(0.5f, 0.0f, 3.0f, 1.0f) < mtl_burst_cover(1.0f, 0.0f, 3.0f, 1.0f));
+	CHECK(mtl_burst_cover(1.0f, 1.0f, 1000.0f, 1.0f) <= 1.0f);
+}
+
+/* the burst itself: nothing at its rim, an outline that is not the ellipsoid, a core that cools, and two that differ */
+static void
+test_burst(void)
+{
+	static const float ages[6] = { 0.15f, 0.35f, 0.55f, 0.75f, 0.95f, 1.25f };
+	int a, i, k, in_range = 1, none_at_rim = 1;
+
+	/* at the rim and past it nothing, whatever the noise and the lobes; near it next to nothing */
+	for (a = 0; a < 6; a++)
+	{
+		for (i = 0; i <= 20; i++)
+		{
+			for (k = 0; k <= 20; k++)
+			{
+				const float n = (float)i * 0.05f, lobe = (float)k * 0.05f;
+
+				none_at_rim = none_at_rim && (mtl_burst_density(1.0f, n, lobe, ages[a], 1.5f) == 0.0f) &&
+					(mtl_burst_density(1.3f, n, lobe, ages[a], 1.5f) == 0.0f) &&
+					(mtl_burst_density(nanf(""), n, lobe, ages[a], 1.5f) == 0.0f) &&
+					(mtl_burst_density(0.999f, n, lobe, ages[a], 1.5f) < 0.01f);
+				in_range = in_range && (mtl_burst_density(0.5f, n, lobe, ages[a], 1.5f) >= 0.0f) &&
+					(mtl_burst_density(0.5f, n, lobe, ages[a], 1.5f) <= 1.0f);
+			}
+		}
+	}
+
+	CHECK(none_at_rim);
+	CHECK(in_range);
+	CHECK(mtl_burst_density(0.1f, 0.5f, 0.5f, 0.3f, 1.5f) == 1.0f);       /* its middle is full while it is young */
+	CHECK(mtl_burst_density(0.1f, 0.5f, 0.5f, 1.5f, 1.5f) == 0.0f);       /* and eaten away at its end */
+
+	/*
+	 * The outline, at the ages a player sees it best: along 48 directions
+	 * around the middle, how far out the burst still covers half of what
+	 * is behind it. A clean ball has one such distance; this has lobes, and
+	 * most of it ends well inside its ellipsoid.
+	 */
+	for (a = 1; a < 4; a++)
+	{
+		unsigned seed;
+
+		for (seed = 1u; seed <= 5u; seed++)
+		{
+			float lo = 2.0f, hi = 0.0f;
+			int d, at_rim = 0;
+
+			for (d = 0; d < 48; d++)
+			{
+				const float ang = (float)d * (6.2831853f / 48.0f);
+				float end = 0.0f;
+
+				for (k = 1; k < 50; k++)
+				{
+					const float off = (float)k * 0.02f;
+
+					if (ray(radius(ages[a]), off * cosf(ang), off * sinf(ang), ages[a], 1.5f, seed * 7919u, 0.5f).alpha > 0.5f)
+					{
+						end = off;
+					}
+				}
+
+				lo = fminf(lo, end);
+				hi = fmaxf(hi, end);
+				at_rim += (end > 0.92f);
+			}
+
+			CHECK(hi - lo >= 0.2f);                            /* lobes: a fifth of the radius between the least and the most */
+			CHECK(at_rim <= 8);                                /* the ellipsoid is not its outline */
+			CHECK(hi > 0.45f);                                 /* and it is there */
+		}
+	}
+
+	/* what a ray covers is never more than the game's own burst hides, at any age, and under a twelfth next to the rim */
+	{
+		float worst = 0.0f, rim = 0.0f;
+		unsigned seed = 3u;
+
+		for (i = 0; i < 160; i++)
+		{
+			const float age = (float)i * 0.01f;
+
+			for (k = 0; k < 24; k++)
+			{
+				const float off = (float)(k % 8) * 0.125f, ang = (float)k * 0.9f;
+				const ray_t r = ray(radius(age), off * cosf(ang), off * sinf(ang), age, 1.5f, seed, 0.5f);
+
+				seed = seed * 1664525u + 1013904223u;
+				worst = fmaxf(worst, r.alpha - game_alpha(age));
+				worst = fmaxf(worst, fmaxf(r.rgb[0], fmaxf(r.rgb[1], r.rgb[2])) - 1.0f);
+				rim = fmaxf(rim, ray(radius(age), 0.995f * cosf(ang), 0.995f * sinf(ang), age, 1.5f, seed, 0.5f).alpha);
+			}
+		}
+
+		CHECK(worst <= 1e-5f);
+		CHECK(rim < 0.08f);
+	}
+
+	/*
+	 * No popping: the picture of a burst 1/60 s later is nearly the picture
+	 * before, over its whole life. The mean cover and the mean light of
+	 * 256 rays across it, step by step.
+	 */
+	{
+		float prev_a = -1.0f, prev_l = 0.0f, step_a = 0.0f, step_l = 0.0f;
+
+		for (i = 0; i <= 96; i++)
+		{
+			const float age = (float)i / 60.0f;
+			float ma = 0.0f, ml = 0.0f;
+
+			for (k = 0; k < 256; k++)
+			{
+				const float y = ((float)(k % 16) - 7.5f) / 8.5f, z = ((float)(k / 16) - 7.5f) / 8.5f;
+				const ray_t r = ray(radius(age), y, z, age, 1.5f, 4242u, 0.5f);
+
+				ma += r.alpha;
+				ml += r.rgb[0] + r.rgb[1] + r.rgb[2];
+			}
+
+			ma /= 256.0f;
+			ml /= 768.0f;
+
+			if (prev_a >= 0.0f)
+			{
+				step_a = fmaxf(step_a, fabsf(ma - prev_a));
+				step_l = fmaxf(step_l, fabsf(ml - prev_l));
+			}
+
+			prev_a = ma;
+			prev_l = ml;
+		}
+
+		CHECK(step_a < 0.08f);
+		CHECK(step_l < 0.08f);
+	}
+
+	/* it cools: white in its middle at first, then less heat at every later age; the outside is cold before the inside */
+	{
+		float prev = 2.0f;
+		int cooling = 1, inside_hotter = 1;
+
+		CHECK(mtl_burst_heat(0.2f, 0.5f, 0.1f) == 1.0f);
+		CHECK(mtl_burst_fire(mtl_burst_heat(0.3f, 0.5f, 0.4f)) == 1.0f);         /* fire, 0.4 s old */
+		CHECK(mtl_burst_fire(mtl_burst_heat(0.8f, 0.5f, 0.9f)) == 0.0f);         /* its outside is smoke at 0.9 s */
+		CHECK(mtl_burst_fire(mtl_burst_heat(0.7f, 0.5f, 1.3f)) == 0.0f);
+		CHECK(mtl_burst_heat(0.1f, 0.5f, 1.0f) < 0.5f);                          /* a dull red at the most after a second */
+		CHECK(mtl_burst_heat(0.1f, 0.5f, 1.0f) > 0.12f);                         /* but its core still glows */
+
+		for (i = 3; i <= 160; i++)
+		{
+			const float age = (float)i * 0.01f, h = mtl_burst_heat(0.3f, 0.5f, age);
+
+			cooling = cooling && (h <= prev + 1e-6f);
+			prev = h;
+
+			for (k = 0; k < 9; k++)
+			{
+				const float r = (float)k * 0.1f;
+
+				inside_hotter = inside_hotter && (mtl_burst_heat(r, 0.5f, age) >= mtl_burst_heat(r + 0.1f, 0.5f, age));
+			}
+		}
+
+		CHECK(cooling);
+		CHECK(inside_hotter);
+		CHECK(mtl_burst_core(0.0f) > 1.0f);
+		CHECK(mtl_burst_core(1.4f) < 0.5f);
+	}
+
+	/* a hot core and dark smoke: seen from outside, young it is bright, old it is dark in a dim room */
+	{
+		float young = 0.0f, old = 0.0f, old_black = 0.0f;
+
+		for (k = 0; k < 64; k++)
+		{
+			const float y = ((float)(k % 8) - 3.5f) / 8.0f, z = ((float)(k / 8) - 3.5f) / 8.0f;
+			const ray_t a1 = ray(radius(0.2f), y, z, 0.2f, 1.5f, 77u, 0.3f), a2 = ray(radius(0.9f), y, z, 0.9f, 1.5f, 77u, 0.3f);
+			const ray_t a3 = ray(radius(0.9f), y, z, 0.9f, 1.5f, 77u, 0.0f);
+
+			young += (a1.rgb[0] + a1.rgb[1] + a1.rgb[2]) / (3.0f * 64.0f);
+			old += (a2.rgb[0] + a2.rgb[1] + a2.rgb[2]) / (3.0f * 64.0f);
+			old_black += (a3.rgb[0] + a3.rgb[1] + a3.rgb[2]) / (3.0f * 64.0f);
+		}
+
+		CHECK(young > 0.5f);
+		CHECK(old < 0.15f);
+		CHECK(old < young * 0.25f);
+		CHECK(old_black <= old);
+	}
+
+	/* two bursts side by side differ, and one burst is itself again */
+	{
+		int differ = 0, same = 1;
+
+		for (k = 0; k < 256; k++)
+		{
+			const float y = ((float)(k % 16) - 7.5f) / 8.5f, z = ((float)(k / 16) - 7.5f) / 8.5f;
+			const ray_t a1 = ray(60.0f, y, z, 0.5f, 1.5f, 1001u, 0.5f), a2 = ray(60.0f, y, z, 0.5f, 1.5f, 2002u, 0.5f);
+			const ray_t a3 = ray(60.0f, y, z, 0.5f, 1.5f, 1001u, 0.5f);
+
+			differ += (fabsf(a1.alpha - a2.alpha) > 0.25f) || (fabsf(a1.rgb[0] - a2.rgb[0]) > 0.25f);
+			same = same && (a1.alpha == a3.alpha) && (a1.rgb[1] == a3.rgb[1]);
+		}
+
+		CHECK(differ >= 40);
+		CHECK(same);
+	}
+
+	/* the lumps rise, and never fall */
+	CHECK(mtl_burst_rise(0.0f) == 0.0f);
+	CHECK(mtl_burst_rise(0.5f) > mtl_burst_rise(0.2f));
+	CHECK(mtl_burst_rise(1.5f) > mtl_burst_rise(1.0f));
+	CHECK(mtl_burst_lump(0.0f) < mtl_burst_lump(1.0f));
+	CHECK(mtl_burst_lump(5.0f) == mtl_burst_lump(1.0f));
+	CHECK(mtl_burst_lump(-1.0f) >= 10.0f);
+}
+
+int
+main(void)
+{
+	test_setting();
+	test_takes();
+	test_run();
+	test_shape();
+	test_seed();
+	test_box();
+	test_noise();
+	test_left();
+	test_colour();
+	test_burst();
+
+	printf("rm_burst_test: %d passed, %d failed\n", checks - failures, failures);
+	return failures ? 1 : 0;
+}

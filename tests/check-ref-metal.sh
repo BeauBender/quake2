@@ -7127,6 +7127,74 @@ EOT
 fi
 seg 21.57 "; glow ${glow:-host test}, $glow_mut mutants refused"
 
+# r_burst (BOOM): the fire and the smoke in place of an explosion's model. common/mtl_burst_math.h, which rm_burst.metal
+# runs too, and the rules of rm_burstpure.c, on the host (tests/metal/rm_burst_test.c); scratch mutants of the two must
+# fail it: the setting in a look without it or with no number; a lit model, the view weapon's and one of another name
+# taken for a burst; a frame alone in its run given an age; a box of any size; two bursts at one place with one seed; the
+# near faces drawn too; more left than the game's own burst hides; a cover past what is left; something at the rim; the
+# ellipsoid for an outline; no cooling; a light that falls as the heat rises; smoke that shines in a dark room; a seed
+# the noise does not read.
+burst="" burst_mut=0
+burst_from="rm_burstpure.c common/mtl_shader_math.h common/mtl_burst_math.h"
+burst_copy() { for f in $burst_from; do cp "$rm_dir/$f" "${tmp:?}/burstm/$f" || return 1; done; }
+burst_test() { # <the directory of rm_burstpure.c and common/>: builds and runs it; 99 when it does not compile
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags -I"$1/common" -I"$rm_dir" -o "${tmp:?}/rm_burst_test" tests/metal/rm_burst_test.c "$1/rm_burstpure.c" \
+		-lm > "${tmp:?}/out" 2>&1 || return 99
+	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rm_burst_test" > "${tmp:?}/out" 2>&1
+}
+mkdir -p "${tmp:?}/burstm/common"
+if ! burst_copy || ! burst_test "${tmp:?}/burstm"; then
+	cat "${tmp:?}/out"
+	bad "tests/metal/rm_burst_test.c failed or does not compile"
+else
+	burst=$(sed -n 's/^rm_burst_test: //p' "${tmp:?}/out" | tail -n 1)
+	case $burst in *", 0 failed") ;; *) bad "tests/metal/rm_burst_test.c printed no result line"; burst="";; esac
+	if [ "$mskip" != 1 ]; then
+	while IFS='@' read -r burst_f burst_m; do
+		burst_copy || bad "the burst's files could not be copied"
+		case $burst_f in mtl_*) f=common/$burst_f.h ;; *) f=$burst_f.c ;; esac
+		sed "$burst_m" "$rm_dir/$f" > "${tmp:?}/burstm/$f"
+		rc=0
+		burst_test "${tmp:?}/burstm" || rc=$?
+		if cmp -s "$rm_dir/$f" "${tmp:?}/burstm/$f" || [ "$rc" = 99 ]; then
+			bad "the burst's mutant ($burst_m) changes nothing or does not compile"
+		elif [ "$rc" = 0 ]; then
+			bad "tests/metal/rm_burst_test.c passes a mutant ($burst_m)"
+		else
+			burst_mut=$((burst_mut + 1))
+		fi
+	done <<'EOT'
+rm_burstpure@s/return look && (value != 0.0f) && (value == value);/return (look || 1) \&\& (value != 0.0f) \&\& (value == value);/
+rm_burstpure@s/return look && (value != 0.0f) && (value == value);/return look \&\& (value != 0.0f);/
+rm_burstpure@s/if (!(flags & RM_RF_FULLBRIGHT) || has_skin ||/if (has_skin ||/
+rm_burstpure@s/(flags & (RM_RF_WEAPONMODEL | RM_RF_DEPTHHACK/(flags \& (RM_RF_DEPTHHACK/
+rm_burstpure@s/return rm_burst_model(name);/return name != NULL;/
+rm_burstpure@s/return \*count > 1;/return 1;/
+rm_burstpure@s/return (n > 0) && (n == rm_burst_stem(b))/return (n == rm_burst_stem(b))/
+rm_burstpure@s/(half > RM_BURST_MAX_HALF) || (fabsf/(fabsf/
+rm_burstpure@s/|| !(half >= 0.0f) ||$/||/
+rm_burstpure@s/const float half = h + (oh - h) \* backlerp;/const float half = h + (oh - h) * backlerp * 0.0f;/
+rm_burstpure@s/f\[3\] = yaw;/f[3] = yaw * 0.0f;/
+rm_burstpure@s/if (!((float)s \* d - b->half\[i\] < 0.0f))/if (d != d)/
+rm_burstpure@s/rows\[i\]\[k\] = b->axis\[i\]\[k\] \/ b->half\[i\];/rows[i][k] = b->axis[i][k];/
+rm_burstpure@s/u->light\[k\] = mtl_clamp01(light\[k\]);/u->light[k] = light[k];/
+mtl_burst_math@s/return 0.34f \* t \* t;/return 0.5f * t * t;/
+mtl_burst_math@s/return 1.0f - 0.66f \* mtl_burst_ease(/return 1.0f - 0.2f * mtl_burst_ease(/
+mtl_burst_math@s/return (a > left) ? ((a > 0.0f) ? (left \/ a) : 0.0f) : 1.0f;/return (a > left + 1.0f) ? ((a > 0.0f) ? (left \/ a) : 0.0f) : 1.0f;/
+mtl_burst_math@s/return body \* holes \* mtl_clamp01((1.0f - r) \* 6.0f);/return body * holes * mtl_clamp01((1.0f - r) * 6000.0f);/
+mtl_burst_math@s/const float end = MTL_BURST_EDGE + MTL_BURST_LOBE \* (lobe - 0.5f);/const float end = 1.0f + 0.0f * lobe;/
+mtl_burst_math@s/return mtl_clamp01(at) \* ((cool < 1.0f) ? cool : 1.0f);/return mtl_clamp01(at) * ((cool < 1.0f) ? 1.0f : 1.0f);/
+mtl_burst_math@s/return 1.2f - 0.8f \* mtl_burst_ease(mtl_clamp01(age \/ 1.4f));/return 1.2f - 0.8f * mtl_burst_ease(age \/ 1.4f);/
+mtl_burst_math@s/c.g = mtl_clamp01(1.5f \* t \* t - 0.03f);/c.g = mtl_clamp01(3.0f * t * (1.0f - t));/
+mtl_burst_math@s/o.r = 0.20f \* (k \* light.r + 0.5f \* c.r);/o.r = 0.20f * (k + 0.0f * light.r + 0.5f * c.r);/
+mtl_burst_math@s/((unsigned int)z \* 0xcb1ab31fu) ^ (seed \* 0x9e3779b9u);/((unsigned int)z * 0xcb1ab31fu) ^ (seed * 0u);/
+mtl_burst_math@s/const float holes = mtl_clamp01((n - (1.2f \* u - 0.5f)) \* 4.0f);/const float holes = 1.0f + 0.0f * u;/
+EOT
+	fi
+fi
+seg 21.58 "; burst ${burst:-host test}, $burst_mut mutants refused"
+
 # what the settings from the OpenGL 3.2 renderer draw (TASK382): tests/metal/rmb_look_probe.m, on the GPU with no window
 # and no ray tracing: the real back ends, and rm_rtfx.c with the host's stubs in place of the effects' scenes
 look_mut=0

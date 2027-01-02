@@ -217,9 +217,7 @@ mtl_burst_density(float r, float n, float lobe, float age, float life)
 static inline float
 mtl_burst_core(float age)
 {
-	const float a = (age > 0.0f) ? age : 0.0f;
-
-	return 1.2f - 0.8f * mtl_burst_ease(a / 1.4f);
+	return 1.2f - 0.8f * mtl_burst_ease(mtl_clamp01(age / 1.4f));
 }
 
 /*
