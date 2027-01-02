@@ -60,8 +60,10 @@ drew before, to the byte (below).
   keep theirs. A white highlight on paint is not to be had this way: the trace
   does not read the picture's colour, and what it adds is multiplied by it.
 - **No ray.** A wall by its class sends no mirror ray, whatever its polish
-  (`mtl_material_mirrors`); the blurred mirror of TASK430 stays the listed
-  wall's.
+  (`mtl_material_mirrors`); the blurred mirror of TASK432 stays the listed
+  wall's. With `r_rt_gloss` above 0 ([TASK430](TASK430.md)) a wall of a
+  polished class sends rays of its own, by a rule of its own
+  (`mtl_gloss_sends`), behind one test of that setting.
 - **The distance.** The polish is whole to 600 units from the eye and gone at
   1200. Beyond that nothing is packed and the pixel is the stock one.
 - **The wall with a row of its own** in `rm_detail.c` (`e1u1/metal2_1`) keeps its

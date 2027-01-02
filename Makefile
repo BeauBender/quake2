@@ -939,6 +939,7 @@ REFMETAL_AIRS_ := \
 	src/client/refresh/metal/rm_rt.air \
 	src/client/refresh/metal/rm_gbuf.air \
 	src/client/refresh/metal/rm_marks.air \
+	src/client/refresh/metal/rm_burst.air \
 	src/client/refresh/metal/rm_rtshadow.air \
 	src/client/refresh/metal/rm_rtshadow_temporal.air \
 	src/client/refresh/metal/rm_rtshadow_lo.air \
@@ -957,6 +958,7 @@ REFMETAL_AIRS_ := \
 	src/client/refresh/metal/rm_rtdir_detail.air \
 	src/client/refresh/metal/rm_rtexp.air \
 	src/client/refresh/metal/rm_rtlive.air \
+	src/client/refresh/metal/rm_rtcaustic.air \
 	src/client/refresh/metal/rm_rtptemporal.air \
 	src/client/refresh/metal/rm_rtpdenoise.air \
 	src/client/refresh/metal/rm_rtmodel.air \
@@ -1248,6 +1250,7 @@ endif
 
 REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_detail.o \
+	src/client/refresh/metal/rm_relief.o \
 	src/client/refresh/metal/rm_detailscene.o \
 	src/client/refresh/metal/rm_displays.o \
 	src/client/refresh/metal/rm_draw.o \
@@ -1261,6 +1264,8 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_main.o \
 	src/client/refresh/metal/rm_marks.o \
 	src/client/refresh/metal/rm_marksscene.o \
+	src/client/refresh/metal/rm_burst.o \
+	src/client/refresh/metal/rm_burstpure.o \
 	src/client/refresh/metal/rm_metalfx.o \
 	src/client/refresh/metal/rm_fxscene.o \
 	src/client/refresh/metal/rm_material.o \
@@ -1286,10 +1291,12 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_rtsunscene.o \
 	src/client/refresh/metal/rm_rtdir.o \
 	src/client/refresh/metal/rm_rtdirscene.o \
+	src/client/refresh/metal/rm_caustic.o \
 	src/client/refresh/metal/rm_rtmodel.o \
 	src/client/refresh/metal/rm_rtmodelscene.o \
 	src/client/refresh/metal/rm_rtairscene.o \
 	src/client/refresh/metal/rm_dust.o \
+	src/client/refresh/metal/rm_gloss.o \
 	src/client/refresh/metal/rm_rtwater.o \
 	src/client/refresh/metal/rm_rtwaterscene.o \
 	src/client/refresh/metal/rm_scrap.o \
@@ -1305,6 +1312,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rmb_encode.o \
 	src/client/refresh/metal/rmb_gbuf.o \
 	src/client/refresh/metal/rmb_marks.o \
+	src/client/refresh/metal/rmb_burst.o \
 	src/client/refresh/metal/rmb_metalfx.o \
 	src/client/refresh/metal/rmb_resource.o \
 	src/client/refresh/metal/rmb_rt.o \
@@ -1312,6 +1320,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rmb_rtao.o \
 	src/client/refresh/metal/rmb_rtsun.o \
 	src/client/refresh/metal/rmb_rtdir.o \
+	src/client/refresh/metal/rmb_rtcaustic.o \
 	src/client/refresh/metal/rmb_rtmodel.o \
 	src/client/refresh/metal/rmb_rtair.o \
 	src/client/refresh/metal/rmb_dust.o \
@@ -1756,6 +1765,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/refresh/files/md5.o \
 	$(TESTDIR)/src/client/refresh/metal/common/mtl_matrix.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_detail.o \
+	$(TESTDIR)/src/client/refresh/metal/rm_relief.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_marks.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_material.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5cache.o \
@@ -1791,7 +1801,7 @@ $(TESTDIR)/tests/unit/test_bspgraph.o : src/client/refresh/files/models.c
 $(TESTDIR)/tests/unit/test_rm_model.o : src/client/refresh/metal/rm_model.c src/client/refresh/metal/rm_warp.c src/client/refresh/metal/rm_light.c
 $(TESTDIR)/tests/unit/test_rm_image.o : src/client/refresh/metal/rm_image.c
 $(TESTDIR)/tests/unit/test_rm_marksscene.o : src/client/refresh/metal/rm_marksscene.c
-$(TESTDIR)/tests/unit/test_rm_detailscene.o : src/client/refresh/metal/rm_detailscene.c
+$(TESTDIR)/tests/unit/test_rm_detailscene.o : src/client/refresh/metal/rm_detailscene.c src/client/refresh/metal/rm_gloss.c
 $(TESTDIR)/tests/unit/test_rm_screenlightscene.o : src/client/refresh/metal/rm_screenlightscene.c
 
 # test_imgsize.c includes these whole, and the .d files of these objects do not list them (-MMD tracks the

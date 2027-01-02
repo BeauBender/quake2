@@ -472,6 +472,9 @@ static const char *const rtg_cvars[] = {
 	/* TASK448: whether the player's own body stands in the traced scene for mirrors (1) and shadows (2), read only
 	   under r_presentation 3: it adds one or two instances and traces no ray of its own */
 	"r_rt_body",
+	/* TASK440: the ripples of light under water, a ray a light for each pixel under it: read only while the direct
+	   light runs */
+	"r_rt_caustics",
 	/* TASK113: the denoiser's selection (off, RT7's bilateral, MetalFX): it overlays r_rt_temporal and
 	   r_metalfx and traces no ray itself */
 	"r_rt_denoiser",
@@ -501,6 +504,9 @@ static const char *const rtg_cvars[] = {
 	"r_rt_gbuffer_show",
 	/* TASK450: how much the glass of a monitor mirrors: a ray of the direct light's trace, which nothing runs without ray tracing */
 	"r_rt_glass",
+	/* TASK430's streaks of the lamps and blurred room on metal floors and walls, and its strength: rays of a world
+	   pixel of a polished class in the direct light's kernel, read only while that runs; a setting, it turns on no pass */
+	"r_rt_gloss",
 	/* whether the view weapon enters the ray-traced scene, which no device without ray tracing builds */
 	"r_rt_gunshadow",
 	"r_rt_jitter_x",

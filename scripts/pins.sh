@@ -717,7 +717,13 @@ r_bloom|r_bloom is off: its pipeline
 r_detail|r_detail is off
 r_particle_soft|r_particle_soft is off
 r_refract|r_refract is off
+r_burst|r_burst is off
+r_screens|r_screens is off
+r_rt_screens|screens'"'"' lights cannot be uploaded
+r_rt_mood|r_rt_mood is off
+r_rt_caustics|r_rt_caustics is off
 r_rt_air|; no light in the air
+r_rt_dust|; no dust in the air
 r_skin_detail|r_skin_detail is off: its pipelines were not built
 r_rt_temporal|no reflection blur pipeline
 r_rt_temporal|cannot make the reflection blur
@@ -3337,7 +3343,7 @@ fallback_said='3 ref_metal: the MetalFX temporal scaler from 320x240 to 640x480 
 1 ref_metal: rt models: no pipeline; models stay stock-lit
 1 ref_metal: rt direct: no live returned light; the bounce stays
 1 ref_metal: rt direct: no tone pass; r_rt_adapt and r_rt_live do nothing
-1 ref_metal: rt direct: the view'"'"'s light cannot be measured; r_rt_adapt does nothing
+1 ref_metal: rt direct: the view'"'"'s light cannot be measured; r_rt_adapt keeps its head room and its contrast, at a brightness of 1
 1 ref_metal: rt ao: no pipeline; no ambient occlusion
 2 ref_metal: rt shadows: no pipeline; the dynamic lights stay in the lightmaps
 1 ref_metal: rt shadows: the surfaces do not map the index buffer; base axes only
@@ -3353,7 +3359,13 @@ fallback_said='3 ref_metal: the MetalFX temporal scaler from 320x240 to 640x480 
 4 ref_metal: r_detail is off for textures/e1u1/metal2_1.wal: no memory
 1 ref_metal: r_particle_soft is off: its pipeline was not built
 1 ref_metal: r_refract is off: its pipelines were not built
-1 ref_metal: rt air: cannot build its pipelines; no light in the air
+1 ref_metal: r_burst is off: its pipeline was not built
+1 ref_metal: r_screens is off: no memory for its picture
+1 ref_metal: r_rt_screens: maps/base1.bsp: the screens'"'"' lights cannot be uploaded; none
+1 ref_metal: r_rt_mood is off: its pipeline was not built
+2 ref_metal: r_rt_caustics is off: the function is missing
+2 ref_metal: rt air: cannot build its pipelines; no light in the air
+1 ref_metal: rt dust: cannot build its pipelines; no dust in the air
 1 ref_metal: r_skin_detail is off: its pipelines were not built: a function is missing
 1 ref_metal: rt water: no reflection blur pipeline
 1 ref_metal: rt water: cannot make the reflection blur'"'"'s 640x480 output

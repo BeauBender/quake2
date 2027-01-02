@@ -347,7 +347,7 @@ typedef struct
 	float sun_dir[4];   /* TASK189: the unit direction toward the sun; the tangent of half its width (rm_rtdir_view_soft); 0 from rm_rtdir_view */
 	float sun[4];       /* TASK189: sky_color x r_rt_sunscale a channel; 0 from rm_rtdir_view (no sun ray); the light's limit, the back end's (HD6) */
 	float sky[4];       /* TASK189: the sky's mean colour x r_rt_direct_sky a channel, 0; 0 from rm_rtdir_view (no sky ray) */
-	float bounce[4];    /* slice 2: r_rt_direct_bounce (rm_rtdir_bounce_scale), 0 from rm_rtdir_view (no bounce ray); TASK433: the exposure the light is shown at, 0 where it is exposure (rm_rtdir_view_head); 0, 0 */
+	float bounce[4];    /* slice 2: r_rt_direct_bounce (rm_rtdir_bounce_scale), 0 from rm_rtdir_view (no bounce ray); TASK433: the exposure the light is shown at, 0 where it is exposure, and what a stored or fixed level is traced at, 0 for 1 (rm_rtdir_view_head); 0 */
 } rm_rtdir_view_t;
 
 /*
@@ -399,6 +399,8 @@ void rm_rtdir_view_adapt(rm_rtdir_view_t *v, float k);
  * by k / MTL_RTEXP_HEAD, which it returns, and in bounce[1] the exposure the
  * light is shown at. TASK419's rule of what the picture cannot show goes by
  * that one: by the traced exposure it would leave out 16 times as much.
+ * In bounce[2] the returned factor again, for the light that the kernel
+ * takes from elsewhere than this view: the mirror's lightmap and its cap.
  */
 float rm_rtdir_view_head(rm_rtdir_view_t *v, float k);
 
@@ -778,7 +780,8 @@ void rmb_rtdir_set_plain(float exposure, const float *sun, float bright);
 /*
  * TASK433: the mean log light of the views traced (rm_rtexp.metal), for
  * r_rt_adapt. After rmb_rtdir_set_view: k above 0 measures this view, whose
- * light is drawn at brightness k; else nothing is made or run. Returns 1
+ * light is drawn at brightness k; else nothing is made or run, and the
+ * measures not read yet are dropped, as rmb_rtdir_set_lights drops them. Returns 1
  * with the newest completed view's mean in *mean (mtl_rtexp_mean, k taken
  * out), 0 when none completed since the last call.
  */

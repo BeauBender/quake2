@@ -138,6 +138,7 @@ extern cvar_t *gl1_pointparameters;
 extern cvar_t *r_particle_fade;  /* a soft edge, as the OpenGL 3.2 renderer had (TASK382) */
 extern cvar_t *r_particle_soft;  /* TASK428, 0 by default: sprites fade at the level, smoke and blood take its light, in Enhanced and Ray traced */
 extern cvar_t *r_refract;        /* TASK439, 0 by default: water and glass bend what is behind them, in Enhanced and Ray traced */
+extern cvar_t *r_burst;          /* 0 by default: the explosions of rockets and grenades as fire and smoke, in Enhanced and Ray traced (docs/runbook/TASK457.md) */
 
 /* from gl1's header/local.h, without the GL fields; a scrap image has no texture of its own (texnum RM_TEXNUM_SCRAP) */
 #define MAX_GLTEXTURES 1024
@@ -408,6 +409,16 @@ int R_GlowParticles(const rm_view_t *view);   /* TASK425: drawn again, those tha
 int R_GlowParticlesAny(void);
 /* TASK428: before the resolve of a GBUFFER view, tells the back end whether the forward pass has draws that fade at the level */
 void R_SoftView(const rm_view_t *view);
+/*
+ * rm_burst.c, r_burst (docs/runbook/TASK457.md), 0 by default: R_BurstTakes is 1 for an entity whose model the fire
+ * stands in for (the forward pass's, R_EntitySplit); R_BurstView asks for the level's depth before the resolve of a
+ * view that has one; R_BurstDraw draws it in the place of the model, 0 where it cannot (the model is drawn then);
+ * R_BurstShutdown frees its pipeline.
+ */
+int R_BurstTakes(const entity_t *e);
+void R_BurstView(const rm_view_t *view);
+int R_BurstDraw(const entity_t *currententity, const model_t *currentmodel, const rm_view_t *view);
+void R_BurstShutdown(void);
 void RM_ParticleSkips(rmb_stats_t *s);
 
 /* rm_misc.c */

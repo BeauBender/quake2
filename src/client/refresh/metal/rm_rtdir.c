@@ -966,6 +966,7 @@ rm_rtdir_view_head(rm_rtdir_view_t *v, float k)
 	k = (mtl_rtexp_in(k, MTL_RTEXP_MIN, MTL_RTEXP_MAX) ? k : 1.0f) / MTL_RTEXP_HEAD;
 	rm_rtdir_view_adapt(v, k);
 	v->bounce[1] = v->exposure * MTL_RTEXP_HEAD;
+	v->bounce[2] = k;
 	return k;
 }
 

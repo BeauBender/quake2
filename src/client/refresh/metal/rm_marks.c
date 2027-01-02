@@ -671,7 +671,7 @@ rm_marks_emit(const rm_marks_t *r, float now, const float *eye, rm_mark_vert_t *
 			out[n].light[1] = lx * m->up[0] + ly * m->up[1] + lz * m->up[2];
 			out[n].glow = glow;
 			out[n].lighter = rm_mark_lighter(m->under);
-			out[n].dent = (m->kind <= RM_MARK_SHELL) ? powf(RM_MARK_WORN, m->worn) : 0.0f;
+			out[n].dent = (m->kind <= RM_MARK_SHELL) ? fmaxf(powf(RM_MARK_WORN, m->worn), RM_MARK_WORN_MIN) : 0.0f;
 
 			if (eye)
 			{

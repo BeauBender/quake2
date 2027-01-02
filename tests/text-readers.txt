@@ -129,6 +129,7 @@ tests/check-ref-metal.sh|2|find failed ...|a message
 tests/check-ref-metal.sh|1|grep -rlF 'SDL_GetWindowSafeArea(' "$1"|src/, and scratch
 tests/check-ref-metal.sh|1|grep -rqw 'rm_rtt_wblur' "$rm_dir"|src/client/refresh/metal
 tests/check-ref-metal.sh|1|os.listdir(readers)|src/client/refresh/metal/common
+tests/check-ref-metal.sh|1|rg|a name in a line of a mutant's sed: (float)(rg >> 16)
 tests/check-ref-metal.sh|3|os.walk(top)|src/client/menu, and src/client/refresh/metal
 tests/check-release-mac.sh|1|an archive"|a message of the script that is tested
 tests/check-release-mac.sh|1|ditto git hdiutil otool plutil xattr|a list of tools

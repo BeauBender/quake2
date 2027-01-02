@@ -105,13 +105,14 @@ static int
 material_of(const char *base, const char *family)
 {
 	const size_t len = strlen(family);
-	const unsigned char next = (unsigned char)base[len];
+	unsigned char next;
 
 	if (strncasecmp(base, family, len))
 	{
 		return 0;
 	}
 
+	next = (unsigned char)base[len];   /* only now: a name that is shorter than the family has no such byte */
 	return !isalpha(next) && !(isdigit((unsigned char)family[len - 1]) && isdigit(next));
 }
 

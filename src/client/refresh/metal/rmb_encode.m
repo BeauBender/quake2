@@ -2665,12 +2665,14 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 	{
 		id<MTLTexture> t = d->tex ? rmb_texture_for_draw(d->tex) : nil;
 		id<MTLSamplerState> ss = d->tex ? rmb_sampler(d->smp) : nil;
+		int ready;
 
 		rmb_gbuf_set_skin(d);   /* TASK437: before the pipeline is chosen */
+		ready = (!d->tex || (t && ss)) && rmb_draw_3d_state(pipe, ds, mvp, white, &dvp, d->cull) &&
+			rmb_gbuf_bind_alias(frame_enc, pipe, v, nv);
+		rmb_gbuf_set_skin(NULL);   /* d is the caller's: no pointer to it is kept past its draw */
 
-		if ((d->tex && (!t || !ss)) ||
-			!rmb_draw_3d_state(pipe, ds, mvp, white, &dvp, d->cull) ||
-			!rmb_gbuf_bind_alias(frame_enc, pipe, v, nv))
+		if (!ready)
 		{
 			rmb_counts.draw_skips++;
 			return 0;
@@ -2685,6 +2687,12 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 		if (d->soft > 0.0f)
 		{
 			(void)rmb_gbuf_soft_bind(frame_enc, pipe, d->soft);
+		}
+
+		/* r_burst: the burst's own pipeline over the stock state; where it cannot be bound the caller draws the model (0) */
+		if (d->burst && !rmb_burst_bind(frame_enc, d->burst == 2))
+		{
+			return 0;
 		}
 
 		if (!rm_alias_region(&ring, (long)nv, (long)ni, &r))

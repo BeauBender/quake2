@@ -659,6 +659,7 @@ static const char *const speed_free[][2] = {
 	{ "r_rt_body", "Ray traced alone: the player's own body for mirrors and lamps, which no look of the measure draws" },
 	{ "r_rt_glass", "TASK450: Ray traced alone, and nothing while r_screens is 0: what a monitor's glass mirrors" },
 	{ "r_rt_screens", "Ray traced alone, and nothing while r_screens is 0, as the look holds it" },
+	{ "r_rt_caustics", "Ray traced alone" },
 	{ "r_rt_sun_soft", "Ray traced alone" },
 	{ "r_rt_sun_low", "the sun's direction: the same rays another way" },
 	{ "r_2D_unfiltered r_videos_unfiltered metal_2d_sharp metal_colorspace metal_hud", "the 2D and the window" },

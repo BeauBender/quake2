@@ -42,6 +42,7 @@
 #define rm_rta_trace rm_dust_unused_trace
 #define rm_rta_gather rm_dust_unused_gather
 #define rm_fragment_rta rm_dust_unused_over
+#define rm_fragment_rta_sky rm_dust_unused_sky
 #include "rm_rtair.metal"
 #include "common/mtl_dust_math.h"
 

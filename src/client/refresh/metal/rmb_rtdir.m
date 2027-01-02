@@ -49,6 +49,8 @@
 #include "header/rm_rtdir.h"
 #include "header/rm_rtao.h"
 #include "header/rm_rthit.h"   /* TASK442: rmb_rt_bind_hits */
+#include "header/rm_gloss.h"
+#include "header/rm_caustic.h"
 #include "header/rmb_internal.h"
 
 #if !__has_feature(objc_arc)
@@ -100,6 +102,8 @@ static unsigned long nself;
 static id<MTLBuffer> brec;              /* slice 2: the map's per-triangle bounce records, at least one word long */
 static unsigned long nbrec;
 static int brec_lmtex;                  /* the world's lightmap array the bounce reads, 0 for none */
+static id<MTLBuffer> gloss_map;         /* TASK430: the map's table of r_rt_gloss (rm_gloss_map), nil without one */
+static unsigned gloss_ntris, gloss_nspots;
 static id<MTLTexture> white_arr;        /* a 1 x 1 x 1 array bound when the world has no lightmap array */
 static rm_rtdir_dlight_t dlights[MTL_RTDIR_MAX_DLIGHTS];   /* the frame's dynamic lights, all of them bound */
 static unsigned ndlights;
@@ -145,6 +149,7 @@ static rm_rtt_view_t tbound;            /* TASK191 slice 4: the view as the last
 static int tview_set;
 static int acc_view;                    /* this view's light was accumulated into t_acc: the development view shows it */
 static unsigned tshow;                  /* the r_rt_direct_show of the last view accumulated */
+static int thead;                       /* TASK433: whether that view's light was traced with the head room */
 static unsigned long slot_acc[RMB_FRAMES_IN_FLIGHT];   /* per slot: the frame that accumulated in it */
 static int slot_ttimed[RMB_FRAMES_IN_FLIGHT];
 static unsigned long slot_counted[RMB_FRAMES_IN_FLIGHT];   /* TASK246 slice 2: the frame whose RT7 rejections were counted */
@@ -173,6 +178,7 @@ static float plain_exposure, plain_sun[3], plain_bright;
 static id<MTLTexture> air_light;
 static float air_strength;
 static int toned;                       /* this view's light is in t_tone */
+static id<MTLTexture> shown;           /* TASK440: the light the resolve reads, with the ripples under water where it has some: one of the textures above or rmb_rtcaustic.m's, held so that a new size cannot free it under rmb_rtdir_frame */
 
 /*
  * TASK433: the mean log light of the view (rmb_rtdir_meter), made at the
@@ -330,6 +336,7 @@ rmb_rtdir_close(void)
 		RMB_RTDIR_SET(grid, nil);
 		RMB_RTDIR_SET(selftab, nil);
 		RMB_RTDIR_SET(brec, nil);
+		RMB_RTDIR_SET(gloss_map, nil);   /* TASK430 */
 		RMB_RTDIR_SET(white_arr, nil);
 		RMB_RTDIR_SET(tile, nil);
 		RMB_RTDIR_SET(counts, nil);
@@ -356,10 +363,13 @@ rmb_rtdir_close(void)
 	tview_set = hist_cur = tmp_refused = dn_refused = detail_refused = glass_refused = acc_view = 0;
 	tmp_bad_w = tmp_bad_h = 0;
 	tshow = 0;
+	thead = 0;
 	live_refused = live_set = live_view = 0;
 	tone_refused = toned = 0;
 	tone_contrast = 0;
 	rmb_rtdir_set_air(nil, 0);
+	rmb_caustic_close();
+	shown = nil;
 	plain_set = 0;
 	meter_refused = 0;
 	meter_k = 0;
@@ -380,6 +390,7 @@ rmb_rtdir_set_lights(const rm_rtdir_light_t *l, long n)
 	const size_t one = sizeof(rm_rtdir_light_t);
 
 	nlights = 0;
+	memset(slot_metered, 0, sizeof(slot_metered));   /* TASK433: no view of the last map tells this one's brightness */
 
 	/* the map's lights and its emissive faces (TASK188 slice 2) */
 	if (!dir_open || (n < 0) || (n > RM_RTDIR_MAX_UPLOAD) || ((n > 0) && !l))
@@ -743,6 +754,55 @@ rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *st)
 	view_set = 1;
 }
 
+/* TASK430: floors and metal that answer the lamps (r_rt_gloss), for the detail unit's kernel; a strength of 0: none */
+static rm_gloss_t gloss_view;
+
+void
+rmb_rtdir_set_gloss(const rm_gloss_t *g)
+{
+	memset(&gloss_view, 0, sizeof(gloss_view));
+
+	/* nothing mirrors without the map's table */
+	if (g && (g->strength > 0.0f) && gloss_map && (gloss_ntris > 0))
+	{
+		gloss_view = *g;
+		gloss_view.ntris = gloss_ntris;
+		gloss_view.nspots = gloss_nspots;
+	}
+}
+
+int
+rmb_rtdir_set_gloss_map(const unsigned *words, unsigned long n)
+{
+	gloss_ntris = gloss_nspots = 0;
+	memset(&gloss_view, 0, sizeof(gloss_view));
+
+	@autoreleasepool
+	{
+		/* a new buffer a map: a frame in flight keeps the old one */
+		RMB_RTDIR_SET(gloss_map, nil);
+
+		/* the table's own counts are held to its length */
+		if (!dir_open || !words || (n < MTL_GLOSS_HEAD) || (n > 0xffffffffUL) || (words[0] > n - MTL_GLOSS_HEAD) ||
+			(words[1] > MTL_GLOSS_SPOTS))
+		{
+			return 0;
+		}
+
+		RMB_RTDIR_SET(gloss_map, [rmb_device newBufferWithBytes:words length:(size_t)n * sizeof(uint32_t)
+				options:MTLResourceStorageModeShared]);
+	}
+
+	if (!gloss_map)
+	{
+		return 0;
+	}
+
+	gloss_ntris = words[0];
+	gloss_nspots = words[1];
+	return 1;
+}
+
 void
 rmb_rtdir_set_plain(float exposure, const float *sun, float bright)
 {
@@ -914,7 +974,14 @@ rmb_rtdir_meter(float k, float *mean)
 
 	meter_k = 0;
 
-	if (!dir_open || !view_set || !(k > 0.0f) || meter_refused)
+	if (!(k > 0.0f))
+	{
+		/* a measure of before the switch went off is none once it is on again */
+		memset(slot_metered, 0, sizeof(slot_metered));
+		return 0;
+	}
+
+	if (!dir_open || !view_set || meter_refused)
 	{
 		return 0;
 	}
@@ -933,7 +1000,7 @@ rmb_rtdir_meter(float k, float *mean)
 			if (!meter_pipe || !meter_sums)
 			{
 				meter_refused = 1;
-				fprintf(stderr, "ref_metal: rt direct: the view's light cannot be measured; r_rt_adapt does nothing\n");
+				fprintf(stderr, "ref_metal: rt direct: the view's light cannot be measured; r_rt_adapt keeps its head room and its contrast, at a brightness of 1\n");
 				return 0;
 			}
 		}
@@ -1160,7 +1227,7 @@ rmb_rtdir_glass(id<MTLComputeCommandEncoder> ce, unsigned long fno, NSUInteger w
 	if (glass_pipe && rmb_rt_bind_hits(ce, fno, 18, 19))
 	{
 		[ce setComputePipelineState:glass_pipe];
-		[ce setBytes:glass_part length:sizeof(glass_part) atIndex:20];
+		[ce setBytes:glass_part length:sizeof(glass_part) atIndex:22];   /* 20 and 21 stay the gloss's */
 		[ce dispatchThreads:MTLSizeMake(w, h, 1) threadsPerThreadgroup:MTLSizeMake(RMB_RTDIR_GROUP, RMB_RTDIR_GROUP, 1)];
 	}
 }
@@ -1236,14 +1303,20 @@ rmb_rtdir_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 			return nil;
 		}
 
-		/* TASK442: the detail kernel's mirror reads the frame's table of its models and their skins, at 18 and 19 */
-		if (rmb_gbuf_detail_packed() && rmb_rtdir_detail() && rmb_rt_bind_hits(ce, fno, 18, 19))
+		/*
+		 * TASK430: the detail unit's kernel has r_rt_gloss too, which needs no wall's detail packed. TASK442: its mirrors
+		 * read the frame's table of its models and their skins, at 18 and 19
+		 */
+		if ((rmb_gbuf_detail_packed() || ((gloss_view.strength > 0.0f) && albedo)) && rmb_rtdir_detail() &&
+			rmb_rt_bind_hits(ce, fno, 18, 19))
 		{
 			[ce setComputePipelineState:detail_pipe];
-			const float shine = rmb_gbuf_detail_shine();
+			const float shine = rmb_gbuf_detail_packed() ? rmb_gbuf_detail_shine() : 0.0f;
 
 			[ce setTexture:albedo atIndex:8];
 			[ce setBytes:&shine length:sizeof(shine) atIndex:17];
+			[ce setBytes:&gloss_view length:sizeof(gloss_view) atIndex:20];   /* TASK430 */
+			[ce setBuffer:(gloss_map ? gloss_map : counts) offset:0 atIndex:21];
 		}
 		else
 		{
@@ -1487,13 +1560,14 @@ rmb_rtdir_accumulate(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture>
 		tv = tview;
 		tv.reset = rm_rtt_hist_take(&thist, &tview);
 
-		/* another r_rt_direct_show changes what the light holds: the history starts again */
-		if (view.show != tshow)
+		/* another r_rt_direct_show changes what the light holds, and the head room its scale: the history starts again */
+		if ((view.show != tshow) || ((tone_contrast > 0.0f) != thead))
 		{
 			tv.reset |= RM_RTT_RESET_FIRST;
 		}
 
 		tshow = view.show;
+		thead = tone_contrast > 0.0f;
 		[ce setComputePipelineState:tmp_pipe];
 		[ce setTexture:depth atIndex:0];
 		[ce setTexture:normal atIndex:1];
@@ -1555,6 +1629,8 @@ rmb_rtdir_fx_trace(rmb_rtfx_io_t *io)
 {
 	id<MTLTexture> dl = rmb_rtdir_trace(io->depth, io->normal, io->material, io->lightmap, io->light, io->albedo);
 
+	shown = nil;
+
 	if (dl)
 	{
 		@autoreleasepool
@@ -1572,7 +1648,10 @@ rmb_rtdir_fx_trace(rmb_rtfx_io_t *io)
 
 		@autoreleasepool
 		{
+			const id<MTLTexture> was = io->light;
+
 			io->light = rmb_rtdir_tone(io->light, io->material);   /* TASK433 */
+			io->light = shown = rmb_caustic_light(io, was, io->light, toned);   /* TASK440: the ripples under water */
 			io->light_max = toned ? MTL_RTEXP_WHITE : 0.0f;
 		}
 	}
@@ -1643,7 +1722,7 @@ rmb_rtdir_frame(rmb_rtdir_frame_t *f)
 		f->key_in = acc ? t_key[1 - hist_cur] : nil;
 		f->hist_out = acc ? t_hist[hist_cur] : nil;
 		f->key_out = acc ? t_key[hist_cur] : nil;
-		f->acc = acc ? (toned ? t_tone : t_acc) : nil;   /* the light the resolve reads */
+		f->acc = acc ? (shown ? shown : (toned ? t_tone : t_acc)) : nil;   /* the light the resolve reads */
 		f->tview = tbound;
 	}
 
