@@ -2482,17 +2482,19 @@ is.
   with `r_rt_mirror_models 1`, as dark shapes without) and, with
   `r_rt_body 1`, the player who stands before it. One sharp ray a pixel:
   the picture in the glass is flat and still and has no grain. With `1`
-  the glass gives back a twentieth of the light from the front and more
-  as the view leans, all of it along the glass. What is dim in the room
-  keeps more of itself than a lamp does, and nothing is brighter in the
-  glass than it is. A lit display is as bright as without it and hides
-  what is mirrored behind it; the black glass beside it shows the room. A
-  larger value mirrors that many times more, never more than a full
+  the glass gives back a twentieth of the room's light from the front
+  and more as the view leans, all of it along the glass; what is dim in
+  the room keeps more of itself than a lamp does, and nothing is
+  brighter in the glass than it is. A monster or the player comes back
+  whole, as bright as it is, and stands in at least half light, so that
+  it is seen at first glance in a dark corner too. A lit sign of the
+  display is as bright as without the mirror and hides what is mirrored
+  behind it; the black glass between the signs shows it. A larger value
+  mirrors that many times more of the room, never more than a full
   mirror. `0` (the default) is the picture without it. It counts in no
-  other look, not in the development views of the light
-  (`r_rt_direct_show`) and not while the MetalFX denoiser runs
-  (`r_rt_denoiser 2`), which would tint the display's small signs. It
-  applies from the next frame and is not saved.
+  other look and not in the development views of the light
+  (`r_rt_direct_show`); it works with each denoiser (`r_rt_denoiser`).
+  It applies from the next frame and is not saved.
 
 * **r_rt_gloss**: A trial: in the *Ray traced* look of the Metal renderer
   (`r_presentation 3`), metal floors and walls answer the room's lamps.
