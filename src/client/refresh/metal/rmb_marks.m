@@ -111,6 +111,8 @@ rmb_marks_new(int surf, int level, NSError **e)
 	}
 
 	d.colorAttachments[0].writeMask = MTLColorWriteMaskRed | MTLColorWriteMaskGreen | MTLColorWriteMaskBlue;
+	/* TASK450: on a screen's glass the light's alpha says how whole the glass is; every other pixel gets back what it has */
+	d.colorAttachments[4].writeMask = MTLColorWriteMaskAlpha;
 	d.colorAttachments[0].blendingEnabled = YES;
 	d.colorAttachments[0].rgbBlendOperation = MTLBlendOperationAdd;
 	d.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;

@@ -292,4 +292,36 @@ mtl_gb_glass(mtl_rgba_t albedo, mtl_rgba_t light)
 	return albedo;
 }
 
+/*
+ * TASK450: a shot glass mirrors less (TASK449's marks). A crack is a
+ * broken edge, which mirrors nothing: the mirror's picture is cut along
+ * it. The dead spot is glass crazed fine, which keeps MTL_GB_GLASS_DEAD of
+ * its mirror. mtl_gb_glass_broken: how much of its mirror a place under a
+ * mark has lost, 0 to 1. mtl_gb_glass_whole: what is left of the mirror
+ * after a mark, of what was left before it (had; the raster's 1), much of
+ * the mark being there (its shape and its fading). The mark writes that
+ * into the alpha of the pixel's light, where a pixel of the glass has no
+ * wall's tilt, and the glass's pass takes its mirror times it
+ * (rm_rtdir_glass_trace).
+ */
+#define MTL_GB_GLASS_DEAD 0.3f
+
+static inline float
+mtl_gb_glass_broken(float dead, float crack)
+{
+	dead = (dead > 0.0f) ? ((dead < 1.0f) ? dead : 1.0f) : 0.0f;
+	crack = (crack > 0.0f) ? ((crack < 1.0f) ? crack : 1.0f) : 0.0f;
+	dead *= 1.0f - MTL_GB_GLASS_DEAD;
+	return (crack > dead) ? crack : dead;
+}
+
+static inline float
+mtl_gb_glass_whole(float had, float broken, float much)
+{
+	had = (had < 1.0f) ? ((had > 0.0f) ? had : 0.0f) : 1.0f;
+	broken = (broken > 0.0f) ? ((broken < 1.0f) ? broken : 1.0f) : 0.0f;
+	much = (much > 0.0f) ? ((much < 1.0f) ? much : 1.0f) : 0.0f;
+	return had * (1.0f - broken * much);
+}
+
 #endif

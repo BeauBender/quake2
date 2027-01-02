@@ -758,6 +758,11 @@ model-as-the-room~rtdir~s,part \*= MTL_RTDIR_GLASS_MODEL;,,~mtl_rtdir_glass_mode
 blast-lit-anew~rtdir~s,return (r < 0\.99f) || (g < 0\.99f) || (b < 0\.99f);,return (r < 9.0f) || (g < 0.99f) || (b < 0.99f);,~!mtl_rtdir_glass_lit(1.0f, 1.0f, 1.0f)
 room-is-warm~rtdir~s,(0\.3f \* r + 0\.59f \* g + 0\.11f \* b),(0.59f * r + 0.3f * g + 0.11f * b),~NEAR(mtl_rtdir_glass_grey(0.0f, 1.0f, 0.0f), 0.59f * MTL_RTDIR_GLASS_ROOM, 1.0e-6f)
 glass-adds-colours~gbuf~s,MTL_SQRT(own \* own + mirror \* mirror),(own + mirror),~NEAR(o.r, sqrtf(0.25f * 0.25f + 0.025f * 0.025f), 1.0e-6f)
+crack-mirrors-on~gbuf~s,return (crack > dead) ? crack : dead;,return dead;,~mtl_gb_glass_broken(0.0f, 1.0f) == 1.0f
+dead-spot-mirrors-nothing~gbuf~s,dead \*= 1\.0f - MTL_GB_GLASS_DEAD;,,~NEAR(mtl_gb_glass_broken(1.0f, 0.0f), 1.0f - MTL_GB_GLASS_DEAD, 1.0e-6f)
+dead-spot-mirrors-on~gbuf~s,MTL_GB_GLASS_DEAD 0\.3f,MTL_GB_GLASS_DEAD 0.9f,~(MTL_GB_GLASS_DEAD > 0.1f) && (MTL_GB_GLASS_DEAD < 0.6f)
+faded-mark-still-breaks~gbuf~s,return had \* (1\.0f - broken \* much);,return had * (1.0f - broken);,~mtl_gb_glass_whole(1.0f, 1.0f, 0.0f) == 1.0f
+marks-do-not-add-up~gbuf~s,return had \* (1\.0f - broken \* much);,return 1.0f - broken * much;,~NEAR(mtl_gb_glass_whole(mtl_gb_glass_whole(1.0f, 0.5f, 1.0f), 0.5f, 1.0f), 0.25f, 1.0e-6f)
 sign-lets-the-mirror-through~gbuf~s,return (1\.0f - top) \* (1\.0f - top);,return 1.0f;,~mtl_gb_glass_through(1.0f) == 0.0f
 off-not-the-bits~gbuf~s,return (mirror > 0\.0f) ? MTL_SQRT(own \* own + mirror \* mirror) : own;,return MTL_SQRT(own * own + mirror * mirror);,~mtl_gb_glass1(a, t_nan()) == a
 EOF
@@ -798,6 +803,12 @@ refresh/metal/rmb_rtdir.m~1~if (!(glass_part[0] > 0.0f))
 refresh/metal/rmb_rtdir.m~1~[ce setBytes:glass_part length:sizeof(glass_part) atIndex:22];
 refresh/metal/rm_rtdirscene.c~1~rmb_rtdir_set_glass(dir_lent ? 0.0f : RM_Effect(r_rt_glass), (adapt > 0) ? adapt : 1.0f);
 refresh/metal/rm_gbuf.metal~1~o_alb.write(float4(glass ? saturate(color.read(gid).rgb) : alb.read(gid).rgb, 1.0f), gid);
+refresh/metal/rm_marks.metal~1~broken = mtl_gb_glass_broken(dead, crack);
+refresh/metal/rm_marks.metal~1~out.light = float4(second.rgb, (mat == MTL_GB_MAT_GLASS) ? mtl_gb_glass_whole(second.a, broken, c.a) : second.a);
+refresh/metal/rm_marks.metal~1~if ((mat == MTL_GB_MAT_GLASS) || !(in.dent > 0.0f) ||
+refresh/metal/rmb_marks.m~2~d.colorAttachments[4].writeMask = MTLColorWriteMaskAlpha;
+refresh/metal/rm_rtdir.metal~1~const float whole = mtl_gb_glass_whole(base.read(px).a, 0.0f, 0.0f);
+refresh/metal/rm_rtdir.metal~1~light_out.write(float4(whole * rm_rtdir_glass(v, px, d,
 refresh/metal/rmb_rtdir.m~1~rmb_fx_set_glass(material);   /* the MetalFX denoiser is told the glass's whole colour (rm_fx_dn_inputs_glass) */
 refresh/metal/rmb_metalfx.m~1~id<MTLComputePipelineState> glass = rmb_fx_dn_glass(s, color);
 refresh/metal/rm_rtdirscene.c~1~r_rt_glass = ri.Cvar_Get("r_rt_glass", "0", 0);

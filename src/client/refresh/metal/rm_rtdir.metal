@@ -1342,6 +1342,7 @@ kernel void
 rm_rtdir_glass_trace(depth2d<float, access::read> depth [[texture(0)]],
 		texture2d<float, access::read> normal [[texture(1)]],
 		texture2d<uint, access::read> mat [[texture(2)]],
+		texture2d<float, access::read> base [[texture(4)]],    /* the raster's light: its alpha is how whole a shot glass is (mtl_gb_glass_whole) */
 		texture2d<float, access::write> light_out [[texture(6)]],
 		constant rm_rtdir_view &v [[buffer(0)]],
 		constant packed_float3 *styles [[buffer(1)]],
@@ -1374,7 +1375,9 @@ rm_rtdir_glass_trace(depth2d<float, access::read> depth [[texture(0)]],
 
 	if (mtl_rtp_below1(d) && mtl_rtp_above_half(nn.a))
 	{
-		light_out.write(float4(rm_rtdir_glass(v, px, d, normalize(nn.xyz * 2.0f - 1.0f), glass, styles, ias, inst, tmat, ntris,
+		const float whole = mtl_gb_glass_whole(base.read(px).a, 0.0f, 0.0f);
+
+		light_out.write(float4(whole * rm_rtdir_glass(v, px, d, normalize(nn.xyz * 2.0f - 1.0f), glass, styles, ias, inst, tmat, ntris,
 				self, atlas, verts, idx, g, brec, hits, skins, lights, grid, dl), 1.0f), px);
 	}
 }
