@@ -63,12 +63,14 @@ typedef struct
 {
 	int lit;                /* rmb_draw_world_lm */
 	int offset;             /* gl_zfix in force */
+	const entity_t *detail; /* TASK432: whose space the walls' detail has its eye and lights in */
 	unsigned long indices;
 	rmb_dyn_t d;            /* of the other draws */
 } t_draw_t;
 
 static t_draw_t drawn[16];
 static int ndrawn, offset;
+static const entity_t *detail;
 
 static t_draw_t *
 t_drawn(unsigned long indices)
@@ -77,11 +79,25 @@ t_drawn(unsigned long indices)
 
 	memset(t, 0, sizeof(*t));
 	t->offset = offset;
+	t->detail = detail;
 	t->indices = indices;
 	return t;
 }
 
 void rmb_depth_offset(int on) { offset = on; }
+
+/* TASK432: a wall's detail: whose space it is asked for */
+void
+RM_Detail_Lights(const entity_t *e)
+{
+	detail = e;
+}
+
+void
+RM_Detail_Wall(const image_t *image)
+{
+	(void)image;
+}
 
 int
 rmb_draw_world_dyn(const rm_wvert_t *v, unsigned nv, const unsigned *idx, unsigned long ni, const rmb_dyn_t *d,
@@ -222,6 +238,8 @@ t_draw(int flags, int depth_write)
 	ndrawn = 0;
 	CHECK(R_DrawBrushModel(&e, &door, &view, depth_write) == 1);
 	CHECK(offset == 0);   /* the draws after it are not moved */
+	CHECK((ndrawn > 0) && (drawn[0].detail == &e));   /* a turned door's detail has the eye and the lights as the door sees them */
+	CHECK(detail == NULL);   /* and the world's walls after it as the world does */
 }
 
 int

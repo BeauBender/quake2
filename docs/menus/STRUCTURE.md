@@ -60,7 +60,7 @@ Main menu
 |-- quit ........................ not on iPhone, iPad
 |-- options
 |     |-- key bindings...
-|     |-- mouse speed...          > Mouse and keys > (the changes of a key layout)
+|     |-- mouse and keys...       > Mouse and keys > (the changes of a key layout)
 |     |-- gamepad...              > Gamepad > buttons | stick tuning | gyro
 |     `-- touch controls...       iPhone, iPad only
 `-- video
@@ -88,7 +88,7 @@ Main menu
   anywhere on a list's row steps it (`Menu_PointerSpin`), and on a slider's name does nothing (`Menu_PointerSlide`). So
   only a tap on a list's name changes its meaning, and only on rows with dots.
 - **A grey value does not shut the door.** The door is shut only where every row behind it is grey: a phone without a mouse
-  still opens "always run" behind `mouse speed...`.
+  still opens "always run" behind `mouse and keys...`.
 - The page's title repeats the state ("Ray tracing: effects"); the switch itself is not on it again.
 - MetalFX "on" writes the best scaler that the GPU has: temporal, else spatial. "off" writes 0; the 3D resolution stays.
 
@@ -212,7 +212,7 @@ the last line is the help of the row at the cursor. Values are examples: the Mac
 |             music   default            |  |             music   default            |
 |                                        |  |                                        |
 |   key bindings... >                    |  |   key bindings...~                     |
-|    mouse speed...   [---o------]3.0    |  |    mouse speed...~  [---o------]3.0    |
+|  mouse and keys...  [---o------]3.0    |  |  mouse and keys...~ [---o------]3.0    |
 |        gamepad...   [----o-----]4      |  |        gamepad...~  [----o-----]4      |
 |                                        |  | touch controls... > yes                |
 |         crosshair   cross              |  |                                        |
@@ -544,7 +544,7 @@ info).
 | music volume | Options: OGG volume | both | music is off (new): "music is off" | how loud the music is |
 | music | Options: OGG music, OGG playback mode | both | never | off, or the order of the tracks |
 | key bindings... | Options: customize controls | both | neither a keyboard nor a mouse, whose buttons its page binds too: `IN_Devices`, `sdl3.c`; "connect a keyboard or a mouse"; never on an Apple TV, whose remote sends keys | which key does what |
-| mouse speed... | Options: mouse speed, presets & defaults | both | the speed only, no mouse: `SDL_HasMouse`, as `glimp_sdl3.c:1343` asks; "no mouse; Enter: run, key layouts" | Enter: invert look, run, key layouts; on an iPhone or iPad "tap name: ...", on a Vision Pro "pinch name: ..." in both |
+| mouse and keys... | Options: mouse speed, presets & defaults | both | the speed only, no mouse: `SDL_HasMouse`, as `glimp_sdl3.c:1343` asks; "no mouse; Enter: WASD, run, key layouts" | mouse speed; Enter: WASD, run, layouts; on an iPhone or iPad "tap name: ...", on a Vision Pro "pinch name: ..." in both |
 | gamepad... | Options: customize gamepad; Gamepad: look sensitivity (slider), look sensitivity (list) | both | no gamepad: `show_gamepad`, `sdl3.c:3579`; "connect a gamepad" | its look speed; Enter: buttons, rumble, with "tap name" or "pinch name" as the row above; with the touch controls alone "look speed by touch; tap name: buttons" |
 | touch controls... | Gamepad: touch controls | iPhone, iPad | never | no: only the buttons for the menus |
 | crosshair | Options: crosshair | both | never | the mark in the middle of the view |
@@ -728,9 +728,12 @@ it once, and because the first look of Video is then the same on every device.
 
 ## Rules for every page
 
-1. A name has at most 18 letters, a value 19, a help line 40. The rows take 320 units of width and, with their title, at
-   most 220 of height; Key bindings alone takes 228.
-2. Every page has a title: a picture for Options and Video, a line of text for the others.
+1. A name has at most 18 letters, a value 19, a help line 40. The rows take 320 units of width and, from the top
+   of the title to the foot of the last row, at most 220 of height. Two pages take more: Video on a Mac 230, Key bindings 235. The
+   list of a key layout fills the window by design. `WalkFrame` (`tests/menu/menuwalk.h`) holds these numbers.
+2. Every page has a title: a picture for Options and Video, a line of text for the others. `Menu_Fit` (`qmenu.c`) keeps 10
+   units free under it and above the help line; where the window is too low for that the title gives way, never a row
+   ([FIX578](../runbook/FIX578.md)).
 3. Three dots end the name of a door, and of nothing else.
 4. The help line says what the item does, or why it is grey. It says when a change applies only if that is not at once.
 5. What cannot be taken back asks twice.

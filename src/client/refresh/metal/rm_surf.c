@@ -424,7 +424,9 @@ R_FlushChain(rm_world_t *w, const image_t *image, int slice, unsigned long n, co
 	d.env = rm_lm_env(obb, gl_lightmap->value != 0);
 	d.scale = obb ? (float)obb : 1.0f;
 	d.filter = metal_lightmap_filter->value == 1.0f;
+	RM_Detail_Wall(image);   /* TASK432 */
 	rmb_draw_world_lm(w->vbuf, w->scratch, n, &d, mvp, vp, cull);
+	RM_Detail_Wall(NULL);
 }
 
 /* a flowing surface of a chain: its polygon scrolled (R_RenderLightmappedPoly), in the batch of per-frame vertices */
@@ -932,10 +934,12 @@ R_DrawBrushModel(const entity_t *currententity, const model_t *currentmodel, con
 	/* on a MOTION or GBUFFER view, its motion from the matched entity (TASK54) */
 	RM_GB_EntityMotion(currententity, ev.world, 1, NULL);
 	R_PixelLights(currententity);
+	RM_Detail_Lights(currententity);
 	rmb_depth_offset(gl_zfix->value != 0);
 	rotated = R_DrawInlineBModel(currententity, currentmodel, &ev, emodelorg, depth_write);
 	rmb_depth_offset(0);
 	R_PixelLights(NULL);
+	RM_Detail_Lights(NULL);
 	RM_GB_WorldMotion(MTL_GB_MAT_WORLD);
 	return rotated;
 }

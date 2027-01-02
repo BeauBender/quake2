@@ -1331,6 +1331,39 @@ every other line of the console is.
   `gl1_particle_square 1` or `gl1_pointparameters 0`, and *Retro* reads it as `0`. Saved with the
   configuration; applies from the next frame.
 
+* **r_detail**: A trial: a wall shows its material up close: bare metal with
+  fine scratches, crusted rust with a few pits, worn rivets and clean seams,
+  which take the light from the side it comes from. `0` (the
+  default) is off, `1` on. Only the wall texture `e1u1/metal2_1` has it so
+  far, and only the original game's picture of it or one that
+  `upscale_textures` made from that: a mod's own picture of that name is drawn
+  as it is. Only the looks *Enhanced* and *Ray traced* of the Metal
+  renderer have it; the others read it as `0`. It is made by the game's own
+  code, when it is first on in a level. Each
+  panel of the wall and each rivet differs from the next. The detail fades with
+  the distance, but how rusty, light and warm a panel is does not. Like the settings below it applies from
+  the next frame and is not saved.
+
+* **r_detail_color**: With `r_detail 1`, how strongly the material changes the
+  wall's colour, `0` (not at all) to `4`. The default is `1`. The differences from
+  panel to panel are not part of it.
+
+* **r_detail_bump**: With `r_detail 1`, how deep the crust, the pits and the
+  scratches look, `0` (flat) to `4`. The default is `1`.
+
+* **r_detail_shape**: With `r_detail 1`, how deep the large shapes of the wall
+  look, its rivets, its seams and the edges of the rust, `0` (as painted, and
+  flat) to `4`. The default is `1`.
+
+* **r_detail_shine**: With `r_detail 1`, how strongly the bare metal shines,
+  `0` (not at all) to `4`. The default is `1`. In *Enhanced* lights leave
+  highlights on it that move with the view; in *Ray traced* it also mirrors the
+  room, blurred. Rust hardly shines, and far away nothing of it is left.
+
+* **r_detail_scale**: With `r_detail 1`, how fine the material is: `1` (the
+  default) has 8 of its texels for each of the wall's, `2` has 16. Above
+  `4` it is `4`; `0` turns the detail off.
+
 The `r_metalfx*` cvars choose the MetalFX upscaler of the Metal
 renderer's 3D view (decision 0011), a development option for comparing
 the scalers. The 3D view is drawn at a smaller size and MetalFX scales it
@@ -2909,7 +2942,7 @@ In the menu each setting of this section that the menu has applies at once.
   lines from `config.cfg`), set `joy_autobind 1` and connect the
   controller again. Where a server has set it to `1` already, type
   `set joy_autobind 0` first: the same `1` typed over the server's does
-  not become the person's. Or choose "mouse speed..." in the options menu,
+  not become the person's. Or choose "mouse and keys..." in the options menu,
   then "gamepad's own", then "apply". The iOS touch controls do not count as a
   controller.
 

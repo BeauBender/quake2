@@ -155,6 +155,10 @@ typedef struct image_s
 	qboolean scrap;                     /* part of an atlas (rm_scrap.c), sl, tl, sh, th inside it */
 	int scrapnum;                       /* the atlas index of a scrap image, its texture looked up at each draw */
 	qboolean has_alpha;
+	byte *detail_rgba;                  /* TASK432: a wall that can have detail: its picture as uploaded, until r_detail makes the next two; else NULL */
+	int detail;                         /* the texture of its rivets, seams and rust (rm_detail_wall_t's shapes), 0 without */
+	int detail_plain;                   /* and its picture without rivets and seams */
+	float detail_tone[6];               /* rm_detail_wall_t's tone */
 	float mean[3];                      /* TASK56: a sky image's mean colour as uploaded, 0 to 1 a channel (rm_rtsun_mean); 0 for the rest */
 } image_t;
 
@@ -311,6 +315,24 @@ void R_MarkBrushLights(const model_t *currentmodel);
 void R_PixelLightsView(int forward);
 /* its lights for the draws to come: the world's (NULL) or a brush entity's */
 void R_PixelLights(const entity_t *e);
+void R_LightsFor(const entity_t *e, struct rm_plights_s *l);
+
+/*
+ * TASK432, a wall's detail up close (rm_detailscene.c): the settings; the
+ * view, before its first pass opens; the eye and the moving lights in the
+ * space of the brush model e, the world's for NULL; and the next draws'
+ * image, NULL for walls without detail. An image's part: whether the picture
+ * data, which is about to be uploaded for it, is one of a wall that has detail;
+ * then, once it is uploaded as data, its copy to make the detail from; and the end of both.
+ */
+void RM_Detail_Init(void);
+void RM_Detail_Shutdown(void);
+void RM_Detail_Begin(int gbuffer);
+void RM_Detail_Lights(const entity_t *e);
+void RM_Detail_Wall(const image_t *image);
+int RM_Detail_Its(const image_t *image, const unsigned *data, int width, int height);
+void RM_Detail_Keep(image_t *image, const unsigned *data, int width, int height);
+void RM_Detail_Free(image_t *image);
 /* gl1's lightspot: where the last R_LightPoint met a node (the alias shadows) */
 const float *R_LightSpot(void);
 void R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color);

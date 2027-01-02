@@ -234,7 +234,7 @@ R_Upload32(image_t *image, unsigned *data, int width, int height, qboolean mipma
 	const int retro = (RM_PresentationMode() == RM_PRES_RETRO) && (image->type != it_pic);
 	size_t bytes, i, c;
 	qboolean has_alpha = false;
-	int alpha = 0;
+	int alpha = 0, detailed;
 
 	if (!rm_upload_bytes(width, height, RMB_STAGING_BYTES, &bytes))
 	{
@@ -245,6 +245,9 @@ R_Upload32(image_t *image, unsigned *data, int width, int height, qboolean mipma
 	}
 
 	c = bytes / 4;
+
+	/* TASK432: asked before anything changes the picture */
+	detailed = !retro && RM_Detail_Its(image, data, width, height);
 
 	/* from gl1_image.c, R_Upload32: optimize 8bit images only when we forced such logic */
 	if (r_scale8bittextures->value)
@@ -329,6 +332,12 @@ R_Upload32(image_t *image, unsigned *data, int width, int height, qboolean mipma
 			mipmap, !has_alpha);
 	image->upload_width = width;
 	image->upload_height = height;
+
+	if (detailed && image->texnum)
+	{
+		RM_Detail_Keep(image, data, width, height);
+	}
+
 	return has_alpha;
 }
 
@@ -678,6 +687,7 @@ R_FreeUnusedImages(void)
 		}
 
 		rmb_texture_free(image->texnum);
+		RM_Detail_Free(image);
 		memset(image, 0, sizeof(*image));
 	}
 
@@ -799,6 +809,7 @@ R_ShutdownImages(void)
 		if (gltextures[i].texnum && !gltextures[i].scrap)
 		{
 			rmb_texture_free(gltextures[i].texnum);
+			RM_Detail_Free(&gltextures[i]);
 		}
 
 		memset(&gltextures[i], 0, sizeof(gltextures[i]));

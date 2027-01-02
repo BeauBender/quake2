@@ -41,6 +41,8 @@
 #include "../../src/client/refresh/metal/header/rm_rtdir.h"
 #include "../../src/client/refresh/metal/header/rm_rtgate.h"
 #include "../../src/client/refresh/metal/common/mtl_gbuf_math.h"
+#include "../../src/client/refresh/metal/common/mtl_shader_math.h"
+#include "common/mtl_detail_math.h"   /* TASK432: by the include path, so that the check can put a mutant in its place */
 
 /* src/common/shared/shared.c, linked for rm_pure.c, prints through the engine */
 void
@@ -839,6 +841,488 @@ mutate(const char *src, const char *from, const char *to, char *out, size_t cap)
 	return 1;
 }
 
+/* a file of the tree, read whole into buf; 0 when it cannot be */
+static int
+read_file(const char *path, char *buf, size_t cap)
+{
+	FILE *f = fopen(path, "rb");
+	size_t len;
+	int ok;
+
+	if (!f)
+	{
+		return 0;
+	}
+
+	len = fread(buf, 1, cap - 1, f);
+	ok = !ferror(f) && (len < cap - 1);
+	fclose(f);
+	buf[len] = 0;
+	return ok;
+}
+
+/*
+ * TASK432: rm_rtdir.metal as its own unit compiles it, in place: without
+ * the lines under #ifdef RM_RTDIR_DETAIL_TU, and without the calls of
+ * RM_RTDIR_BUMP and RM_RTDIR_SHINE, which are nothing there. So every pin below holds the stock
+ * kernel to what it was. What the detail's unit has more goes to detail
+ * (NULL: nowhere), of 65536 bytes. 0 when the two are not told apart.
+ */
+static int
+stock_unit(char *src, char *detail)
+{
+	static const char call[] = " RM_RTDIR_BUMP(";
+	char *in = src, *out = src, *p;
+	int mode = 0, blocks = 0;   /* 1 in the detail's lines, 2 in those of its #else, 3 in an #ifndef's */
+
+	while (*in)
+	{
+		char *end = strchr(in, '\n');
+		const size_t n = end ? (size_t)(end - in) + 1 : strlen(in);
+
+		if (!mode && !strncmp(in, "#ifdef RM_RTDIR_DETAIL_TU\n", n))
+		{
+			mode = 1;
+			blocks++;
+		}
+		else if (!mode && !strncmp(in, "#ifndef RM_RTDIR_DETAIL_TU\n", n))
+		{
+			mode = 3;
+		}
+		else if (mode && !strncmp(in, "#endif", 6))
+		{
+			mode = 0;
+		}
+		else if ((mode == 1) && !strncmp(in, "#else\n", n))
+		{
+			mode = 2;
+		}
+		else if (!mode && !strncmp(in + strspn(in, "\t"), "RM_RTDIR_SHINE(", 15))
+		{
+			/* a whole line, nothing in the stock unit */
+		}
+		else if (mode == 1)
+		{
+			if (detail)
+			{
+				memcpy(detail, in, n);
+				detail += n;
+			}
+		}
+		else if ((mode != 2) || (strncmp(in, "#define RM_RTDIR_BUMP(dir)\n", n) && strncmp(in, "#define RM_RTDIR_SHINE(sum, e, dir)\n", n)))
+		{
+			memmove(out, in, n);
+			out += n;
+		}
+
+		in += n;
+	}
+
+	*out = 0;
+
+	if (detail)
+	{
+		*detail = 0;
+	}
+
+	while ((p = strstr(src, call)) != NULL)
+	{
+		char *e = strstr(p, ");\n");
+
+		if (!e)
+		{
+			return 0;
+		}
+
+		memmove(p, e + 1, strlen(e + 1) + 1);
+	}
+
+	return !mode && (blocks > 0) && !strstr(src, "RM_RTDIR_BUMP") && !strstr(src, "RM_RTDIR_SHINE") && !strstr(src, "RM_RTDIR_DETAIL_TU");
+}
+
+/* TASK432: each bump that the raster packs, on walls of many directions, is the one that the trace reads back */
+static void
+test_detail_tilt(void)
+{
+	int i, j, k, good = 1, bits_good = 1, flat_good = 1;
+
+	for (i = 0; i < 400; i++)
+	{
+		/* spread over the sphere, and the six axes */
+		const float z = 1.0f - 2.0f * ((float)(i % 394) + 0.5f) / 394.0f, r = sqrtf(1.0f - z * z), turn = 2.3999632f * (float)i;
+		float n[3] = { r * cosf(turn), r * sinf(turn), z };
+		float side[3], up[3], len;
+		mtl_detail_v3 w, o;
+
+		if (i >= 394)
+		{
+			n[0] = n[1] = n[2] = 0.0f;
+			n[(i - 394) % 3] = (i < 397) ? 1.0f : -1.0f;
+		}
+
+		w = MTL_DETAIL_V3(n[0], n[1], n[2]);
+
+		/* two directions along the wall, of this test's own */
+		k = (fabsf(n[0]) < 0.5f) ? 0 : 1;
+
+		for (j = 0; j < 3; j++)
+		{
+			side[j] = ((j == k) ? 1.0f : 0.0f) - n[k] * n[j];
+		}
+
+		len = sqrtf(side[0] * side[0] + side[1] * side[1] + side[2] * side[2]);
+
+		for (j = 0; j < 3; j++)
+		{
+			side[j] /= len;
+		}
+
+		for (j = 0; j < 3; j++)
+		{
+			up[j] = n[(j + 1) % 3] * side[(j + 2) % 3] - n[(j + 2) % 3] * side[(j + 1) % 3];
+		}
+
+		for (k = 0; k < 24; k++)
+		{
+			const float lean = 0.3f * (float)(k % 4), way = 0.2617994f * (float)k;
+			float b[3], a[2];
+
+			for (j = 0; j < 3; j++)
+			{
+				b[j] = n[j] + lean * (cosf(way) * side[j] + sinf(way) * up[j]);
+			}
+
+			len = sqrtf(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
+
+			for (j = 0; j < 3; j++)
+			{
+				b[j] /= len;
+			}
+
+			for (j = 0; j < 2; j++)
+			{
+				/* what the attachment keeps of it, with the place's polish, 0 to 3 */
+				a[j] = floorf(mtl_detail_pack(mtl_detail_tilt(w, MTL_DETAIL_V3(b[0], b[1], b[2]), j), ((k / 4) >> j) & 1) * 255.0f +
+						0.5f) / 255.0f;
+			}
+
+			/* a step of the tilt is 1/62 on each axis: within three quarters of a degree */
+			o = mtl_detail_untilt(w, a[0], a[1]);
+			good = good && (o.x * b[0] + o.y * b[1] + o.z * b[2] > 0.99992f);
+			bits_good = bits_good && (mtl_detail_bit(a[0]) + 2 * mtl_detail_bit(a[1]) == ((k / 4) & 3));
+		}
+
+		/* where the raster packed none, the wall's own */
+		o = mtl_detail_untilt(w, 1.0f, 0.0f);
+		flat_good = flat_good && (o.x == n[0]) && (o.y == n[1]) && (o.z == n[2]);
+	}
+
+	if (!good)
+	{
+		printf("detail: a bump is not read back as it was packed\n");
+	}
+
+	CHECK(good);
+	CHECK(bits_good);
+	CHECK(flat_good);
+}
+
+/*
+ * TASK429: the rivets' arithmetic, over 400 panels of 29 rivets as the
+ * raster numbers them. Each rivet is its own; the states come in their
+ * shares; the outline is no circle and keeps within its limits, and the head
+ * ends there; the head is a flattened dome, lower than TASK432's part of a
+ * ball; and no place, on it or off it, gives what is no number. Each line's
+ * mutant is in tests/check-ref-metal.sh.
+ */
+static void
+test_detail_rivets(void)
+{
+	static const float places[][2] = {
+		{ 0.0f, 0.0f }, { 1.0e-9f, 0.0f }, { 0.0f, -1.0e-9f }, { 0.5f, 0.5f }, { -0.3f, 0.7f }, { 1.0f, 0.0f }, { 0.0f, -1.0f },
+		{ 0.7071f, 0.7071f }, { 3.0f, -3.0f }, { 40.0f, 1.0e9f }, { NAN, 0.0f }, { 0.2f, NAN }, { INFINITY, 0.0f }, { 0.0f, -INFINITY },
+	};
+	static const float softs[] = { 0.05f, 0.0f, -1.0f, 1.0f, NAN, INFINITY };
+	int states[5] = { 0, 0, 0, 0, 0 }, n = 0, pairs = 0, circles = 0, u, v, i, j, k;
+	int own_good = 1, shape_good = 1, limits_good = 1, ends_good = 1, dome_good = 1, number_good = 1, shares_good;
+	double apart = 0.0;
+
+	for (v = 0; v < 20; v++)
+	{
+		for (u = 0; u < 20; u++)
+		{
+			const unsigned panel = mtl_detail_panel(u - 10, v - 10, 8, 0, 0, 512);
+			float before = 0.0f;
+
+			for (i = 0; i < 29; i++, n++)
+			{
+				const unsigned own = mtl_detail_rivet_own(panel, i);
+				const mtl_detail_rivet_t r = mtl_detail_rivet(own);
+				float least = 9.0f, most = 0.0f, high = 0.0f;
+
+				/* the same again, and not its neighbour's, nor that of its place on the next panel */
+				own_good = own_good && (own == mtl_detail_rivet_own(panel, i)) && (own != mtl_detail_rivet_own(panel, i + 1)) &&
+					(own != mtl_detail_rivet_own(mtl_detail_panel(u - 9, v - 10, 8, 0, 0, 512), i));
+
+				if ((r.state < 0) || (r.state > 4) || (r.state != mtl_detail_rivet_state(own)))
+				{
+					own_good = 0;
+					continue;
+				}
+
+				states[r.state]++;
+				shape_good = shape_good && (r.size >= 1.3f) && (r.size <= 1.9f) && (r.high > 0.1f) && (r.high <= 1.0f) &&
+					(r.crown >= 0.2f) && (r.crown <= 0.85f) && (r.oval >= 0.0f) && (r.lobes >= 0.0f) && (r.chip >= 0.45f);
+
+				if (i > 0)
+				{
+					apart += fabsf(r.size - before);
+					pairs++;
+				}
+
+				before = r.size;
+
+				for (k = 0; k < 64; k++)
+				{
+					const float a = 0.09817477f * (float)k, ux = cosf(a), uy = sinf(a);
+					const float e = mtl_detail_rivet_edge(r, ux, uy);
+					/* with a piece broken off the head ends before its outline, on that side */
+					const mtl_detail_head_t in = mtl_detail_rivet_head(r, own, ux * e * 0.9f, uy * e * 0.9f, 0.05f);
+					const mtl_detail_head_t out = mtl_detail_rivet_head(r, own, ux * e * 1.1f, uy * e * 1.1f, 0.05f);
+
+					least = (e < least) ? e : least;
+					most = (e > most) ? e : most;
+					limits_good = limits_good && (e >= 1.0f - MTL_DETAIL_RIVET_OUT) && (e <= 1.0f + MTL_DETAIL_RIVET_OUT);
+					ends_good = ends_good && (out.in == 0.0f) && ((in.in == 1.0f) || (r.chip < 2.0f)) && (out.way > 1.0f) &&
+						((in.way < 1.0f) || (r.chip < 2.0f));
+				}
+
+				circles += most - least < 0.03f;
+
+				/* how far the middle stands over the outline, of the radius: the side's lean summed from one to the other */
+				for (k = 0; k < 100; k++)
+				{
+					const float way = ((float)k + 0.5f) / 100.0f, lean = mtl_detail_rivet_side(r, way);
+
+					high += lean / 100.0f;
+					/* on the crown a quarter of the foot's lean at most, none steeper than the foot, which is as steep as the rivet says */
+					dome_good = dome_good && (lean >= 0.0f) && (lean <= r.high * 1.0001f) && ((way > r.crown) || (lean <= 0.25f * r.high));
+				}
+
+				dome_good = dome_good && (mtl_detail_rivet_side(r, 0.0f) == 0.0f) && (fabsf(mtl_detail_rivet_side(r, 1.0f) - r.high) < 1.0e-4f) &&
+					(high <= 0.4f) && ((r.state == MTL_DETAIL_RIVET_IS_FLAT) ? (high < 0.1f) : (high > 0.1f));
+
+				for (k = 0; k < (int)(sizeof(places) / sizeof(places[0])); k++)
+				{
+					for (j = 0; j < (int)(sizeof(softs) / sizeof(softs[0])); j++)
+					{
+						const mtl_detail_head_t h = mtl_detail_rivet_head(r, own, places[k][0], places[k][1], softs[j]);
+
+						number_good = number_good && (h.in >= 0.0f) && (h.in <= 1.0f) && (h.way >= 0.0f) && isfinite(h.way) &&
+							(fabsf(h.sx) <= MTL_DETAIL_RIVET_STEEP) && (fabsf(h.sy) <= MTL_DETAIL_RIVET_STEEP) &&
+							(h.crown >= 0.0f) && (h.crown <= 1.0f) && (h.cut >= 0.0f) && (h.cut <= 1.0f);
+					}
+				}
+			}
+		}
+	}
+
+	/* gone, worn flat, rusted over, rubbed bright, as forged: the shares that the header names, within a hundredth */
+	shares_good = near((double)states[0] / n, MTL_DETAIL_RIVET_GONE, 0.01) &&
+		near((double)states[1] / n, MTL_DETAIL_RIVET_FLAT - MTL_DETAIL_RIVET_GONE, 0.01) &&
+		near((double)states[2] / n, MTL_DETAIL_RIVET_RUSTY - MTL_DETAIL_RIVET_FLAT, 0.015) &&
+		near((double)states[3] / n, MTL_DETAIL_RIVET_WORN - MTL_DETAIL_RIVET_RUSTY, 0.015) &&
+		near((double)states[4] / n, 1.0 - MTL_DETAIL_RIVET_WORN, 0.015) && (states[0] > 0) && (states[1] > 0);
+	/* no kin to the next in the row: two such sizes are a third of their range apart */
+	shape_good = shape_good && (pairs > 0) && near(apart / (pairs ? pairs : 1), 0.48 / 3.0, 0.02);
+
+	if (!own_good)
+	{
+		printf("detail: a rivet has not its own number\n");
+	}
+
+	if (!shares_good)
+	{
+		printf("detail: the rivets' states are not in their shares\n");
+	}
+
+	if (!shape_good)
+	{
+		printf("detail: a rivet's shape is not its own\n");
+	}
+
+	if (!limits_good)
+	{
+		printf("detail: a rivet's outline leaves its limits\n");
+	}
+
+	if (circles)
+	{
+		printf("detail: a rivet's outline is a circle\n");
+	}
+
+	if (!ends_good)
+	{
+		printf("detail: a rivet's head does not end at its outline\n");
+	}
+
+	if (!dome_good)
+	{
+		printf("detail: a rivet's head is no flattened dome\n");
+	}
+
+	if (!number_good)
+	{
+		printf("detail: a rivet's head gives what is no number\n");
+	}
+
+	CHECK(n == 11600);
+	CHECK(own_good);
+	CHECK(shares_good);
+	CHECK(shape_good);
+	CHECK(limits_good);
+	CHECK(circles == 0);
+	CHECK(ends_good);
+	CHECK(dome_good);
+	CHECK(number_good);
+}
+
+/* rm_gbuf.metal's and rm_rtdir.metal's lines that make the bump take the light, and the panel the model's: n times each */
+#define DETAIL_RATIO "t.rgb *= (still * (mtl_detail_ratio(dot(n, from), dot(bent, from)) + gain * mtl_detail_gloss(dot(bent, normalize(from + eye)), polish)) +\n\t\t\t\tbright) / all;"
+#define DETAIL_MOVING "bright += add * (mtl_detail_ratio(dot(n, dir), dot(bent, dir)) + gain * mtl_detail_gloss(dot(bent, normalize(normalize(to) + eye)), polish));"
+#define DETAIL_PACK0 "t.a = mtl_detail_pack(mtl_detail_tilt(wn, wb, 0), level & 1);"
+#define DETAIL_PACK1 "light.a = mtl_detail_pack(mtl_detail_tilt(wn, wb, 1), level >> 1);"
+#define DETAIL_BUMP "#define RM_RTDIR_BUMP(dir) * mtl_detail_ratio(dot(n, normalize(dir)), dot(t.bent, normalize(dir)))\n"
+#define DETAIL_SHINE "#define RM_RTDIR_SHINE(sum, e, dir) \\\n\tt.sum += (e) * (t.gain * mtl_detail_gloss(dot(t.bent, normalize(normalize(dir) + normalize(v.eye.xyz - p))), t.polish));\n"
+#define DETAIL_BENT "t.bent = world ? mtl_detail_untilt(normalize(nn.xyz * 2.0f - 1.0f), code.x, code.y) : float3(0.0f);"
+
+#define DETAIL_PLAIN "if (mtl_detail_plain(level, dull, scatter))\n\t\t{\n\t\t\treturn;\n\t\t}"
+#define DETAIL_GAIN "const float gain = dt.shine * mtl_detail_gain(polish, dull);"
+
+static const struct
+{
+	int trace;   /* in rm_rtdir.metal, else in rm_gbuf.metal */
+	const char *line, *why;
+} detail_pins[] = {
+	{ 1, DETAIL_BUMP, "the traced light does not take the bump" },
+	{ 1, DETAIL_SHINE, "the traced light gives no highlight on the bump" },
+	{ 1, "raw += add RM_RTDIR_BUMP(l.pos.xyz - p);\n\t\tRM_RTDIR_SHINE(lamps, add, l.pos.xyz - p)", "a map light is without the bump" },
+	{ 1, "sum += a * d.color.rgb RM_RTDIR_BUMP(d.pos.xyz - p + n * 32.0f);\n\t\tRM_RTDIR_SHINE(lamps, a * d.color.rgb, d.pos.xyz - p)", "a moving light is without the bump" },
+	{ 1, "RM_RTDIR_BUMP(v.sun_dir.xyz);\n\t\t\tRM_RTDIR_SHINE(sun, v.sun.rgb * (vis * nl), v.sun_dir.xyz)", "the sun is without the bump" },
+	{ 1, "const float2 code = world ? float2(albedo.read(px).a, lm.read(px).a) : float2(0.0f);", "the two alphas are not read as they were packed" },
+	{ 1, DETAIL_BENT, "the two alphas are not read as they were packed" },
+	{ 0, "const float3 wb = (m.nrm * float4(bent, 0.0f)).xyz;", "the tilt is not packed in the world's space" },
+	{ 0, DETAIL_PACK0, "the tilt is not packed on its two axes" },
+	{ 0, DETAIL_PACK1, "the tilt is not packed on its two axes" },
+	{ 1, "t.gain = (world && mtl_detail_packed(code.y)) ? shine * mtl_detail_gain(t.polish, 1.0f) : 0.0f;", "a pixel without a tilt shines" },
+	{ 0, "rm_gb_rivets(q, dt, det, panel, at, fray, pixel, near);", "the rivets are not drawn" },
+	{ 0, "mtl_detail_rivet_head(rv, own, c.x, c.y, ", "the rivets' heads are not those that are tested" },
+	{ 0, "const float shines = mtl_detail_fade(texels * 0.6f), dull = mtl_detail_dull(shines);", "the shine does not fade" },
+	{ 0, ", apart) * shines;", "the shine does not fade" },
+	{ 0, DETAIL_PLAIN, "the traced shine does not fade" },
+	{ 0, DETAIL_GAIN, "the raster's shine does not fade" },
+	{ 0, DETAIL_RATIO, "the raster's light does not take the bump" },
+	{ 0, DETAIL_MOVING, "the raster's moving lights do not take the bump" },
+	{ 0, "const float3 wall = float3(mtl_detail_back(m.nrm[0].x, m.nrm[0].y, m.nrm[0].z, wn.x, wn.y, wn.z),\n"
+		"\t\t\tmtl_detail_back(m.nrm[1].x, m.nrm[1].y, m.nrm[1].z, wn.x, wn.y, wn.z),\n"
+		"\t\t\tmtl_detail_back(m.nrm[2].x, m.nrm[2].y, m.nrm[2].z, wn.x, wn.y, wn.z));", "a turning door does not keep its panels" },
+	{ 0, "const uint panel = mtl_detail_face(int(which.x), int(which.y), wall.x, wall.y, wall.z, dot(p + pl.eye.xyz, n));", "a turning door does not keep its panels" },
+};
+
+/* NULL, or what the detail's shaders do not do; rt and gb are the two files */
+static const char *
+detail_broken(const char *rt, const char *gb)
+{
+	static char trt[65536], tgb[65536];
+	int i;
+
+	strip_comments(rt, trt, sizeof(trt));
+	strip_comments(gb, tgb, sizeof(tgb));
+
+	for (i = 0; i < (int)(sizeof(detail_pins) / sizeof(detail_pins[0])); i++)
+	{
+		const char *t = detail_pins[i].trace ? trt : tgb;
+
+		if (count_in(t, strlen(t), detail_pins[i].line) != 1)
+		{
+			return detail_pins[i].why;
+		}
+	}
+
+	return NULL;
+}
+
+/*
+ * TASK432: the detail's unit reads the raster's light for its alpha alone,
+ * the tilt, and the lightmap's colour nowhere. And the shaders use the bump:
+ * each mutant that leaves it out, or takes it from another side, is refused.
+ * That the two sides of the tilt fit is test_detail_tilt's, whose mutants
+ * are in tests/check-ref-metal.sh.
+ */
+static void
+test_detail_unit(void)
+{
+	static char src[65536], gb[65536], detail[65536], m[65536 + 1024];
+	const char *why;
+	int i, refused = 0;
+
+	static const struct
+	{
+		const char *name;
+		int trace;
+		const char *from, *to, *why;
+	} mutants[] = {
+		{ "bump-empty", 1, DETAIL_BUMP, "#define RM_RTDIR_BUMP(dir)\n", "the traced light does not take the bump" },
+		{ "bump-flat", 1, "dot(t.bent, normalize(dir)))\n", "dot(n, normalize(dir)))\n", "the traced light does not take the bump" },
+		{ "shine-flat", 1, "mtl_detail_gloss(dot(t.bent,", "mtl_detail_gloss(dot(n,", "the traced light gives no highlight on the bump" },
+		{ "lamp-flat", 1, "raw += add RM_RTDIR_BUMP(l.pos.xyz - p);", "raw += add;", "a map light is without the bump" },
+		{ "moving-flat", 1, " RM_RTDIR_BUMP(d.pos.xyz - p + n * 32.0f);", ";", "a moving light is without the bump" },
+		{ "sun-flat", 1, " RM_RTDIR_BUMP(v.sun_dir.xyz);", ";", "the sun is without the bump" },
+		{ "alphas-swapped", 1, ", code.x, code.y)", ", code.y, code.x)", "the two alphas are not read as they were packed" },
+		{ "bump-left-out", 1, "mtl_detail_untilt(normalize(nn.xyz * 2.0f - 1.0f), code.x, code.y)", "normalize(nn.xyz * 2.0f - 1.0f)", "the two alphas are not read as they were packed" },
+		{ "pack-in-model", 0, "(m.nrm * float4(bent, 0.0f)).xyz;", "bent;", "the tilt is not packed in the world's space" },
+		{ "pack-one-axis", 0, "(wn, wb, 1), level >> 1)", "(wn, wb, 0), level >> 1)", "the tilt is not packed on its two axes" },
+		{ "ratio-one", 0, "t.rgb *= (still * (mtl_detail_ratio(dot(n, from), dot(bent, from))", "t.rgb *= (still * (1.0f", "the raster's light does not take the bump" },
+		{ "moving-ratio-one", 0, "bright += add * (mtl_detail_ratio(dot(n, dir), dot(bent, dir))", "bright += add * (1.0f", "the raster's moving lights do not take the bump" },
+		{ "gain-unpacked", 1, "(world && mtl_detail_packed(code.y)) ? shine", "world ? shine", "a pixel without a tilt shines" },
+		{ "plain-left-out", 0, DETAIL_PLAIN, "", "the traced shine does not fade" },
+		{ "dull-never", 0, "mtl_detail_gain(polish, dull);", "mtl_detail_gain(polish, 1.0f);", "the raster's shine does not fade" },
+		{ "panel-in-world", 0, "wall.x, wall.y, wall.z, dot(", "wn.x, wn.y, wn.z, dot(", "a turning door does not keep its panels" },
+	};
+
+	CHECK(read_file("src/client/refresh/metal/rm_gbuf.metal", gb, sizeof(gb)));
+	CHECK(read_file("src/client/refresh/metal/rm_rtdir.metal", src, sizeof(src)));
+	why = detail_broken(src, gb);
+
+	if (why)
+	{
+		printf("detail: %s\n", why);
+	}
+
+	CHECK(why == NULL);
+
+	for (i = 0; i < (int)(sizeof(mutants) / sizeof(mutants[0])); i++)
+	{
+		why = mutate(mutants[i].trace ? src : gb, mutants[i].from, mutants[i].to, m, sizeof(m)) ?
+			detail_broken(mutants[i].trace ? m : src, mutants[i].trace ? gb : m) : NULL;
+
+		if (!why || strcmp(why, mutants[i].why))
+		{
+			printf("detail mutant %s: %s\n", mutants[i].name, why ? why : "not refused");
+		}
+
+		CHECK(why && !strcmp(why, mutants[i].why));
+		refused += why && !strcmp(why, mutants[i].why);
+	}
+
+	printf("rm_rtdir_test: %d detail mutants refused\n", refused);
+
+	CHECK(stock_unit(src, detail));
+	CHECK(count_in(detail, strlen(detail), ".read(") == 2);
+	CHECK(count_in(detail, strlen(detail), "albedo.read(px).a") == 1);
+	CHECK(count_in(detail, strlen(detail), "lm.read(px).a") == 1);
+}
+
 /*
  * The kernel's file holds the rule, and each mutant that gives a world
  * pixel the lightmap breaks it: the lightmap added to the write
@@ -954,6 +1438,7 @@ test_no_lightmap_kernel(void)
 	CHECK(!ferror(f) && (len < sizeof(src) - 1));
 	fclose(f);
 	src[len] = 0;
+	CHECK(stock_unit(src, NULL));
 
 	why = kernel_broken(src);
 
@@ -1018,6 +1503,8 @@ static const char *const host_bindings[] = {
 	"[ce setTexture:t_light atIndex:6];",
 	/* TASK189 slice 2: the bounce's lightmap array, the one the stock draw samples (read at a hit, never at a pixel) */
 	"[ce setTexture:(lm_ok ? atlas : white_arr) atIndex:7];",
+	/* TASK432: the albedo, for its alpha, with the detail's kernel alone */
+	"[ce setTexture:albedo atIndex:8];",
 };
 
 /* TASK190 slice 1: rmb_rtdir_accumulate's, rm_rtp_temporal's ten (the guides, the trace's light, the histories, the output) */
@@ -1098,7 +1585,7 @@ binding_broken(const char *src)
 
 	if (r != PIN_OK)
 	{
-		return PIN_WHY(r, "the direct pass binds a texture beyond its known eight");
+		return PIN_WHY(r, "the direct pass binds a texture beyond its known nine");
 	}
 
 	/* TASK188 slice 2: the lights and the emissive faces in one buffer, bound once at the kernel's index 9 */
@@ -1131,26 +1618,6 @@ binding_broken(const char *src)
 	}
 
 	return NULL;
-}
-
-/* a file of the tree, read whole into buf; 0 when it cannot be */
-static int
-read_file(const char *path, char *buf, size_t cap)
-{
-	FILE *f = fopen(path, "rb");
-	size_t len;
-	int ok;
-
-	if (!f)
-	{
-		return 0;
-	}
-
-	len = fread(buf, 1, cap - 1, f);
-	ok = !ferror(f) && (len < cap - 1);
-	fclose(f);
-	buf[len] = 0;
-	return ok;
 }
 
 /*
@@ -3016,7 +3483,7 @@ test_open_kernel(void)
 		refused += (applied && why) ? 1 : 0;
 	}
 
-	CHECK(read_file("src/client/refresh/metal/rm_rtdir.metal", src, sizeof(src)));
+	CHECK(read_file("src/client/refresh/metal/rm_rtdir.metal", src, sizeof(src)) && stock_unit(src, NULL));
 	why = open_broken(src);
 
 	if (why)
@@ -4039,7 +4506,7 @@ test_bounce_kernel(void)
 		refused += (applied && why && !strcmp(why, hmutants[i].why)) ? 1 : 0;
 	}
 
-	CHECK(read_file("src/client/refresh/metal/rm_rtdir.metal", src, sizeof(src)));
+	CHECK(read_file("src/client/refresh/metal/rm_rtdir.metal", src, sizeof(src)) && stock_unit(src, NULL));
 	why = bounce_broken(src);
 
 	if (why)
@@ -4947,6 +5414,9 @@ main(int argc, char **argv)
 	test_at();
 	test_light();
 	test_no_lightmap_kernel();
+	test_detail_unit();
+	test_detail_tilt();
+	test_detail_rivets();
 	test_host_binding();
 	test_open_kernel();
 	test_fit_binding();

@@ -50,7 +50,7 @@ Stock, keeps the original light; every other look below is optional.
 
 * **W, A, S and D, and the mouse.** With no settings of your own yet, W, A, S
   and D walk and the mouse looks around. For the arrow keys of 1997 choose
-  "options", "mouse speed...", "classic Quake II" and "apply". See
+  "options", "mouse and keys...", "classic Quake II" and "apply". See
   [Keyboard](020_installation.md#keyboard).
 * **Graphics presets.** "graphics preset", the first item of the video page,
   aims at 120 frames a second (Performance), 60 (Balanced) or 30 (Quality), with

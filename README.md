@@ -51,7 +51,7 @@ the picture was made with this program from a legally owned copy of the game.*
 
 W, A, S and D walk, the mouse looks around, its left button shoots, and Space
 jumps. The game of 1997 walked with the arrow keys. To walk with them again,
-choose "options" in the main menu, then "mouse speed...", "classic Quake II" and
+choose "options" in the main menu, then "mouse and keys...", "classic Quake II" and
 "apply". If a *config.cfg* or a *yq2.cfg* in the folder of your copy of the game
 has other keys to walk with, those stay, and a *yq2.cfg* that names none keeps
 the arrow keys of 1997.

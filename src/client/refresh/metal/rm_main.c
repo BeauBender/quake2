@@ -843,6 +843,7 @@ RI_Init(void)
 	rtcaps.raytracing = rm_rtg_traces(&rm_rtg);   /* the scenes trace only where the gate has a path (TASK60) */
 	RM_RT_Init(&rtcaps); /* the r_rt_* cvars (TASK53); builds nothing */
 	RM_GB_Init();        /* the G-buffer's development cvars (TASK54) */
+	RM_Detail_Init();    /* r_detail and its strengths (TASK432); makes nothing */
 	RM_Marks_Init();     /* r_marks and the command r_mark (TASK427) */
 	RM_FX_Init(&caps);   /* the MetalFX cvars and what the device supports (TASK111); makes no scaler */
 	RM_RTG_Init();       /* the effect switches read 0 where there is no ray tracing (TASK60) */
@@ -878,6 +879,7 @@ RI_Shutdown(void)
 	RM_Marks_Shutdown();   /* r_mark and the marks' picture (TASK427) */
 	Mod_FreeAll();
 	RM_ShutdownDraw();
+	RM_Detail_Shutdown();
 	R_ShutdownImages();
 	RI_ShutdownContext();
 	RM_Close();

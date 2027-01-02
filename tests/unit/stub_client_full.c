@@ -83,6 +83,7 @@ Draw_CharScaled(int x, int y, int num, float scale)
 }
 void Draw_PicScaled(int x, int y, const char *pic, float f) { stub_calls.pics++; }
 void Draw_GetPicSize(int *w, int *h, const char *name) { *w = 8; *h = 8; }
+int GLimp_TopInset(void) { return 0; }
 
 void Draw_TileClear(int x, int y, int w, int h, const char *n)
 {

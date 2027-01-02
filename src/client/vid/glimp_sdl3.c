@@ -48,7 +48,7 @@
 #import <UIKit/UIKit.h>
 #endif
 
-#if defined(__APPLE__) && TARGET_OS_IPHONE
+#if defined(__APPLE__)
 #include "../refresh/metal/common/rm_safe_window.h"
 #endif
 
@@ -1412,6 +1412,29 @@ GLimp_GrabInput(qboolean grab)
 #if defined(__APPLE__) && TARGET_OS_IOS && defined(__OBJC__)
 	PointerState(grab);
 #endif
+}
+
+/*
+ * SDL gives the inset for a full screen that covers the whole display; a
+ * window, and a full screen of its own space, have none
+ * (third_party/SDL3/src/video/cocoa/SDL_cocoawindow.m:3115-3129). iPhone
+ * and iPad need none here: the screen is the safe rectangle there
+ * (RI_GetSafeInsets).
+ */
+int
+GLimp_TopInset(void)
+{
+#if defined(__APPLE__) && !TARGET_OS_IPHONE
+	SDL_Rect r;
+	int h = 0;
+
+	if (window && SDL_GetWindowSize(window, NULL, &h) && rm_safe_window(window, &r))
+	{
+		return GLimp_InsetPixels(r.y, h, viddef.height);
+	}
+#endif
+
+	return 0;
 }
 
 /*

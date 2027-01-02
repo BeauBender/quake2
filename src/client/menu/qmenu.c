@@ -26,6 +26,7 @@
 
 #include <string.h>
 #include <ctype.h>
+#include <limits.h>
 #include "../header/client.h"
 #include "header/qmenu.h"
 #include "header/vidrules.h"
@@ -604,24 +605,107 @@ qboolean
 Menu_Frame(const menuframework_s *menu, menurect_t *r)
 {
 	const qboolean panel = menu->preview && menu_preview.on;
+	const int top = GLimp_TopInset();
 
-	*r = panel ? menu_preview.rows : (menurect_t){ 0, 0, VID_WIDTH, VID_HEIGHT };
+	*r = panel ? menu_preview.rows : (menurect_t){ 0, top, VID_WIDTH, VID_HEIGHT - top };
 	return panel;
+}
+
+/* the units that stay free under a page's title and above its help line */
+#define MENU_ROOM 10
+#define TITLE_LINE 8
+
+/* the height of the picture that is the page's title, 0 for none */
+static int
+Menu_PicHigh(const menuframework_s *menu)
+{
+	int w = 0, h = 0;
+
+	if (menu->banner)
+	{
+		Draw_GetPicSize(&w, &h, menu->banner);
+	}
+
+	return Q_max(h, 0);
+}
+
+/*
+ * The frame of every page with a title (FIX578): the title, the rows, the
+ * help line, with MENU_ROOM between them. The page has placed its rows: the
+ * title goes up as far as they need, and they move only where the edge or the
+ * help line stops that. Where the height is not enough the title gives way,
+ * never a row: a picture to the page's name in a line of text, and a line to
+ * nothing. A page whose own text is between its title and its rows (titlegap)
+ * has made the room itself.
+ */
+static void
+Menu_Fit(menuframework_s *menu)
+{
+	const float scale = SCR_GetMenuScale();
+	int first = INT_MAX, last = 0, least, most, y;
+	menurect_t in;
+
+	menu->title_pic = menu->title_high = Menu_PicHigh(menu);
+
+	if ((!menu->banner && !menu->title) || menu->titlegap || !menu->nitems)
+	{
+		return;
+	}
+
+	for (int i = 0; i < menu->nitems; i++)
+	{
+		const menucommon_s *item = menu->items[i];
+
+		/* a picture's place is on the screen and not on the page; a blank line's is not set */
+		if (item->type != MTYPE_BITMAP && (item->name || item->type != MTYPE_SEPARATOR))
+		{
+			first = Q_min(first, item->y);
+			last = Q_max(last, item->y + 8);
+		}
+	}
+
+	Menu_Frame(menu, &in);
+	least = (int)ceilf(in.y / scale);
+	most = (int)((in.y + in.h) / scale) - 8 - MENU_ROOM - (last - first);	/* where the first row may be */
+
+	if (!menu->title_high || least + menu->title_high + MENU_ROOM > most)
+	{
+		menu->title_high = (menu->title && least + TITLE_LINE + MENU_ROOM <= most) ? TITLE_LINE : 0;
+		menu->title_pic = 0;
+	}
+
+	y = menu->y + first;
+	menu->title_y = menu->title_pic ? Q_max(in.y / scale + in.h / scale / 2 - 110, least) : y - 20;
+	y = Q_max(Q_min(y, most), least + (menu->title_high ? menu->title_high + MENU_ROOM : 0));
+	menu->title_y = Q_max(Q_min(menu->title_y, y - MENU_ROOM - menu->title_high), least);
+
+	/* a picture goes with the rows */
+	for (int i = 0; i < menu->nitems; i++)
+	{
+		menucommon_s *item = menu->items[i];
+
+		item->y += (item->type == MTYPE_BITMAP) ? y - first - menu->y : 0;
+	}
+
+	menu->y = y - first;
 }
 
 static void
 Menu_Placed(menuframework_s *menu)
 {
+	Menu_Fit(menu);
 	Menu_Frame(menu, &menu->placed_frame);
 	menu->placed_width = VID_WIDTH;
 	menu->placed_height = VID_HEIGHT;
 	menu->placed_scale = SCR_GetMenuScale();
+	menu->placed_pic = Menu_PicHigh(menu);
 }
 
 void
 Menu_Center(menuframework_s *menu)
 {
-	const int gap = Menu_TitleGap(menu), top = gap ? ((menucommon_s *)menu->items[0])->y : 0;
+	const int gap = (menu->banner || !menu->title) ? 0 : menu->titlegap ? menu->titlegap : 20;
+	const int top = gap ? ((menucommon_s *)menu->items[0])->y : 0;
 	int height;
 	float scale = SCR_GetMenuScale();
 	menurect_t in;
@@ -632,28 +716,6 @@ Menu_Center(menuframework_s *menu)
 
 	menu->y = (int)(in.y / scale + (in.h / scale - height) / 2) + gap - top;
 	Menu_Placed(menu);
-}
-
-/*
- * The units from the top of the page's title to its first row, 0 for a page
- * without one: a blank row between them, less where the rows and the title
- * would take more than 220 of the smallest panel's 240
- */
-int
-Menu_TitleGap(const menuframework_s *menu)
-{
-	if (!menu->title || !menu->nitems)
-	{
-		return 0;
-	}
-
-	if (menu->titlegap)
-	{
-		return menu->titlegap;
-	}
-
-	return (((const menucommon_s *)menu->items[menu->nitems - 1])->y + 8 -
-		((const menucommon_s *)menu->items[0])->y + 20 <= 220) ? 20 : 12;
 }
 
 /*
@@ -715,7 +777,7 @@ Menu_FollowWindow(menuframework_s *menu)
 
 	if (!menu->placed_width || ((menu->placed_width == VID_WIDTH) &&
 		(menu->placed_height == VID_HEIGHT) && !memcmp(&menu->placed_frame, &in, sizeof(in)) &&
-		(menu->placed_scale == SCR_GetMenuScale())))
+		(menu->placed_scale == SCR_GetMenuScale()) && (menu->placed_pic == Menu_PicHigh(menu))))
 	{
 		return;
 	}
@@ -744,10 +806,17 @@ Menu_Draw(menuframework_s *menu)
 
 	Menu_Frame(menu, &in);
 
-	if (menu->title && menu->nitems)
+	if (menu->title_pic)
+	{
+		int w, h;
+
+		Draw_GetPicSize(&w, &h, menu->banner);
+		Draw_PicScaled(in.x + in.w / 2 - (w * scale) / 2, menu->title_y * scale, menu->banner, scale);
+	}
+	else if (menu->title && menu->nitems && (menu->title_high || menu->titlegap))
 	{
 		Menu_DrawString((int)(in.x + (in.w - (int)strlen(menu->title) * 8 * scale) / 2),
-			menu->y + ((menucommon_s *)menu->items[0])->y - Menu_TitleGap(menu), menu->title);
+			menu->titlegap ? menu->y + ((menucommon_s *)menu->items[0])->y - menu->titlegap : (int)menu->title_y, menu->title);
 	}
 
 	/* draw contents */

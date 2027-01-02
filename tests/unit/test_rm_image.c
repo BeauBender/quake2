@@ -49,11 +49,15 @@
 #define rm_upload_bytes t_rmi_upload_bytes
 #define rmb_upload_refused t_rmi_upload_refused
 #define rmb_texture_upload t_rmi_texture_upload
+#define rmb_texture_free t_rmi_texture_free
 #define SmoothColorImage t_rmi_SmoothColorImage
 #define rm_rtsun_mean t_rmi_rtsun_mean
 #define rm_inverse_intensity t_rmi_inverse_intensity
 #define Scrap_Init t_rmi_Scrap_Init
 #define GetPCXPalette t_rmi_GetPCXPalette
+#define RM_Detail_Its t_rmi_Detail_Its
+#define RM_Detail_Keep t_rmi_Detail_Keep
+#define RM_Detail_Free t_rmi_Detail_Free
 
 #include "../../src/client/refresh/metal/rm_image.c"
 
@@ -190,6 +194,42 @@ rmb_texture_upload(int texnum, const unsigned char *data, int w, int h, int mipm
 	return 1;
 }
 
+void rmb_texture_free(int texnum) { (void)texnum; }
+
+/* TASK432: a wall's detail; the first texel it was asked about and the one it was given */
+static int t_has_detail, t_asked, t_kept;
+
+int
+RM_Detail_Its(const image_t *image, const unsigned *data, int width, int height)
+{
+	(void)width;
+	(void)height;
+	t_asked = *(const byte *)data;
+	return t_has_detail && (image->type == it_wall);
+}
+
+void
+RM_Detail_Keep(image_t *image, const unsigned *data, int width, int height)
+{
+	T_CHECK((image->upload_width == width) && (image->upload_height == height));
+	t_kept = *(const byte *)data;
+}
+
+/* the walls it was called for, by the name that they still had */
+static int t_freed;
+static char t_freed_names[4][MAX_QPATH];
+
+void
+RM_Detail_Free(image_t *image)
+{
+	T_CHECK(t_freed < 4);
+
+	if (t_freed < 4)
+	{
+		Q_strlcpy(t_freed_names[t_freed++], image->name, MAX_QPATH);
+	}
+}
+
 void rmb_upload_refused(void) {}
 void SmoothColorImage(unsigned *dst, size_t size, size_t rstep) { (void)dst; (void)size; (void)rstep; }
 void rm_rtsun_mean(const unsigned char *px, size_t n, float *mean) { (void)px; (void)n; (void)mean; }
@@ -298,4 +338,66 @@ TEST(rm_retro_leaves_the_gamma_to_its_pass)
 
 	t_mode = RM_PRES_STOCK;
 	ri.Cvar_Get = NULL;
+}
+
+/* TASK432: whether a picture is the game's is asked before the intensity changes it, and its detail is made from what is drawn; Retro has none */
+TEST(rm_a_walls_detail_is_asked_before_the_intensity)
+{
+	static cvar_t zero, none = {.string = ""};
+
+	gl_anisotropic = &t_aniso;
+	r_2D_unfiltered = &zero;
+	gl_nolerp_list = r_lerp_list = &none;
+	ri.Cvar_Get = t_cvar_get;
+	t_vid_gamma.value = 1;
+	R_InitImages();
+	t_has_detail = 1;
+
+	t_asked = t_kept = -1;
+	t_upload(it_wall, 64, 128);
+	T_CHECK((t_asked == 40) && (t_kept == 80));
+
+	t_asked = t_kept = -1;
+	t_mode = RM_PRES_RETRO;
+	t_upload(it_wall, 64, 128);
+	T_CHECK((t_asked == -1) && (t_kept == -1));
+
+	t_mode = RM_PRES_STOCK;
+	t_has_detail = 0;
+	t_upload(it_wall, 64, 128);
+	T_CHECK(t_kept == -1);
+	ri.Cvar_Get = NULL;
+}
+
+/* TASK432: a wall's detail goes with the wall, at a level that does not have it and at the end; the texture of a wall that stays keeps it */
+TEST(rm_a_walls_detail_is_freed_with_the_wall)
+{
+	static const char *names[3] = { "textures/t/gone.wal", "textures/t/stays.wal", "pics/t.pcx" };
+
+	memset(gltextures, 0, 3 * sizeof(gltextures[0]));
+	r_notexture = r_particletexture = NULL;
+
+	for (int i = 0; i < 3; i++)
+	{
+		Q_strlcpy(gltextures[i].name, names[i], sizeof(gltextures[i].name));
+		gltextures[i].type = (i == 2) ? it_pic : it_wall;
+		gltextures[i].texnum = 100 + i;
+		gltextures[i].registration_sequence = (i == 1) ? 7 : 6;
+	}
+
+	numgltextures = 3;
+	registration_sequence = 7;
+
+	t_freed = 0;
+	R_FreeUnusedImages();
+	T_EQ_INT(t_freed, 1);
+	T_EQ_STR(t_freed_names[0], names[0]);
+	T_CHECK(!gltextures[0].name[0] && gltextures[1].name[0]);
+
+	t_freed = 0;
+	R_ShutdownImages();
+	T_EQ_INT(t_freed, 2);
+	T_EQ_STR(t_freed_names[0], names[1]);
+	T_EQ_STR(t_freed_names[1], names[2]);
+	T_EQ_INT(numgltextures, 0);
 }

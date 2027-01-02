@@ -954,6 +954,7 @@ REFMETAL_AIRS_ := \
 	src/client/refresh/metal/rm_rtwater_lo.air \
 	src/client/refresh/metal/rm_rtwater_rs.air \
 	src/client/refresh/metal/rm_rtdir.air \
+	src/client/refresh/metal/rm_rtdir_detail.air \
 	src/client/refresh/metal/rm_rtptemporal.air \
 	src/client/refresh/metal/rm_rtpdenoise.air \
 	src/client/refresh/metal/rm_rtmodel.air \
@@ -1242,6 +1243,8 @@ endif
 # ----------
 
 REFMETAL_OBJS_ := \
+	src/client/refresh/metal/rm_detail.o \
+	src/client/refresh/metal/rm_detailscene.o \
 	src/client/refresh/metal/rm_draw.o \
 	src/client/refresh/metal/rm_effects.o \
 	src/client/refresh/metal/rm_gbuf.o \
@@ -1738,6 +1741,7 @@ TEST_OBJS = $(patsubst %,$(TESTDIR)/%,$(filter-out src/backends/unix/main.o,$(SE
 	$(TESTDIR)/src/client/refresh/files/imgscale.o \
 	$(TESTDIR)/src/client/refresh/files/md5.o \
 	$(TESTDIR)/src/client/refresh/metal/common/mtl_matrix.o \
+	$(TESTDIR)/src/client/refresh/metal/rm_detail.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_marks.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5cache.o \
 	$(TESTDIR)/src/client/refresh/metal/rm_md5pure.o \
@@ -1770,6 +1774,7 @@ $(TESTDIR)/tests/unit/test_bspgraph.o : src/client/refresh/files/models.c
 $(TESTDIR)/tests/unit/test_rm_model.o : src/client/refresh/metal/rm_model.c src/client/refresh/metal/rm_warp.c src/client/refresh/metal/rm_light.c
 $(TESTDIR)/tests/unit/test_rm_image.o : src/client/refresh/metal/rm_image.c
 $(TESTDIR)/tests/unit/test_rm_marksscene.o : src/client/refresh/metal/rm_marksscene.c
+$(TESTDIR)/tests/unit/test_rm_detailscene.o : src/client/refresh/metal/rm_detailscene.c
 
 # test_imgsize.c includes these whole, and the .d files of these objects do not list them (-MMD tracks the
 # included headers, not the .c files that are included whole)

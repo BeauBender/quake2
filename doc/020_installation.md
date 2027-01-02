@@ -482,7 +482,7 @@ Setting `joy_autobind 1` again does not by itself bring the defaults
 back: nothing is filled while any controller button holds a binding of
 the person's. To get them back, unbind the controller buttons, set
 `joy_autobind 1` and connect the controller again; the unbound buttons
-of the table get their commands. Or choose "mouse speed..." in the
+of the table get their commands. Or choose "mouse and keys..." in the
 options menu, then "gamepad's own": it lists every button it
 would change, and writes them when "apply" is chosen. A button that held
 `+joyaltselector` is replaced like any other, and the page says so when
@@ -550,7 +550,7 @@ gets them when the game ends, and what you change stays changed.
   The layout "WASD and mouse" of the options menu changes them again.
 - "reset to defaults" of the options menu reads *default.cfg* and *yq2.cfg* again
   and follows the same rule, for the keys and for mouse look.
-- For the arrow keys of 1997 choose "options", "mouse speed...", "classic Quake II"
+- For the arrow keys of 1997 choose "options", "mouse and keys...", "classic Quake II"
   and "apply". Chosen in the game itself they stay there, at a later start too, until
   you change them, and a mod without a *config.cfg* has them as well. Chosen in a
   mod, they are that mod's.
@@ -565,7 +565,7 @@ gets them when the game ends, and what you change stays changed.
   the strafing from the right one. To have the two again, type
   `bind MOUSE3 +forward` and `bind MOUSE2 +strafe`.
 
-The options menu has the two key layouts behind "mouse speed..."
+The options menu has the two key layouts behind "mouse and keys..."
 (TASK337): "WASD and mouse" and "classic Quake II". Choosing one shows every
 change first (the key, what it does
 now and what it will do); "apply" writes them and "back" writes nothing.

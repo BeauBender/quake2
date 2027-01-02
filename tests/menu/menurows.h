@@ -234,7 +234,7 @@ test_row_grey_with_an_open_door(void)
 		Change(m, i, way);
 		CHECK(!set_calls && speed == 3 && M_GetActiveMenu() == m);
 		/* its name is light, as an action's, and written from its end */
-		CHECK(strstr(kp_draw(), "no mouse; tap name: run, key layouts") && strstr(drawn, "...deeps esuom") && !strstr(drawn, "...dapemag"));
+		CHECK(strstr(kp_draw(), "no mouse; tap name: WASD, run, layouts") && strstr(drawn, "...syek dna esuom") && !strstr(drawn, "...dapemag"));
 		Open(m, i, way);
 		CHECK(M_GetActiveMenu() == &s_mousekeys_menu && !set_calls);
 
@@ -298,7 +298,7 @@ test_devices_come_and_go(void)
 {
 	static const struct { int device; void *item; const char *why; qboolean options; int without; } rows[] = {
 		{ INDEV_KEYBOARD, &s_options_keys_action, "connect a keyboard or a mouse", true, INDEV_MOUSE },
-		{ INDEV_MOUSE, &s_options_sensitivity_slider, "no mouse; tap name: run, key layouts", true, INDEV_KEYBOARD },
+		{ INDEV_MOUSE, &s_options_sensitivity_slider, "no mouse; tap name: WASD, run, layouts", true, INDEV_KEYBOARD },
 		{ INDEV_GAMEPAD, &s_options_joy_slider, "connect a gamepad", true },
 		{ INDEV_MOUSE, &s_mousekeys_invert_box, "connect a mouse", false },
 		{ INDEV_MOUSE, &s_mousekeys_freelook_box, "connect a mouse", false },
