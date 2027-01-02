@@ -97,7 +97,7 @@ On an M6, 2027-01-01. Nothing was timed.
 
 **No map is brighter as a whole.** In *Ray traced* the mean of a frame rose by
 0.05 of 255 over the 15 frames that differ but one, by at most 0.16, and by
-0.73 in that one, which looks down at the floor beside a console. With
+0.73 in that one, where a dark floor right before the player is lit. With
 `r_rt_adapt`, which follows the brightness of the view, the pictures vary too
 much from run to run to say.
 
