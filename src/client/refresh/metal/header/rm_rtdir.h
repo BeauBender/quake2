@@ -719,9 +719,13 @@ void rmb_rtdir_set_room(unsigned long n);
  * TASK450: how much the glass of a monitor mirrors in the views from here
  * on (r_rt_glass; mtl_rtdir_glass's strength), 0 for nothing: the trace then
  * is the one it was. bright is the brightness the room is shown at
- * (r_rt_adapt's, 1 without it), which what the glass mirrors takes too.
+ * (r_rt_adapt's, 1 without it), which the stock light's share on a model in
+ * the glass takes; the rest has it from the view.
  */
 void rmb_rtdir_set_glass(float strength, float bright);
+
+/* TASK450: 1 once when the glass's pass was encoded for the view being drawn (the denoised scaler's inputs ask, rmb_gbuf.m) */
+int rmb_rtdir_glass_ran(void);
 
 /* TASK188 slice 3b: the map's per-triangle table (rm_rtdir_self_table); 1, or 0 when it cannot be made (n 0 keeps none) */
 int rmb_rtdir_set_self(const unsigned *t, unsigned long n);

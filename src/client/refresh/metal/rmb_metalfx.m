@@ -86,6 +86,10 @@ static int fx_dn_pipe_bad;          /* the kernel could not be made: not tried a
 static float fx_world[16], fx_proj[16];   /* the view's modelview and unjittered projection (rmb_fx_set_camera) */
 static int fx_cam;
 static id<MTLTexture> fx_gb_normal, fx_gb_albedo;   /* the view's G-buffer (rmb_fx_set_gbuffer), dropped after the encode */
+/* TASK450: the materials and the frame of a view whose monitors' glass mirrors (rmb_fx_set_glass), dropped after the encode */
+static id<MTLTexture> fx_gb_glass, fx_gb_color;
+static id<MTLComputePipelineState> fx_dn_glass_pipe;   /* rm_fx_dn_inputs_glass, made at the first such view */
+static int fx_dn_glass_bad;
 static int fx_mode;                 /* the mode of the scaler made, 0 for none */
 static MTLPixelFormat fx_fmt;       /* its colour and output format, the view's and the frame's (rmb_fx_color) */
 static MTLPixelFormat fx_asked_fmt; /* the format of the last rmb_fx_prepare: a change forgets the refusals */
@@ -303,12 +307,22 @@ rmb_fx_set_gbuffer(id<MTLTexture> normal, id<MTLTexture> albedo)
 }
 
 void
+rmb_fx_set_glass(id<MTLTexture> material, id<MTLTexture> color)
+{
+	fx_gb_glass = (material && color) ? material : nil;
+	fx_gb_color = (material && color) ? color : nil;
+}
+
+void
 rmb_fx_release(void)
 {
 	rmb_fx_free();
 	fx_dn_pipe = nil;
 	fx_dn_pipe_bad = 0;
+	fx_dn_glass_pipe = nil;
+	fx_dn_glass_bad = 0;
 	fx_gb_normal = fx_gb_albedo = nil;
+	fx_gb_glass = fx_gb_color = nil;
 	rm_fx_refusal_clear(&fx_refusal);
 	fx_note = RM_FX_NOTE_NONE;
 }
@@ -571,15 +585,55 @@ rmb_fx_exact(id<MTLTexture> t, MTLTextureUsage need, MTLPixelFormat f, int w, in
 	return rmb_fx_fits(t, need, f, w, h) && (t.width == (NSUInteger)w) && (t.height == (NSUInteger)h);
 }
 
+/*
+ * TASK450: the kernel for a view whose monitors' glass mirrors (rm_fx_dn_inputs_glass), or nil: no such view, textures
+ * that it cannot read at the render size, or a kernel that could not be made (told once; the plain kernel then runs)
+ */
+static id<MTLComputePipelineState>
+rmb_fx_dn_glass(const rm_fx_size_t *s)
+{
+	if (!fx_gb_glass || !fx_gb_color || !rmb_fx_exact(fx_gb_glass, MTLTextureUsageShaderRead, MTLPixelFormatR8Uint, s->iw, s->ih) ||
+		!rmb_fx_exact(fx_gb_color, MTLTextureUsageShaderRead, fx_gb_color.pixelFormat, s->iw, s->ih))
+	{
+		return nil;
+	}
+
+	if (!fx_dn_glass_pipe && !fx_dn_glass_bad)
+	{
+		NSError *e = nil;
+		id<MTLFunction> k = [rmb_library() newFunctionWithName:@"rm_fx_dn_inputs_glass"];
+
+		fx_dn_glass_pipe = k ? [rmb_device newComputePipelineStateWithFunction:k error:&e] : nil;
+
+		if (!fx_dn_glass_pipe)
+		{
+			fx_dn_glass_bad = 1;
+			fprintf(stderr, "ref_metal: metalfx: no denoised scaler input kernel for the glass\n");
+		}
+	}
+
+	return fx_dn_glass_pipe;
+}
+
 /* the kernel: the G-buffer's normal and albedo into the scaler's four inputs, with the constant roughness and specular albedo */
 static void
 rmb_fx_dn_encode(id<MTLCommandBuffer> cmd, const rm_fx_size_t *s)
 {
 	id<MTLComputeCommandEncoder> ce = [cmd computeCommandEncoder];
-	const NSUInteger tw = fx_dn_pipe.threadExecutionWidth;
-	const NSUInteger th = fx_dn_pipe.maxTotalThreadsPerThreadgroup / tw;
+	id<MTLComputePipelineState> glass = rmb_fx_dn_glass(s);
+	id<MTLComputePipelineState> pipe = glass ? glass : fx_dn_pipe;
+	const NSUInteger tw = pipe.threadExecutionWidth;
+	const NSUInteger th = pipe.maxTotalThreadsPerThreadgroup / tw;
 
-	[ce setComputePipelineState:fx_dn_pipe];
+	[ce setComputePipelineState:pipe];
+
+	if (glass)
+	{
+		[ce setTexture:fx_gb_glass atIndex:6];
+		[ce setTexture:fx_gb_color atIndex:7];
+	}
+
+	fx_gb_glass = fx_gb_color = nil;
 	[ce setTexture:fx_gb_normal atIndex:0];
 	[ce setTexture:fx_gb_albedo atIndex:1];
 	[ce setTexture:fx_dn_normal atIndex:2];
@@ -843,6 +897,13 @@ rmb_fx_set_gbuffer(id<MTLTexture> normal, id<MTLTexture> albedo)
 {
 	(void)normal;
 	(void)albedo;
+}
+
+void
+rmb_fx_set_glass(id<MTLTexture> material, id<MTLTexture> color)
+{
+	(void)material;
+	(void)color;
 }
 
 int

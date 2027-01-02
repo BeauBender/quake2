@@ -438,6 +438,14 @@ int rmb_fx_upscale(id<MTLTexture> color, id<MTLTexture> depth, id<MTLTexture> mo
  * on a path without a G-buffer, where the denoised scaler does not run.
  */
 void rmb_fx_set_gbuffer(id<MTLTexture> normal, id<MTLTexture> albedo);
+
+/*
+ * TASK450: the G-buffer's materials (r8uint) and the frame (the scaler's
+ * colour) of a view whose monitors' glass mirrors, for the denoised scaler
+ * alone: a pixel of the glass then tells it its whole colour as its albedo.
+ * Set before rmb_fx_upscale, which drops them; nil for every other view.
+ */
+void rmb_fx_set_glass(id<MTLTexture> material, id<MTLTexture> color);
 #endif
 
 #endif
