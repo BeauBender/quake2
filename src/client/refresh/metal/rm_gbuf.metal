@@ -52,6 +52,7 @@ using namespace metal;
 #include "common/mtl_gbuf_math.h"
 #include "common/mtl_rtp_math.h"   /* FIX219: the G-buffer depth and normal tests (mtl_rtp_below1, mtl_rtp_above_half) */
 #include "common/mtl_detail_math.h"   /* TASK432: a wall's detail up close */
+#include "common/mtl_material_math.h" /* TASK451: a wall's shine by its class */
 #include "common/mtl_iq_math.h"    /* TASK110 slice 3a: the region and linear depth views */
 
 /* 0 the texel alone, 1 the texel and the lightmap, 2 the vertex colour times the texel, 3 the vertex colour alone */
@@ -293,9 +294,10 @@ struct rm_detail
 	packed_float3 ratio;
 	int nrivets;
 	packed_float2 rivets[32];
+	float worn_mid, worn_spread, worn_rust, worn_level, worn_width;   /* TASK451: rm_material_wall's numbers */
 };
 
-static_assert(sizeof(rm_detail) == 328, "rm_detail_t's 328 bytes");
+static_assert(sizeof(rm_detail) == 348, "rm_detail_t's 348 bytes");
 
 constexpr sampler rm_gb_dsmp(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
 
@@ -736,6 +738,34 @@ rm_gb_detail_px(rm_varying_gb in, constant rm_detail &dt, constant rm_plights &p
 	}
 }
 
+/*
+ * TASK451: a wall without detail of its own, in Ray traced: how polished
+ * its place is, from its class's numbers and its own picture. A texel that
+ * is lighter than the blurred level of the picture is an edge or a worn
+ * place and shines more, a darker one is dirt, and rust is dull. The wall is
+ * level, so the light's alpha says only that it is one of these, and the
+ * albedo's has the polish (common/mtl_material_math.h). A place without
+ * polish packs nothing, and the trace sees the wall that it ever saw.
+ */
+static void
+rm_gb_material_px(rm_varying_gb in, constant rm_detail &dt, texture2d<float> tex, thread float4 &t, thread float4 &light)
+{
+	if (!dt.pack || dt.on || !(dt.worn_mid + dt.worn_spread > 0.0f))
+	{
+		return;
+	}
+
+	const float blurred = rm_gb_lum(tex.sample(rm_gb_dsmp, in.uv, level(dt.worn_level)).rgb);
+	const float polish = mtl_material_pack(mtl_material_polish(dt.worn_mid, dt.worn_spread, dt.worn_rust,
+				mtl_material_wear(rm_gb_lum(t.rgb), blurred), mtl_material_rusty(t.r, t.b)) * mtl_material_far(length(in.pt.xyz)));
+
+	if (polish > 0.0f)
+	{
+		t.a = polish;
+		light.a = mtl_material_code(int(dt.worn_width));
+	}
+}
+
 fragment rm_gb_out
 rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 		constant rm_uniforms_lm &l [[buffer(1), function_constant(rm_gb_lm)]],
@@ -770,6 +800,7 @@ rm_fragment_gbuf(rm_varying_gb in [[stage_in]],
 	if (rm_gb_detail)
 	{
 		rm_gb_detail_px(in, dt, pl, m, det, shapes, plate, plain, lm, lsmp, l.slice, t, light);
+		rm_gb_material_px(in, dt, tex, t, light);
 	}
 
 	out.albedo = t;

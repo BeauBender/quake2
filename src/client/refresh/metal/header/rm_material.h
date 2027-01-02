@@ -41,10 +41,51 @@ enum
 	RM_MATERIAL_CLASSES
 };
 
-/* the class of an image by its game path ("textures/e1u1/metal3_5.wal"), with any extension and in any case */
+/*
+ * The class of an image by its game path ("textures/e1u1/metal3_5.wal"),
+ * with any extension and in any case: that of the longest family of the
+ * table that its name begins with, where the name goes on with no letter
+ * (a family that ends in a digit: with no digit either). "metal" is the
+ * family of metal3_5 and not of metals_1. A "+0" before the name, which
+ * the game's animated pictures have, does not count.
+ */
 int rm_material_class(const char *name);
 
 /* a class's name for the log */
 const char *rm_material_name(int klass);
+
+/*
+ * How a class shines: the middle polish, how far a worn or a grimed place
+ * leaves it, and the share of the polish that rust takes
+ * (mtl_material_polish). All 0 for a class that never shines and for what
+ * is no class.
+ */
+typedef struct
+{
+	float mid, spread, rust;
+	int width;               /* of its highlights: MTL_MATERIAL_WIDE, _MIDDLE or _NARROW */
+} rm_material_shine_t;
+
+const rm_material_shine_t *rm_material_shine(int klass);
+
+/*
+ * The mip of a picture, upload texels across for units of the wall, whose
+ * texel covers RM_MATERIAL_BLUR units: the blurred level that a texel is
+ * held against. 0 for a picture that is too small to have one.
+ */
+#define RM_MATERIAL_BLUR 8
+
+float rm_material_level(int upload, int units);
+
+/*
+ * What the draw of a wall without detail of its own is told (rm_detail_t's
+ * worn): the three numbers of its class, the first two times strength (0
+ * to RM_MATERIAL_MOST), the blurred level, and the class's width. All 0, a wall that stays
+ * dull, for a class that never shines, a strength that is none or no
+ * number, and a picture without a size.
+ */
+#define RM_MATERIAL_MOST 2.0f
+
+void rm_material_wall(const char *name, int units_w, int units_h, int upload_w, int upload_h, float strength, float *worn);
 
 #endif

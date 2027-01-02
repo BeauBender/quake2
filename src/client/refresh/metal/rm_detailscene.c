@@ -26,6 +26,7 @@
 #include "header/local.h"
 #include "header/rm_detail.h"
 #include "header/rm_gbuf.h"
+#include "header/rm_material.h"
 #include "header/rm_md5.h"
 #include "header/rm_rtdirscene.h"
 
@@ -34,6 +35,9 @@ static int picture;     /* the texture of rust; 0 not made, -1 refused */
 static int plate;       /* and of the metal under it */
 static int walls;       /* how many images of the level can have detail */
 static int on, packed;  /* this view's walls have detail; its tilt goes to the trace */
+static cvar_t *r_material;   /* TASK451 */
+static int classed;     /* this view's walls without detail of their own shine by their class */
+static int listed;      /* the level whose classes the log has */
 
 void
 RM_Detail_Init(void)
@@ -44,6 +48,7 @@ RM_Detail_Init(void)
 	r_detail_shape = ri.Cvar_Get("r_detail_shape", "1", 0);
 	r_detail_shine = ri.Cvar_Get("r_detail_shine", "1", 0);
 	r_detail_scale = ri.Cvar_Get("r_detail_scale", "1", 0);
+	r_material = ri.Cvar_Get("r_material", "0", 0);
 }
 
 void
@@ -55,7 +60,7 @@ RM_Detail_Shutdown(void)
 		rmb_texture_free(plate);
 	}
 
-	picture = plate = on = packed = 0;
+	picture = plate = on = packed = classed = listed = 0;
 }
 
 static void
@@ -195,25 +200,60 @@ RM_Detail_MakeWalls(void)
 	}
 }
 
+/*
+ * TASK451: whether this view's walls shine by their class: in Ray traced
+ * alone, whose trace has the highlights. With developer 1 the log has, once
+ * for a level, the class of each of its walls' pictures.
+ */
+static int
+RM_Material_Begin(int gbuffer)
+{
+	int i;
+
+	if (!gbuffer || !(rm_detail_strength(r_material->value, RM_MATERIAL_MOST) > 0.0f) || r_fullbright->value || !RM_RTDir_Active())
+	{
+		return 0;
+	}
+
+	if (listed != registration_sequence)
+	{
+		listed = registration_sequence;
+
+		for (i = 0; i < numgltextures; i++)
+		{
+			const image_t *image = &gltextures[i];
+
+			if ((image->type == it_wall) && (image->registration_sequence == registration_sequence))
+			{
+				R_Printf(PRINT_DEVELOPER, "r_material: %s: %s\n", image->name, rm_material_name(rm_material_class(image->name)));
+			}
+		}
+	}
+
+	return 1;
+}
+
 void
 RM_Detail_Begin(int gbuffer)
 {
 	on = gbuffer && walls && (rm_detail_strength(r_detail->value, 1.0f) > 0.0f) && !r_fullbright->value && R_BloomLook();
+	classed = RM_Material_Begin(gbuffer);
 
-	if (on && !picture)
+	if ((on || classed) && !picture)
 	{
 		RM_Detail_MakePictures();
 	}
 
 	on = on && (picture > 0);
+	classed = classed && (picture > 0);
 
 	if (on)
 	{
 		RM_Detail_MakeWalls();
 	}
 
-	packed = on && RM_RTDir_Active();
-	rmb_gbuf_set_detail(on ? picture : 0, plate, packed, rm_detail_strength(r_detail_shine->value, 4.0f));
+	packed = (on || classed) && RM_RTDir_Active();
+	rmb_gbuf_set_detail((on || classed) ? picture : 0, plate, packed, rm_detail_strength(r_detail_shine->value, 4.0f));
 	RM_Detail_Lights(NULL);
 }
 
@@ -222,7 +262,7 @@ RM_Detail_Lights(const entity_t *e)
 {
 	rm_plights_t l;
 
-	if (!on)
+	if (!on && !classed)
 	{
 		return;
 	}
@@ -244,7 +284,7 @@ RM_Detail_Wall(const image_t *image)
 	rm_detail_t d;
 	float density;
 
-	if (!on)
+	if (!on && !classed)
 	{
 		return;
 	}
@@ -252,7 +292,7 @@ RM_Detail_Wall(const image_t *image)
 	memset(&d, 0, sizeof(d));
 	d.pack = packed;
 
-	if (image && (image->detail > 0) && (image->detail_plain > 0))
+	if (on && image && (image->detail > 0) && (image->detail_plain > 0))
 	{
 		density = MTL_DETAIL_DENSITY * rm_detail_strength(r_detail_scale->value, 4.0f) / (float)MTL_DETAIL_SIZE;
 		d.on = density > 0.0f;
@@ -267,6 +307,12 @@ RM_Detail_Wall(const image_t *image)
 		memcpy(d.ratio, &image->detail_tone[3], sizeof(d.ratio));
 		rm_detail_plate(image->name, &d);
 	}
+	else if (classed && image)
+	{
+		/* TASK451: every other wall, and that one too while it has no detail (r_detail 0, or a picture that is not the game's) */
+		rm_material_wall(image->name, image->width, image->height, image->upload_width, image->upload_height,
+				r_material->value, d.worn);
+	}
 
-	rmb_gbuf_set_detail_wall(&d, image ? image->detail : 0, image ? image->detail_plain : 0);
+	rmb_gbuf_set_detail_wall(&d, (on && image) ? image->detail : 0, (on && image) ? image->detail_plain : 0);
 }
