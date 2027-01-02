@@ -11,8 +11,8 @@
  * layer without a window, 64 by 64 pixels read back. Without a Metal
  * device it says so and passes. It needs no ray tracing.
  *
- * Usage: rmb_look_probe <the directory of ref_metal.metallib>. Run by
- * tests/check-ref-metal.sh.
+ * Usage: rmb_look_probe <the directory of ref_metal.metallib> [soft]: with
+ * soft the fading sprite alone (TASK428). Run by tests/check-ref-metal.sh.
  *
  * =======================================================================
  */
@@ -928,6 +928,77 @@ zfix(int on)
 	CHECK((at(32, 32, 0) == (on ? 0 : 255)) && (at(32, 32, 1) == (on ? 255 : 0)));
 }
 
+/*
+ * r_particle_soft (TASK428): a black wall 100 units from the eye in the G-buffer, and a white sprite dist units from it,
+ * drawn after the resolve with a fade over range units. want: what the view says to the back end. Answers the white that
+ * is left.
+ */
+static int
+soft_at(int want, float dist, float range)
+{
+	static const unsigned short idx[6] = { 0, 1, 2, 0, 2, 3 };
+	static const float all[12] = { -1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0 }, black[4] = { 0, 0, 0, 1 };
+	static const unsigned char white[4] = { 255, 255, 255, 255 };
+	const float a = -(4096.0f + 4) / (4096 - 4), b = -2.0f * 4096 * 4 / (4096 - 4);   /* planes at 4 and 4096 units */
+	rm_gb_uniforms_t u;
+	rm_gb_resolve_t r;
+	rmb_alias_draw_t d, w;
+	rm_avert_t v[4], f[4];
+	int i;
+
+	memset(&u, 0, sizeof(u));
+	mtl_mat_identity(u.cur);
+	mtl_mat_identity(u.prev);
+	mtl_mat_identity(u.nrm);
+	memset(&r, 0, sizeof(r));
+	r.scale = 1;
+	memset(&d, 0, sizeof(d));
+	memset(v, 0, sizeof(v));
+
+	for (i = 0; i < 4; i++)
+	{
+		v[i].pos[0] = all[3 * i];
+		v[i].pos[1] = all[3 * i + 1];
+		v[i].pos[2] = b / dist - a;
+		v[i].pos[3] = 1;
+		v[i].color[0] = v[i].color[1] = v[i].color[2] = v[i].color[3] = 1;
+		f[i] = v[i];
+		f[i].pos[2] = b / 100 - a;
+		f[i].color[0] = f[i].color[1] = f[i].color[2] = 0;
+	}
+
+	d.tex = rmb_texture_upload(0, white, 1, 1, 0, 0);
+	d.cull = RMB_CULL_NONE;
+	d.zfar = 1;
+	w = d;               /* the wall: an opaque model's draw, which the G-buffer's pass takes */
+	w.depth_write = 1;
+	d.blend = 1;
+	d.soft = range;
+	begin();
+	CHECK(rmb_gbuf_view_begin(RM_GB_PATH_GBUFFER, SIDE, SIDE, 0, black));
+	rmb_gbuf_set_motion(&u);
+	CHECK(rmb_draw_alias(f, 4, idx, 6, &w, ident, &view));
+	rmb_gbuf_set_soft(want, a, b);
+	CHECK(rmb_gbuf_resolve(&r));
+	rmb_gbuf_set_motion(&u);
+	CHECK(rmb_draw_alias(v, 4, idx, 6, &d, ident, &view));
+	rmb_gbuf_view_end(&view, &view);
+	end();
+	rmb_texture_free(d.tex);
+	return at(32, 32, 0);
+}
+
+static void
+soft_sprite(void)
+{
+	CHECK(abs(soft_at(1, 92, 16) - 128) <= 2);   /* half of the range in front of the wall */
+	CHECK(soft_at(1, 99.9f, 16) <= 3);
+	CHECK(soft_at(1, 80, 16) == 255);
+	CHECK(soft_at(1, 92, 0) == 255);             /* no range, and a view that asked for no copy: as it was */
+	CHECK(soft_at(0, 92, 16) == 255);
+	CHECK(abs(soft_at(1, 96, 16) - 64) <= 2);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -939,7 +1010,7 @@ main(int argc, char **argv)
 		rmb_stats_t stats;
 		rm_ledger_t ledger;
 
-		if (argc != 2)
+		if ((argc != 2) && ((argc != 3) || strcmp(argv[2], "soft")))
 		{
 			return 2;
 		}
@@ -957,6 +1028,17 @@ main(int argc, char **argv)
 		{
 			printf("rmb_look_probe: %s\n", err);
 			return 1;
+		}
+
+		soft_sprite();
+
+		if (argc == 3)
+		{
+			rmb_detach();
+			rmb_resources_close();
+			rmb_close(&stats, &ledger);
+			printf("rmb_look_probe: %d checks, %d failed\n", checks, failures);
+			return failures != 0;
 		}
 
 		particles();
