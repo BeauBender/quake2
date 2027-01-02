@@ -56,7 +56,16 @@ repository.
 - **base1, the hall with the crates, a soldier 120 units away**: before, floor, crates and far wall had the same orange.
   Now the crate at the ball is bright, the wall behind the soldier less, and the soldier's legs throw a shadow along the
   floor. The part of the hall behind the pillar stays as it was.
+- **The same hall with `r_rt_air`, `r_bloom` and MetalFX at half size**: the burst and its glow go together, white and then
+  orange, and the soldier's shadow on the floor stays.
 - **base1, before the lamps, two soldiers**: each is lit on the side that faces the ball.
+
+## The other looks, and off
+
+All 689 pictures of demo1 at 320x180, before both cards ([TASK453](TASK453.md) and [TASK454](TASK454.md)) and after them,
+by their sums: the first 688 are equal in *Ray traced* with `r_rt_live 0`, and in *Classic*, *Retro*, `r_presentation 0` and
+*Enhanced* as the menu writes it with `r_rt_live 1`. The last picture, where the demo ends, is one of two or three from
+run to run, and so it is between two runs of the old build (seen in `r_presentation 0` and *Classic*).
 
 ## Open
 

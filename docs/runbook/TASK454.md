@@ -58,6 +58,10 @@ repository.
 Twelve pictures of base3 in a row, nothing moving but a soldier: the mean step from one picture to the next is 0.91 levels
 of 255 with the light and 1.10 without, so the room does not shimmer.
 
+The same hall with `r_rt_air`, `r_bloom` and MetalFX at half size has the same red platform and the same red soldier.
+
+The other looks and `r_rt_live 0` are as they were: [TASK453](TASK453.md) has the count for both cards.
+
 ## Open
 
 - The shadow of a beam has a hard edge, as from the one place on it that is nearest. From a long line it would be soft.
