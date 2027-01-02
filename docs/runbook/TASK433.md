@@ -20,6 +20,9 @@ that *Enhanced* lends its lights for (TASK426's air) never has either. The owner
 - It moves by time: at most 3 stops a second, then an exponential end. Up at once; down only when the views have asked
   for less for half a second on end, so an explosion does not darken its own picture.
 - The factor goes on the exposure, the sky, the sun and the bounce in the host's view, so the models follow.
+- What is drawn over the traced picture in the stock light has to ask for it: `RM_RTDir_Bright` gives the brightness that
+  this frame's view was handed over with, and 0 where nothing is followed. Smoke, dust and blood with `r_particle_soft`
+  do ([TASK428](TASK428.md), "In Ray traced with a brightness that follows").
 - While either switch is on the light is traced at 1/16 of its size. The 16-bit target ends at 1, so it then holds 16
   times as much. `rm_rtexp_tone` brings it back after the accumulation, with the contrast and a soft end at 1.6.
 
@@ -100,6 +103,8 @@ This part is no switch: it changes *Ray traced* wherever a light is too bright f
   end of the two switches, in the finished pixel (`mtl_gb_held`).
 - Light that reaches the most in no channel is what it was, to the bit. White lamps are too. A coloured one is darker
   in its weaker channels, and so is the floor right before it.
+- So the stored pictures of the `rtprimary-*` scenarios may differ from a picture made now, with every switch off, and
+  that is on purpose: wherever a coloured light is past the most.
 
 ## What holds it
 

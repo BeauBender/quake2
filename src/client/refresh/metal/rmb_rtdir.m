@@ -917,7 +917,7 @@ rmb_rtdir_meter(float k, float *mean)
 			if (!meter_pipe || !meter_sums)
 			{
 				meter_refused = 1;
-				fprintf(stderr, "ref_metal: rt direct: the view's light cannot be measured; r_rt_adapt does nothing\n");
+				fprintf(stderr, "ref_metal: rt direct: the view's light cannot be measured; r_rt_adapt keeps its head room and its contrast, at a brightness of 1\n");
 				return 0;
 			}
 		}
