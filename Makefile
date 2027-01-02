@@ -1787,7 +1787,7 @@ $(TESTDIR)/tests/unit/test_bspgraph.o : src/client/refresh/files/models.c
 $(TESTDIR)/tests/unit/test_rm_model.o : src/client/refresh/metal/rm_model.c src/client/refresh/metal/rm_warp.c src/client/refresh/metal/rm_light.c
 $(TESTDIR)/tests/unit/test_rm_image.o : src/client/refresh/metal/rm_image.c
 $(TESTDIR)/tests/unit/test_rm_marksscene.o : src/client/refresh/metal/rm_marksscene.c
-$(TESTDIR)/tests/unit/test_rm_detailscene.o : src/client/refresh/metal/rm_detailscene.c
+$(TESTDIR)/tests/unit/test_rm_detailscene.o : src/client/refresh/metal/rm_detailscene.c src/client/refresh/metal/rm_gloss.c
 
 # test_imgsize.c includes these whole, and the .d files of these objects do not list them (-MMD tracks the
 # included headers, not the .c files that are included whole)

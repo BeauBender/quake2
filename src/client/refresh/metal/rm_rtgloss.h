@@ -61,6 +61,19 @@ rm_rtgloss_polish(texture2d<float, access::read> albedo, texture2d<float, access
 	return (n > 0.0f) ? sum / n : 0.0f;
 }
 
+/*
+ * A place's own picture, for mtl_gloss_lift. With the polish above, these
+ * are the mirror's reads of the G-buffer: the albedo's colour at the place,
+ * and the two alphas at the five places of the polish. The kernel's own
+ * text (rm_rtdir.metal) still reads the two alphas at its pixel and no
+ * more; tests/metal/rm_gloss_test.c holds the reads of this file.
+ */
+static float3
+rm_rtgloss_own(texture2d<float, access::read> albedo, uint2 px)
+{
+	return albedo.read(px).rgb;
+}
+
 /* how light a place's own picture is */
 static float
 rm_rtgloss_lum(float3 own)

@@ -1385,6 +1385,47 @@ EOT
 fi
 seg 7.07 "; dust's scene ${dustsc:-host test}, $dustsc_mut mutants refused"
 
+# the blurred mirror on worn metal and floors (TASK430, r_rt_gloss): tests/metal/rm_gloss_test.c over common/mtl_gloss_math.h, the
+# classes of rm_material.c (one unit with it) and the text of rm_rtgloss.h and of the kernel's lines that call it
+math_plain rm_gloss_test
+gloss_shader=$(sed -n 's/^rm_gloss_test: \([0-9][0-9]*\) shader mutants refused$/\1/p' "${tmp:?}/out" | tail -n 1)
+[ "${gloss_shader:-0}" = 17 ] || bad "tests/metal/rm_gloss_test.c refused ${gloss_shader:-no} shader mutants, not its 17"
+math_mutants rm_gloss_test mtl_gloss_math.h <<'EOT'
+s/return !(v > 0.0f) ? 0.0f : ((v < MTL_GLOSS_MOST) ? v : MTL_GLOSS_MOST);/return (v < MTL_GLOSS_MOST) ? v : MTL_GLOSS_MOST;/
+s/#define MTL_GLOSS_MOST 2.0f/#define MTL_GLOSS_MOST 4.0f/
+s/return (material > 0.0f) ? material : ((gloss > 0.0f) ? 1.0f : 0.0f);/return (material > 0.0f) ? material : 0.0f;/
+s/return (material > 0.0f) ? material : ((gloss > 0.0f) ? 1.0f : 0.0f);/return (gloss > 0.0f) ? 1.0f : material;/
+s/return (packed > 0.0f) ? mtl_clamp01(mtl_clamp01(worn) \/ packed) : 0.0f;/return (packed > 0.0f) ? mtl_clamp01(worn) : 0.0f;/
+s/#define MTL_GLOSS_STEP 0.25f/#define MTL_GLOSS_STEP 0.1f/
+s/return (width >= 0) \&\& (strength > 0.0f) \&\& (polish > MTL_GLOSS_STEP);/return (strength > 0.0f) \&\& (polish > MTL_GLOSS_STEP);/
+s/return (width >= 0) \&\& (strength > 0.0f) \&\& (polish > MTL_GLOSS_STEP);/return (width >= 0) \&\& (polish > MTL_GLOSS_STEP);/
+s/return (width >= 0) \&\& (strength > 0.0f) \&\& (polish > MTL_GLOSS_STEP);/return (width >= 0) \&\& (strength > 0.0f) \&\& (polish > 0.0f);/
+s/return t \* t \* (3.0f - 2.0f \* t);/return t;/
+s/#define MTL_GLOSS_FULL 0.6f/#define MTL_GLOSS_FULL 0.9f/
+s/return (s > 0.0f) ? MTL_GLOSS_FRONT + (1.0f - MTL_GLOSS_FRONT) \* (s \* s) : MTL_GLOSS_FRONT;/return (s > 0.0f) ? MTL_GLOSS_FRONT + (1.0f - MTL_GLOSS_FRONT) * s : MTL_GLOSS_FRONT;/
+s/#define MTL_GLOSS_FRONT 0.03f/#define MTL_GLOSS_FRONT 0.3f/
+s/return (f < MTL_GLOSS_SHARE_MOST) ? f : MTL_GLOSS_SHARE_MOST;/return f;/
+s/const float f = mtl_gloss_strength(strength) \* mtl_gloss_smooth(polish) \* mtl_gloss_slant(nv);/const float f = mtl_gloss_smooth(polish) * mtl_gloss_slant(nv);/
+s/const float f = mtl_gloss_strength(strength) \* mtl_gloss_smooth(polish) \* mtl_gloss_slant(nv);/const float f = mtl_gloss_strength(strength) * mtl_gloss_smooth(polish);/
+s/return 1.0f \/ ((own > MTL_GLOSS_DARK) ? own : MTL_GLOSS_DARK);/return 1.0f;/
+s/return 1.0f \/ ((own > MTL_GLOSS_DARK) ? own : MTL_GLOSS_DARK);/return 1.0f \/ own;/
+s/return (share > 0.0f) ? MTL_GLOSS_LAMP \* share \* mtl_gloss_lift(own) : 0.0f;/return (share > 0.0f) ? MTL_GLOSS_LAMP * share : 0.0f;/
+s/const float k = (low \* MTL_GLOSS_LOW > 1.0f) ? 1.0f \/ low : MTL_GLOSS_LOW;/const float k = 1.0f \/ low;/
+s/return ((g > 0.0f) \&\& (nl > 0.0f)) ? g \* g \* k : 0.0f;/return (g > 0.0f) ? g * g * k : 0.0f;/
+s/return ((g > 0.0f) \&\& (nl > 0.0f)) ? g \* g \* k : 0.0f;/return ((g > 0.0f) \&\& (nl > 0.0f)) ? g * k : 0.0f;/
+s/#define MTL_GLOSS_LOW 6.0f/#define MTL_GLOSS_LOW 60.0f/
+s/return (r > MTL_GLOSS_ROUGH) ? r : MTL_GLOSS_ROUGH;/return r;/
+s/return ((a < MTL_GLOSS_LEAN) ? a : MTL_GLOSS_LEAN) \* MTL_SQRT(mtl_clamp01(w));/return a * MTL_SQRT(mtl_clamp01(w));/
+s/return ((a < MTL_GLOSS_LEAN) ? a : MTL_GLOSS_LEAN) \* MTL_SQRT(mtl_clamp01(w));/return ((a < MTL_GLOSS_LEAN) ? a : MTL_GLOSS_LEAN) * mtl_clamp01(w);/
+s/#define MTL_GLOSS_LEAN 0.32f/#define MTL_GLOSS_LEAN 0.9f/
+s/return !(most > 0.0f) ? 0.0f : ((most > top) ? top \/ most : 1.0f);/return 1.0f;/
+s/const float top = MTL_GLOSS_TOP \* head;/const float top = MTL_GLOSS_TOP;/
+s/#define MTL_GLOSS_TOP 1.0f/#define MTL_GLOSS_TOP 4.0f/
+s/#define MTL_GLOSS_TAKES 0.7f/#define MTL_GLOSS_TAKES 1.5f/
+s/return 1.0f - MTL_GLOSS_TAKES \* ((share > 0.0f) ? ((share < MTL_GLOSS_SHARE_MOST) ? share : MTL_GLOSS_SHARE_MOST) : 0.0f);/return 1.0f;/
+EOT
+seg 7.08 "; gloss ${math_said:-host test}, ${gloss_shader:-0} shader mutants and $math_mut mutants refused"
+
 # what the sun and the water ask the map (TASK420): rm_rtsunscene.c whole, on small maps, over two starts of the
 # renderer. The mutants, "~" between the function, what is taken out and what is put in: the marks kept over a start,
 # the sky and the water of a brush entity not looked at, each term of the bound of the work, the visibility set, the

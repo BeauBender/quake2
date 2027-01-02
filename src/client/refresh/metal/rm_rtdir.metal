@@ -978,7 +978,7 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 	const float smooth = (classed && (gl.strength > 0.0f)) ? rm_rtgloss_polish(albedo, lm, px, gl.packed) : 0.0f;
 	const float mirrors = (mtl_gloss_sends(width, smooth, gl.strength) && (v.show == 0u)) ? mtl_gloss_share(gl.strength, smooth,
 			dot(t.bent, normalize(v.eye.xyz - rm_rtdir_position(v, px, d)))) : 0.0f;
-	const float3 own = (mirrors > 0.0f) ? albedo.read(px).rgb : float3(0.0f);
+	const float3 own = (mirrors > 0.0f) ? rm_rtgloss_own(albedo, px) : float3(0.0f);
 
 	t.glint = mtl_gloss_lamp(mirrors, rm_rtgloss_lum(own));
 	t.rough = mtl_gloss_rough(width, smooth);
@@ -1012,10 +1012,14 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 			 * under the limit: taken off before, a light that is cut there had changed its colour and lost nothing.
 			 */
 			const float4 lamps = rm_rtdir_out(raw, v.exposure, v.sun.w);
-			const float4 flat = rm_rtdir_out_open(classed ? float4(lamps.rgb * mtl_material_keep((gl.alone > 0.0f) ? 0.0f : worn), lamps.a) : lamps,
+			const float4 flat = rm_rtdir_out_open(classed ? float4(lamps.rgb * mtl_material_keep(worn), lamps.a) : lamps,
 					open + bounce, v.show, v.sun.w);
-			/* TASK430: and a place that mirrors keeps less of all its dull light (1 without a mirror) */
-			const float4 dull = float4(flat.rgb * mtl_gloss_keep(mirrors), flat.a);
+			/*
+			 * TASK430: a place that mirrors keeps less of all its dull light (all of it without a mirror); and with the
+			 * polish packed for the mirror alone (r_material 0) nothing of TASK451's is taken from the lamps' light
+			 */
+			const float4 dull = float4(((gl.alone > 0.0f) ? rm_rtdir_out_open(lamps, open + bounce, v.show, v.sun.w) : flat).rgb *
+					mtl_gloss_keep(mirrors), flat.a);
 			float3 gloss = t.lamps * (MTL_RTDIR_UNIT * v.exposure) + t.sun;
 
 			if ((t.gain > 0.0f) && mtl_material_mirrors(classed, t.polish) && (v.show == 0u))

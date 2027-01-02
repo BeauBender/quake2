@@ -43,7 +43,20 @@
 /* and the sum of a file: no game file is here, so one whose first byte is 'G' counts as the game's */
 #define rm_md5_sum t_ds_sum
 
+/* TASK430: the mirror's scene side with it, its word to the kernel caught here */
+#define rmb_rtdir_set_gloss t_ds_set_gloss
+
 #include "../../src/client/refresh/metal/rm_detailscene.c"
+#include "../../src/client/refresh/metal/rm_gloss.c"
+
+static cvar_t t_gloss;
+static rm_gloss_t t_told;
+
+void
+t_ds_set_gloss(const rm_gloss_t *g)
+{
+	t_told = *g;
+}
 
 #define T_WAL "textures/e1u1/metal2_1.wal"
 #define T_LEN 10980                  /* the game's file */
@@ -82,6 +95,15 @@ t_Cvar_Get(const char *name, const char *value, int flags)
 	static const char *names[7] = { "r_detail", "r_detail_color", "r_detail_bump", "r_detail_shape", "r_detail_shine", "r_detail_scale",
 		"r_material" };
 	int i;
+
+	/* TASK430: off by default, and not saved */
+	if (!strcmp(name, "r_rt_gloss"))
+	{
+		T_EQ_STR(value, "0");
+		T_EQ_INT(flags, 0);
+		t_gloss.value = 0;
+		return &t_gloss;
+	}
 
 	for (i = 0; i < 7; i++)
 	{
@@ -761,6 +783,68 @@ t_classed(int gbuffer, int image)
 	RM_Detail_Begin(gbuffer);
 	RM_Detail_Wall(&gltextures[image]);
 	return (t_wall.worn[0] != T_UNTOLD) && (t_wall.worn[0] + t_wall.worn[1] > 0.0f) && t_picture;
+}
+
+/*
+ * TASK430: r_rt_gloss packs the walls' polish with r_material off, as r_material 1 would, in the traced look alone, and the
+ * kernel is told the strength, whether the polish is packed for the mirror alone, what it was packed with and the head room
+ */
+TEST(rm_gloss_packs_the_polish_without_r_material_and_tells_the_kernel)
+{
+	static const float off[] = { 0, -1, NAN };
+	const float mid = rm_material_shine(RM_MATERIAL_BARE)->mid;
+	int i;
+
+	t_start();
+	RM_Gloss_Init();
+	T_CHECK(!t_load(T_BARE, it_wall, 1, 0));
+	t_traced = 1;
+	t_cvar[6].value = 0;
+
+	/* both off, whatever "off" is: a draw is told nothing, nothing is made, and the kernel is told a strength of 0 */
+	for (i = 0; i < 3; i++)
+	{
+		t_gloss.value = off[i];
+		T_CHECK(!t_classed(1, 0) && !t_pack && !t_picture && !t_made);
+		T_CHECK(t_wall.worn[0] == T_UNTOLD);
+		RM_Gloss_View(1.0f);
+		T_CHECK((t_told.strength == 0.0f) && (t_told.alone == 0.0f) && (t_told.packed == 0.0f));
+	}
+
+	/* the mirror alone: not in a look without the trace, not without the attachments, not with r_fullbright */
+	t_gloss.value = 0.25f;
+	t_traced = 0;
+	T_CHECK(!t_classed(1, 0) && !t_pack && !t_picture && !t_made);
+	t_traced = 1;
+	T_CHECK(!t_classed(0, 0) && !t_pack && !t_picture && !t_made);
+	t_full.value = 1;
+	T_CHECK(!t_classed(1, 0) && !t_pack && !t_picture && !t_made);
+	t_full.value = 0;
+
+	/* and then the polish of r_material 1, with no detail of the wall's own */
+	T_CHECK(t_classed(1, 0) && t_pack && !t_wall.on && (fabsf(t_wall.worn[0] - mid) < 1e-6f));
+	RM_Gloss_View(1.0f);
+	T_CHECK((t_told.strength == 0.25f) && (t_told.alone == 1.0f) && (t_told.head == 1.0f) && (t_told.packed == 1.0f));
+
+	/* the setting's value is the mirror's strength, 2 at most, and never the polish's; the head room is passed on */
+	t_gloss.value = 50;
+	T_CHECK(t_classed(1, 0) && (fabsf(t_wall.worn[0] - mid) < 1e-6f));
+	RM_Gloss_View(0.0625f);
+	T_CHECK((t_told.strength == MTL_GLOSS_MOST) && (t_told.alone == 1.0f) && (t_told.head == 0.0625f) && (t_told.packed == 1.0f));
+
+	/* with r_material on, that setting's strength packs, and the kernel is told which */
+	t_cvar[6].value = 0.5f;
+	T_CHECK(t_classed(1, 0) && (fabsf(t_wall.worn[0] - 0.5f * mid) < 1e-6f));
+	RM_Gloss_View(1.0f);
+	T_CHECK((t_told.strength == MTL_GLOSS_MOST) && (t_told.alone == 0.0f) && (t_told.packed == 0.5f));
+
+	/* r_material alone: as before the mirror; a head room that is no number counts as none */
+	t_gloss.value = 0;
+	T_CHECK(t_classed(1, 0) && (fabsf(t_wall.worn[0] - 0.5f * mid) < 1e-6f));
+	RM_Gloss_View(NAN);
+	T_CHECK((t_told.strength == 0.0f) && (t_told.alone == 0.0f) && (t_told.head == 1.0f) && (t_told.packed == 0.5f));
+	t_cvar[6].value = 0;
+	t_end();
 }
 
 /* TASK451: off, a draw is told nothing and nothing is made, whatever the look; on, in the traced look alone */

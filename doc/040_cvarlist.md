@@ -2389,6 +2389,25 @@ is.
   it. Cheat-protected: reset to `0` in multiplayer. Applies from the next
   frame.
 
+* **r_rt_gloss**: A trial: in the *Ray traced* look of the Metal renderer
+  (`r_presentation 3`), worn metal and trodden floors show a soft, blurred
+  mirror of the room, and each lamp a long soft smear at a slant. `0` (the
+  default) is off and draws the picture as it was; the value is the
+  strength, at most `2`, and `1` is the one it was tuned at. A negative
+  value or one that is no number counts as `0`. What mirrors is what
+  `r_material` calls shiny, a wall's class by its texture's name and the
+  polish of each of its texels, and it is read with `r_material 0` too:
+  bare metal, pipes, grates and worn floors from a polish of 0.25 on.
+  Rock, concrete, wood, flesh, rust and a wall of no class send no ray;
+  paint only where it is worn. Looked at straight a face mirrors next to
+  nothing, looked along a good part of what stands there; it loses as
+  much of its dull light, so a room is no lighter for it. A monster or a
+  thing is a dark shape in it, water and glass are not its part
+  (`r_rt_water`), and beyond 1200 units nothing mirrors. The other looks,
+  `r_fullbright` and a device without ray tracing have none of it. It is
+  in no graphics preset, the speed measure holds it at `0`, and it is
+  read each frame and not saved.
+
 * **r_rt_gunshadow**: When set to `1`, the view weapon is part of the
   ray-traced scene, so that later ray-traced effects shade it and let it
   cast shadows; with `0` (the default) it is left out, since from the

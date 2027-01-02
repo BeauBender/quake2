@@ -94,9 +94,9 @@ mtl_gloss_smooth(float polish)
 /*
  * And by the slant: next to nothing looked at straight (MTL_GLOSS_FRONT),
  * all of it looked along. nv is the cosine of the face's direction and the
- * way to the eye. A floor is no ice rink: the third power, so that the
- * floor at one's feet is dull and the far end of a hall is not. What is no
- * number counts as straight.
+ * way to the eye. A floor is no ice rink: by the square of how far the eye
+ * is from straight, so that the floor at one's feet is dull and the far end
+ * of a hall is not. What is no number counts as straight.
  */
 #define MTL_GLOSS_FRONT 0.03f
 

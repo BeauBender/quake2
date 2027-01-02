@@ -1612,7 +1612,9 @@ test_detail_rivets(void)
 #define DETAIL_PACK0 "t.a = mtl_detail_pack(mtl_detail_tilt(wn, wb, 0), level & 1);"
 #define DETAIL_PACK1 "light.a = mtl_detail_pack(mtl_detail_tilt(wn, wb, 1), level >> 1);"
 #define DETAIL_BUMP "#define RM_RTDIR_BUMP(dir) * mtl_detail_ratio(dot(n, normalize(dir)), dot(t.bent, normalize(dir)))\n"
-#define DETAIL_SHINE "#define RM_RTDIR_SHINE(sum, e, dir) \\\n\tt.sum += (e) * (t.gain * mtl_detail_gloss(dot(t.bent, normalize(normalize(dir) + normalize(v.eye.xyz - p))), t.polish));\n"
+#define DETAIL_SHINE "#define RM_RTDIR_SHINE(sum, e, dir) \\\n\tt.sum += (e) * (t.gain * mtl_detail_gloss(dot(t.bent, normalize(normalize(dir) + normalize(v.eye.xyz - p))), t.polish) + \\\n" \
+	"\t\t\tt.glint * mtl_gloss_smear(dot(t.bent, normalize(normalize(dir) + normalize(v.eye.xyz - p))), dot(t.bent, normalize(dir)), \\\n" \
+	"\t\t\t\tdot(t.bent, normalize(v.eye.xyz - p)), t.rough));\n"   /* TASK430: and a lamp's smear in a place that mirrors (r_rt_gloss) */
 #define DETAIL_BENT "t.bent = world ? mtl_detail_untilt(normalize(nn.xyz * 2.0f - 1.0f), code.x, code.y) : float3(0.0f);"
 
 #define DETAIL_PLAIN "if (mtl_detail_plain(level, dull, scatter))\n\t\t{\n\t\t\treturn;\n\t\t}"
