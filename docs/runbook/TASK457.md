@@ -156,8 +156,9 @@ shader and the host test share.
   - **The bloom** is as it was: its source pass draws the burst into a picture of its own, which no scaler reads.
   - **Behind water or glass** a burst keeps its turn in the small view, and the fault with it: after the scaler the face
     could no longer be painted over it.
-  - Where the late pipeline cannot be built (one line says so: `ref_metal: r_burst is not drawn after the scaler: its
-    pipeline was not built`), and for a burst past the 64 that wait, the fire is drawn in the view as before.
+  - Where the late pipeline cannot be built (one line says so: `ref_metal: r_burst is off after the scaler, the fire
+    stays in the small view: its pipeline was not built`, which the pin harness takes for a fallback by the words it
+    knows already, `r_burst is off`), and for a burst past the 64 that wait, the fire is drawn in the view as before.
 - **What Apple's scaler has for such things, and why none of it was taken.** `MTLFXTemporalDenoisedScaler` takes three
   textures that speak of see-through things. The SDK's header (`MetalFX.framework/Headers/MTLFXTemporalDenoisedScaler.h`)
   and Apple's documentation of the three properties say, word for word:
@@ -245,6 +246,16 @@ start it is the other way round: in the first sixtieths of a second it is smalle
   too, and *Enhanced* and *Ray traced* differ from the burst's first frame on.
 - The draws are not under a test: that the model is drawn where the fire's pipeline cannot be bound, and the depth's
   draw, are read in `rm_burst.c` and seen in frames only.
+- Frames of the late fire, the base commit's renderer beside this one, 1280 by 720 with the view at half size, steps of
+  1/30 s: a barrel, a rocket close and far, a burst half behind a pillar, one before a pane, one behind it, one behind
+  the view weapon. With `r_metalfx 2` every kept frame of five of them is the base's to the byte (98 to 219 frames each). A
+  burst before and behind a pane, each fourth frame (110): to the byte in *Stock*, *Enhanced* as the menu writes it,
+  *Retro* and *Ray traced* with no scaler, with `r_metalfx` 1 and 2, and with `r_burst 0` and no scaler; in *Stock*
+  and *Retro* also with `r_metalfx 3`, `r_rt_denoiser 2` and `r_burst 0`. In *Enhanced* and *Ray traced* the frames of
+  that last setting differ between two runs of one and the same build, the base's too (97 of 110, by 7 of 255 at the
+  most): under this scaler no frame can be held to the byte, and that `r_burst 0` draws nothing new there is read in
+  the source. With `r_metalfx 3` and `r_burst 1` the wall's lines are gone from the fire and the smoke ends when it
+  does with `r_metalfx 2`, in each scene but the burst behind the pane, which is as it was.
 - The repairs after the first review, on frames of recorded explosions, each demo drawn once by the commit before
   them and once with them: with `r_burst 0` no frame differs in *Stock*, *Enhanced* as the menu writes it, *Retro* and
   *Ray traced*, and with `r_burst 1` none in *Stock* and *Retro* (a rocket's and a grenade's run, 65 frames each; a
@@ -307,7 +318,10 @@ start it is the other way round: in the first sixtieths of a second it is smalle
     start, which the scalers 1 and 2 smooth away.
   - Its edge at a wall, a monster and the view weapon goes by the small view's depth, which is drawn with another jitter
     at each frame: the edge can stand up to half a pixel of the small view from where the wall's is (the host test's
-    bound). At the corner of a pillar it stayed within a pixel of the picture over the frames that were looked at.
+    bound). At the upright corner of a pillar it was straight, two pixels of the picture wide, and stayed within a pixel
+    over the frames that were looked at. At a slanted edge of the view weapon, enlarged six times, steps of the small
+    view's pixel are still seen in it, each softened by a half tone: the scaler draws the weapon's own outline finer than
+    the depth has it. No monster stood before a burst in the frames that were drawn.
   - The sparks, the beams, the particles with `r_particle_soft 1` and the water are in the small view and are the
     denoiser's as they were: the sparks of a burst are smeared there. The same late pass could draw them; it was not done.
   - A view whose scaler cannot be made at its end, which is told once for each mode and size, has handed its bursts on

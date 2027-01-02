@@ -249,11 +249,11 @@ rmb_burst_late_keep(const rm_burst_u_t *u, const rm_avert_t *v, const unsigned s
 			rmb_burst_lkeep(rmb_burst_new_late(&e));
 			burst_lstate = burst_lpipe ? 1 : -1;
 
-			/* the fire stays in the small view then, as it was before TASK457's mend */
+			/* the fire stays in the small view then, as before this mend; the pin harness knows the line as a fallback by its first words (scripts/pins.sh) */
 			if (burst_lstate < 0)
 			{
-				NSLog(@"ref_metal: r_burst is not drawn after the scaler: its pipeline was not built%s%@", e ? ": " : "",
-						e ? e.localizedDescription : @"");
+				NSLog(@"ref_metal: r_burst is off after the scaler, the fire stays in the small view: its pipeline was not built%s%@",
+						e ? ": " : "", e ? e.localizedDescription : @"");
 			}
 		}
 	}

@@ -3359,7 +3359,7 @@ fallback_said='3 ref_metal: the MetalFX temporal scaler from 320x240 to 640x480 
 4 ref_metal: r_detail is off for textures/e1u1/metal2_1.wal: no memory
 1 ref_metal: r_particle_soft is off: its pipeline was not built
 1 ref_metal: r_refract is off: its pipelines were not built
-1 ref_metal: r_burst is off: its pipeline was not built
+2 ref_metal: r_burst is off: its pipeline was not built
 1 ref_metal: r_screens is off: no memory for its picture
 1 ref_metal: r_rt_screens: maps/base1.bsp: the screens'"'"' lights cannot be uploaded; none
 1 ref_metal: r_rt_mood is off: its pipeline was not built
