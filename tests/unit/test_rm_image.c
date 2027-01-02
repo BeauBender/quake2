@@ -49,6 +49,7 @@
 #define rm_upload_bytes t_rmi_upload_bytes
 #define rmb_upload_refused t_rmi_upload_refused
 #define rmb_texture_upload t_rmi_texture_upload
+#define rmb_texture_free t_rmi_texture_free
 #define SmoothColorImage t_rmi_SmoothColorImage
 #define rm_rtsun_mean t_rmi_rtsun_mean
 #define rm_inverse_intensity t_rmi_inverse_intensity
@@ -193,6 +194,8 @@ rmb_texture_upload(int texnum, const unsigned char *data, int w, int h, int mipm
 	return 1;
 }
 
+void rmb_texture_free(int texnum) { (void)texnum; }
+
 /* TASK432: a wall's detail; the first texel it was asked about and the one it was given */
 static int t_has_detail, t_asked, t_kept;
 
@@ -212,7 +215,20 @@ RM_Detail_Keep(image_t *image, const unsigned *data, int width, int height)
 	t_kept = *(const byte *)data;
 }
 
-void RM_Detail_Free(image_t *image) { (void)image; }
+/* the walls it was called for, by the name that they still had */
+static int t_freed;
+static char t_freed_names[4][MAX_QPATH];
+
+void
+RM_Detail_Free(image_t *image)
+{
+	T_CHECK(t_freed < 4);
+
+	if (t_freed < 4)
+	{
+		Q_strlcpy(t_freed_names[t_freed++], image->name, MAX_QPATH);
+	}
+}
 
 void rmb_upload_refused(void) {}
 void SmoothColorImage(unsigned *dst, size_t size, size_t rstep) { (void)dst; (void)size; (void)rstep; }
@@ -351,4 +367,37 @@ TEST(rm_a_walls_detail_is_asked_before_the_intensity)
 	t_upload(it_wall, 64, 128);
 	T_CHECK(t_kept == -1);
 	ri.Cvar_Get = NULL;
+}
+
+/* TASK432: a wall's detail goes with the wall, at a level that does not have it and at the end; the texture of a wall that stays keeps it */
+TEST(rm_a_walls_detail_is_freed_with_the_wall)
+{
+	static const char *names[3] = { "textures/t/gone.wal", "textures/t/stays.wal", "pics/t.pcx" };
+
+	memset(gltextures, 0, 3 * sizeof(gltextures[0]));
+	r_notexture = r_particletexture = NULL;
+
+	for (int i = 0; i < 3; i++)
+	{
+		Q_strlcpy(gltextures[i].name, names[i], sizeof(gltextures[i].name));
+		gltextures[i].type = (i == 2) ? it_pic : it_wall;
+		gltextures[i].texnum = 100 + i;
+		gltextures[i].registration_sequence = (i == 1) ? 7 : 6;
+	}
+
+	numgltextures = 3;
+	registration_sequence = 7;
+
+	t_freed = 0;
+	R_FreeUnusedImages();
+	T_EQ_INT(t_freed, 1);
+	T_EQ_STR(t_freed_names[0], names[0]);
+	T_CHECK(!gltextures[0].name[0] && gltextures[1].name[0]);
+
+	t_freed = 0;
+	R_ShutdownImages();
+	T_EQ_INT(t_freed, 2);
+	T_EQ_STR(t_freed_names[0], names[1]);
+	T_EQ_STR(t_freed_names[1], names[2]);
+	T_EQ_INT(numgltextures, 0);
 }
