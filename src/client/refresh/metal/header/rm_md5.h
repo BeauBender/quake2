@@ -317,7 +317,8 @@ void rm_md5_normal_lerp(const float *n, const float *on, float backlerp, float *
  * meets there what it met.
  */
 #define RM_MD5_ROUND_LEVELS 2
-#define RM_MD5_ROUND_HARD 0.5f          /* the cosine of the hard angle, 60 degrees */
+#define RM_MD5_ROUND_HARD 0.5f
+#define RM_MD5_ROUND_FOLD (1.0f / 256.0f)   /* a joint's scale in a frame, up to which its part is folded away */          /* the cosine of the hard angle, 60 degrees */
 
 /*
  * Whether a joint of the model carries a round part, by the names in the
@@ -347,6 +348,7 @@ typedef struct
 	unsigned short *same;       /* nverts, as rm_md5_points and rm_md5_sides leave it */
 	unsigned short *pt;         /* nverts: the first vertex at each vertex's place, which moves as it does */
 	float *work;                /* room of a frame: three floats a vertex */
+	unsigned short *joint;      /* nfile: the joint that holds most of each of the file's vertices */
 	rm_md5_round_level_t level[RM_MD5_ROUND_LEVELS];
 } rm_md5_round_t;
 
@@ -364,11 +366,29 @@ int rm_md5_round(const md5_model_t *model, const float *pos, const unsigned shor
 		rm_md5_round_t *r);
 void rm_md5_round_free(rm_md5_round_t *r);
 
+/* what a frame of the round shape costs beyond the skinning of the file's vertices, in rm_md5_work's units: its
+   vertices, its triangles twice (the normals of the move and of the light), and the neighbours that each pass reads */
+unsigned long rm_md5_round_work(const rm_md5_round_t *r);
+
 /*
  * One frame: in is the file's nfile vertices as skinned, out takes the
  * nverts of the round shape, tmp is room for as many (three floats each).
  * It allocates nothing, and uses r's own room: one frame at a time.
  */
 void rm_md5_round_frame(const rm_md5_round_t *r, const float *in, float *out, float *tmp);
+
+/*
+ * A frame that folds a part away (rm_md5round.c). rm_md5_round_fold marks
+ * in fold, nverts of them, the vertices that the frame's scales, one a
+ * joint, fold away, and says how many of the file's they are: 0 for a
+ * whole frame, which needs nothing more. Otherwise, after
+ * rm_md5_round_frame and the round shape's normals, rm_md5_round_folded
+ * gives the marked vertices their places and normals in out and nout: in
+ * and nin are the file's nfile vertices as skinned and their normals, one
+ * a point.
+ */
+long rm_md5_round_fold(const rm_md5_round_t *r, const float *scale, unsigned char *fold);
+void rm_md5_round_folded(const rm_md5_round_t *r, const unsigned char *fold, const float *in, const float *nin, float *out,
+		float *nout);
 
 #endif

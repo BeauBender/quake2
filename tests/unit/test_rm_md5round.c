@@ -25,7 +25,10 @@
 #include "../../src/client/refresh/metal/header/rm_md5.h"
 
 enum { J_ROOT, J_CHEST, J_HEAD, J_UPPER, J_LOWER, J_HAND, J_NUM };
-enum { D_BODY = 1, D_ARM = 2, D_PLATE = 4 };
+enum { D_BODY = 1, D_ARM = 2, D_PLATE = 4, D_MIXED = 8 };
+
+/* in a tube's list of joints: a second joint that holds most of the ring, 0.6 of it, though the first weight is the other's */
+#define D_MOST(J) (-2 - (J))
 
 #define D_FILEV 512
 #define D_FILET 1024
@@ -72,15 +75,15 @@ d_tube(doll_t *d, int sides, int rings, const float *radius, const float *z, con
 			v->st[0] = pole ? 0.5f : (float)s / (float)sides;
 			v->st[1] = (float)(r + 1) / (float)(rings + 1);
 			v->start_weight = (int)(d->nw - w0);
-			v->num_weights = (joint[ring][1] >= 0) ? 2 : 1;
-			d->joint[d->nv++] = joint[ring][0];
+			v->num_weights = (joint[ring][1] != -1) ? 2 : 1;
+			d->joint[d->nv++] = (joint[ring][1] < -1) ? D_MOST(joint[ring][1]) : joint[ring][0];
 
 			for (k = 0; k < v->num_weights; k++)
 			{
 				md5_weight_t *w = &d->weights[d->nw++];
 
-				w->joint = joint[ring][k];
-				w->bias = (v->num_weights == 1) ? 1.0f : k ? 0.4f : 0.6f;
+				w->joint = (joint[ring][k] < -1) ? D_MOST(joint[ring][k]) : joint[ring][k];
+				w->bias = (v->num_weights == 1) ? 1.0f : ((k != 0) == (joint[ring][1] < -1)) ? 0.6f : 0.4f;
 				w->pos[0] = p[0] - d->joints[w->joint].bind.pos[0];
 				w->pos[1] = p[1] - d->joints[w->joint].bind.pos[1];
 				w->pos[2] = p[2] - d->joints[w->joint].bind.pos[2];
@@ -164,10 +167,12 @@ d_pose(const doll_t *d, int frame, md5_pose_t *out)
 	}
 }
 
+static float d_nrm[3 * D_FILEV];   /* the normals of the last frame skinned, as MD5_SkinMesh leaves them */
+
 static void
 d_skin(const doll_t *d, int frame, float *pos)
 {
-	static float nrm[3 * D_FILEV];
+	float *nrm = d_nrm;
 	md5_pose_t pose[J_NUM];
 	long first = 0;
 	int i;
@@ -191,6 +196,9 @@ d_make(doll_t *d, int what, const char *const *names)
 		12.5f, 14 };
 	static const int body_j[][2] = { { J_CHEST, -1 }, { J_CHEST, -1 }, { J_CHEST, -1 }, { J_CHEST, J_HEAD }, { J_HEAD, -1 },
 		{ J_HEAD, -1 }, { J_HEAD, -1 }, { J_HEAD, -1 }, { J_HEAD, -1 } };
+	/* a head whose rings hang on two joints each, as a real model's do: folded, it is small and not one point */
+	static const int mixed_j[][2] = { { J_CHEST, -1 }, { J_CHEST, -1 }, { J_CHEST, -1 }, { J_CHEST, J_HEAD },
+		{ J_HEAD, -1 }, { J_CHEST, D_MOST(J_HEAD) }, { J_HEAD, -1 }, { J_HEAD, J_CHEST }, { J_HEAD, -1 } };
 	static const float arm_r[] = { D_ARM_R, D_ARM_R, D_ARM_R, D_ARM_R, D_ARM_R, D_ARM_R, D_ARM_R, D_ARM_R, D_ARM_R, D_ARM_R },
 		arm_z[] = { 0, 2, 4, 6, 8, 10, 12, 14, 16, 18 };
 	static const int arm_j[][2] = { { J_UPPER, -1 }, { J_UPPER, -1 }, { J_UPPER, J_LOWER }, { J_LOWER, -1 }, { J_LOWER, -1 },
@@ -216,7 +224,7 @@ d_make(doll_t *d, int what, const char *const *names)
 
 	if (what & D_BODY)
 	{
-		d_tube(d, 8, 9, body_r, body_z, body_j, 0, -0.5f, 15, 0);
+		d_tube(d, 8, 9, body_r, body_z, (what & D_MIXED) ? mixed_j : body_j, 0, -0.5f, 15, 0);
 	}
 
 	if (what & D_ARM)
@@ -789,6 +797,340 @@ TEST(rm_md5round_picture_stays)
 
 	T_CHECK(n > 500);
 	rm_md5_round_free(&r);
+}
+
+/* the joint of a vertex is the one that holds most of it, whichever weight comes first in the file */
+TEST(rm_md5round_joint_that_holds_most)
+{
+	rm_md5_round_t r;
+	long i, other = 0;
+
+	d_make(&s_doll, D_BODY | D_MIXED, NULL);
+	T_REQUIRE(d_round(&s_doll, D_MAXV, 3 * D_MAXV, &r));
+
+	for (i = 0; i < s_doll.nv; i++)
+	{
+		T_EQ_INT(r.joint[i], s_doll.joint[i]);
+		other += (s_doll.weights[s_doll.verts[i].start_weight].joint != s_doll.joint[i]);
+	}
+
+	T_CHECK(other >= 8);   /* a ring of the head whose first weight is the chest's */
+
+	/* and that ring is of the head: its vertices are not where a part ends, so the cut moves them */
+	d_skin(&s_doll, 0, s_in);
+	rm_md5_round_frame(&r, s_in, s_out, s_tmp);
+
+	for (i = 0, other = 0; i < s_doll.nv; i++)
+	{
+		other += (s_doll.weights[s_doll.verts[i].start_weight].joint != s_doll.joint[i]) &&
+			memcmp(&s_in[3 * i], &s_out[3 * i], 3 * sizeof(float));
+	}
+
+	T_CHECK(other >= 8);
+	rm_md5_round_free(&r);
+}
+
+/*
+ * A point with a hard edge stays out of the move before the cut, also
+ * where it has sides that are cut: the list of points that are moved out
+ * and put back holds none of the plate's square edges' ends.
+ */
+TEST(rm_md5round_hard_points_are_not_moved_out)
+{
+	const rm_md5_round_level_t *lv;
+	rm_md5_round_t r;
+	long k, cut = 0;
+	int h, e;
+
+	d_make(&s_doll, D_BODY | D_ARM | D_PLATE, NULL);
+	T_REQUIRE(d_round(&s_doll, D_MAXV, 3 * D_MAXV, &r));
+	lv = &r.level[0];
+	T_CHECK(lv->nfit > lv->nfree);
+	T_CHECK(s_doll.nhard > 0);
+
+	for (h = 0; h < s_doll.nhard; h++)
+	{
+		for (e = 0; e < 2; e++)
+		{
+			const unsigned short p = s_doll.pt[s_doll.hard[h][e]];
+
+			for (k = 0; k < lv->nfit; k++)
+			{
+				T_CHECK(lv->at[k] != p);
+			}
+
+			/* the plate's flat faces are cut from corner to corner, so these points have cut sides */
+			for (k = 0; k < lv->nout - lv->nin; k++)
+			{
+				cut += (lv->mid[k][0] == p) || (lv->mid[k][1] == p);
+			}
+		}
+	}
+
+	T_CHECK(cut > 0);
+	rm_md5_round_free(&r);
+}
+
+/* the area of the shell, four units along each normal, around the triangles that have a folded corner */
+static double
+d_shell(const float *pos, const float *nrm, const unsigned short *idx, long nidx, const unsigned char *fold)
+{
+	double area = 0;
+	long t;
+	int k, a;
+
+	for (t = 0; t < nidx; t += 3)
+	{
+		double p[3][3], u[3], v[3], n[3];
+
+		if (!fold[idx[t]] && !fold[idx[t + 1]] && !fold[idx[t + 2]])
+		{
+			continue;
+		}
+
+		for (k = 0; k < 3; k++)
+		{
+			for (a = 0; a < 3; a++)
+			{
+				p[k][a] = (double)pos[3 * idx[t + k] + a] + 4.0 * (double)nrm[3 * idx[t + k] + a];
+			}
+		}
+
+		for (a = 0; a < 3; a++)
+		{
+			u[a] = p[1][a] - p[0][a];
+			v[a] = p[2][a] - p[0][a];
+		}
+
+		n[0] = u[1] * v[2] - u[2] * v[1];
+		n[1] = u[2] * v[0] - u[0] * v[2];
+		n[2] = u[0] * v[1] - u[1] * v[0];
+		area += 0.5 * sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+	}
+
+	return area;
+}
+
+/*
+ * A frame that folds the head away (an md5scale of 0: a head shot off).
+ * The doll's head hangs on two joints in some rings, so folded it is
+ * small and not one point, and the cut's new vertices there have normals
+ * of rounding errors. A shell stands four units along each normal: the
+ * round shape's shell around the folded part is no larger than the
+ * file's own in that frame, but for one part in a hundred (where the
+ * folded part meets the neck, a triangle has corners that are not
+ * folded, and those stand where the round shape has them). A frame that
+ * folds nothing marks nothing.
+ */
+TEST(rm_md5round_folded_part_has_the_files_shell)
+{
+	static float fn[3 * D_FILEV], (*sum)[4], *rn;
+	static unsigned char fold[D_MAXV];
+	float scale[J_NUM];
+	rm_md5_round_t r;
+	long i;
+	int f, j;
+
+	d_make(&s_doll, D_BODY | D_MIXED, NULL);
+	T_REQUIRE(d_round(&s_doll, D_MAXV, 3 * D_MAXV, &r));
+	sum = malloc((size_t)r.nverts * sizeof(*sum));
+	rn = malloc((size_t)r.nverts * 3 * sizeof(float));
+	T_REQUIRE(sum && rn);
+
+	for (j = 0; j < J_NUM; j++)
+	{
+		scale[j] = 1.0f;
+	}
+
+	T_EQ_INT(rm_md5_round_fold(&r, scale, fold), 0);
+	scale[J_HEAD] = 0.0f;
+
+	for (f = 0; f < D_FRAMES; f += 4)
+	{
+		double file, round;
+		long n;
+
+		d_folded = J_HEAD;
+		d_skin(&s_doll, f, s_in);
+		d_folded = -1;
+		n = rm_md5_round_fold(&r, scale, fold);
+		T_CHECK((n > 0) && (n < s_doll.nv));
+
+		/* the file's shape, as RM_MD5_Frame makes its normals: one a point */
+		memcpy(fn, d_nrm, (size_t)s_doll.nv * 3 * sizeof(float));
+		rm_md5_point_normals(s_doll.nv, s_in, s_doll.idx, s_doll.nidx, s_doll.pt, sum, fn);
+		file = d_shell(s_in, fn, s_doll.idx, s_doll.nidx, fold);
+
+		/* the round shape, in RM_MD5_Frame's order */
+		rm_md5_round_frame(&r, s_in, s_out, s_tmp);
+		memset(rn, 0, (size_t)r.nverts * 3 * sizeof(float));
+		memcpy(rn, d_nrm, (size_t)s_doll.nv * 3 * sizeof(float));
+		rm_md5_point_normals(r.nverts, s_out, r.idx, r.nindices, r.same, sum, rn);
+		rm_md5_round_folded(&r, fold, s_in, fn, s_out, rn);
+		round = d_shell(s_out, rn, r.idx, r.nindices, fold);
+
+		for (i = 0; i < r.nverts; i++)
+		{
+			T_REQUIRE(isfinite(s_out[3 * i]) && isfinite(s_out[3 * i + 1]) && isfinite(s_out[3 * i + 2]) &&
+				isfinite(rn[3 * i]) && isfinite(rn[3 * i + 1]) && isfinite(rn[3 * i + 2]));
+			T_REQUIRE(!memcmp(&s_out[3 * i], &s_out[3 * r.pt[i]], 3 * sizeof(float)));
+		}
+
+		if (!(file > 1.0) || !(round <= 1.01 * file))
+		{
+			t_fail(__FILE__, __LINE__, "frame %d: the shell around the folded head: %.1f round, %.1f the file's", f, round, file);
+		}
+	}
+
+	free(sum);
+	free(rn);
+	rm_md5_round_free(&r);
+}
+
+/*
+ * Shapes that no model should have, from a seed: a side that three
+ * triangles share, a triangle with two equal corners, a joint's name
+ * with no end, and limits that leave room for a few vertices only.
+ * Whatever comes of it, no index is out of its range and every number is
+ * finite.
+ */
+TEST(rm_md5round_broken_shapes)
+{
+	enum { B_V = 24, B_T = 48, B_J = 3 };
+	static md5_joint_t joints[B_J];
+	static md5_vert_t verts[B_V];
+	static md5_weight_t weights[2 * B_V];
+	static int tris[B_T][3];
+	static unsigned short idx[3 * B_T], pt[B_V];
+	static float uv[B_V][2], pos[3 * B_V];
+	static unsigned char fold[D_MAXV];
+	unsigned int seed = 438u;
+	long made = 0;
+	int m, i, k;
+
+#define B_NEXT(N) ((int)(((seed = seed * 1664525u + 1013904223u) >> 10) % (unsigned int)(N)))
+
+	for (m = 0; m < 300; m++)
+	{
+		const int nv = 20 + B_NEXT(B_V - 19), nt = 24 + B_NEXT(B_T - 23);
+		md5_mesh_t mesh;
+		md5_model_t model;
+		rm_md5_round_t r;
+		float scale[B_J];
+		long vcap, icap;
+
+		memset(&mesh, 0, sizeof(mesh));
+		memset(&model, 0, sizeof(model));
+		memset(joints, 0, sizeof(joints));
+		strcpy(joints[0].name, "Head");
+		strcpy(joints[1].name, "l_forearm");
+		memset(joints[2].name, "hand"[m % 4], sizeof(joints[2].name));   /* no end */
+		joints[0].parent = -1;
+		joints[2].parent = 1;
+
+		for (i = 0; i < nv; i++)
+		{
+			verts[i].start_weight = 2 * i;
+			verts[i].num_weights = 1 + B_NEXT(2);
+			uv[i][0] = (float)B_NEXT(64) / 64.0f;
+			uv[i][1] = (float)B_NEXT(64) / 64.0f;
+
+			for (k = 0; k < 2; k++)
+			{
+				weights[2 * i + k].joint = B_NEXT(B_J);
+				weights[2 * i + k].bias = (verts[i].num_weights == 1) ? 1.0f : 0.5f;
+			}
+
+			/* a bent sheet of five by four vertices, most of it on the head; the others at few places, so that some share one */
+			pos[3 * i] = (i < 20) ? (float)(i % 5) : (float)B_NEXT(4);
+			pos[3 * i + 1] = (i < 20) ? (float)(i / 5) : (float)B_NEXT(4);
+			pos[3 * i + 2] = (i < 20) ? 0.1f * (float)((i % 5) * (i % 5)) : (float)B_NEXT(4);
+
+			for (k = 0; k < 3; k++)
+			{
+				weights[2 * i].pos[k] = weights[2 * i + 1].pos[k] = pos[3 * i + k];
+			}
+
+			if ((i < 20) && B_NEXT(8))
+			{
+				verts[i].num_weights = 1;
+				weights[2 * i].joint = 0;
+				weights[2 * i].bias = 1.0f;
+			}
+		}
+
+		/* the sheet's 24 triangles, some of them spoilt; then corners from anywhere: sides with three triangles and more,
+		   and equal corners */
+		for (i = 0; i < nt; i++)
+		{
+			const int q = (i / 2) % 12, a = q + q / 4, half = i % 2;
+			const int sheet[3] = { a, half ? a + 6 : a + 1, half ? a + 5 : a + 6 };
+
+			for (k = 0; k < 3; k++)
+			{
+				tris[i][k] = ((i < 24) && B_NEXT(12)) ? sheet[k] : B_NEXT((m % 3) ? nv : 4);
+				idx[3 * i + k] = (unsigned short)tris[i][k];
+			}
+		}
+
+		mesh.num_verts = nv;
+		mesh.verts = verts;
+		mesh.num_tris = nt;
+		mesh.tris = tris;
+		mesh.num_weights = 2 * nv;
+		mesh.weights = weights;
+		model.num_joints = B_J;
+		model.joints = joints;
+		model.num_meshes = 1;
+		model.meshes = &mesh;
+		T_REQUIRE(rm_md5_points(&model, pt, B_V) >= 0);
+		/* room for all of it, or for a few vertices and triangles only */
+		vcap = (m % 4) ? D_MAXV : nv + B_NEXT(40);
+		icap = (m % 4 == 1) ? 3 * nt + 3 * B_NEXT(60) : 3 * D_MAXV;
+
+		if (!rm_md5_round(&model, pos, idx, 3L * nt, (const float (*)[2])uv, pt, pt, nv, vcap, icap, &r))
+		{
+			T_CHECK(!r.nverts && !r.idx && !r.work);
+			continue;
+		}
+
+		made++;
+		T_REQUIRE((r.nverts >= nv) && (r.nverts <= vcap) && (r.nindices >= 3 * nt) && (r.nindices <= icap) &&
+			(r.nindices % 3 == 0));
+
+		for (i = 0; i < r.nindices; i++)
+		{
+			T_REQUIRE(r.idx[i] < r.nverts);
+		}
+
+		for (i = 0; i < r.nverts; i++)
+		{
+			T_REQUIRE((r.pt[i] <= i) && (r.same[i] < r.nverts) && isfinite(r.uv[i][0]) && isfinite(r.uv[i][1]));
+		}
+
+		for (i = 0; i < nv; i++)
+		{
+			T_REQUIRE(r.joint[i] < B_J);
+		}
+
+		rm_md5_round_frame(&r, pos, s_out, s_tmp);
+		scale[0] = (float)(m % 2);
+		scale[1] = scale[2] = 1.0f;
+		rm_md5_round_fold(&r, scale, fold);
+		memset(s_tmp, 0, (size_t)r.nverts * 3 * sizeof(float));
+		rm_md5_round_folded(&r, fold, pos, s_tmp, s_out, s_tmp);
+
+		for (i = 0; i < 3 * r.nverts; i++)
+		{
+			T_REQUIRE(isfinite(s_out[i]) && isfinite(s_tmp[i]));
+		}
+
+		rm_md5_round_free(&r);
+	}
+
+	T_CHECK((made > 20) && (made < 300));   /* some are made round, and the tight limits refuse some */
+
+#undef B_NEXT
 }
 
 /* the same file gives the same shape and the same frames, wherever its arrays lie */

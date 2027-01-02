@@ -66,6 +66,8 @@ struct rm_md5_s
 	unsigned short *same;   /* nverts: the first vertex of each one's point (rm_md5_points) */
 	long nfile;             /* the file's vertices: nverts, but for a round shape (TASK438), whose idx, uv and same these are */
 	rm_md5_round_t round;
+	unsigned short *fidx, *fsame;   /* of a round shape: the file's own triangles and points, for a frame that folds a part */
+	long nfidx;
 	int num_skins;
 	char skinnames[MAX_MD2SKINS][MAX_QPATH];   /* "" where the md5 directory has no image */
 	image_t *skins[MAX_MD2SKINS];
@@ -106,6 +108,7 @@ static const float *s_curn, *s_oldn;
 static float s_sum[RM_ALIAS_MAX_VERTS][4];      /* rm_md5_point_normals' scratch */
 static float s_skin[2][3 * RM_ALIAS_MAX_VERTS]; /* a frame of the file's vertices, which a round shape is made of */
 static unsigned short s_pt[RM_ALIAS_MAX_VERTS]; /* a load's points, before a sheet's sides part (rm_md5_sides) */
+static unsigned char s_fold[RM_ALIAS_MAX_VERTS]; /* a round frame's vertices that the frame folds away */
 static md5_pose_t s_joints[MD5_MAX_JOINTS];
 
 _Static_assert(RM_ALIAS_MAX_VERTS <= 65535, "a 16-bit index reaches every vertex of one alias draw");
@@ -130,6 +133,9 @@ RM_MD5_Free(struct rm_md5_s *md5)
 		free(md5->uv);
 		free(md5->same);
 	}
+
+	free(md5->fidx);
+	free(md5->fsame);
 
 	rm_md5_round_free(&md5->round);
 	free(md5);
@@ -556,9 +562,9 @@ RM_MD5_Load(model_t *mod, const void *file, int filelen)
 		}
 	}
 
-	/* the game's own infantry alone has a round head and round forearms, and only while the setting is on (TASK438) */
-	round = !own && !paint && r_md5_round && (r_md5_round->value >= 1.0f) &&
-		!Q_stricmp(name, "models/monsters/infantry/tris.md2");
+	/* the infantry alone has a round head and round forearms, and only while the setting is on (TASK438); that the
+	   MD2, the MD5 and every image are the game's own is asked below, where the MD5 is known */
+	round = r_md5_round && (r_md5_round->value >= 1.0f) && !Q_stricmp(name, "models/monsters/infantry/tris.md2");
 	size = len;
 	sum = (own || paint || round) ? rm_md5_sum(RM_MD5_SUM, buf, len) : 0;
 	st = MD5_ParseMesh(buf, (size_t)len, &md5->model, &err);
@@ -576,7 +582,15 @@ RM_MD5_Load(model_t *mod, const void *file, int filelen)
 		return;
 	}
 
+	/* the size and checksum tell the game's file from another; they are no protection against one made to match,
+	   so what works on a listed model is as safe for any model that the parser accepts */
 	listed = (own || paint || round) && rm_md5_listed(rm_md5_rerelease, name, size + len, rm_md5_sum(sum, buf, len));
+
+	/* somebody's own image under a name of the MD5's skins is there to be seen on the shape it was painted for */
+	for (i = 0; round && listed && (i < md5->num_skins); i++)
+	{
+		round = !md5->skinnames[i][0] || !RM_MD5_OwnPaint(md5->skinnames[i]);
+	}
 
 	if ((own || paint) && listed)
 	{
@@ -675,9 +689,11 @@ RM_MD5_Load(model_t *mod, const void *file, int filelen)
 	if (round && listed && rm_md5_round(&md5->model, s_lerp[0], md5->idx, md5->nindices, (const float (*)[2])md5->uv,
 			s_pt, md5->same, md5->nverts, RM_ALIAS_MAX_VERTS, RM_ALIAS_MAX_INDICES, &md5->round))
 	{
-		free(md5->idx);
 		free(md5->uv);
-		free(md5->same);
+		md5->fidx = md5->idx;
+		md5->fsame = md5->same;
+		md5->nfidx = md5->nindices;
+		md5->work += rm_md5_round_work(&md5->round);
 		md5->idx = md5->round.idx;
 		md5->uv = md5->round.uv;
 		md5->same = md5->round.same;
@@ -1001,6 +1017,16 @@ RM_MD5_Frame(const struct rm_md5_s *md5, int frame, const float **pos, const flo
 
 			/* one normal a point: MD5_SkinMesh sums a vertex's own triangles, and a texture seam splits a point's */
 			rm_md5_point_normals(md5->nverts, data, md5->idx, md5->nindices, md5->same, s_sum, data + 3 * md5->nverts);
+
+			/* a part that this frame folds away (a head shot off) is the file's there, places and normals: no shell of
+			   splinters around it. A whole frame has none and is left as it is */
+			if (md5->round.nverts && md5->scale.scale && rm_md5_round_fold(&md5->round,
+					md5->scale.scale + (size_t)md5->at[frame].frame * (size_t)md5->scale.num_joints, s_fold))
+			{
+				rm_md5_point_normals(md5->nfile, s_skin[0], md5->fidx, md5->nfidx, md5->fsame, s_sum, s_skin[1]);
+				rm_md5_round_folded(&md5->round, s_fold, s_skin[0], s_skin[1], data, data + 3 * md5->nverts);
+			}
+
 			break;
 	}
 

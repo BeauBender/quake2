@@ -170,6 +170,33 @@ round_normal(const float *pos, const unsigned short *tri, float *n)
 	n[2] = u[0] * v[1] - u[1] * v[0];
 }
 
+/* the joint that holds most of vertex i of a mesh, the first of them; -1 for a vertex that no joint holds */
+static int
+round_joint(const md5_mesh_t *mesh, long i)
+{
+	const md5_weight_t *wt = mesh->weights + mesh->verts[i].start_weight;
+	float best = 0.0f;
+	int joint = -1, w, x;
+
+	for (w = 0; w < mesh->verts[i].num_weights; w++)
+	{
+		float sum = 0.0f;
+
+		for (x = 0; x < mesh->verts[i].num_weights; x++)
+		{
+			sum += (wt[x].joint == wt[w].joint) ? wt[x].bias : 0.0f;
+		}
+
+		if (sum > best)
+		{
+			best = sum;
+			joint = wt[w].joint;
+		}
+	}
+
+	return joint;
+}
+
 /* which sides are cut and which are kept, and why: 0 when none is cut, or no memory */
 static int
 round_keep(const md5_model_t *model, const float *pos, round_mesh_t *m)
@@ -177,7 +204,7 @@ round_keep(const md5_model_t *model, const float *pos, round_mesh_t *m)
 	unsigned char *part = malloc((size_t)m->nv);
 	round_edge_t *e = round_edges(m);
 	long n = m->nt * 3, i, j, v = 0, cut = 0;
-	int k, w, x;
+	int k;
 
 	/* a vertex is of a round part when the joint that holds most of it is */
 	for (k = 0; part && (k < model->num_meshes); k++)
@@ -186,26 +213,9 @@ round_keep(const md5_model_t *model, const float *pos, round_mesh_t *m)
 
 		for (i = 0; (i < mesh->num_verts) && (v < m->nv); i++, v++)
 		{
-			const md5_weight_t *wt = mesh->weights + mesh->verts[i].start_weight;
-			float best = 0.0f;
+			const int joint = round_joint(mesh, i);
 
-			part[v] = 0;
-
-			for (w = 0; w < mesh->verts[i].num_weights; w++)
-			{
-				float sum = 0.0f;
-
-				for (x = 0; x < mesh->verts[i].num_weights; x++)
-				{
-					sum += (wt[x].joint == wt[w].joint) ? wt[x].bias : 0.0f;
-				}
-
-				if (sum > best)
-				{
-					best = sum;
-					part[v] = (unsigned char)rm_md5_round_part(model, wt[w].joint);
-				}
-			}
+			part[v] = (unsigned char)((joint >= 0) && rm_md5_round_part(model, joint));
 		}
 	}
 
@@ -508,6 +518,7 @@ rm_md5_round_free(rm_md5_round_t *r)
 	free(r->same);
 	free(r->pt);
 	free(r->work);
+	free(r->joint);
 	memset(r, 0, sizeof(*r));
 }
 
@@ -516,6 +527,7 @@ rm_md5_round(const md5_model_t *model, const float *pos, const unsigned short *i
 		const unsigned short *pt, const unsigned short *same, long nv, long vcap, long icap, rm_md5_round_t *r)
 {
 	round_mesh_t m, o;
+	long v = 0;
 	int i, ok;
 
 	memset(r, 0, sizeof(*r));
@@ -556,14 +568,47 @@ rm_md5_round(const md5_model_t *model, const float *pos, const unsigned short *i
 	r->pt = m.pt;
 	free(m.keep);
 	r->work = malloc((size_t)m.nv * 3 * sizeof(float));
+	r->joint = malloc((size_t)nv * sizeof(r->joint[0]));
 
-	if (!r->work)
+	if (!r->work || !r->joint)
 	{
 		rm_md5_round_free(r);
 		return 0;
 	}
 
+	memset(r->joint, 0, (size_t)nv * sizeof(r->joint[0]));
+
+	for (i = 0; i < model->num_meshes; i++)
+	{
+		long k;
+
+		for (k = 0; (k < model->meshes[i].num_verts) && (v < nv); k++, v++)
+		{
+			const int joint = round_joint(&model->meshes[i], k);
+
+			r->joint[v] = (unsigned short)((joint < 0) ? 0 : joint);
+		}
+	}
+
 	return 1;
+}
+
+/* the work of one frame beyond skinning the file's vertices, in rm_md5_work's units */
+unsigned long
+rm_md5_round_work(const rm_md5_round_t *r)
+{
+	unsigned long n = (unsigned long)r->nverts + 2ul * (unsigned long)(r->nindices / 3);
+	int l;
+
+	/* each pass of the move before the cut, and each cut, reads a point's neighbours */
+	for (l = 0; l < RM_MD5_ROUND_LEVELS; l++)
+	{
+		const rm_md5_round_level_t *lv = &r->level[l];
+
+		n += (l ? 1ul : (unsigned long)ROUND_FIT + 1ul) * (unsigned long)(lv->first ? lv->first[lv->nfit] : 0);
+	}
+
+	return n;
 }
 
 /* Loop's weight of each neighbour of a point with n of them, as Warren has it */
@@ -757,4 +802,80 @@ rm_md5_round_frame(const rm_md5_round_t *r, const float *in, float *out, float *
 	}
 
 	round_along(r, in, out, tmp);
+}
+
+/*
+ * A part that a frame folds away (an md5scale of 0 on its joint: a head
+ * shot off) has nothing to make round: its places lie in next to no room,
+ * and the normals of what the cut makes there are rounding errors, which
+ * a shell, four units along each, draws as a ball of splinters. So a
+ * vertex of the file is folded when the joint that holds most of it has
+ * no size to speak of (RM_MD5_ROUND_FOLD), and a new vertex when an end
+ * of its side is.
+ */
+long
+rm_md5_round_fold(const rm_md5_round_t *r, const float *scale, unsigned char *fold)
+{
+	long i, n = 0;
+	int l;
+
+	for (i = 0; i < r->nfile; i++)
+	{
+		fold[i] = !(scale[r->joint[i]] > RM_MD5_ROUND_FOLD);
+		n += fold[i];
+	}
+
+	for (l = 0; n && (l < RM_MD5_ROUND_LEVELS); l++)
+	{
+		const rm_md5_round_level_t *lv = &r->level[l];
+
+		for (i = lv->nin; i < lv->nout; i++)
+		{
+			const unsigned short *q = lv->mid[i - lv->nin];
+
+			fold[i] = fold[q[0]] | fold[q[1]];
+		}
+	}
+
+	return n;
+}
+
+/*
+ * The folded vertices of a frame: one of the file's has the file's place
+ * and normal, a new one the middle of its side's two ends' places and of
+ * their normals, not made unit. So the shell around a triangle that is
+ * all folded is a piece of the shell around the file's triangle it was
+ * cut from.
+ */
+void
+rm_md5_round_folded(const rm_md5_round_t *r, const unsigned char *fold, const float *in, const float *nin, float *out,
+		float *nout)
+{
+	long i;
+	int l, a;
+
+	for (i = 0; i < r->nfile; i++)
+	{
+		if (fold[i])
+		{
+			memcpy(out + 3 * i, in + 3 * i, 3 * sizeof(float));
+			memcpy(nout + 3 * i, nin + 3 * i, 3 * sizeof(float));
+		}
+	}
+
+	for (l = 0; l < RM_MD5_ROUND_LEVELS; l++)
+	{
+		const rm_md5_round_level_t *lv = &r->level[l];
+
+		for (i = lv->nin; i < lv->nout; i++)
+		{
+			const unsigned short *q = lv->mid[i - lv->nin];
+
+			for (a = 0; fold[i] && (a < 3); a++)
+			{
+				out[3 * i + a] = 0.5f * (out[3 * q[0] + a] + out[3 * q[1] + a]);
+				nout[3 * i + a] = 0.5f * (nout[3 * q[0] + a] + nout[3 * q[1] + a]);
+			}
+		}
+	}
 }

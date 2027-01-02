@@ -281,8 +281,9 @@ static int l_fat;
 
 /* the arm's joint is named "Head", and a ball of twenty faces hangs on it: what r_md5_round makes round (TASK438) */
 static int l_ball;
-#define L_BALL_VERTS 12
-#define L_BALL_TRIS 20
+#define L_BALL_VERTS 15
+#define L_BALL_TRIS 21
+#define L_BALL_FIRST 8  /* its first vertex in the model */
 
 /* the animation: the root at x = the frame's number, the arm 20 to 23 above it, so no two frames 33 apart are alike */
 static void
@@ -347,6 +348,9 @@ l_files(void)
 			{ 1, 5, 9 }, { 5, 11, 4 }, { 11, 10, 2 }, { 10, 7, 6 }, { 7, 1, 8 }, { 3, 9, 4 }, { 3, 4, 2 }, { 3, 2, 6 },
 			{ 3, 6, 8 }, { 3, 8, 9 }, { 4, 9, 5 }, { 2, 4, 11 }, { 6, 2, 10 }, { 8, 6, 7 }, { 9, 8, 1 } };
 
+		/* its last three vertices are at the places of 0, 5 and 11, and make the first face's other side: a sheet */
+		static const int fin[3] = { 0, 5, 11 };
+
 		L_PUT(l_mesh, "mesh {\nshader \"a\"\nnumverts %d\n", L_BALL_VERTS);
 
 		for (k = 0; k < L_BALL_VERTS; k++)
@@ -356,16 +360,19 @@ l_files(void)
 
 		L_PUT(l_mesh, "numtris %d\n", L_BALL_TRIS);
 
-		for (k = 0; k < L_BALL_TRIS; k++)
+		for (k = 0; k < L_BALL_TRIS - 1; k++)
 		{
 			L_PUT(l_mesh, "tri %d %d %d %d\n", k, t[k][0], t[k][1], t[k][2]);
 		}
 
+		L_PUT(l_mesh, "tri %d 12 13 14\n", L_BALL_TRIS - 1);
 		L_PUT(l_mesh, "numweights %d\n", L_BALL_VERTS);
 
 		for (k = 0; k < L_BALL_VERTS; k++)
 		{
-			L_PUT(l_mesh, "weight %d 1 1 ( %g %g %g )\n", k, 3 * v[k][0], 3 * v[k][1], 3 * v[k][2]);
+			const float *p = v[(k < 12) ? k : fin[k - 12]];
+
+			L_PUT(l_mesh, "weight %d 1 1 ( %g %g %g )\n", k, 3 * p[0], 3 * p[1], 3 * p[2]);
 		}
 
 		L_PUT(l_mesh, "}\n");
@@ -388,8 +395,8 @@ l_files(void)
 	}
 
 	/* by the animation's numbers: 220 is MD2 frame 187, and 187 is none's */
-	snprintf(l_scale, sizeof(l_scale), "{ \"%s\": { \"3\": 0.5, \"187\": 0.25, \"220\": 0 }, \"root\": { \"4\": 2, "
-			"\"222\": 1.5 } }", l_ball ? "Head" : "arm");
+	snprintf(l_scale, sizeof(l_scale), "{ \"%s\": { \"3\": 0.5, \"187\": 0.25, \"220\": 0%s }, \"root\": { \"4\": 2, "
+			"\"222\": 1.5 } }", l_ball ? "Head" : "arm", l_ball ? ", \"103\": 1e-30" : "");
 }
 
 /* what the files above say of MD2 frame f: its animation frame, the two sizes, and how far the MD2 is from it */
@@ -1023,6 +1030,80 @@ TEST(rm_md5load_tank_commander_skins)
 }
 
 /*
+ * Of a round model: the sheet's face is not cut, and a frame that folds
+ * the head away, to nothing or to next to nothing, has the file's places
+ * and normals there.
+ */
+static void
+l_round_frames(struct rm_md5_s *md5)
+{
+	static float file[6 * (8 + L_BALL_VERTS)];
+	static unsigned char fold[RM_ALIAS_MAX_VERTS];
+	static const int face[3] = { L_BALL_FIRST + 0, L_BALL_FIRST + 5, L_BALL_FIRST + 11 };
+	const rm_md5_round_t *r = &md5->round;
+	const long nfile = r->nfile;
+	const float *pos, *nrm;
+	float scale[2] = { 1, 0 };
+	long i, n = 0;
+	int l, k, f;
+
+	/* the first face of the ball has another face on its back: its three sides have three triangles each, and stay */
+	for (i = 0; i < r->level[0].nout - r->level[0].nin; i++)
+	{
+		const unsigned short *q = r->level[0].mid[i];
+		int on = 0;
+
+		for (k = 0; k < 3; k++)
+		{
+			on += (q[0] == face[k]) + (q[1] == face[k]);
+		}
+
+		T_CHECK(on < 2);
+	}
+
+	T_CHECK(rm_md5_round_fold(r, scale, fold) >= L_BALL_VERTS);
+
+	/* MD2 frame 187 is the animation's 220, where the head has no size, and in frame 103 it has none to speak of */
+	for (f = 0; f < 2; f++)
+	{
+		const int frame = f ? 103 : 187;
+
+		T_REQUIRE((RM_MD5_Joints(md5, frame, NULL) == MD5_OK) &&
+			(RM_MD5_SkinJoints(md5, file, file + 3 * nfile, NULL) == MD5_OK));
+		rm_md5_point_normals(nfile, file, md5->fidx, md5->nfidx, md5->fsame, s_sum, file + 3 * nfile);
+		RM_MD5_View(NULL);
+		T_REQUIRE(RM_MD5_Frame(md5, frame, &pos, &nrm));
+
+		for (i = 0; i < nfile; i++)
+		{
+			if (fold[i])
+			{
+				T_REQUIRE(!memcmp(pos + 3 * i, file + 3 * i, 3 * sizeof(float)));
+				T_REQUIRE(!memcmp(nrm + 3 * i, file + 3 * (nfile + i), 3 * sizeof(float)));
+			}
+		}
+
+		for (l = 0, n = 0; l < RM_MD5_ROUND_LEVELS; l++)
+		{
+			for (i = r->level[l].nin; i < r->level[l].nout; i++)
+			{
+				const unsigned short *q = r->level[l].mid[i - r->level[l].nin];
+
+				for (k = 0; fold[i] && (k < 3); k++)
+				{
+					T_REQUIRE(pos[3 * i + k] == 0.5f * (pos[3 * q[0] + k] + pos[3 * q[1] + k]));
+					T_REQUIRE(nrm[3 * i + k] == 0.5f * (nrm[3 * q[0] + k] + nrm[3 * q[1] + k]));
+				}
+
+				n += fold[i];
+			}
+		}
+
+		T_CHECK(n > 100);
+	}
+}
+
+/*
  * r_md5_round (TASK438): the game's own infantry alone is made round, and
  * only at a value of 1 or more. At every other value, and for every other
  * model, a mod's shape or paint included, the frames are the file's to
@@ -1036,19 +1117,27 @@ TEST(rm_md5load_round_is_the_games_infantry_when_on)
 	{
 		const char *what, *value, *model;
 		int md2, mesh;          /* the byte of each that somebody changed, 0 for none */
-		int round;
+		int paint;              /* 1: the MD5's image is somebody's own; 2: the MD2's skin is */
+		int round;              /* 1: round; 0: the file's shape; -1: the MD2 */
 	} c[] = {
-		{ "off", "0", infantry, 0, 0, 0 },
-		{ "on", "1", infantry, 0, 0, 1 },
-		{ "below zero", "-1", infantry, 0, 0, 0 },
-		{ "a half", "0.5", infantry, 0, 0, 0 },
-		{ "a large value", "1e9", infantry, 0, 0, 1 },
-		{ "no number", "nan", infantry, 0, 0, 0 },
-		{ "infinity", "inf", infantry, 0, 0, 1 },
-		{ "on, another monster", "1", soldier, 0, 0, 0 },
-		{ "on, the game's MD2 with a mod's shape", "1", infantry, 0, 1, 0 },
-		{ "on, a mod's MD2 with a mod's shape", "1", infantry, 1, 1, 0 }
+		{ "off", "0", infantry, 0, 0, 0, 0 },
+		{ "on", "1", infantry, 0, 0, 0, 1 },
+		{ "below zero", "-1", infantry, 0, 0, 0, 0 },
+		{ "a half", "0.5", infantry, 0, 0, 0, 0 },
+		{ "a large value", "1e9", infantry, 0, 0, 0, 1 },
+		{ "no number", "nan", infantry, 0, 0, 0, 0 },
+		{ "infinity", "inf", infantry, 0, 0, 0, 1 },
+		{ "on, another monster", "1", soldier, 0, 0, 0, 0 },
+		{ "on, the game's MD2 with a mod's shape", "1", infantry, 0, 1, 0, 0 },
+		{ "on, a mod's MD2 with a mod's shape", "1", infantry, 1, 1, 0, 0 },
+		{ "on, somebody's own image in the MD5's directory", "1", infantry, 0, 0, 1, 0 },
+		{ "on, somebody's own skin of the MD2", "1", infantry, 0, 0, 2, -1 },
+		{ "off, somebody's own image in the MD5's directory", "0", infantry, 0, 0, 1, 0 }
 	};
+	static const l_file_t mine[] = { { "models/monsters/infantry/skin.pcx", "mine" },
+		{ "models/monsters/infantry/md5/skin.png", "png" }, { NULL, NULL } };
+	static rm_md5_at_t at[L_MD2];
+	unsigned long work = 0;
 	static float file[2][6 * (8 + L_BALL_VERTS)], scene[RM_ALIAS_MAX_VERTS][4];
 	static rm_avert_t out[RM_ALIAS_MAX_VERTS];
 	static unsigned short idx[RM_ALIAS_MAX_INDICES];
@@ -1060,7 +1149,8 @@ TEST(rm_md5load_round_is_the_games_infantry_when_on)
 	int f;
 
 	s_toldscale = 1;
-	l_scalefile = NULL;
+	l_scalefile = l_scale;  /* frame 103 has a head of no size to speak of, and MD2 frame 187 one of none */
+	T_CHECK(1e-30f < RM_MD5_ROUND_FOLD);
 	l_noskin = 0;
 	l_ball = 1;
 	r_md5_round = &round;
@@ -1074,6 +1164,7 @@ TEST(rm_md5load_round_is_the_games_infantry_when_on)
 		/* the files once, for the lists, then with their changes */
 		l_unknown();
 		round.value = 0;
+		l_painted = (c[i].paint == 2) ? mine : NULL;   /* which gives the MD2 its second skin name, as the game's has */
 		l_images[0] = (rm_md5_file_t) { L_INF "md5/skin.png", 3, rm_md5_sum(RM_MD5_SUM, "png", 3) };
 		l_images[1] = (rm_md5_file_t) { "models/monsters/soldier/md5/skin.png", 3, l_images[0].sum };
 		l_open(infantry, L_MD2);
@@ -1090,13 +1181,40 @@ TEST(rm_md5load_round_is_the_games_infantry_when_on)
 		l_change[0] = c[i].md2;
 		l_change[1] = c[i].mesh;
 		round.value = (float)atof(c[i].value);
+
+		/* the image there is not the one of the list; the MD2's skin is a file that the list does not have */
+		l_images[0].sum += (c[i].paint == 1);
 		l_open(c[i].model, L_MD2);
+		l_painted = NULL;
 		md5 = l_mod.md5;
+
+		if (c[i].round < 0)
+		{
+			/* the MD2, as with the setting off (FIX577) */
+			T_CHECK(!md5);
+			T_EQ_INT(l_count("r_md5_round: "), 0);
+			l_close();
+			continue;
+		}
 
 		if (!md5)
 		{
 			t_fail(__FILE__, __LINE__, "%s: not loaded: %s", c[i].what, l_lines);
 			continue;
+		}
+
+		/* it stands where the file's shape stands, and a frame of the round shape is more work than one of the file's */
+		if (i == 0)
+		{
+			T_EQ_INT(md5->num_at, L_MD2);
+			memcpy(at, md5->at, sizeof(at));
+			work = md5->work;
+		}
+		else if ((c[i].model == infantry) && !c[i].md2)
+		{
+			T_EQ_INT(md5->num_at, L_MD2);
+			T_EQ_MEM(md5->at, at, sizeof(at));
+			T_CHECK(c[i].round ? (md5->work > work + 2 * (unsigned long)(md5->nindices / 3)) : (md5->work == work));
 		}
 
 		if ((md5->round.nverts != 0) != c[i].round)
@@ -1121,12 +1239,26 @@ TEST(rm_md5load_round_is_the_games_infantry_when_on)
 					(RM_MD5_SkinJoints(md5, file[f], file[f] + 3 * nfile, NULL) == MD5_OK));
 				T_EQ_MEM(pos, file[f], (size_t)nfile * 3 * sizeof(float));
 				T_CHECK(nrm == pos + 3 * nfile);
+
+				/* the normals as the load left them for the file's shape: one a point */
+				memcpy(file[f] + 3 * nfile, nrm, (size_t)nfile * 3 * sizeof(float));
 			}
 
+			/* the other monster has no md5scale here, and a changed byte of the mesh is another model: those have the
+			   places that the skinning gives them, and the infantry as the file has it also has the first case's normals */
 			if (!c[i].round)
 			{
-				T_EQ_MEM(pos, file[f], (size_t)nfile * 3 * sizeof(float));
+				static float own[6 * (8 + L_BALL_VERTS)];
+
+				T_REQUIRE((RM_MD5_Joints(md5, 3 + 100 * f, NULL) == MD5_OK) &&
+					(RM_MD5_SkinJoints(md5, own, own + 3 * nfile, NULL) == MD5_OK));
+				T_EQ_MEM(pos, own, (size_t)nfile * 3 * sizeof(float));
 				T_CHECK(nrm == pos + 3 * nfile);
+
+				if ((c[i].model == infantry) && !c[i].mesh)
+				{
+					T_EQ_MEM(pos, file[f], (size_t)nfile * 6 * sizeof(float));
+				}
 			}
 		}
 
@@ -1176,6 +1308,8 @@ TEST(rm_md5load_round_is_the_games_infantry_when_on)
 			{
 				T_REQUIRE(idx[k] < nv);
 			}
+
+			l_round_frames(md5);
 		}
 
 		l_close();
