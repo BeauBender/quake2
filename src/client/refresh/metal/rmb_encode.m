@@ -2642,6 +2642,8 @@ rmb_draw_alias(const rm_avert_t *v, unsigned nv, const unsigned short *idx, unsi
 		id<MTLTexture> t = d->tex ? rmb_texture_for_draw(d->tex) : nil;
 		id<MTLSamplerState> ss = d->tex ? rmb_sampler(d->smp) : nil;
 
+		rmb_gbuf_set_skin(d);   /* TASK437: before the pipeline is chosen */
+
 		if ((d->tex && (!t || !ss)) ||
 			!rmb_draw_3d_state(pipe, ds, mvp, white, &dvp, d->cull) ||
 			!rmb_gbuf_bind_alias(frame_enc, pipe, v, nv))
