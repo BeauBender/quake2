@@ -2293,7 +2293,7 @@ is.
 * **r_rt_dust**: Dust in the light in the air. With `r_rt_air 1`, small
   specks drift slowly through the air and catch its light: they are seen
   in a shaft of light and near a lamp, and hardly at all in the dark. The
-  air itself is a little thicker here and thinner there, in wide soft
+  air itself is a little thicker here and thinner there, in wide mild
   clouds that move slowly. `0` (the default) is off, `1` on. It is a part
   of `r_rt_air` and does nothing without it, so it is in the same looks
   only: *Ray traced*, and *Enhanced* however it is written. A speck is
@@ -2456,6 +2456,37 @@ is.
   lightmap's brightest: `0` to `16`, default `2.5`, in a colour half the
   sky's and half a warm white. `0` keeps the strength and the colour of
   `r_rt_sunscale`. A map whose sky has no sun gets none.
+
+* **r_rt_mood**: With `1`, the Ray traced look (`r_presentation 3`) has a
+  mood: a cold, hostile world in which lamps, fires and the sky are the
+  warm things. What gives light or warns keeps its colour (a lamp's
+  face, lava, a red warning lamp, blood, a display, the sky). Walls,
+  floors, monsters, items and the weapon lose a part of theirs, more in
+  the dark, where they are tinted cold and the darkest is lifted a
+  little, so that a shape in the dark is still seen; rust stays rust and
+  skin stays skin. The light of the sky, the sun and the sun in the air
+  (`r_rt_air`) loses most of its warmth. Monsters, items and the weapon
+  are dimmer, so that a monster before a lit wall stays the darker
+  shape. With `r_rt_live`, the light that walls give back is cooler, and
+  weaker where it was strong, and a moving light is weaker and reaches
+  less far; with `r_rt_adapt`, a dark room is lifted less, toward a
+  darker mean. How much of all this there is, is `r_rt_mood_strength`;
+  the other numbers are constants. The status bar, the menus and the
+  console are not changed, and the other three looks are not either. `0`
+  (the default) is the picture without it. In no preset. Saved with the
+  configuration. Applies at once.
+
+* **r_rt_mood_strength**: How much of `r_rt_mood` there is, `0` to `1`,
+  default `0.75`. At `0` the picture is the one without the mood. At `1`
+  a wall loses three tenths of its colour in the light and six tenths in
+  the dark, a model has 0.45 of its brightness, strong returned light of
+  `r_rt_live` has about an eighth of its strength, a moving light half,
+  and `r_rt_adapt` follows the mood's own numbers (a mean of 0.32,
+  limits 0.8 and 1.6). Between them the colour, the cold, a model's
+  brightness and `r_rt_adapt`'s numbers go in a straight line, and the
+  strengths of the returned and the moving light by stops. A value
+  outside `0` to `1` is held to it. Does nothing while `r_rt_mood` is
+  `0` or in another look. Saved with the configuration. Applies at once.
 
 * **r_rt_motion**: A development switch of the Metal renderer. When set
   to anything but `0` (and `r_rt_gbuffer` is `0`), a view with the world
