@@ -155,7 +155,6 @@ static int live_refused;
 static mtl_rtlive_t live;
 static int live_set;                    /* this view asks for it */
 static float live_bounce;               /* the view's own bounce scale, which the models' pass still takes */
-static float model_gain = 1.0f;         /* TASK446: what the models' pass keeps of all its light, 1 for all (rmb_rtdir_set_model_gain) */
 static int live_view;                   /* this view's light is in t_live */
 
 /* TASK433: rm_rtexp_tone's pipeline, its output (RGBA16Float, above 1), and this view's contrast, 0 for no such pass */
@@ -562,13 +561,6 @@ rmb_rtdir_temporal_free(void)
 
 	rm_rtt_hist_reset(&thist);
 	hist_cur = 0;
-}
-
-/* TASK446: what the models' pass keeps of all its light (the mood's share), 1 or no number for all of it */
-void
-rmb_rtdir_set_model_gain(float gain)
-{
-	model_gain = (gain > 0.0f) ? gain : 1.0f;
 }
 
 /* a timestamp pair a slot at the encoders' boundaries, or nil where the device samples none there */
@@ -1545,12 +1537,6 @@ rmb_rtdir_frame(rmb_rtdir_frame_t *f)
 	if (toned)
 	{
 		rm_rtdir_view_adapt(&f->view, MTL_RTEXP_HEAD);
-	}
-
-	/* TASK446: the mood's share of a model's light; at 1 the view is not touched */
-	if (model_gain != 1.0f)
-	{
-		rm_rtdir_view_adapt(&f->view, model_gain);
 	}
 
 	/* and the air takes the view without what the brightness and the live light changed */

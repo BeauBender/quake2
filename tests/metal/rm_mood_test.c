@@ -104,7 +104,7 @@ test_kept(void)
 static void
 test_walls(void)
 {
-	const mtl_mood_rgb_t lit = grade(170, 125, 85), dark = grade(50, 36, 25);
+	const mtl_mood_rgb_t lit = grade(170, 125, 85), dark = grade(24, 17, 12);
 
 	CHECK(keep(128, 128, 128) == 0.0f);
 	CHECK(keep(110, 80, 55) == 0.0f);
@@ -122,7 +122,7 @@ test_walls(void)
 	/* in the dark it is blue-green, not brown */
 	CHECK(dark.g > dark.r);
 	CHECK(dark.b > dark.r);
-	CHECK(chroma(dark) < 0.5f * (50.0f - 25.0f) / 255.0f);
+	CHECK(chroma(dark) < 0.5f * (24.0f - 12.0f) / 255.0f);
 }
 
 /* black and white stay, no grey gets darker, none overtakes the next, and the dark rises faster than it did */
@@ -149,7 +149,7 @@ test_greys(void)
 	CHECK(luma(grade(6, 6, 6)) > 2.0f * 6.0f / 255.0f);
 	CHECK(luma(grade(12, 12, 12)) - luma(grade(6, 6, 6)) > 1.15f * 6.0f / 255.0f);
 	/* and what is not the foot is not: a monster of 60 before a wall of 95 keeps its distance */
-	CHECK(fabsf(luma(grade(60, 60, 60)) - 60.0f / 255.0f) < 0.004f);
+	CHECK(fabsf(luma(grade(60, 60, 60)) - 60.0f / 255.0f) < 0.008f);
 	/* and the bright is as it was */
 	CHECK(fabsf(luma(grade(230, 230, 230)) - 230.0f / 255.0f) < 0.002f);
 }
@@ -181,7 +181,7 @@ test_all(void)
 static void
 test_night(void)
 {
-	const float red[3] = { 90.0f / 255.0f, 52.0f / 255.0f, 30.0f / 255.0f };
+	const float red[3] = { 45.0f / 255.0f, 26.0f / 255.0f, 15.0f / 255.0f };
 	const float y = mtl_mood_luma(red[0], red[1], red[2]);
 	/* a blue-green of the same brightness by day: g = b, r half of them */
 	const float c = y / (0.5f * 0.2126f + 0.7152f + 0.0722f);
@@ -189,7 +189,7 @@ test_night(void)
 
 	CHECK(fabsf(mtl_mood_luma(0.5f * c, c, c) - y) < 1e-6f);
 	CHECK(mtl_mood_keep(red[0], red[1], red[2]) < 0.2f);
-	CHECK(luma(b) > luma(a) + 0.01f);
+	CHECK(luma(b) > luma(a) + 0.005f);
 }
 
 /* a light loses warmth and not brightness */
@@ -226,16 +226,22 @@ test_model(void)
 	const mtl_mood_rgb_t lit = mtl_mood_model(1.0f, 0.7f, 0.4f, 1.0f), dark = mtl_mood_model(0.05f, 0.03f, 0.02f, 1.0f),
 		none = mtl_mood_model(0.0f, 0.0f, 0.0f, 1.0f);
 
-	/* in the light: the gain, and colder than it was */
-	CHECK(fabsf(luma(lit) - MTL_MOOD_MODEL_GAIN * mtl_mood_luma(1.0f, 0.7f, 0.4f)) < 1e-4f);
-	CHECK(lit.r / lit.b < 0.5f * 1.0f / 0.4f);
+	/* in the light: dimmer by the share, colder than it was, and still the warmer side of white */
+	CHECK(fabsf(luma(lit) - MTL_MOOD_MODEL_DIM * mtl_mood_luma(1.0f, 0.7f, 0.4f)) < 1e-4f);
+	CHECK(lit.r / lit.b < 0.7f * 1.0f / 0.4f);
+	CHECK(lit.r > 1.2f * lit.b);
 	/* in the dark and in none: the floor, blue above red */
 	CHECK(fabsf(luma(dark) - MTL_MOOD_MODEL_FLOOR) < 1e-4f);
 	CHECK(fabsf(luma(none) - MTL_MOOD_MODEL_FLOOR) < 1e-4f);
 	CHECK((dark.b > dark.r) && (none.b > none.r));
 	/* the order of two lights stays */
 	CHECK(luma(mtl_mood_model(0.6f, 0.6f, 0.6f, 1.0f)) > luma(mtl_mood_model(0.4f, 0.4f, 0.4f, 1.0f)));
-	CHECK((MTL_MOOD_MODEL_GAIN >= 1.0f) && (MTL_MOOD_MODEL_GAIN <= 1.5f));
+	/* a traced model's colour index: itself without the mood, the share with it */
+	CHECK(mtl_mood_dim(200, 1.0f) == 200);
+	CHECK(mtl_mood_dim(200, 0.5f) == 100);
+	CHECK(mtl_mood_dim(255, 0.45f) == 115);
+	CHECK(mtl_mood_dim(7, 0.0f) == 0);
+	CHECK(mtl_mood_dim(0, 0.5f) == 0);
 	CHECK((MTL_MOOD_MODEL_FLOOR > 0.0f) && (MTL_MOOD_MODEL_FLOOR <= 0.3f));
 }
 
@@ -280,7 +286,15 @@ test_strength(void)
 	CHECK(fabsf(mtl_mood_cool(0.8f, 1.0f) - 0.8f) < 1e-6f);
 	CHECK(fabsf(mtl_mood_cool(0.8f, 0.5f) - 0.6f) < 1e-6f);
 	CHECK((MTL_MOOD_MODEL_DIM > 0.3f) && (MTL_MOOD_MODEL_DIM < 1.0f));
-	CHECK((MTL_MOOD_MODEL_ROOM > 0.0f) && (MTL_MOOD_MODEL_ROOM <= 0.5f));
+	/* the light that walls give back: all of the weak, the share of the strong, half way at the knee, never more than all */
+	CHECK(mtl_mood_back(0.0f, 0.2f, 0.25f) == 1.0f);
+	CHECK(mtl_mood_back(-1.0f, 0.2f, 0.25f) == 1.0f);
+	CHECK(fabsf(mtl_mood_back(0.25f, 0.2f, 0.25f) - 0.6f) < 1e-6f);
+	CHECK(mtl_mood_back(1000.0f, 0.2f, 0.25f) < 0.201f);
+	CHECK(mtl_mood_back(0.5f, 0.2f, 0.25f) < mtl_mood_back(0.1f, 0.2f, 0.25f));
+	CHECK(mtl_mood_back(0.3f, 1.0f, 0.25f) == 1.0f);
+	CHECK(mtl_mood_back(0.3f, 0.2f, 0.0f) == 0.2f);
+	CHECK((MTL_MOOD_LIVE_KNEE > 0.0f) && (MTL_MOOD_LIVE_KNEE < 1.0f));
 	{
 		const mtl_mood_rgb_t m0 = mtl_mood_model(0.5f, 0.3f, 0.1f, 0.0f), l0 = mtl_mood_light(0.5f, 0.3f, 0.1f, 0.0f);
 

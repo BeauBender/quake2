@@ -68,7 +68,7 @@
 #define MTL_MOOD_BROWN_HI 0.8f
 
 /* the brightness from which nothing counts as dark */
-#define MTL_MOOD_DARK_END 0.5f
+#define MTL_MOOD_DARK_END 0.25f
 
 /* how far the dark is weighed as the eye weighs it at night */
 #define MTL_MOOD_NIGHT 0.6f
@@ -79,31 +79,33 @@
 #define MTL_MOOD_COLD_B 1.2f
 
 /* how much steeper than 1 the dark's brightness rises from black */
-#define MTL_MOOD_LIFT 3.5f
+#define MTL_MOOD_LIFT 2.0f
 
 /* the share of its warmth that the light loses: the sky's, the sun's, the sun's in the air, what walls give back, a model's */
 #define MTL_MOOD_SKY 0.8f
 #define MTL_MOOD_SUN 0.7f
 #define MTL_MOOD_AIR 0.8f
-#define MTL_MOOD_BACK 0.6f
-#define MTL_MOOD_MODEL 0.7f
+#define MTL_MOOD_BACK 0.85f
+#define MTL_MOOD_MODEL 0.35f
 
-/* the light that a model takes from the room is this many times as strong, and the least that a model has (mtl_mood_model) */
-#define MTL_MOOD_MODEL_GAIN 1.25f
-#define MTL_MOOD_MODEL_FLOOR 0.2f
-
-/* of the strength of the light that walls give back (r_rt_live_scale), what is left */
-#define MTL_MOOD_LIVE 0.12f
-
-/* of the room's light that a traced model takes while r_rt_live is on (the stock bounce), what is left: as the walls' */
-#define MTL_MOOD_MODEL_ROOM 0.12f
+/* the least light that a model drawn with the stock light has (mtl_mood_model) */
+#define MTL_MOOD_MODEL_FLOOR 0.1f
 
 /*
- * Of all the light that a traced model has, what is left: the walls behind
- * it have lost the light that walls give back, and a monster before a lit
- * wall stays the darker shape that it was.
+ * Of the light that walls give back (r_rt_live), what is left where it is
+ * strong, and the brightness (its luma, after r_rt_live_scale) under which
+ * nearly all of it is left: see mtl_mood_back.
  */
-#define MTL_MOOD_MODEL_DIM 0.62f
+#define MTL_MOOD_LIVE 0.12f
+#define MTL_MOOD_LIVE_KNEE 0.25f
+
+/*
+ * Of a model's brightness, what is left: the walls behind it have lost the
+ * light that walls give back, and a monster before a lit wall stays the
+ * darker shape that it was. A traced model's colour is scaled after its
+ * light (mtl_mood_dim), the stock light itself (mtl_mood_model).
+ */
+#define MTL_MOOD_MODEL_DIM 0.45f
 
 /* r_rt_mood_strength's default: three quarters of the mood */
 #define MTL_MOOD_STRENGTH 0.75f
@@ -222,7 +224,7 @@ mtl_mood_lift(float n)
 	q *= q;
 	q *= q;
 	q *= q;
-	return n + MTL_MOOD_LIFT * n * q * q * q;
+	return n + MTL_MOOD_LIFT * n * q * q;
 }
 
 /*
@@ -256,6 +258,37 @@ static inline float
 mtl_mood_cool(float k, float s)
 {
 	return k * s * (2.0f - s);
+}
+
+/* a traced model's colour index (0 to 255) at the share g of its brightness; the index itself at 1 or more */
+static inline int
+mtl_mood_dim(int i, float g)
+{
+	if (!(g < 1.0f))
+	{
+		return i;
+	}
+
+	return (g > 0.0f) ? (int)((float)i * g + 0.5f) : 0;
+}
+
+/*
+ * Of the light that a wall gives back, what is left where its brightness is
+ * y: the share where it is strong, nearly all of it where it is weaker than
+ * the knee. So a strong glow goes, and a corner that only such light
+ * reaches keeps walls that can be read. Never more than all of it.
+ */
+static inline float
+mtl_mood_back(float y, float share, float knee)
+{
+	const float p = (y > 0.0f) ? y : 0.0f;
+
+	if (!(knee > 0.0f))
+	{
+		return share;
+	}
+
+	return share + (1.0f - share) * knee / (p + knee);
 }
 
 #ifndef __METAL_VERSION__
@@ -325,7 +358,7 @@ static inline mtl_mood_rgb_t
 mtl_mood_model(float r, float g, float b, float s)
 {
 	mtl_mood_rgb_t o = mtl_mood_light(r, g, b, mtl_mood_cool(MTL_MOOD_MODEL, s));
-	const float gain = 1.0f + (MTL_MOOD_MODEL_GAIN - 1.0f) * s, least = MTL_MOOD_MODEL_FLOOR * s;
+	const float gain = 1.0f + (MTL_MOOD_MODEL_DIM - 1.0f) * s, least = MTL_MOOD_MODEL_FLOOR * s;
 	float y;
 
 	o.r *= gain;

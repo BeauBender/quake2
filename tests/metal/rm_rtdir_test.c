@@ -4592,7 +4592,7 @@ test_bounce(void)
 	/* TASK433: the brightness scales every term of the light once, and at 1, or no number, nothing at all */
 	{
 		rm_rtdir_view_t a, b;
-		mtl_rtlive_t k = { 9, 9, 9, 9, 0, { 0, 0, 0 } };
+		mtl_rtlive_t k = { 9, 9, 9, 9, 0, 0, 0, 0 };
 		float *x[] = { &b.exposure, &b.sky[1], &b.sun[2], &b.bounce[0] }, *y[] = { &a.exposure, &a.sky[1], &a.sun[2], &a.bounce[0] };
 		int i;
 

@@ -51,7 +51,9 @@ typedef struct
 	unsigned rays;          /* r_rt_live_rays, 1 to MTL_RTLIVE_RAYS */
 	unsigned smooth;        /* r_rt_live_smooth: the returned light is taken from the pixels around too */
 	float cool;             /* TASK446: the share of its warmth that the returned light loses (mtl_mood_light), 0 without the mood */
-	float pad[3];
+	float share;            /* TASK446: of strong returned light, what is left (mtl_mood_back); read only while cool is set */
+	float knee;             /* TASK446: the brightness under which nearly all of it is left */
+	float pad;
 } mtl_rtlive_t;
 
 #ifdef __METAL_VERSION__

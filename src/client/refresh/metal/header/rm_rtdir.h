@@ -702,8 +702,6 @@ int rmb_rtdir_temporal(const rm_rtt_view_t *t, unsigned long w, unsigned long h)
  * rmb_rtdir_set_view. 0 when it cannot be made: the view keeps its bounce.
  */
 int rmb_rtdir_set_live(const mtl_rtlive_t *k, unsigned long w, unsigned long h);
-/* TASK446: what the models' pass keeps of all its light, 1 for all */
-void rmb_rtdir_set_model_gain(float gain);
 
 /*
  * TASK433: while r_rt_adapt or r_rt_live is on, contrast above 0: the
