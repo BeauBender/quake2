@@ -21,10 +21,12 @@
  */
 
 
+#include <math.h>
 #include <string.h>
+#include <strings.h>
 
 #include "header/rm_detail.h"
-#include <strings.h>
+#include "../files/imgsize.h"
 
 /*
  * The screens of the maps of the first two units, found by looking through
@@ -112,12 +114,105 @@ rm_screen_listed(const char *name, long size, unsigned long long sum)
 	return s && (s->size == size) && (s->sum == sum);
 }
 
-int
-rm_screen_same(const char *name, const unsigned char *rgba, int w, int h, const unsigned char *texels, const unsigned *palette)
-{
-	const rm_screen_t *s = rm_screen(rm_screen_row(name));
+/* miptex_t: the name, then the width, the height and the offsets of the four pictures, little-endian; 100 bytes */
+#define WAL_HEADER 100
+#define WAL_WIDTH 32
+#define WAL_HEIGHT 36
+#define WAL_OFFSET 40
 
-	return s && rm_detail_alike(rgba, w, h, texels, palette, s->w, s->h);
+static unsigned long
+screen_le32(const unsigned char *p)
+{
+	return (unsigned long)p[0] | ((unsigned long)p[1] << 8) | ((unsigned long)p[2] << 16) | ((unsigned long)p[3] << 24);
+}
+
+const unsigned char *
+rm_screen_header(int row, const void *wal, long len)
+{
+	const rm_screen_t *s = rm_screen(row);
+	const unsigned char *b = wal;
+	unsigned long ofs;
+
+	if (!s || !b || (len < WAL_HEADER))
+	{
+		return NULL;
+	}
+
+	ofs = screen_le32(b + WAL_OFFSET);
+
+	if ((screen_le32(b + WAL_WIDTH) != (unsigned long)s->w) || (screen_le32(b + WAL_HEIGHT) != (unsigned long)s->h) ||
+		!IMGSIZE_BodyFits(len, (int64_t)ofs, s->w, s->h, 1))
+	{
+		return NULL;
+	}
+
+	return b + ofs;
+}
+
+int
+rm_screen_wal(const char *name, const void *wal, long len, unsigned long long sum, const unsigned char **texels)
+{
+	const int row = rm_screen_row(name);
+
+	*texels = NULL;
+
+	if ((row >= 0) && wal && (len > 0) && rm_screen_listed(name, len, sum))
+	{
+		*texels = rm_screen_header(row, wal, len);
+	}
+
+	return *texels ? row : -1;
+}
+
+int
+rm_screen_same(int row, const unsigned char *rgba, int w, int h, const unsigned char *texels, const unsigned *palette)
+{
+	const rm_screen_t *s = rm_screen(row);
+	double apart = 0.0;
+	int x, y, k;
+
+	if (!s || !rgba || !texels || (w < s->w) || (h < s->h))
+	{
+		return 0;
+	}
+
+	for (y = 0; y < s->h; y++)
+	{
+		for (x = 0; x < s->w; x++)
+		{
+			const unsigned char *own = (const unsigned char *)&palette[texels[y * s->w + x]];
+			/* the picture's texels over this one */
+			const int x0 = (int)((long long)x * w / s->w), x1 = (int)((long long)(x + 1) * w / s->w);
+			const int y0 = (int)((long long)y * h / s->h), y1 = (int)((long long)(y + 1) * h / s->h);
+			double sum[3] = { 0.0, 0.0, 0.0 };
+			int px, py;
+
+			for (py = y0; py < y1; py++)
+			{
+				for (px = x0; px < x1; px++)
+				{
+					for (k = 0; k < 3; k++)
+					{
+						sum[k] += rgba[((size_t)py * (size_t)w + (size_t)px) * 4 + (size_t)k];
+					}
+				}
+			}
+
+			for (k = 0; k < 3; k++)
+			{
+				apart += fabs(sum[k] / ((double)(x1 - x0) * (double)(y1 - y0)) - own[k]);
+			}
+		}
+	}
+
+	return apart / (3.0 * s->w * s->h) <= RM_DETAIL_APART;
+}
+
+/* a part of the picture, 0 to 1: a corner that the table had outside it is held to its edge */
+static float
+screen_part(int at, int of)
+{
+	return (at <= 0) ? 0.0f : (at >= of) ? 1.0f : (float)at / (float)of;
 }
 
 void
@@ -132,14 +227,14 @@ rm_screen_glass(int row, rm_detail_t *d)
 	}
 
 	d->on = MTL_GB_SCREEN;
-	d->nrivets = 2 * s->nrects;
+	d->nrivets = 2 * ((s->nrects < RM_SCREEN_RECTS) ? s->nrects : RM_SCREEN_RECTS);
 
-	for (i = 0; i < s->nrects; i++)
+	for (i = 0; 2 * i < d->nrivets; i++)
 	{
-		d->rivets[2 * i][0] = (float)s->rects[i].x0 / (float)s->w;
-		d->rivets[2 * i][1] = (float)s->rects[i].y0 / (float)s->h;
-		d->rivets[2 * i + 1][0] = (float)s->rects[i].x1 / (float)s->w;
-		d->rivets[2 * i + 1][1] = (float)s->rects[i].y1 / (float)s->h;
+		d->rivets[2 * i][0] = screen_part(s->rects[i].x0, s->w);
+		d->rivets[2 * i][1] = screen_part(s->rects[i].y0, s->h);
+		d->rivets[2 * i + 1][0] = screen_part(s->rects[i].x1, s->w);
+		d->rivets[2 * i + 1][1] = screen_part(s->rects[i].y1, s->h);
 	}
 }
 
@@ -168,7 +263,7 @@ rm_screen_light(int row, const unsigned char *rgba, int w, int h, unsigned char 
 			t.b = (float)in[2] / 255.0f;
 			t.a = 1.0f;
 
-			for (i = 0; s && (i < s->nrects); i++)
+			for (i = 0; s && (2 * i < d.nrivets); i++)
 			{
 				if (mtl_gb_screen_in(u, v, d.rivets[2 * i][0], d.rivets[2 * i][1], d.rivets[2 * i + 1][0], d.rivets[2 * i + 1][1]))
 				{

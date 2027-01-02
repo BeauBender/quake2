@@ -50,8 +50,6 @@ int rm_detail_material(const char *name);
 #define RM_DETAIL_APART 5.0
 int rm_detail_listed(const char *name, long size, unsigned long long sum);
 int rm_detail_same(const char *name, const unsigned char *rgba, int w, int h, const unsigned char *texels, const unsigned *palette);
-/* rm_detail_same's comparison, for a .wal of tw x th texels (TASK449: the screens share it) */
-int rm_detail_alike(const unsigned char *rgba, int w, int h, const unsigned char *texels, const unsigned *palette, int tw, int th);
 
 /*
  * The picture of a material, MTL_DETAIL_SIZE a side, RGBA, which tiles: the
@@ -147,15 +145,29 @@ const rm_screen_t *rm_screen(int row);
 /* the row of an image by its game path, as rm_detail_material reads one; -1 for a picture that is no screen */
 int rm_screen_row(const char *name);
 
-/* as rm_detail_listed and rm_detail_same, for a screen: the .wal is the original game's, and the picture that is drawn is its own */
+/* as rm_detail_listed: the .wal of that name, size bytes with the sum rm_md5_sum, is the original game's */
 int rm_screen_listed(const char *name, long size, unsigned long long sum);
-int rm_screen_same(const char *name, const unsigned char *rgba, int w, int h, const unsigned char *texels, const unsigned *palette);
+
+/*
+ * The first picture of the .wal of row, len bytes at wal, or NULL. A sum can
+ * be forged, so the header is read as any file's, as wal.c reads it: it has
+ * to say the row's width and height, and all of that picture has to be
+ * inside the file (IMGSIZE_BodyFits).
+ */
+const unsigned char *rm_screen_header(int row, const void *wal, long len);
+
+/* the row of the .wal of that name, len bytes with the sum rm_md5_sum, when it is the original game's (rm_screen_listed) and its header holds (rm_screen_header), its first picture in texels; else -1 and NULL */
+int rm_screen_wal(const char *name, const void *wal, long len, unsigned long long sum, const unsigned char **texels);
+
+/* as rm_detail_same: the picture that is drawn (RGBA, w x h) is the .wal's own (texels, rm_screen_header's) or made from it */
+int rm_screen_same(int row, const unsigned char *rgba, int w, int h, const unsigned char *texels, const unsigned *palette);
 
 /*
  * What a draw of the screen of row is told, in the fields that a wall's
  * detail does not use then: on is MTL_GB_SCREEN, and each rectangle is two
  * of rivets, its first and its last corner in parts of the picture, nrivets
- * counting both. Nothing for a row that there is not.
+ * counting both, none of it outside the picture. Nothing for a row that
+ * there is not.
  */
 void rm_screen_glass(int row, rm_detail_t *d);
 

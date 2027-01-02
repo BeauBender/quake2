@@ -37,6 +37,7 @@
 #define gl1_dynamic t_ds_dynamic
 #define gl1_flashblend t_ds_flashblend
 #define r_dlight_term t_ds_dlight_term
+#define gammatable t_ds_gammatable
 /* and the sum of a file: no game file is here, so one whose first byte is 'G' counts as the game's */
 #define rm_md5_sum t_ds_sum
 
@@ -45,15 +46,23 @@
 #define T_WAL "textures/e1u1/metal2_1.wal"
 #define T_LEN 10980                  /* the game's file */
 #define T_HEAD 100
+/* TASK449: a screen of the table, 64 by 64 with its glass from (2, 8) to (62, 31); a file whose first byte is 'S' has its sum */
+#define S_WAL "textures/e1u1/comp3_7.wal"
+#define S_LEN 5540
+#define S_SUM 0x787c37966667af5full
 
 image_t gltextures[MAX_GLTEXTURES];
 int numgltextures;
 unsigned d_8to24table[256];
-static cvar_t t_full, t_dyn, t_blend, t_cvar[6];
+static cvar_t t_full, t_dyn, t_blend, t_cvar[6], t_scr, t_intensity;
+byte gammatable[256];
 qboolean r_dlight_term;
 cvar_t *r_fullbright = &t_full, *gl1_dynamic = &t_dyn, *gl1_flashblend = &t_blend;
 static unsigned char t_file[T_LEN], t_rgba[4 * 64 * 2 * 128 * 2];
 static long t_len;                   /* the .wal the filesystem finds, 0 for none */
+static unsigned char t_sfile[S_LEN];
+static long t_slen;                  /* the screen's .wal, 0 for none */
+static int t_up[4], t_up_in, t_up_out;   /* the last texture made: its width, height, mipmapped, opaque; the light of a texel in the glass and of one outside */
 static int t_reads;                  /* files read and not given back */
 static int t_live, t_made, t_refuse, t_says, t_look, t_traced;
 static int t_picture, t_pack;        /* the view's */
@@ -78,6 +87,23 @@ t_Cvar_Get(const char *name, const char *value, int flags)
 		}
 	}
 
+	/* TASK449 */
+	if (!strcmp(name, "r_screens"))
+	{
+		T_EQ_STR(value, "0");
+		T_EQ_INT(flags, 0);
+		t_scr.value = 0.0f;
+		return &t_scr;
+	}
+
+	if (!strcmp(name, "gl1_intensity"))
+	{
+		T_EQ_STR(value, "2");
+		T_EQ_INT(flags, CVAR_ARCHIVE);   /* as rm_image.c registers it */
+		t_intensity.value = 2.0f;
+		return &t_intensity;
+	}
+
 	T_CHECK(!"a setting of that name");
 	return &t_cvar[0];
 }
@@ -85,13 +111,20 @@ t_Cvar_Get(const char *name, const char *value, int flags)
 static int
 t_LoadFile(const char *name, void **buf)
 {
+	if (!strcmp(name, S_WAL))
+	{
+		t_reads += t_slen != 0;
+		*buf = t_slen ? t_sfile : NULL;
+		return t_slen ? (int)t_slen : -1;
+	}
+
 	T_EQ_STR(name, T_WAL);
 	t_reads += t_len != 0;
 	*buf = t_len ? t_file : NULL;
 	return t_len ? (int)t_len : -1;
 }
 
-static void t_FreeFile(void *buf) { T_CHECK(buf == t_file); t_reads--; }
+static void t_FreeFile(void *buf) { T_CHECK((buf == t_file) || (buf == t_sfile)); t_reads--; }
 
 refimport_t ri = { .Cvar_Get = t_Cvar_Get, .FS_LoadFile = t_LoadFile, .FS_FreeFile = t_FreeFile };
 
@@ -107,7 +140,20 @@ void R_LightsFor(const entity_t *e, rm_plights_t *l) { memset(l, 0, sizeof(*l));
 int
 rmb_texture_upload(int id, const unsigned char *rgba, int w, int h, int mipmapped, int opaque)
 {
-	T_CHECK(!id && rgba && (w > 0) && (h > 0) && mipmapped && !opaque);
+	T_CHECK(!id && rgba && (w > 0) && (h > 0));
+	/* a picture of the detail's; TASK449: the one texel that stands for them, or the light of a screen */
+	T_CHECK((mipmapped && !opaque) || ((w == 1) && (h == 1) && !mipmapped && !opaque) || ((w == 64) && (h == 64) && mipmapped && opaque));
+	t_up[0] = w;
+	t_up[1] = h;
+	t_up[2] = mipmapped;
+	t_up[3] = opaque;
+	t_up_in = t_up_out = -1;
+
+	if ((w == 64) && (h == 64))
+	{
+		t_up_in = rgba[(22 * 64 + 32) * 4] + rgba[(22 * 64 + 32) * 4 + 1] + rgba[(22 * 64 + 32) * 4 + 2];   /* a bright row of t_stexel */
+		t_up_out = rgba[(40 * 64 + 32) * 4] + rgba[(40 * 64 + 32) * 4 + 1] + rgba[(40 * 64 + 32) * 4 + 2] + rgba[0] + rgba[1] + rgba[2];
+	}
 
 	if (t_refuse && (--t_refuse == 0))
 	{
@@ -121,7 +167,7 @@ rmb_texture_upload(int id, const unsigned char *rgba, int w, int h, int mipmappe
 unsigned long long
 rm_md5_sum(unsigned long long sum, const void *data, long len)
 {
-	return (*(const unsigned char *)data == 'G') ? 0x4a2408bd8bd51f16ull : 1;
+	return (*(const unsigned char *)data == 'G') ? 0x4a2408bd8bd51f16ull : (*(const unsigned char *)data == 'S') ? S_SUM : 1;
 }
 
 /* the texel of the game's picture: plates of two greys and a rusty colour */
@@ -206,6 +252,7 @@ t_end(void)
 	RM_Detail_Shutdown();
 	T_EQ_INT(t_live, 0);
 	T_EQ_INT(walls, 0);
+	T_EQ_INT(screens, 0);
 	numgltextures = 0;
 }
 
@@ -358,5 +405,260 @@ TEST(rm_detail_scene_holds_its_settings)
 	t_dyn.value = t_blend.value = 1;
 	t_view(1);
 	T_CHECK(t_count == 0);
+	t_end();
+}
+
+/* ---- TASK449: the screens of the game ---------------------------------------------------- */
+
+/* the texel of the screen's picture: a text of bright rows on a dark tube, all over it */
+static unsigned char
+t_stexel(int x, int y)
+{
+	return (unsigned char)((y & 2) ? 80 + (x * 3 + y) % 8 : 6 + (x + y) % 4);
+}
+
+/* the game's .wal of the screen is what the filesystem finds */
+static void
+t_screen_file(void)
+{
+	miptex_t *mt = (miptex_t *)t_sfile;
+	int i;
+
+	for (i = 0; i < 256; i++)
+	{
+		gammatable[i] = (byte)i;
+	}
+
+	memset(t_sfile, 0, sizeof(t_sfile));
+	t_sfile[0] = 'S';
+	mt->width = LittleLong(64);
+	mt->height = LittleLong(64);
+	mt->offsets[0] = LittleLong(T_HEAD);
+
+	for (i = 0; i < 64 * 64; i++)
+	{
+		t_sfile[T_HEAD + i] = t_stexel(i % 64, i / 64);
+	}
+
+	t_slen = S_LEN;
+}
+
+/* an image is loaded under that name into the place at, its picture the file's lighter by more; 1: it is a screen of the game's */
+static int
+t_screen(int at, const char *name, imagetype_t type, int more)
+{
+	image_t *image = &gltextures[at];
+	const int before = screens - (screen_row[at] != 0);
+	int i;
+
+	for (i = 0; i < 64 * 64; i++)
+	{
+		memcpy(&t_rgba[i * 4], &d_8to24table[t_stexel(i % 64, i / 64) + more], 4);
+	}
+
+	numgltextures = (at >= numgltextures) ? at + 1 : numgltextures;
+	strcpy(image->name, name);
+	image->type = type;
+	image->width = image->upload_width = 64;
+	image->height = image->upload_height = 64;
+	RM_Screens_Its(image, (const unsigned *)t_rgba, 64, 64);
+	T_EQ_INT(t_reads, 0);
+	T_CHECK((screens == before) || (screens == before + 1));
+	T_EQ_INT(screen_row[at] != 0, screens - before);
+	return screens - before;
+}
+
+/* a view with the image at in it: what its draw is told */
+static int
+t_sview(int gbuffer, int at)
+{
+	memset(&t_wall, 0, sizeof(t_wall));
+	t_picture = 0;
+	RM_Detail_Begin(gbuffer);
+	RM_Detail_Wall(&gltextures[at]);
+	return t_wall.on;
+}
+
+/* off is the draw as it was: nothing is told and nothing made until r_screens is on, in Ray traced, in a view of the G-buffer */
+TEST(rm_screens_scene_is_glass_only_when_asked_in_ray_traced)
+{
+	static const float off[] = { 0.0f, -1.0f, NAN };
+	size_t i;
+	int light;
+
+	t_start();
+	t_screen_file();
+	T_CHECK(t_screen(0, S_WAL, it_wall, 0));
+	T_CHECK(!t_load("textures/e1u1/metal2_2.wal", it_wall, 1, 0));   /* a wall beside it, the image at 1 */
+	t_traced = 1;
+
+	for (i = 0; i < sizeof(off) / sizeof(off[0]); i++)
+	{
+		t_scr.value = off[i];
+		T_EQ_INT(t_sview(1, 0), 0);
+		T_EQ_INT(t_picture, 0);
+		T_CHECK(!RM_Screens_Glows(&gltextures[0]));
+		T_EQ_INT(RM_Screens_Light(&gltextures[0]), 0);
+	}
+
+	/* on: not in another look, not outside the G-buffer, not with r_fullbright */
+	t_scr.value = 1;
+	t_traced = 0;
+	T_EQ_INT(t_sview(1, 0), 0);
+	t_traced = 1;
+	T_EQ_INT(t_sview(0, 0), 0);
+	t_full.value = 1;
+	T_EQ_INT(t_sview(1, 0), 0);
+	t_full.value = 0;
+	T_EQ_INT(t_picture, 0);
+	T_CHECK(!RM_Screens_Glows(&gltextures[0]));
+	T_EQ_INT(t_made, 0);
+
+	/* and then its glass, by the table: one rectangle from (2, 8) to (62, 31) of 64 by 64 */
+	T_EQ_INT(t_sview(1, 0), MTL_GB_SCREEN);
+	T_EQ_INT(t_wall.nrivets, 2);
+	T_EQ_FLT(t_wall.rivets[0][0], 2.0f / 64.0f);
+	T_EQ_FLT(t_wall.rivets[0][1], 8.0f / 64.0f);
+	T_EQ_FLT(t_wall.rivets[1][0], 62.0f / 64.0f);
+	T_EQ_FLT(t_wall.rivets[1][1], 31.0f / 64.0f);
+	T_CHECK(t_picture > 0);            /* the pipeline has a picture: the one texel */
+	T_EQ_INT(t_made, 1);
+	T_CHECK((t_up[0] == 1) && (t_up[1] == 1));
+	T_CHECK(RM_Screens_Glows(&gltextures[0]));
+
+	/* the wall beside it, and no image, are drawn as they were */
+	RM_Detail_Wall(&gltextures[1]);
+	T_EQ_INT(t_wall.on, 0);
+	T_EQ_INT(t_wall.nrivets, 0);
+	RM_Detail_Wall(NULL);
+	T_EQ_INT(t_wall.on, 0);
+	T_CHECK(!RM_Screens_Glows(&gltextures[1]) && !RM_Screens_Glows(NULL));
+	T_EQ_INT(RM_Screens_Light(&gltextures[1]), 0);
+
+	/* the next view makes nothing more */
+	T_EQ_INT(t_sview(1, 0), MTL_GB_SCREEN);
+	T_EQ_INT(t_made, 1);
+
+	/* the halo's picture, made once: the display's light in the glass, black round it */
+	light = RM_Screens_Light(&gltextures[0]);
+	T_CHECK(light > 0);
+	T_EQ_INT(t_made, 2);
+	T_CHECK((t_up[0] == 64) && (t_up[1] == 64) && t_up[2] && t_up[3]);
+	T_CHECK(t_up_in > 100);
+	T_EQ_INT(t_up_out, 0);
+	T_EQ_INT(RM_Screens_Light(&gltextures[0]), light);
+	T_EQ_INT(t_made, 2);
+	T_EQ_INT(t_reads, 0);
+
+	/* a view that has no glass has no halo of it either */
+	t_traced = 0;
+	T_EQ_INT(t_sview(1, 0), 0);
+	T_CHECK(!RM_Screens_Glows(&gltextures[0]));
+	T_EQ_INT(RM_Screens_Light(&gltextures[0]), 0);
+
+	/* the image goes, and its light with it; the texel goes at the end */
+	RM_Detail_Free(&gltextures[0]);
+	T_EQ_INT(t_live, 1);
+	T_EQ_INT(screens, 0);
+	t_traced = 1;
+	T_EQ_INT(t_sview(1, 0), 0);
+	t_end();
+}
+
+/* a mod's texture of the same name is left alone, and so is a file whose header lies */
+TEST(rm_screens_scene_leaves_a_mods_picture_alone)
+{
+	miptex_t *mt = (miptex_t *)t_sfile;
+
+	t_start();
+	t_screen_file();
+	t_scr.value = 1;
+	t_traced = 1;
+
+	/* a mod's .wal, one of another length, none, and a mod's picture beside the game's .wal */
+	t_sfile[0] = 'M';
+	T_CHECK(!t_screen(0, S_WAL, it_wall, 0));
+	t_sfile[0] = 'S';
+	t_slen = S_LEN - 1;
+	T_CHECK(!t_screen(0, S_WAL, it_wall, 0));
+	t_slen = 0;
+	T_CHECK(!t_screen(0, S_WAL, it_wall, 0));
+	t_slen = S_LEN;
+	T_CHECK(!t_screen(0, S_WAL, it_wall, 60));
+	T_CHECK(!t_screen(0, "textures/e1u1/comp3_7.tga", it_wall, 60));
+	/* no wall, and a name without a row */
+	T_CHECK(!t_screen(0, S_WAL, it_skin, 0));
+	T_CHECK(!t_screen(0, "textures/e1u1/comp3_5.wal", it_wall, 0));
+
+	/* the sum is the game's and the header is not: a picture that ends past the file, one before it, and another size */
+	mt->offsets[0] = LittleLong(S_LEN - 64 * 64 + 1);
+	T_CHECK(!t_screen(0, S_WAL, it_wall, 0));
+	mt->offsets[0] = LittleLong(0x7ffffff0);
+	T_CHECK(!t_screen(0, S_WAL, it_wall, 0));
+	mt->offsets[0] = LittleLong(-4096);
+	T_CHECK(!t_screen(0, S_WAL, it_wall, 0));
+	mt->offsets[0] = LittleLong(T_HEAD);
+	mt->width = LittleLong(128);
+	T_CHECK(!t_screen(0, S_WAL, it_wall, 0));
+	mt->width = LittleLong(64);
+	mt->height = LittleLong(0x40000000);
+	T_CHECK(!t_screen(0, S_WAL, it_wall, 0));
+	mt->height = LittleLong(64);
+
+	/* none of them is glass, and nothing at all is made */
+	T_EQ_INT(t_sview(1, 0), 0);
+	T_EQ_INT(t_picture, 0);
+	T_EQ_INT(t_made, 0);
+
+	/* the game's own, also as the .tga that is made from it; and the same place loaded again with a mod's is none again */
+	T_CHECK(t_screen(0, S_WAL, it_wall, 0));
+	T_CHECK(t_screen(1, "textures/e1u1/comp3_7.tga", it_wall, 2));
+	T_EQ_INT(screens, 2);
+	T_EQ_INT(t_sview(1, 0), MTL_GB_SCREEN);
+	t_sfile[0] = 'M';
+	T_CHECK(!t_screen(0, S_WAL, it_wall, 0));
+	T_EQ_INT(screens, 1);
+	T_EQ_INT(t_sview(1, 0), 0);
+	T_EQ_INT(t_sview(1, 1), MTL_GB_SCREEN);
+	t_end();
+}
+
+/* beside r_detail: a wall keeps its detail and the screen is glass, each with the other on or off */
+TEST(rm_screens_scene_beside_a_walls_detail)
+{
+	rm_detail_t was;
+
+	t_start();
+	t_screen_file();
+	t_cvar[0].value = 1;
+	t_traced = 1;
+	T_CHECK(t_load(T_WAL, it_wall, 1, 0));
+	T_CHECK(t_screen(1, S_WAL, it_wall, 0));
+
+	/* r_screens off: the wall as TASK432 has it, the screen a wall without detail */
+	T_EQ_INT(t_sview(1, 0), 1);
+	T_CHECK(t_picture > 0);
+	was = t_wall;
+	T_EQ_INT(t_sview(1, 1), 0);
+	T_CHECK(!RM_Screens_Glows(&gltextures[1]));
+
+	/* both on: the view has the detail's pictures, the wall its detail and the screen its glass */
+	t_scr.value = 1;
+	T_EQ_INT(t_sview(1, 0), 1);
+	T_CHECK((t_picture > 0) && (t_picture != glass));
+	T_EQ_MEM(&t_wall, &was, sizeof(was));   /* the wall's draw is told what it was told */
+	RM_Detail_Wall(&gltextures[1]);
+	T_EQ_INT(t_wall.on, MTL_GB_SCREEN);
+	T_EQ_INT(t_wall.nrivets, 2);
+	T_EQ_INT(t_wall.pack, 1);
+
+	/* r_detail off: the screen alone, and the wall that had detail a moment ago has none */
+	t_cvar[0].value = 0;
+	T_EQ_INT(t_sview(1, 1), MTL_GB_SCREEN);
+	T_EQ_INT(t_picture, glass);
+	T_EQ_INT(t_wall.pack, 0);
+	RM_Detail_Wall(&gltextures[0]);
+	memset(&was, 0, sizeof(was));
+	T_EQ_MEM(&t_wall, &was, sizeof(was));
 	t_end();
 }

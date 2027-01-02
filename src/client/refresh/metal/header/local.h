@@ -333,6 +333,11 @@ void RM_Detail_Wall(const image_t *image);
 int RM_Detail_Its(const image_t *image, const unsigned *data, int width, int height);
 void RM_Detail_Keep(image_t *image, const unsigned *data, int width, int height);
 void RM_Detail_Free(image_t *image);
+
+/* rm_detailscene.c: the screens of the game (TASK449) */
+void RM_Screens_Its(const image_t *image, const unsigned *data, int width, int height);
+int RM_Screens_Glows(const image_t *image);
+int RM_Screens_Light(const image_t *image);
 /* gl1's lightspot: where the last R_LightPoint met a node (the alias shadows) */
 const float *R_LightSpot(void);
 void R_LightPoint(entity_t *currententity, vec3_t p, vec3_t color);

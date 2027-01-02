@@ -115,15 +115,16 @@ int
 rm_detail_same(const char *name, const unsigned char *rgba, int w, int h, const unsigned char *texels, const unsigned *palette)
 {
 	const int row = detail_row(name);
-
-	return (row >= 0) && rm_detail_alike(rgba, w, h, texels, palette, detail_textures[row].w, detail_textures[row].h);
-}
-
-int
-rm_detail_alike(const unsigned char *rgba, int w, int h, const unsigned char *texels, const unsigned *palette, int tw, int th)
-{
 	double apart = 0.0;
-	int x, y, k;
+	int tw, th, x, y, k;
+
+	if (row < 0)
+	{
+		return 0;
+	}
+
+	tw = detail_textures[row].w;
+	th = detail_textures[row].h;
 
 	if ((w < tw) || (h < th))
 	{
