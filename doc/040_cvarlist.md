@@ -1342,8 +1342,8 @@ every other line of the console is.
 * **r_detail**: A trial: a wall shows its material up close: bare metal with
   fine scratches, crusted rust with a few pits, worn rivets and clean seams,
   which take the light from the side it comes from. `0` (the
-  default) is off, `1` on. Twelve textures have it: of `e1u1` `metal2_1`,
-  `metal2_4`, `metal3_5`, `ggrat4_1`, `ggrat4_2`, `grate2_5` and `floor3_1`, of
+  default) is off, `1` on. Thirteen textures have it: of `e1u1` `metal2_1`,
+  `metal2_4`, `metal3_5`, `ggrat4_1`, `ggrat4_2`, `grate2_2`, `grate2_5` and `floor3_1`, of
   `e2u3` `metal2_2`, `metl10_2`, `metl5b_1`, `lead1_2` and `floor1_6`. The grates
   have room between their bars, holes are deep, and the floor plates have
   grooves. A texture has it only with the original game's picture or one that

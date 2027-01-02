@@ -25,11 +25,11 @@ pixels from the recorded views:
 | `e1u1/floor3_1` | 14 % of `demo1` | as `floor1_6` |
 | `e1u1/grate2_5` | 11 % of `demo1` | sunk plates between strips with square holes |
 | `e2u3/metl5b_1` | 6 % of `demo2` | flakes as the picture has them, bolts on rings |
+| `e1u1/grate2_2` | 1 % of `demo1` | the plate under and over both grates: half of each slot is its |
 | `e2u3/metl10_2` | 1 % of `demo2` | `metal2_2` with stripes: the two share walls |
 
 Not reached: `blum12_1`, `metal3_2`, `floor2_7`, `green3_3`, `blume6_2`,
-`green0_2`, `grate1_4`, `metal3_3`, and the grates whose lower half belongs to
-`ggrat4_1`'s strip of slots. They fill under 6 % each. A wall without a row
+`green0_2`, `grate1_4` and `metal3_3`. They fill under 6 % each. A wall without a row
 stands beside one with a row as it did beside `metal2_1`, and `r_material`
 gives it its shine.
 
@@ -96,17 +96,19 @@ one too many would only be missing), each lies on its plate, the file's size is
 the one its width and height give, another sum is refused. Each row's pictures
 are made from a wall of chance at its own size and at four times that, and come
 out alike. It holds the heights to their range and to the repeat of the picture,
-the holes to their places and their black, the painted bolts to being gone, and
+the holes to their places and their black, a slot that two textures share to one
+depth on both sides of the seam, the painted bolts to being gone, and
 no wall of one colour to being paler than it was. `tests/check-ref-metal.sh`
-builds it alone with 19 mutants, a 33rd rivet in the first row and in the last
+builds it alone with 20 mutants, a 33rd rivet in the first row and in the last
 among them, and each must be refused by its own line.
 
 How it looks is judged by eye, and the steps into the wall have no test.
 
 ## Left as it is
 
-- A strip of slots is half on `ggrat4_1` and half on the texture below it. That
-  one is flat, so from the side the halves of a slot do not meet.
+- `grate1_1`, `grate1_2` and `grate1_4` meet `ggrat4_1` in `base2` at a strip of
+  slots too and have no row: theirs is flat, so from the side the halves of a
+  slot do not meet there. Under and over `grate2_2` they do.
 - The wall's outline stays flat: a bar does not stand out of a corner.
 - No shape throws a shadow on another. The depth and the corners are darker, from
   whatever side the light comes.

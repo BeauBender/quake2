@@ -90,6 +90,7 @@ static const struct
 	{ "e1u1/ggrat4_1", 21860, 0xcded16f1a405c39eull, RM_DETAIL_RUST, 128, 128, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_GGRAT4_1 },
 	{ "e1u1/metal3_5", 5540, 0xf15c8ff166689326ull, RM_DETAIL_RUST, 64, 64, { 32.0f, 32.0f }, NULL, 0, 0, RM_RELIEF_NONE },
 	{ "e1u1/grate2_5", 5540, 0x52f4e4657800f85cull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_GRATE2_5 },
+	{ "e1u1/grate2_2", 5540, 0x84fe21195f992a41ull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_GRATE2_2 },
 	{ "e1u1/floor3_1", 5540, 0xec124d518ab7a2deull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_DIAMONDS },
 	{ "e2u3/floor1_6", 5540, 0xc1286b0e0fe4f11aull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_DIAMONDS },
 	{ "e2u3/metal2_2", 21860, 0x99dccf88fdd08b34ull, RM_DETAIL_RUST, 128, 128, { 0.0f, 0.0f },

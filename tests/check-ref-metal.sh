@@ -978,6 +978,7 @@ moss-shuffled~rm_detail.c~s/^		d->worn\[0\] = keeps ? 1\.0f : 0\.0f;$/		d->worn[
 seam-at-the-edge~rm_relief.c~s/^	const int x0 = (int)floorf((px - round) \* MTL_DETAIL_DENSITY), x1 = /	const int x0 = (px < 1.0f) ? 0 : (int)floorf((px - round) * MTL_DETAIL_DENSITY), x1 = /~check failed: over <= in * 1.05f + 0.001f
 too-deep~rm_relief.c~s/^		z\[i\] = (z\[i\] < -r->deep) ? .*$/		z[i] = z[i] * 1.5f;/~required: (a >= -r->deep) && (a <= r->high)
 hole-filled~rm_relief.c~s/^	{ RM_RELIEF_FLAT, 1\.9f, -3\.2f, 4\.1f, 3\.2f, -4\.0f, /	{ RM_RELIEF_FLAT, 1.9f, -3.2f, 4.1f, 3.2f, -3.0f, /~check failed: t_at(z, 128, 128, 3.0f + 6.4f * (float)i, 0.5f) < -3.6f
+slots-out-of-step~rm_relief.c~s/0\.35f, 10, 1, 6\.4f, 0\.0f }/0.35f, 10, 1, 6.0f, 0.0f }/~check failed: fabsf(t_at(grate, 128, 128, slot, 127.5f) - t_at(plate, 64, 64, own, 0.5f)) < 0.3f
 hole-is-lit~common/mtl_relief_math.h~s/(1\.0f - mtl_detail_step(1\.6f, 3\.4f, d))/(1.0f - 0.85f * mtl_detail_step(1.6f, 3.4f, d))/~check failed: mtl_relief_shade(4.0f, 0.0f, 0.0f, 0.0f).light == 0.0f
 bars-alike~rm_relief.c~s/0\.3f \* (mtl_detail_rand(own, \([012]\)) - 0\.5f)/0.0f * (mtl_detail_rand(own, \1) - 0.5f)/~check failed: most - least > 0.1f
 grooves-elsewhere~rm_relief.c~s/{ RM_RELIEF_NET, 8\.4f, /{ RM_RELIEF_NET, 0.4f, /~check failed: plate / (float)n - groove / (float)n > 0.25f

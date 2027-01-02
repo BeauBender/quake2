@@ -30,7 +30,7 @@
 #include "../../src/client/refresh/metal/common/mtl_relief_math.h"
 
 #define D ((int)MTL_DETAIL_DENSITY)
-#define ROWS 12    /* of the table of rm_detail.c: a new one is counted here */
+#define ROWS 13    /* of the table of rm_detail.c: a new one is counted here */
 
 /* a wall for rm_relief.c alone: of one colour, or with a light disc round each rivet, or light in its left half */
 enum { T_EVEN, T_DISCS, T_HALF };
@@ -343,6 +343,33 @@ TEST(rm_relief_holes_are_holes)
 
 	T_CHECK(mtl_relief_shade(4.0f, 0.0f, 0.0f, 0.0f).light == 0.0f);
 	T_CHECK(mtl_relief_shade(3.5f, 1.0f, 1.0f, 1.0f).light == 0.0f);
+}
+
+/* a slot that is half on a grate and half on the plate under or over it is one slot: as deep on both sides of the seam, and the metal between two as high */
+TEST(rm_relief_slots_go_on_in_the_next_texture)
+{
+	float *plate = t_heights(RM_RELIEF_GRATE2_2, 64, 64, T_EVEN, NULL);
+	int i, k;
+
+	for (k = 0; k < 2; k++)
+	{
+		float *grate = t_heights(k ? RM_RELIEF_GGRAT4_1 : RM_RELIEF_GGRAT4_2, 128, 128, T_EVEN, NULL);
+
+		for (i = 0; i < 20; i++)
+		{
+			const float slot = 3.0f + 6.4f * (float)i, own = fmodf(slot, 64.0f), bar = fmodf(slot + 3.2f, 64.0f);
+
+			/* under the grate, and over it */
+			T_CHECK(fabsf(t_at(grate, 128, 128, slot, 127.5f) - t_at(plate, 64, 64, own, 0.5f)) < 0.3f);
+			T_CHECK(fabsf(t_at(grate, 128, 128, slot, 0.5f) - t_at(plate, 64, 64, own, 63.5f)) < 0.3f);
+			T_CHECK(t_at(plate, 64, 64, own, 0.5f) < -3.6f);
+			T_CHECK(fabsf(t_at(grate, 128, 128, fmodf(slot + 3.2f, 128.0f), 127.5f) - t_at(plate, 64, 64, bar, 0.5f)) < 0.3f);
+		}
+
+		free(grate);
+	}
+
+	free(plate);
 }
 
 /* the slats of a grate do not all stand out as far: the mean height of each, over most of its length */

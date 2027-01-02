@@ -81,6 +81,14 @@ static const rm_relief_shape_t grate2_5[] = {
 	{ RM_RELIEF_FLAT, 56.3f, 1.8f, 58.7f, 4.2f, -4.0f, 0.0f, 0.35f, 1, 10, 0.0f, 6.45f },
 };
 
+/* the plate under and over the two grates, whose slots are half in this picture and half in theirs: the strip and the slots are as there */
+static const rm_relief_shape_t grate2_2[] = {
+	{ RM_RELIEF_FLAT, -2.0f, -7.5f, 66.0f, 5.5f, -0.7f, 0.0f, 0.5f, 1, 1, 0.0f, 0.0f },
+	{ RM_RELIEF_FLAT, 1.9f, -3.2f, 4.1f, 3.2f, -4.0f, 0.0f, 0.35f, 10, 1, 6.4f, 0.0f },
+	{ RM_RELIEF_FLAT, 2.0f, 11.6f, 62.4f, 55.4f, 0.5f, 0.0f, 0.5f, 1, 1, 0.0f, 0.0f },         /* a low rim */
+	{ RM_RELIEF_FLAT, 4.2f, 13.6f, 60.6f, 53.6f, -0.5f, 0.0f, 0.5f, 1, 1, 0.0f, 0.0f },        /* and the plate in it */
+};
+
 /* floor3_1 and floor1_6: plates on a point, with a groove between them */
 static const rm_relief_shape_t diamonds[] = {
 	{ RM_RELIEF_NET, 8.4f, 0.4f, 1.15f, 0.0f, -0.6f, 0.0f, 0.5f, 1, 1, 16.0f, 16.0f },
@@ -100,6 +108,7 @@ static const rm_relief_t reliefs[RM_RELIEF_COUNT] = {
 	{ SHAPES(ggrat4_2), 4.0f, 1.0f, 0.5f, 0.0f, 0, 1.0f, 0.0f, 0.0f },
 	{ SHAPES(ggrat4_1), 4.0f, 1.0f, 0.5f, 0.0f, 0, 1.0f, 0.0f, 0.0f },
 	{ SHAPES(grate2_5), 4.0f, 0.8f, 0.0f, 1.0f, 0, 1.0f, 0.0f, 0.0f },
+	{ SHAPES(grate2_2), 4.0f, 0.8f, 0.0f, 1.0f, 0, 1.0f, 0.0f, 0.0f },
 	{ SHAPES(diamonds), 1.0f, 0.4f, 0.0f, 0.0f, 1, 1.0f, 0.0f, 0.0f },
 	{ SHAPES(bolted), 1.5f, 0.8f, 0.0f, 1.0f, 0, 1.7f, 4.1f, 0.6f },
 	{ NULL, 0, 0.8f, 0.8f, 0.0f, 0.0f, 1, 1.0f, 0.0f, 0.5f },
