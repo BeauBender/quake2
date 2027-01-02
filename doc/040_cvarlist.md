@@ -3288,9 +3288,21 @@ is.
   from the next frame.
 
 * **r_rt_windows**: In *Ray traced* (`r_presentation 3`) of the Metal
-  renderer with `r_rt_water 1`, as that look has it, a window's glass
-  mirrors the room before it. `0` (the default) is the window of
-  before. Not saved. Applies from the next frame.
+  renderer with `r_rt_water 1` and `r_rt_water_hits 1`, as that look has
+  them, the glass of a window mirrors the room before it: faintly from
+  the front, a twentieth of the light, and more at a slant by Schlick's
+  rule for a pane, a tenth at 60 degrees, more than half at 80 and all
+  along the glass; what is behind the glass fades by the same part. The
+  mirror is the one of still water: the room and the sky, monsters with
+  `r_rt_mirror_models 1`, the player with `r_rt_body`, a burst's fire
+  with `r_burst 1`. Streaks in the window's own picture dull it. Which
+  faces are glass is a list of picture names in the renderer
+  (`docs/runbook/TASK462.md`); water, slime, lava, screens, laser light
+  and force fields are not. `0` (the default) is the window of before,
+  and *Stock*, *Enhanced* and *Retro* are the same at any value. If its
+  pipeline cannot be built the log says `ref_metal: r_rt_windows is
+  off: ...` once and the windows stay as they were. Not saved. Applies
+  from the next frame.
 
 
 ### The speed measurement
