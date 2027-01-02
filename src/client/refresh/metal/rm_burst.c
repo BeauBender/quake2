@@ -132,6 +132,7 @@ R_BurstMirror(const refdef_t *fd, int models)
 	memset(&l, 0, sizeof(l));
 	l.models = models ? 1u : 0u;
 	rmb_rtdir_mirror(&l);
+	rmb_rtw_mirror(&l);
 }
 
 /* the fire and the depth of its opaque part for b, which stands in for e; 0 where the fire cannot be drawn */

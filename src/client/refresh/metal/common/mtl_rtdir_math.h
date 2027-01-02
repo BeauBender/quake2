@@ -864,17 +864,73 @@ mtl_rtdir_glass_relit(float stock, float traced, float room)
  */
 #define MTL_RTDIR_MIRROR_FLOOR 0.1f
 
+#define MTL_RTDIR_MIRROR_MOST 8.0f   /* a traced light that is no light of a room's is held to this */
+
 static inline float
 mtl_rtdir_mirror_relit(float stock, float traced, float top)
 {
-	const float want = (top > MTL_RTDIR_MIRROR_FLOOR) ? traced : MTL_RTDIR_MIRROR_FLOOR;
+	float want;
 
-	if (!(stock > 0.0f) || !(want >= 0.0f))
+	if (!(stock > 0.0f) || !(traced >= 0.0f) || !(top >= traced))
 	{
 		return 1.0f;
 	}
 
-	return want / ((stock > 1.0f / 256.0f) ? stock : (1.0f / 256.0f));
+	want = (top > MTL_RTDIR_MIRROR_FLOOR) ? traced : MTL_RTDIR_MIRROR_FLOOR;
+	want = (want < MTL_RTDIR_MIRROR_MOST) ? want : MTL_RTDIR_MIRROR_MOST;
+	stock = (stock > 1.0f / 256.0f) ? stock : (1.0f / 256.0f);
+	return want / stock;
+}
+
+/*
+ * What the room returns to a model in the water's mirror, where the one
+ * light a model (below) has the direct light alone: a fifth of the stock
+ * light's grey. The glass of a monitor takes three tenths. Measured in a
+ * still pool of base1 (docs/runbook/TASK459.md): with three tenths a
+ * soldier in a dark corner was 1.4 to 1.7 times as bright in the pool as
+ * looked at, with a fifth 1.3 to 1.45 times; one under a lamp 0.9 to 1.1
+ * and 0.8 to 0.9. The darker of the two was taken.
+ */
+#define MTL_RTDIR_MIRROR_ROOM 0.2f
+
+static inline float
+mtl_rtdir_mirror_room(float r, float g, float b)
+{
+	return MTL_RTDIR_MIRROR_ROOM * (0.3f * r + 0.59f * g + 0.11f * b);
+}
+
+/*
+ * TASK459: one light for each model of the frame (rm_rtdir_relight), for a
+ * mirror whose pass has no lights to trace: the water's. A table of words:
+ * MTL_RELIT_HEAD of them (the frame's number, how many models), then
+ * MTL_RELIT_STRIDE floats a model, at the index of its instance. From the
+ * scene: its middle and how far its sides are from it, sideways and up and
+ * down (0: no model there). From the kernel: the direct light on each of
+ * its six sides (+x -x +y -y +z -z; red, green, blue), as a stored light
+ * counts, and 1 once they are written.
+ */
+#define MTL_RELIT_HEAD 2u
+#define MTL_RELIT_STRIDE 24u
+#define MTL_RELIT_REACH 3u
+#define MTL_RELIT_LIGHT 5u
+#define MTL_RELIT_DONE 23u
+#define MTL_RELIT_SIDES 6u
+
+/* where model inst's floats start in a table whose head says frame have and n models, read for frame want; 0: it has none */
+static inline unsigned
+mtl_relit_at(unsigned have, unsigned n, unsigned want, unsigned inst)
+{
+	return ((have == want) && (inst < n)) ? MTL_RELIT_HEAD + inst * MTL_RELIT_STRIDE : 0u;
+}
+
+/* how much of side a's light a face that looks along the unit vector (x, y, z) has: the square of its part along that side; the six are 1 together */
+static inline float
+mtl_relit_side(unsigned a, float x, float y, float z)
+{
+	const float c = (a < 2u) ? x : ((a < 4u) ? y : z);
+	const float s = (a & 1u) ? -c : c;
+
+	return (s > 0.0f) ? s * s : 0.0f;
 }
 
 #endif

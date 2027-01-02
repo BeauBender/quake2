@@ -750,6 +750,12 @@ model-in-stock-light~rtdir~s,return want / ((stock > 1\.0f / 256\.0f) ? stock : 
 model-in-the-dark~rtdir~s,want = (want > MTL_RTDIR_GLASS_LEAST) ? want : MTL_RTDIR_GLASS_LEAST;,,~NEAR(mtl_rtdir_glass_relit(0.5f, 0.2f, 0.05f), 2.0f * MTL_RTDIR_GLASS_LEAST, 1.0e-6f)
 model-as-the-room~rtdir~s,part \*= MTL_RTDIR_GLASS_MODEL;,,~mtl_rtdir_glass_model(mtl_rtdir_glass(1.0f, 1.0f)) == 1.0f
 blast-lit-anew~rtdir~s,return (r < 0\.99f) || (g < 0\.99f) || (b < 0\.99f);,return (r < 9.0f) || (g < 0.99f) || (b < 0.99f);,~!mtl_rtdir_glass_lit(1.0f, 1.0f, 1.0f)
+mirror-least-of-the-glass~rtdir~s,want = (top > MTL_RTDIR_MIRROR_FLOOR) ? traced : MTL_RTDIR_MIRROR_FLOOR;,want = (traced > 0.5f) ? traced : 0.5f;,~NEAR(mtl_rtdir_mirror_relit(0.5f, 0.2f, 0.25f), 0.4f, 1.0e-6f)
+mirror-no-floor~rtdir~s,want = (top > MTL_RTDIR_MIRROR_FLOOR) ? traced : MTL_RTDIR_MIRROR_FLOOR;,want = traced;,~NEAR(mtl_rtdir_mirror_relit(0.5f, 0.02f, 0.05f), 2.0f * MTL_RTDIR_MIRROR_FLOOR, 1.0e-6f)
+mirror-no-number~rtdir~s,if (!(stock > 0\.0f) || !(traced >= 0\.0f) || !(top >= traced)),if (!(stock > 0.0f) || !(traced >= 0.0f)),~mtl_rtdir_mirror_relit(0.5f, 0.5f, t_nan()) == 1.0f
+relit-side-behind~rtdir~s,return (s > 0\.0f) ? s \* s : 0\.0f;,return s * s;,~mtl_relit_side(1u, 1.0f, 0.0f, 0.0f) == 0.0f
+relit-other-frame~rtdir~s,return ((have == want) && (inst < n)),return ((inst < n)),~mtl_relit_at(6u, 3u, 7u, 0u) == 0u
+relit-past-the-count~rtdir~s,return ((have == want) && (inst < n)),return ((have == want)),~mtl_relit_at(7u, 3u, 7u, 3u) == 0u
 room-is-warm~rtdir~s,(0\.3f \* r + 0\.59f \* g + 0\.11f \* b),(0.59f * r + 0.3f * g + 0.11f * b),~NEAR(mtl_rtdir_glass_grey(0.0f, 1.0f, 0.0f), 0.59f * MTL_RTDIR_GLASS_ROOM, 1.0e-6f)
 glass-adds-colours~gbuf~s,MTL_SQRT(own \* own + mirror \* mirror),(own + mirror),~NEAR(o.r, sqrtf(0.25f * 0.25f + 0.025f * 0.025f), 1.0e-6f)
 sign-lets-the-mirror-through~gbuf~s,return (1\.0f - top) \* (1\.0f - top);,return 1.0f;,~mtl_gb_glass_through(1.0f) == 0.0f
@@ -783,7 +789,7 @@ refresh/metal/rm_rtdir.metal~3~mtl_rtdir_glass_light(model.
 refresh/metal/rm_rtdir.metal~1~const float mpart = mtl_rtdir_glass_model(part);
 refresh/metal/rm_rtdir.metal~1~if (row.known && mtl_rtdir_glass_lit(row.r, row.g, row.b))
 refresh/metal/rm_rtdir.metal~1~if ((px.x >= light_out.get_width()) || (px.y >= light_out.get_height()) || (mat.read(px).r != MTL_GB_MAT_GLASS) ||
-refresh/metal/rm_rtdir.metal~1~return rm_rtdir_mirror_walk(v, way, from, lean, lit, glow, 1.0f, styles, ias, inst, tmat, ntris, self, atlas, verts, idx, g,
+refresh/metal/rm_rtdir.metal~1~float3 c = rm_rtdir_mirror_walk(v, way, from, lean, lit, glow, 1.0f, styles, ias, inst, tmat, ntris, self, atlas, verts, idx, g,
 refresh/metal/rm_rtdir.metal~1~return rm_rtdir_under(acc, c * wall);
 refresh/metal/rm_gbuf.metal~1~if (out.material == MTL_GB_MAT_GLASS)
 refresh/metal/rm_gbuf.metal~1~return rm_gb_f4(mtl_gb_glass(rm_gb_rgba(albedo.read(px)), rm_gb_rgba(light.read(px))));
@@ -796,6 +802,11 @@ refresh/metal/rmb_rtdir.m~1~rmb_fx_set_glass(material);   /* the MetalFX denoise
 refresh/metal/rmb_metalfx.m~1~id<MTLComputePipelineState> glass = rmb_fx_dn_glass(s, color);
 refresh/metal/rm_rtdirscene.c~1~r_rt_glass = ri.Cvar_Get("r_rt_glass", "0", 0);
 refresh/metal/rm_rtgate.c~1~"r_rt_glass",
+refresh/metal/rm_rtdir.metal~1~if ((mir.models != 0u) && (met.dist > 0.0f))
+refresh/metal/rm_rtwater.metal~1~if ((mir.models == 0u) || (mir.relit == 0u))
+refresh/metal/rm_rtwater.metal~1~const uint at = mtl_relit_at(relit[0], relit[1], mir.frame, inst);
+refresh/metal/rmb_rtdir.m~1~w[0] = (uint32_t)fno;
+refresh/metal/rm_rtscene.c~1~R_BurstMirror(fd, all);   /* TASK459 */
 EOF
 seg 2.06 "; a monitor's glass ${gl:-host test}, $gl_mutants rule mutants refused, $gl_pins lines held and $gl_pmut refused without one"
 

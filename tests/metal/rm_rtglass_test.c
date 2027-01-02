@@ -228,6 +228,54 @@ test_relit(void)
 	CHECK(mtl_rtdir_glass_lit(1.0f, 1.0f, 0.5f));
 	CHECK(mtl_rtdir_glass_lit(0.0f, 0.0f, 0.0f));
 
+	/* TASK459: a model in metal, in a floor and in water: the traced light over the stock light, and no least light of the mirror's own */
+	CHECK(NEAR(mtl_rtdir_mirror_relit(0.5f, 0.6f, 0.6f), 1.2f, 1.0e-6f));
+	CHECK(NEAR(mtl_rtdir_mirror_relit(0.5f, 0.2f, 0.25f), 0.4f, 1.0e-6f));
+	/* gl1's floor for a model where no channel is above a tenth; with one above, the others are as they are */
+	CHECK(NEAR(mtl_rtdir_mirror_relit(0.5f, 0.02f, 0.05f), 2.0f * MTL_RTDIR_MIRROR_FLOOR, 1.0e-6f));
+	CHECK(NEAR(mtl_rtdir_mirror_relit(0.5f, 0.02f, 0.3f), 0.04f, 1.0e-6f));
+	CHECK(mtl_rtdir_mirror_relit(0.5f, 1.0e9f, 1.0e9f) <= 2.0f * MTL_RTDIR_MIRROR_MOST);
+	CHECK(mtl_rtdir_mirror_relit(1.0e-9f, 1.0f, 1.0f) <= 256.0f);
+	CHECK(mtl_rtdir_mirror_relit(0.0f, 0.5f, 0.5f) == 1.0f);
+	CHECK(mtl_rtdir_mirror_relit(t_nan(), 0.5f, 0.5f) == 1.0f);
+	CHECK(mtl_rtdir_mirror_relit(0.5f, t_nan(), 0.5f) == 1.0f);
+	CHECK(mtl_rtdir_mirror_relit(0.5f, 0.5f, t_nan()) == 1.0f);
+	CHECK(mtl_rtdir_mirror_relit(0.5f, -1.0f, 0.5f) == 1.0f);
+
+	/* the room's share for a model in the water: a fifth of the stock light's grey, less than the glass's */
+	CHECK(NEAR(mtl_rtdir_mirror_room(1.0f, 1.0f, 1.0f), MTL_RTDIR_MIRROR_ROOM, 1.0e-6f));
+	CHECK(NEAR(mtl_rtdir_mirror_room(0.0f, 1.0f, 0.0f), 0.59f * MTL_RTDIR_MIRROR_ROOM, 1.0e-6f));
+	CHECK(MTL_RTDIR_MIRROR_ROOM < MTL_RTDIR_GLASS_ROOM);
+
+	/* the light of a model's six sides: all of the side a face looks along, none of the side behind, 1 together whatever the direction */
+	CHECK(mtl_relit_side(0u, 1.0f, 0.0f, 0.0f) == 1.0f);
+	CHECK(mtl_relit_side(1u, 1.0f, 0.0f, 0.0f) == 0.0f);
+	CHECK(mtl_relit_side(3u, 0.0f, -1.0f, 0.0f) == 1.0f);
+	CHECK(mtl_relit_side(4u, 0.0f, 0.0f, 1.0f) == 1.0f);
+	CHECK(mtl_relit_side(5u, 0.0f, 0.0f, -1.0f) == 1.0f);
+
+	for (int i = 0; i < 64; i++)
+	{
+		const float az = 0.41f * (float)i, el = 0.23f * (float)i - 1.5f;
+		const float x = cosf(az) * cosf(el), y = sinf(az) * cosf(el), z = sinf(el);
+		float sum = 0.0f;
+		unsigned a;
+
+		for (a = 0; a < MTL_RELIT_SIDES; a++)
+		{
+			sum += mtl_relit_side(a, x, y, z);
+		}
+
+		CHECK(NEAR(sum, 1.0f, 1.0e-5f));
+	}
+
+	/* the table of the models' light: a model past its count, or a table of another frame, has none */
+	CHECK(mtl_relit_at(7u, 3u, 7u, 2u) == MTL_RELIT_HEAD + 2u * MTL_RELIT_STRIDE);
+	CHECK(mtl_relit_at(7u, 3u, 7u, 3u) == 0u);
+	CHECK(mtl_relit_at(6u, 3u, 7u, 0u) == 0u);
+	CHECK(MTL_RELIT_LIGHT + 3u * MTL_RELIT_SIDES == MTL_RELIT_DONE);
+	CHECK(MTL_RELIT_DONE < MTL_RELIT_STRIDE);
+
 	/* a wall in the glass is drawn twice as bright as its file, and the light is traced a little before the model */
 	CHECK(MTL_RTDIR_GLASS_WALL == 2.0f);
 	CHECK((MTL_RTDIR_GLASS_BEFORE >= 4.0f) && (MTL_RTDIR_GLASS_BEFORE <= 16.0f));

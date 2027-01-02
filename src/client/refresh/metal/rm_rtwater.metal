@@ -68,6 +68,8 @@ using namespace metal::raytracing;
 #include "common/mtl_rtw_math.h"
 #include "common/mtl_refract_math.h"   /* TASK439: rm_fragment_rtw_trans_refract */
 #include "common/mtl_rthit_math.h"   /* TASK442: rm_rthit_over, the colour where a ray meets a model */
+#include "common/mtl_rtdir_math.h"   /* TASK459: the table of the models' new light, mtl_rtdir_mirror_relit */
+#include "rm_rtmirror.h"             /* TASK459: rm_mirror_u */
 
 /*
  * TASK442: the frame's table of its models and their skins, for the two
@@ -78,8 +80,8 @@ using namespace metal::raytracing;
 #define RM_RTW_HITS_P
 #define RM_RTW_HITS_A
 #else
-#define RM_RTW_HITS_P , device const uint *hits, constant rm_rthit_skins &skins
-#define RM_RTW_HITS_A , hits, skins
+#define RM_RTW_HITS_P , device const uint *hits, constant rm_rthit_skins &skins, device const uint *relit, constant rm_mirror_u &mir
+#define RM_RTW_HITS_A , hits, skins, relit, mir
 #endif
 
 /*
@@ -1017,6 +1019,50 @@ rm_rtw_trace_lo(constant rm_rtw_lo &lo [[buffer(17)]],
 }
 #endif /* RM_RTW_RS_TU */
 
+#ifndef RM_RTW_RS_TU
+/*
+ * TASK459 (r_rt_mirror_models): what the colour of a model that the picture
+ * does not show is times, so that it stands in the light of the room and
+ * not in the stock light of its row: the direct light that the trace of the
+ * direct light found on the model's sides this frame (rm_rtdir_relight's
+ * table), for a face that looks back along the ray (n), and the room's
+ * share of the stock light for what the room returns
+ * (mtl_rtdir_mirror_room). 1 where there is no such light: the setting off, no
+ * table of this frame, a model with a light of its own.
+ */
+static float3
+rm_rtw_relit(device const uint *hits, device const uint *relit, constant rm_mirror_u &mir, uint inst, uint prim, float2 bc,
+		float3 n)
+{
+	if ((mir.models == 0u) || (mir.relit == 0u))
+	{
+		return float3(1.0f);
+	}
+
+	const uint at = mtl_relit_at(relit[0], relit[1], mir.frame, inst);
+	const mtl_rthit_at_t row = mtl_rthit_at(hits, inst, prim, bc.x, bc.y);
+
+	if ((at == 0u) || !row.known || (mtl_rtdir_glass_lit(row.r, row.g, row.b) == 0) ||
+		!(as_type<float>(relit[at + MTL_RELIT_DONE]) > 0.5f))
+	{
+		return float3(1.0f);
+	}
+
+	float3 l = float3(mtl_rtdir_mirror_room(row.r, row.g, row.b));
+
+	for (uint a = 0; a < MTL_RELIT_SIDES; a++)
+	{
+		l += mtl_relit_side(a, n.x, n.y, n.z) * float3(as_type<float>(relit[at + MTL_RELIT_LIGHT + 3u * a]),
+				as_type<float>(relit[at + MTL_RELIT_LIGHT + 3u * a + 1u]), as_type<float>(relit[at + MTL_RELIT_LIGHT + 3u * a + 2u]));
+	}
+
+	const float top = max(l.r, max(l.g, l.b));
+
+	return float3(mtl_rtdir_mirror_relit(row.r, l.r, top), mtl_rtdir_mirror_relit(row.g, l.g, top),
+			mtl_rtdir_mirror_relit(row.b, l.b, top));
+}
+#endif
+
 /*
  * r_rt_water_hits 1 (TASK158): TASK58's kernel on the compaction's list,
  * one pixel a thread, with world-space shading of a hit the picture does
@@ -1243,10 +1289,16 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 				 * stands; the ray ends at a solid one and goes on behind a see-through one, as below. One the
 				 * table knows nothing of (r_rt_mirror_models 0: no rows) is passed over as ever.
 				 */
+				const float4 was = acc;
+
 				if ((from == MTL_RTW_MISS) && (kind == 2) && (b == 0xffffffffu) &&
 					rm_rthit_over(hits, skins, hit.instance_id, hit.primitive_id, hit.triangle_barycentric_coord,
 						(dist + hit.distance) * v.lod_k, acc))
 				{
+					/* TASK459: in the light of the room, not in the stock light of its row */
+					acc.rgb = was.rgb + (acc.rgb - was.rgb) * rm_rtw_relit(hits, relit, mir, hit.instance_id, hit.primitive_id,
+							hit.triangle_barycentric_coord, -r3);
+
 					if (rm_rthit_done(acc))
 					{
 						break;
@@ -1337,6 +1389,8 @@ rm_rtw_trace_ws_lo(constant rm_rtw_lo &lo [[buffer(17)]],
 		device const uint *list [[buffer(16)]],
 		device const uint *hits [[buffer(18)]],           /* TASK442: the frame's table of its models (rmb_rt_bind_hits) */
 		constant rm_rthit_skins &skins [[buffer(19)]],    /* and their skins */
+		device const uint *relit [[buffer(20)]],          /* TASK459: the new light of each model (rmb_rtdir_relit_bind) */
+		constant rm_mirror_u &mir [[buffer(21)]],         /* and what else the mirror is told */
 		uint tid [[thread_position_in_grid]])
 {
 	const uint w = RM_RTW_PIC(refl, depth).get_width(), h = RM_RTW_PIC(refl, depth).get_height();

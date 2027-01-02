@@ -894,6 +894,77 @@ rm_rtdir_add64(device atomic_uint *lo, device atomic_uint *hi, uint n)
 	}
 }
 
+/* TASK459: in the stock unit alone, not in the detail's nor in a unit that includes this file for its helpers (each renames rm_rtdir_trace) */
+#ifndef RM_RTDIR_DETAIL_TU
+#ifndef rm_rtdir_trace
+#include "common/mtl_rtw_math.h"   /* MTL_RTW_MASK_MAP: the map's instances alone */
+
+/*
+ * TASK459 (r_rt_mirror_models): one light for each model of the frame, for a
+ * mirror whose pass has no lights to trace, the water's: where the picture
+ * does not show a model, the water has its skin in the stock light of its
+ * row, and a model that is looked at has the traced light. After the trace
+ * and with its bindings (rmb_rtdir_relight), a thread a model: the direct
+ * light, with its shadow rays and the dynamic lights, on each of its six
+ * sides, at a place outside the model by its box (so its own skin does not
+ * shade it) and before a wall that is nearer, over the head room, into the
+ * table of common/mtl_rtdir_math.h. No sky and no bounce: their rays are
+ * noise, which a picture's history smooths and one light a model would
+ * show as flicker; the reader adds the room's share of the stock light
+ * in their place, as the glass of a monitor does.
+ */
+kernel void
+rm_rtdir_relight(constant rm_rtdir_view &v [[buffer(0)]],
+		constant packed_float3 *styles [[buffer(1)]],
+		instance_acceleration_structure ias [[buffer(2)]],
+		device const uint *inst [[buffer(3)]],
+		device const uchar *tmat [[buffer(4)]],
+		constant uint &ntris [[buffer(5)]],
+		device const uint *grid [[buffer(7)]],
+		device const rm_rtdir_light *lights [[buffer(9)]],
+		constant rm_rtdir_dlight *dl [[buffer(10)]],
+		device const uint *self [[buffer(11)]],
+		device uint *relit [[buffer(24)]],
+		uint i [[thread_position_in_grid]])
+{
+	if (!(i < relit[1]))
+	{
+		return;
+	}
+
+	const uint at = MTL_RELIT_HEAD + i * MTL_RELIT_STRIDE;
+	const float3 c = float3(as_type<float>(relit[at]), as_type<float>(relit[at + 1u]), as_type<float>(relit[at + 2u]));
+	const float2 reach = float2(as_type<float>(relit[at + MTL_RELIT_REACH]), as_type<float>(relit[at + MTL_RELIT_REACH + 1u]));
+	const float lit = (v.bounce.z > 0.0f) ? v.bounce.z : 1.0f;
+	intersector<triangle_data, instancing> isect;
+
+	if (!(reach.x > 0.0f) || !(reach.y > 0.0f))
+	{
+		return;
+	}
+
+	isect.assume_geometry_type(geometry_type::triangle);
+
+	for (uint a = 0; a < MTL_RELIT_SIDES; a++)
+	{
+		const float s = (a & 1u) ? -1.0f : 1.0f, far = (a < 4u) ? reach.x : reach.y;
+		const float3 n = (a < 2u) ? float3(s, 0.0f, 0.0f) : ((a < 4u) ? float3(0.0f, s, 0.0f) : float3(0.0f, 0.0f, s));
+		const intersection_result<triangle_data, instancing> hit = isect.intersect(ray(c, n, 0.0f, far), ias, MTL_RTW_MASK_MAP);
+		const float3 p = c + n * ((hit.type == intersection_type::none) ? far : max(hit.distance - 2.0f, 0.0f));
+		rm_rtdir_tally t = { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u };
+		const float3 l = rm_rtdir_out(rm_rtdir_direct(v, p, n, styles, ias, inst, tmat, ntris, lights, grid, dl, self, t),
+				v.exposure, v.sun.w).rgb / lit;
+
+		relit[at + MTL_RELIT_LIGHT + 3u * a] = as_type<uint>(l.r);
+		relit[at + MTL_RELIT_LIGHT + 3u * a + 1u] = as_type<uint>(l.g);
+		relit[at + MTL_RELIT_LIGHT + 3u * a + 2u] = as_type<uint>(l.b);
+	}
+
+	relit[at + MTL_RELIT_DONE] = as_type<uint>(1.0f);
+}
+#endif
+#endif
+
 #ifdef RM_RTDIR_DETAIL_TU
 #define rm_rtdir_trace rm_rtdir_trace_detail
 
@@ -1063,7 +1134,8 @@ rm_rtdir_mirror_seen(constant rm_rtdir_view &v, uint2 px, ray way, float from, f
 	{
 		const mtl_rthit_at_t row = mtl_rthit_at(hits, met.inst, met.prim, met.bc.x, met.bc.y);
 
-		if (row.known && mtl_rtdir_glass_lit(row.r, row.g, row.b))
+		/* the stock light of its row, not one of its own */
+		if (row.known && (mtl_rtdir_glass_lit(row.r, row.g, row.b) != 0))
 		{
 			if (r.have == 0u)
 			{

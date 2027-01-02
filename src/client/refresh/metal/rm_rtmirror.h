@@ -24,7 +24,7 @@
 #ifndef RM_RTMIRROR_H
 #define RM_RTMIRROR_H
 
-/* rm_burst_u_t (header/rm_burst.h), as rm_burst.metal's rm_burst_u */
+/* rm_burst_u_t (header/rm_burst.h), which rm_burst.metal reads too */
 struct rm_mirror_burst
 {
 	float4 m0, m1, m2;   /* the rows that take a place from the middle, in units, into the ellipsoid's own space, whose rim is at 1 */
@@ -43,7 +43,8 @@ struct rm_mirror_u
 {
 	uint n;              /* how many of u are bursts of the view */
 	uint models;         /* 1: r_rt_mirror_models is on, and a mirrored model stands in the room's light */
-	uint pad0, pad1;
+	uint frame;          /* the frame's number, as the table of the models' new light has it */
+	uint relit;          /* 1: that table is bound */
 	rm_mirror_burst u[4];
 };
 
