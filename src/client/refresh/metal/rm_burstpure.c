@@ -41,9 +41,24 @@ rm_burst_model(const char *name)
 		!strcmp(name, "models/objects/r_explode2/tris.md2"));
 }
 
+const rm_burst_file_t rm_burst_files[] = {
+	{ NULL, 0, 0 }
+};
+
 int
-rm_burst_takes(int flags, int has_skin, const char *name)
+rm_burst_file(const char *name, long size, unsigned long long sum)
 {
+	(void)name;
+	(void)size;
+	(void)sum;
+	return 0;
+}
+
+int
+rm_burst_takes(int flags, int has_skin, const char *name, int own)
+{
+	(void)own;
+
 	if (!(flags & RM_RF_FULLBRIGHT) || has_skin ||
 		(flags & (RM_RF_WEAPONMODEL | RM_RF_DEPTHHACK | RM_RF_BEAM | RM_RF_SHELLS)))
 	{
@@ -51,6 +66,33 @@ rm_burst_takes(int flags, int has_skin, const char *name)
 	}
 
 	return rm_burst_model(name);
+}
+
+int
+rm_burst_order(const float *dist, int n, int *order)
+{
+	(void)dist;
+	(void)n;
+	(void)order;
+	return 0;
+}
+
+int
+rm_burst_crossed(const float *from, const float *to, const void *verts, long stride, int n)
+{
+	(void)from;
+	(void)to;
+	(void)verts;
+	(void)stride;
+	(void)n;
+	return 0;
+}
+
+int
+rm_burst_side(int crossed)
+{
+	(void)crossed;
+	return RM_BURST_BEHIND;
 }
 
 /* the length of a frame's name without its trailing digits, at most 16 */

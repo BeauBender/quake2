@@ -44,7 +44,7 @@ R_BurstTakes(const entity_t *e)
 {
 	const model_t *m = e->model;
 
-	return R_BurstOn() && m && (m->type == mod_alias) && rm_burst_takes(e->flags, e->skin != NULL, m->name);
+	return R_BurstOn() && m && (m->type == mod_alias) && rm_burst_takes(e->flags, e->skin != NULL, m->name, 1);
 }
 
 void

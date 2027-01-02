@@ -74,11 +74,27 @@ int rm_burst_on(int look, float value);
 int rm_burst_model(const char *name);
 
 /*
- * 1 for an entity the fire stands in for: one of those models as the
- * client draws an explosion (fullbright, not the view weapon, no shell,
- * no beam, no skin of its own).
+ * 1 for the game's own file of such a model: its name, its size and the
+ * sum of its bytes (rm_md5_sum, 64-bit FNV-1a) are in the list. A mod's
+ * file under the same name is not, and keeps its picture.
  */
-int rm_burst_takes(int flags, int has_skin, const char *name);
+typedef struct
+{
+	const char *name;
+	long size;
+	unsigned long long sum;
+} rm_burst_file_t;
+
+extern const rm_burst_file_t rm_burst_files[];   /* the list, ended by a row without a name */
+int rm_burst_file(const char *name, long size, unsigned long long sum);
+
+/*
+ * 1 for an entity the fire stands in for: one of those models, the game's
+ * own file of it (own, rm_burst_file's word when the model was read), as
+ * the client draws an explosion (fullbright, not the view weapon, no
+ * shell, no beam, no skin of its own).
+ */
+int rm_burst_takes(int flags, int has_skin, const char *name, int own);
 
 /*
  * The run of frames that frame f belongs to among n frames, whose names
@@ -109,6 +125,42 @@ unsigned rm_burst_seed(const float *origin, float yaw);
  * middle, and *ni indices. Returns the corners, 0 for none.
  */
 int rm_burst_box(const rm_burst_t *b, const float *eye, rm_avert_t *v, unsigned short *idx, int *ni);
+
+/* the most bursts of a view that are drawn in one order; one more is drawn where the list has it, as it was */
+#define RM_BURST_MAX 64
+
+/*
+ * The order the bursts of a view are drawn in: order[0 .. n-1] are the
+ * places 0 .. n-1 from the farthest to the nearest by dist (each burst's
+ * distance from the eye, or its square), so that a nearer burst is
+ * painted over a farther one. Two at one distance keep the list's order;
+ * a distance that is no number counts as the farthest. Returns n, 0 for
+ * none or more than RM_BURST_MAX.
+ */
+int rm_burst_order(const float *dist, int n, int *order);
+
+/*
+ * Whether the straight way from one place to another goes through a flat
+ * face: a convex polygon of n corners, three floats each at verts + i *
+ * stride bytes (a see-through face of the level, water or glass). 1 only
+ * when the two places are on different sides of its plane and the way
+ * meets the plane within the polygon; 0 for fewer than three corners, a
+ * face without an area and a value that is no number.
+ */
+int rm_burst_crossed(const float *from, const float *to, const void *verts, long stride, int n);
+
+/*
+ * When a burst is drawn among the see-through faces of its view, which
+ * are drawn after every model: RM_BURST_BEHIND, before them, when the way
+ * from the eye to its middle goes through one of them (crossed, the
+ * count of such faces), so that the face is painted over it as over
+ * everything behind it; RM_BURST_BEFORE, after them, when it does not:
+ * the burst stands on the eye's side, and a face behind it is not painted
+ * over its thin rim.
+ */
+#define RM_BURST_BEHIND 0
+#define RM_BURST_BEFORE 1
+int rm_burst_side(int crossed);
 
 /* what the fragment function reads for b seen from eye along fwd, in a room of this light, the fire's light strength times */
 void rm_burst_uniform(const rm_burst_t *b, const float *eye, const float *fwd, const float *light, float strength,

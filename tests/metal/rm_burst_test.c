@@ -165,16 +165,355 @@ test_takes(void)
 	CHECK(!rm_burst_model(""));
 	CHECK(!rm_burst_model(NULL));
 
-	CHECK(rm_burst_takes(RM_RF_FULLBRIGHT, 0, rocket));
-	CHECK(rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_TRANSLUCENT, 0, rocket));   /* its last frames */
-	CHECK(!rm_burst_takes(0, 0, rocket));                                      /* a mod's use of the model, lit */
-	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT, 1, rocket));                       /* a skin of its own */
-	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_WEAPONMODEL, 0, rocket));
-	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_DEPTHHACK, 0, rocket));
-	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_BEAM, 0, rocket));
-	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_SHELLS, 0, rocket));
-	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT, 0, "models/objects/explode/tris.md2"));
-	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT, 0, NULL));
+	CHECK(rm_burst_takes(RM_RF_FULLBRIGHT, 0, rocket, 1));
+	CHECK(rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_TRANSLUCENT, 0, rocket, 1));   /* its last frames */
+	CHECK(!rm_burst_takes(0, 0, rocket, 1));                                      /* a mod's use of the model, lit */
+	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT, 1, rocket, 1));                       /* a skin of its own */
+	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_WEAPONMODEL, 0, rocket, 1));
+	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_DEPTHHACK, 0, rocket, 1));
+	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_BEAM, 0, rocket, 1));
+	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_SHELLS, 0, rocket, 1));
+	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT, 0, "models/objects/explode/tris.md2", 1));
+	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT, 0, NULL, 1));
+
+	/* a mod's own file under the game's name keeps its picture, in its opaque frames and its last ones */
+	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT, 0, rocket, 0));
+	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT | RM_RF_TRANSLUCENT, 0, rocket, 0));
+	CHECK(!rm_burst_takes(RM_RF_FULLBRIGHT, 0, "models/objects/r_explode2/tris.md2", 0));
+}
+
+/* which file is the game's own: every row of the list, and nothing beside it */
+static void
+test_file(void)
+{
+	static const char *const models[2] = { "models/objects/r_explode/tris.md2", "models/objects/r_explode2/tris.md2" };
+	const rm_burst_file_t *f;
+	int m, rows = 0, has[2] = { 0, 0 };
+
+	for (f = rm_burst_files; f->name; f++, rows++)
+	{
+		CHECK(rm_burst_model(f->name));
+		CHECK(f->size > 0);
+		CHECK(rm_burst_file(f->name, f->size, f->sum) == 1);
+		CHECK(rm_burst_file(f->name, f->size + 1, f->sum) == 0);     /* a longer file of that sum */
+		CHECK(rm_burst_file(f->name, f->size - 1, f->sum) == 0);
+		CHECK(rm_burst_file(f->name, f->size, f->sum ^ 1ull) == 0);  /* the size, other bytes */
+		CHECK(rm_burst_file(f->name, f->size, f->sum ^ 0x8000000000000000ull) == 0);
+		CHECK(rm_burst_file(f->name, 0, 0) == 0);
+		CHECK(rm_burst_file(f->name, -1, f->sum) == 0);
+		CHECK(rm_burst_file("models/objects/explode/tris.md2", f->size, f->sum) == 0);
+		CHECK(rm_burst_file(NULL, f->size, f->sum) == 0);
+
+		for (m = 0; m < 2; m++)
+		{
+			if (!strcmp(f->name, models[m]))
+			{
+				has[m]++;
+			}
+			else
+			{
+				/* the rocket's bytes under the barrel's name are no file of the game's, unless the list says so */
+				const rm_burst_file_t *g;
+				int listed = 0;
+
+				for (g = rm_burst_files; g->name; g++)
+				{
+					listed |= !strcmp(g->name, models[m]) && (g->size == f->size) && (g->sum == f->sum);
+				}
+
+				CHECK(rm_burst_file(models[m], f->size, f->sum) == listed);
+			}
+		}
+	}
+
+	/* each of the two models has its file in the list, and the list is not long */
+	CHECK(has[0] >= 1);
+	CHECK(has[1] >= 1);
+	CHECK((rows >= 2) && (rows <= 16));
+	CHECK(rm_burst_file(models[0], 0, 0) == 0);
+	CHECK(rm_burst_file("", 0, 0) == 0);
+}
+
+/* the order of a view's bursts: from far to near, whatever the list's order */
+static void
+test_order(void)
+{
+	float dist[RM_BURST_MAX + 1];
+	int order[RM_BURST_MAX + 1], seen[RM_BURST_MAX], i, n;
+	unsigned h = 0x1234567u;
+
+	/* the reviewer's two: the near one first in the list, the far one is drawn first */
+	dist[0] = 170.0f;
+	dist[1] = 350.0f;
+	CHECK(rm_burst_order(dist, 2, order) == 2);
+	CHECK((order[0] == 1) && (order[1] == 0));
+
+	/* and the other way around in the list: the same order in the picture */
+	dist[0] = 350.0f;
+	dist[1] = 170.0f;
+	CHECK(rm_burst_order(dist, 2, order) == 2);
+	CHECK((order[0] == 0) && (order[1] == 1));
+
+	/* one burst, none, too many, no list */
+	order[0] = 7;
+	CHECK((rm_burst_order(dist, 1, order) == 1) && (order[0] == 0));
+	CHECK(rm_burst_order(dist, 0, order) == 0);
+	CHECK(rm_burst_order(dist, -1, order) == 0);
+	CHECK(rm_burst_order(dist, RM_BURST_MAX + 1, order) == 0);
+	CHECK(rm_burst_order(NULL, 2, order) == 0);
+	CHECK(rm_burst_order(dist, 2, NULL) == 0);
+
+	/* two at one distance keep the list's order, so a pair does not swap from frame to frame */
+	dist[0] = 100.0f;
+	dist[1] = 300.0f;
+	dist[2] = 100.0f;
+	dist[3] = 300.0f;
+	CHECK(rm_burst_order(dist, 4, order) == 4);
+	CHECK((order[0] == 1) && (order[1] == 3) && (order[2] == 0) && (order[3] == 2));
+
+	/* a distance that is no number is drawn first, under every other */
+	dist[0] = 50.0f;
+	dist[1] = nanf("");
+	dist[2] = 900.0f;
+	CHECK(rm_burst_order(dist, 3, order) == 3);
+	CHECK((order[0] == 1) && (order[1] == 2) && (order[2] == 0));
+	dist[1] = INFINITY;
+	CHECK((rm_burst_order(dist, 3, order) == 3) && (order[0] == 1) && (order[1] == 2) && (order[2] == 0));
+
+	/* the most the list holds, in many orders: every place once, never a nearer one before a farther one */
+	for (n = 2; n <= RM_BURST_MAX; n += (n < 8) ? 1 : 7)
+	{
+		int round;
+
+		for (round = 0; round < 50; round++)
+		{
+			int ok = 1;
+
+			for (i = 0; i < n; i++)
+			{
+				h = h * 1664525u + 1013904223u;
+				dist[i] = (float)((h >> 8) % 977u);
+				seen[i] = 0;
+			}
+
+			CHECK(rm_burst_order(dist, n, order) == n);
+
+			for (i = 0; i < n; i++)
+			{
+				ok &= (order[i] >= 0) && (order[i] < n);
+
+				if (ok)
+				{
+					seen[order[i]]++;
+				}
+
+				if (ok && (i > 0))
+				{
+					ok &= (dist[order[i - 1]] > dist[order[i]]) ||
+						((dist[order[i - 1]] == dist[order[i]]) && (order[i - 1] < order[i]));
+				}
+			}
+
+			for (i = 0; i < n; i++)
+			{
+				ok &= seen[i] == 1;
+			}
+
+			CHECK(ok);
+		}
+	}
+
+	n = RM_BURST_MAX;
+
+	for (i = 0; i < n; i++)
+	{
+		dist[i] = (float)i;   /* the list from near to far: wholly turned around */
+	}
+
+	CHECK(rm_burst_order(dist, n, order) == n);
+	CHECK((order[0] == n - 1) && (order[n - 1] == 0));
+}
+
+/* a square pool's face at the height 0, from -100 to 100, with a fourth float each that the rule does not read */
+static const float pool[4][4] = {
+	{ -100.0f, -100.0f, 0.0f, 9.0f }, { 100.0f, -100.0f, 0.0f, 9.0f },
+	{ 100.0f, 100.0f, 0.0f, 9.0f }, { -100.0f, 100.0f, 0.0f, 9.0f }
+};
+
+/* whether the way from the eye to a burst's middle goes through a see-through face, and what follows for its turn */
+static void
+test_crossed(void)
+{
+	const long st = (long)sizeof(pool[0]);
+	float eye[3] = { 0.0f, -300.0f, 120.0f }, at[3], back[4][4], pane[4][3], tri[3][3], bad[4][4];
+	int i, k;
+
+	/* a burst above the water, before it from the eye: not through the face */
+	at[0] = 0.0f;
+	at[1] = 0.0f;
+	at[2] = 30.0f;
+	CHECK(rm_burst_crossed(eye, at, pool, st, 4) == 0);
+
+	/* one under the water: through it */
+	at[2] = -30.0f;
+	CHECK(rm_burst_crossed(eye, at, pool, st, 4) == 1);
+
+	/* and seen from below, the eye in the water: the burst above is behind the face, the one below is not */
+	eye[2] = -120.0f;
+	CHECK(rm_burst_crossed(eye, at, pool, st, 4) == 0);
+	at[2] = 30.0f;
+	CHECK(rm_burst_crossed(eye, at, pool, st, 4) == 1);
+	eye[2] = 120.0f;
+
+	/* the face's corners in the other order are the same face */
+	for (i = 0; i < 4; i++)
+	{
+		memcpy(back[i], pool[3 - i], sizeof(back[i]));
+	}
+
+	at[2] = -30.0f;
+	CHECK(rm_burst_crossed(eye, at, back, st, 4) == 1);
+	at[2] = 30.0f;
+	CHECK(rm_burst_crossed(eye, at, back, st, 4) == 0);
+
+	/* under the plane but beside the pool: the way passes the plane outside the face, on each of its four sides */
+	at[2] = -30.0f;
+	at[0] = 400.0f;
+	CHECK(rm_burst_crossed(eye, at, pool, st, 4) == 0);
+	at[0] = -400.0f;
+	CHECK(rm_burst_crossed(eye, at, pool, st, 4) == 0);
+	at[0] = 0.0f;
+	eye[1] = 0.0f;
+	at[1] = 700.0f;
+	CHECK(rm_burst_crossed(eye, at, pool, st, 4) == 0);
+	at[1] = -700.0f;
+	CHECK(rm_burst_crossed(eye, at, pool, st, 4) == 0);
+	eye[1] = -300.0f;
+	at[1] = 0.0f;
+
+	/* the burst's middle in the face's plane, and the eye in it: neither is through it */
+	at[2] = 0.0f;
+	CHECK(rm_burst_crossed(eye, at, pool, st, 4) == 0);
+	at[2] = -30.0f;
+	eye[2] = 0.0f;
+	CHECK(rm_burst_crossed(eye, at, pool, st, 4) == 0);
+	eye[2] = 120.0f;
+
+	/* the way is the same way from either end */
+	CHECK(rm_burst_crossed(at, eye, pool, st, 4) == 1);
+
+	/* a pane of glass that stands upright, three floats a corner: a burst behind it, one before it, one beside it */
+	for (i = 0; i < 4; i++)
+	{
+		pane[i][0] = (i == 1 || i == 2) ? 64.0f : -64.0f;
+		pane[i][1] = 200.0f;
+		pane[i][2] = (i >= 2) ? 96.0f : 0.0f;
+	}
+
+	eye[0] = 0.0f;
+	eye[1] = 0.0f;
+	eye[2] = 40.0f;
+	at[0] = 10.0f;
+	at[1] = 320.0f;
+	at[2] = 50.0f;
+	CHECK(rm_burst_crossed(eye, at, pane, 12, 4) == 1);
+	at[1] = 150.0f;
+	CHECK(rm_burst_crossed(eye, at, pane, 12, 4) == 0);
+	at[1] = 320.0f;
+	at[0] = 300.0f;
+	CHECK(rm_burst_crossed(eye, at, pane, 12, 4) == 0);
+	at[0] = 10.0f;
+	at[2] = 400.0f;
+	CHECK(rm_burst_crossed(eye, at, pane, 12, 4) == 0);
+
+	/* a triangle: inside it and outside it past its slanted side */
+	tri[0][0] = 0.0f;
+	tri[0][1] = 0.0f;
+	tri[0][2] = 0.0f;
+	tri[1][0] = 100.0f;
+	tri[1][1] = 0.0f;
+	tri[1][2] = 0.0f;
+	tri[2][0] = 0.0f;
+	tri[2][1] = 100.0f;
+	tri[2][2] = 0.0f;
+	eye[0] = 20.0f;
+	eye[1] = 20.0f;
+	eye[2] = 50.0f;
+	at[0] = 20.0f;
+	at[1] = 20.0f;
+	at[2] = -50.0f;
+	CHECK(rm_burst_crossed(eye, at, tri, 12, 3) == 1);
+	eye[0] = at[0] = 70.0f;
+	eye[1] = at[1] = 70.0f;
+	CHECK(rm_burst_crossed(eye, at, tri, 12, 3) == 0);
+
+	/* what is no face: fewer than three corners, a stride too short for a corner, corners in one line, no list */
+	eye[0] = at[0] = 20.0f;
+	eye[1] = at[1] = 20.0f;
+	CHECK(rm_burst_crossed(eye, at, tri, 12, 2) == 0);
+	CHECK(rm_burst_crossed(eye, at, tri, 12, 0) == 0);
+	CHECK(rm_burst_crossed(eye, at, tri, 12, -3) == 0);
+	CHECK(rm_burst_crossed(eye, at, tri, 11, 3) == 0);
+	CHECK(rm_burst_crossed(eye, at, NULL, 12, 3) == 0);
+	CHECK(rm_burst_crossed(NULL, at, tri, 12, 3) == 0);
+	CHECK(rm_burst_crossed(eye, NULL, tri, 12, 3) == 0);
+	tri[2][0] = 200.0f;
+	tri[2][1] = 0.0f;
+	CHECK(rm_burst_crossed(eye, at, tri, 12, 3) == 0);
+
+	/* a value that is no number, in the face or in the way */
+	eye[0] = 0.0f;
+	eye[1] = -300.0f;
+	eye[2] = 120.0f;
+	at[0] = 0.0f;
+	at[1] = 0.0f;
+	at[2] = -30.0f;
+
+	for (i = 0; i < 4; i++)
+	{
+		for (k = 0; k < 3; k++)
+		{
+			memcpy(bad, pool, sizeof(bad));
+			bad[i][k] = nanf("");
+			CHECK(rm_burst_crossed(eye, at, bad, st, 4) == 0);
+			bad[i][k] = INFINITY;
+			CHECK(rm_burst_crossed(eye, at, bad, st, 4) == 0);
+		}
+	}
+
+	at[2] = nanf("");
+	CHECK(rm_burst_crossed(eye, at, pool, st, 4) == 0);
+	at[2] = -30.0f;
+	eye[1] = INFINITY;
+	CHECK(rm_burst_crossed(eye, at, pool, st, 4) == 0);
+	eye[1] = -300.0f;
+
+	/*
+	 * A burst that falls through the water's face, its middle from 40 above to 40 below: it is before the face until
+	 * its middle is under it and behind it from then on, and it changes once. Half in the water it is whole on one
+	 * side: the rule goes by the middle.
+	 */
+	{
+		int side, last = RM_BURST_BEFORE, changes = 0;
+
+		for (i = 0; i <= 80; i++)
+		{
+			at[2] = 40.0f - (float)i;
+			side = rm_burst_side(rm_burst_crossed(eye, at, pool, st, 4));
+			CHECK(side == ((at[2] < 0.0f) ? RM_BURST_BEHIND : RM_BURST_BEFORE));
+			changes += side != last;
+			last = side;
+		}
+
+		CHECK(changes == 1);
+	}
+
+	/* the turn: behind a face with one or with several in the way, before them with none */
+	CHECK(rm_burst_side(0) == RM_BURST_BEFORE);
+	CHECK(rm_burst_side(1) == RM_BURST_BEHIND);
+	CHECK(rm_burst_side(3) == RM_BURST_BEHIND);
+	CHECK(rm_burst_side(-1) == RM_BURST_BEFORE);
+	CHECK(RM_BURST_BEHIND != RM_BURST_BEFORE);
 }
 
 /* the run of frames a frame belongs to: the model's own three runs, by their names */
@@ -1080,6 +1419,9 @@ main(void)
 {
 	test_setting();
 	test_takes();
+	test_file();
+	test_order();
+	test_crossed();
 	test_run();
 	test_shape();
 	test_seed();
