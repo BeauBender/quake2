@@ -1543,6 +1543,54 @@ TEST(rm_material_scene_lists_each_wall_of_the_level_once)
 	t_end();
 }
 
+/* TASK429: a level of more walls than are made at once, of different widths and pictures: each is made, by itself, and
+   gets the tone that its own picture has when it is made alone */
+TEST(rm_detail_scene_makes_many_walls_side_by_side)
+{
+	static unsigned char own[4 * 64 * 128];
+	float tone[4][6];
+	rm_detail_wall_t ref;
+	int i, k;
+
+	t_start();
+	t_cvar[0].value = 1;
+	memset(gltextures, 0, sizeof(gltextures[0]) * 48);
+
+	for (i = 0; i < 40; i++)
+	{
+		T_CHECK(t_load(T_WAL, it_wall, 1, i % 4));
+		gltextures[i].width = 64 + (i * 7) % 40;
+	}
+
+	for (k = 0; k < 4; k++)
+	{
+		for (i = 0; i < 64 * 128; i++)
+		{
+			memcpy(&own[i * 4], &d_8to24table[t_texel(i % 64, i / 64) + k], 4);
+		}
+
+		T_REQUIRE(rm_detail_wall(T_WAL, own, 64, 128, &ref));
+		memcpy(tone[k], ref.tone, sizeof(tone[k]));
+		free(ref.plain);
+		free(ref.shapes);
+	}
+
+	T_CHECK(memcmp(tone[0], tone[3], sizeof(tone[0])) != 0);
+	RM_Detail_MapLoaded();
+	T_EQ_INT(t_made, 2 + 2 * 40);
+
+	for (i = 0; i < 40; i++)
+	{
+		T_CHECK(gltextures[i].detail_rgba == NULL);
+		T_CHECK((gltextures[i].detail > 0) && (gltextures[i].detail_plain > 0));
+		T_EQ_MEM(gltextures[i].detail_tone, tone[i % 4], sizeof(tone[0]));
+	}
+
+	T_EQ_INT(t_says, 0);
+	t_end();
+	memset(gltextures, 0, sizeof(gltextures[0]) * 48);
+}
+
 /* TASK449 and TASK451 together: the screen is glass and the wall beside it has its class, both packed for the trace */
 TEST(rm_material_scene_beside_a_screen)
 {
