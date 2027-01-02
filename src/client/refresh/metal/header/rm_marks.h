@@ -114,7 +114,7 @@ typedef struct
 	rm_mark_t m[RM_MARK_MAX];
 } rm_marks_t;
 
-/* one vertex of a frame's draw (rm_marks.metal's rm_mark_vert, 68 bytes). light and view are in the picture's
+/* one vertex of a frame's draw (rm_marks.metal's rm_mark_vert, 80 bytes). light and view are in the picture's
    axes (right, up, and for view's third the normal): the way to the light, and from the vertex to the eye */
 typedef struct
 {
@@ -127,6 +127,8 @@ typedef struct
 	float lighter;   /* the brightest the mark makes what is under it, times that (rm_mark_lighter) */
 	float dent;      /* how much of a bullet's or a pellet's dent is left, 1 to 0 (rm_marks_wear); 0 for every other kind */
 	float metal[3];  /* the bare metal of the vertex's wall (the ring's metal), all 0 on a wall without detail */
+	float turn[2];   /* the first axis of a wall's packed tilt (mtl_detail_axis of the normal) along right and up */
+	float graze;     /* how far the mark is drawn out (the entry's stretch): a graze above 1 */
 } rm_mark_vert_t;
 
 /* how many marks of the ring lie under one of hit with half its side: on the same plane, middle near middle */

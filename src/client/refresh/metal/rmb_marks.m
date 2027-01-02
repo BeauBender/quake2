@@ -121,7 +121,7 @@ rmb_marks_new(int surf, int level, NSError **e)
 	return rmb_new_render_pipe(d, e);
 }
 
-_Static_assert(sizeof(rm_mark_vert_t) == 68, "rm_marks.metal's rm_mark_vert is 68 bytes");
+_Static_assert(sizeof(rm_mark_vert_t) == 80, "rm_marks.metal's rm_mark_vert is 80 bytes");
 _Static_assert((RM_MARK_TILE == 128) && (RM_MARK_TEX_W == 512) && (RM_MARK_TEX_H == 1024), "rm_marks.metal's RM_MARK_UV_S and RM_MARK_UV_T");
 
 int
@@ -196,7 +196,7 @@ rmb_gbuf_marks(const void *verts, unsigned long nv, int tex, int smp, const floa
 		[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:(NSUInteger)nv];
 		rmb_counts.draws++;
 
-		/* TASK436: the view's walls with detail have their tilt in the two alphas, for the trace: a dent levels it */
+		/* TASK436: the view's walls with detail have their tilt in the two alphas, for the trace: a dent adds its bowl's */
 		if (rmb_gbuf_detail_packed())
 		{
 			if (rmb_fmt_bind(enc, mark_pipes[surf ? 3 : 2]))

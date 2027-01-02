@@ -246,20 +246,226 @@ mtl_mark_metal(float mark, float metal)
 }
 
 /*
- * Ray traced keeps the tilt of such a wall's bumps and its polish in two
- * alphas, which the trace lights it by (mtl_detail_pack). 1 where a dent
- * makes them level and dull, so that the wall's bumps and its highlight end
- * at the dent: a is how much of the place is the dent's bare metal (the
- * picture's alpha, times mtl_mark_inside and the mark's fade), dent what
- * mtl_mark_dent takes, metal the sum of the plate's three channels, 0 for a
- * wall without detail.
+ * TASK436, the look of a dent on such a wall: the plate bends, and its rust
+ * and its streaks stay on it. Four things make it, and the plain wall's
+ * dent has none of them:
+ *  - the light and dark of the bowl's slope, MTL_MARK_BEND times as strong
+ *    as on a plain wall (mtl_mark_bend), because this wall's own relief is
+ *    eight times a plain wall's;
+ *  - the wall's own fine relief in the bowl, its highlights and the shadows
+ *    of its bumps, held to MTL_MARK_CALM of what it is (mtl_mark_calm);
+ *  - bare plate only where the bullet touched, the deepest third of the bowl
+ *    or less, with a broken edge (mtl_mark_scraped), and on a graze a narrow
+ *    scratch with a thin dark edge (mtl_mark_scratch);
+ *  - the place never darker than MTL_MARK_PLATE_DARK times the plate nor
+ *    lighter than MTL_MARK_PLATE_LIGHT times it, unless the wall was
+ *    (mtl_mark_held), however many dents lie on one another.
  */
-#define MTL_MARK_FLAT (128.0f / 255.0f)   /* the alpha that is level and of the least polish: mtl_detail_pack(0, 0) */
+#define MTL_MARK_BEND 2.2f
+#define MTL_MARK_BEND_MIN 0.3f
+#define MTL_MARK_BEND_MAX 2.0f
+#define MTL_MARK_BEND_GRAZE 0.35f    /* a graze bends the plate this much of a dent */
+#define MTL_MARK_BEND_TRACED 0.5f    /* and where the trace lights the bowl by its tilt, this much is painted */
 
-static inline int
-mtl_mark_levels(float a, float dent, float metal)
+/* what a place of the bowl is multiplied by: lit is mtl_mark_lit there, dent what is left of the dent, gain
+   MTL_MARK_BEND or a share of it. 1 where the place is level or the dent worn away */
+static inline float
+mtl_mark_bend(float lit, float dent, float gain)
 {
-	return (dent > 0.0f) && (metal > 0.0f) && (a > 0.5f);
+	const float l = (lit > 0.0f) ? ((lit < MTL_MARK_DENT_LIT) ? lit : MTL_MARK_DENT_LIT) : 0.0f;
+	const float f = 1.0f + (l - 1.0f) * gain * dent * (1.0f - MTL_MARK_AMBIENT);
+
+	return (f > MTL_MARK_BEND_MIN) ? ((f < MTL_MARK_BEND_MAX) ? f : MTL_MARK_BEND_MAX) : MTL_MARK_BEND_MIN;
+}
+
+#define MTL_MARK_CALM (1.0f / 3.0f)
+#define MTL_MARK_BAND 1.3f   /* as far from the plate's brightness, times or divided, nothing is calmed */
+
+/* how much a place of the wall is rust, 0 to 1, by how much redder than the plate it is: the wall's red and blue
+   and the sum of its three channels, then the plate's */
+static inline float
+mtl_mark_rusty(float wr, float wb, float ws, float pr, float pb, float ps)
+{
+	const float w = (wr - wb) / ((ws > 3.0e-4f) ? ws : 3.0e-4f), p = (pr - pb) / ((ps > 3.0e-4f) ? ps : 3.0e-4f);
+	const float x = (w - p - 0.06f) * 8.0f;
+
+	return (x > 0.0f) ? ((x < 1.0f) ? x : 1.0f) : 0.0f;
+}
+
+/*
+ * What the wall's colour in a bowl is multiplied by: lum is its brightness
+ * there and ref the plate's (both as sums of three channels), rusty
+ * mtl_mark_rusty, in how much of the place is the bowl. Within
+ * MTL_MARK_BAND of the plate's brightness it stays; what is lighter, a
+ * highlight or a clean scratch, and what is darker, a bump's shadow, keeps
+ * MTL_MARK_CALM of the rest. Rust is dark by its colour and a hole by
+ * having no metal: neither is made lighter.
+ */
+static inline float
+mtl_mark_calm(float lum, float ref, float rusty, float in)
+{
+	const float r = (ref > 3.0e-4f) ? ref : 3.0e-4f, x = ((lum > 3.0e-4f) ? lum : 3.0e-4f) / r;
+	const float lo = 1.0f / MTL_MARK_BAND;
+	float y = x;
+
+	if (x > MTL_MARK_BAND)
+	{
+		y = x - (x - MTL_MARK_BAND) * (1.0f - MTL_MARK_CALM);
+	}
+	else if (x < lo)
+	{
+		const float h = (x - 0.12f) * 5.0f, metal = (h > 0.0f) ? ((h < 1.0f) ? h : 1.0f) : 0.0f;
+
+		y = x + (lo - x) * metal * (1.0f - rusty) * (1.0f - MTL_MARK_CALM);
+	}
+
+	return 1.0f + (y / x - 1.0f) * in;
+}
+
+/* 0 to 1 at a point of the plane's grid, and between the points: what breaks an edge */
+static inline float
+mtl_mark_hash(float x, float y)
+{
+	const float h = MTL_SIN(x * 127.1f + y * 311.7f) * 43758.5453f;
+
+	return h - MTL_FLOOR(h);
+}
+
+static inline float
+mtl_mark_grain(float x, float y)
+{
+	const float ix = MTL_FLOOR(x), iy = MTL_FLOOR(y), fx = x - ix, fy = y - iy;
+	const float sx = fx * fx * (3.0f - 2.0f * fx), sy = fy * fy * (3.0f - 2.0f * fy);
+	const float a = mtl_mark_hash(ix, iy), b = mtl_mark_hash(ix + 1.0f, iy);
+	const float c = mtl_mark_hash(ix, iy + 1.0f), d = mtl_mark_hash(ix + 1.0f, iy + 1.0f);
+
+	return a + (b - a) * sx + (c - a + (a - b - c + d) * sx) * sy;
+}
+
+/* the share of a bowl's depth from which the plate is scraped bare, how far the grain moves that, and the depth of
+   the picture's bowls (rm_marks.c's mark_dent: 0.34 a bullet's, 0.3 a pellet's) */
+#define MTL_MARK_CORE 0.78f
+#define MTL_MARK_RAGGED 0.4f
+#define MTL_MARK_DEEP 0.32f
+
+/* the grain that breaks the scraped middle's edge, 0 to 1, at u, v of the tile (-1 to 1) for a mark of the number seed */
+static inline float
+mtl_mark_ragged(float u, float v, float seed)
+{
+	return mtl_mark_grain(u * 7.0f + seed, v * 7.0f - seed) * 0.65f + mtl_mark_grain(u * 17.0f - seed, v * 17.0f + seed) * 0.35f;
+}
+
+/* above 0 where the bullet scraped the plate bare: depth is the picture's (0 to 1), n the grain there (0 to 1).
+   The depth falls from the middle by the square of the way to the rim, so at the grain's mean it is the bowl's
+   inner quarter by area, and a third at the most */
+static inline float
+mtl_mark_scraped(float depth, float n)
+{
+	return depth * (1.0f / MTL_MARK_DEEP) - MTL_MARK_CORE + (n - 0.5f) * MTL_MARK_RAGGED;
+}
+
+/* how far x, y is from the stroke along the unit dx, dy, which begins from and ends to away from 0, 0 */
+static inline float
+mtl_mark_stroke(float x, float y, float dx, float dy, float from, float to)
+{
+	const float along = x * dx + y * dy, t = (along > from) ? ((along < to) ? along : to) : from;
+	const float ex = x - t * dx, ey = y - t * dy;
+
+	return MTL_SQRT(ex * ex + ey * ey);
+}
+
+#define MTL_MARK_HAIR 0.009f    /* half the width of a scratch beside a dent, of the tile's half */
+#define MTL_MARK_EDGE 0.4f      /* what the dark edge of a graze's scratch takes away */
+#define MTL_MARK_EDGE_WIDE 0.024f
+
+/* a graze (rm_marks.c's picture: the shot flew along +u, from -0.7 to 0.3): how far u, v (-1 to 1 over the tile)
+   is outside its scratch, below 0 inside. Thin where the bullet touched down, three times as wide where it left */
+static inline float
+mtl_mark_scratch(float u, float v, float n)
+{
+	const float r = u + 0.7f, run = (r > 0.0f) ? ((r < 1.0f) ? r : 1.0f) : 0.0f;
+	const float along = (u < -0.7f) ? -0.7f - u : ((u > 0.34f) ? u - 0.34f : 0.0f);
+
+	return MTL_SQRT(v * v + along * along) - (0.018f + 0.035f * run + (n - 0.5f) * 0.016f);
+}
+
+/* the narrow highlight of scraped metal: 1 where the light meets the bowl's slope at one angle, 0 a little beside */
+#define MTL_MARK_GLINT 1.1f
+
+static inline float
+mtl_mark_glint(float lit)
+{
+	const float x = 1.0f - ((lit > 1.2f) ? lit - 1.2f : 1.2f - lit) * (1.0f / 0.09f);
+
+	return (x > 0.0f) ? x : 0.0f;
+}
+
+#define MTL_MARK_PLATE_DARK 0.2f
+#define MTL_MARK_PLATE_LIGHT 2.1f
+
+/* what holds a dented place between the darkest and the lightest: lum is its brightness, was the wall's before the
+   dent, ref the plate's, all as sums of three channels. A place that was darker or lighter than the bounds keeps its own */
+static inline float
+mtl_mark_held(float lum, float was, float ref)
+{
+	const float d = ref * MTL_MARK_PLATE_DARK, l = ref * MTL_MARK_PLATE_LIGHT;
+	const float lo = (was < d) ? was : d, hi = (was > l) ? was : l;
+	const float to = (lum > lo) ? ((lum < hi) ? lum : hi) : lo;
+
+	return to / ((lum > 3.0e-5f) ? lum : 3.0e-5f);
+}
+
+/*
+ * A place of a dent on a wall with detail: wall is the wall's albedo
+ * there, plate the wall's bare metal, grey the picture's grey; calm is how
+ * much of the place is the bowl, core how much of it is scraped bare, edge
+ * how much the dark edge of a graze's scratch, bend mtl_mark_bend, glint
+ * the highlight of the bare metal.
+ */
+static inline mtl_rgba_t
+mtl_mark_plated(mtl_rgba_t wall, mtl_rgba_t plate, float grey, float calm, float core, float edge, float bend, float glint)
+{
+	mtl_rgba_t c;
+	const float ws = wall.r + wall.g + wall.b, ps = plate.r + plate.g + plate.b;
+	const float k = mtl_mark_calm(ws, ps, mtl_mark_rusty(wall.r, wall.b, ws, plate.r, plate.b, ps), calm);
+	const float shine = 1.0f + glint * MTL_MARK_GLINT, shade = bend * (1.0f - edge * MTL_MARK_EDGE);
+	float h;
+
+	c.r = (wall.r * k + (mtl_mark_metal(grey, plate.r) * shine - wall.r * k) * core) * shade;
+	c.g = (wall.g * k + (mtl_mark_metal(grey, plate.g) * shine - wall.g * k) * core) * shade;
+	c.b = (wall.b * k + (mtl_mark_metal(grey, plate.b) * shine - wall.b * k) * core) * shade;
+	h = mtl_mark_held(c.r + c.g + c.b, ws, ps);
+	c.r = (c.r * h < 1.0f) ? c.r * h : 1.0f;
+	c.g = (c.g * h < 1.0f) ? c.g * h : 1.0f;
+	c.b = (c.b * h < 1.0f) ? c.b * h : 1.0f;
+	c.a = 1.0f;
+	return c;
+}
+
+/*
+ * Ray traced keeps the tilt of such a wall's bumps and its polish in two
+ * alphas, which the trace lights it by (mtl_detail_pack), along two axes of
+ * the world (mtl_detail_axis). The bowl's own tilt along the first or the
+ * second of them: sx and sy are the slope of its depth along the picture's
+ * axes, c and s the first axis along the picture's right and up
+ * (rm_marks_emit; up is the normal cross right, so the second axis is
+ * -s, c there).
+ */
+#define MTL_MARK_TILT 2.0f
+#define MTL_MARK_TRACED 0.75f   /* the picture's grey for the scraped middle where the trace lights it: less fresh, or its lamp makes a white patch */
+
+static inline float
+mtl_mark_tilt(float sx, float sy, float c, float s, int second)
+{
+	return (second ? sy * c - sx * s : sx * c + sy * s) * MTL_MARK_TILT;
+}
+
+/* the tilt that a dent leaves: own is the wall's there, bowl the dent's, calm how much of the place is the bowl
+   (the wall's own bumps keep MTL_MARK_CALM of their tilt in it), w how much of the place the mark covers */
+static inline float
+mtl_mark_tilted(float own, float bowl, float calm, float w)
+{
+	return own + (bowl - own * calm * (1.0f - MTL_MARK_CALM)) * w;
 }
 
 /* how much of a dent shows at a place of its tile, fx and fy 0 to 1 across it: nothing in the outer sixteenth, all

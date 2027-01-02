@@ -26,6 +26,8 @@
 #include <string.h>
 
 #include "header/rm_marks.h"
+#include "common/mtl_shader_math.h"
+#include "common/mtl_detail_math.h"   /* mtl_detail_axis: the axes of a wall's packed tilt (TASK436) */
 
 #define MARK_PI 3.14159265358979f
 #define MARK_FACE_COS 0.98f     /* a face within about 11 degrees of the hit's normal */
@@ -620,7 +622,17 @@ rm_marks_emit(const rm_marks_t *r, float now, const float *eye, rm_mark_vert_t *
 		const rm_mark_t *m = &r->m[(r->first + i) % RM_MARK_MAX];
 		const float f = rm_marks_fade(r, i, now);
 		const float lx = RM_MARK_LIGHT_X, ly = RM_MARK_LIGHT_Y, lz = RM_MARK_LIGHT_Z;
+		/* TASK436: the first axis along which Ray traced packs this wall's tilt, in the picture's axes */
+		const mtl_detail_v3 axis = mtl_detail_axis(MTL_DETAIL_V3(m->normal[0], m->normal[1], m->normal[2]));
+		float turn[2] = { m->right[0] * axis.x + m->right[1] * axis.y + m->right[2] * axis.z,
+			m->up[0] * axis.x + m->up[1] * axis.y + m->up[2] * axis.z };
 		float glow = 0.0f;
+
+		if (!(turn[0] * turn[0] + turn[1] * turn[1] > 0.25f))
+		{
+			turn[0] = 1.0f;   /* no normal: any axis */
+			turn[1] = 0.0f;
+		}
 
 		if (m->kind == RM_MARK_BLASTER)
 		{
@@ -645,6 +657,9 @@ rm_marks_emit(const rm_marks_t *r, float now, const float *eye, rm_mark_vert_t *
 			out[n].metal[0] = wall ? r->metal[wall - 1][0] : 0.0f;
 			out[n].metal[1] = wall ? r->metal[wall - 1][1] : 0.0f;
 			out[n].metal[2] = wall ? r->metal[wall - 1][2] : 0.0f;
+			out[n].turn[0] = turn[0];
+			out[n].turn[1] = turn[1];
+			out[n].graze = m->stretch;
 			out[n].pos[0] = m->xyz[j][0];
 			out[n].pos[1] = m->xyz[j][1];
 			out[n].pos[2] = m->xyz[j][2];

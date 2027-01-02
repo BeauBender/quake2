@@ -25,12 +25,14 @@
  * the resolve, and every ray-traced effect before it, lights the mark as
  * the wall under it. The arithmetic is common/mtl_marks_math.h's.
  *
- * TASK436: on a wall that shows its material (r_detail, TASK432) a dent's
- * bare metal is the wall's plate (the vertex's metal), not the pixel's,
- * which holds the rust, the light of the bumps and the highlights there;
- * and in Ray traced, where the trace lights such a wall by a tilt in the
- * alphas of the albedo and of the light, a second draw
- * (rm_fragment_mark_level) makes that level and dull under the bare metal.
+ * TASK436: on a wall that shows its material (r_detail, TASK432) a dent
+ * is the plate bent, with its rust and its streaks on it: the light and
+ * dark of the bowl's slope stand out, the wall's own fine relief is calmed
+ * in the bowl, and bare plate (the vertex's metal) shows only where the
+ * bullet scraped (rm_mark_at, mtl_mark_plated). In Ray traced, where the
+ * trace lights such a wall by a tilt in the alphas of the albedo and of
+ * the light, a second draw (rm_fragment_mark_level) adds the bowl's tilt
+ * there, so that the lamp's light bends over the dent.
  *
  * =======================================================================
  */
@@ -41,6 +43,7 @@ using namespace metal;
 
 #include "common/mtl_shader_math.h"
 #include "common/mtl_marks_math.h"
+#include "common/mtl_detail_math.h"   /* TASK436: the tilt and the polish in the two alphas, which the trace reads */
 
 /* rm_mark_vert_t (header/rm_marks.h) */
 struct rm_mark_vert
@@ -54,9 +57,11 @@ struct rm_mark_vert
 	float lighter;
 	float dent;
 	packed_float3 metal;
+	packed_float2 turn;
+	float graze;
 };
 
-static_assert(sizeof(rm_mark_vert) == 68, "rm_mark_vert_t's 68 bytes");
+static_assert(sizeof(rm_mark_vert) == 80, "rm_mark_vert_t's 80 bytes");
 
 /* header/rm_marks.h: the tiles' size in the picture, whose lower half is the relief */
 #define RM_MARK_UV_S (0.5f * 127.0f / 512.0f)
@@ -74,6 +79,8 @@ struct rm_mark_varying
 	float lighter [[flat]];
 	float dent [[flat]];
 	float3 metal [[flat]];
+	float2 turn [[flat]];
+	float graze [[flat]];
 };
 
 vertex rm_mark_varying
@@ -94,6 +101,8 @@ rm_vertex_mark(uint vid [[vertex_id]],
 	out.lighter = v[vid].lighter;
 	out.dent = v[vid].dent;
 	out.metal = float3(v[vid].metal);
+	out.turn = float2(v[vid].turn);
+	out.graze = v[vid].graze;
 	return out;
 }
 
@@ -131,6 +140,52 @@ rm_mark_read(rm_mark_varying in, texture2d<float> tex, sampler smp)
 	return p;
 }
 
+/* TASK436: a place of a dent on a wall with detail: how much of it is scraped bare (core), the dark edge of a
+   graze's scratch (edge), the bowl (calm), how much the plate bends there (gain), and the tile's inside */
+struct rm_mark_place
+{
+	float core, edge, calm, gain, inside;
+};
+
+static rm_mark_place
+rm_mark_at(rm_mark_varying in, rm_mark_texel p)
+{
+	rm_mark_place o;
+	const float2 f = fract(p.uv * float2(RM_MARK_COLS, 8.0f));
+	const float2 q = float2(2.0f * f.x - 1.0f, 1.0f - 2.0f * f.y);
+	/* a pixel in the tile's measure, and a number of the mark's own, by the way it is turned */
+	const float px = max(length(dfdx(q)) + length(dfdy(q)), 1.0e-5f);
+	const float seed = 16.0f * fract(in.turn.x * 13.7f + in.turn.y * 7.3f + in.light.x * 3.1f);
+
+	o.inside = mtl_mark_inside(f.x, f.y);
+	o.edge = 0.0f;
+	o.calm = 0.0f;
+
+	if (in.graze > 1.0f)
+	{
+		const float d = mtl_mark_scratch(q.x, q.y, mtl_mark_grain(q.x * 11.0f + seed, seed));
+
+		o.core = clamp(0.5f - d / px, 0.0f, 1.0f);
+		o.edge = clamp(0.5f - (d - MTL_MARK_EDGE_WIDE) / px, 0.0f, 1.0f) - o.core;
+		o.gain = MTL_MARK_BEND_GRAZE;
+	}
+	else
+	{
+		const float s = mtl_mark_scraped(p.r.b, mtl_mark_ragged(q.x, q.y, seed));
+		/* a short scratch or two from where the bullet touched */
+		const float a1 = 6.2832f * mtl_mark_hash(seed, 1.0f), a2 = a1 + 2.0f + 2.3f * mtl_mark_hash(seed, 2.0f);
+		const float d1 = mtl_mark_stroke(q.x, q.y, cos(a1), sin(a1), 0.08f, 0.3f + 0.2f * mtl_mark_hash(seed, 3.0f));
+		const float d2 = mtl_mark_stroke(q.x, q.y, cos(a2), sin(a2), 0.08f, 0.22f + 0.15f * mtl_mark_hash(seed, 4.0f));
+		const float hair = clamp(0.5f - (min(d1, d2) - MTL_MARK_HAIR) / px, 0.0f, 1.0f);
+
+		o.core = max(clamp(0.5f + s / max(fwidth(s), 1.0e-5f), 0.0f, 1.0f), 0.85f * hair);
+		o.calm = clamp(p.r.b * 20.0f, 0.0f, 1.0f);
+		o.gain = 1.0f;
+	}
+
+	return o;
+}
+
 fragment rm_mark_out
 rm_fragment_mark(rm_mark_varying in [[stage_in]],
 		float4 wall [[color(0)]],   /* the albedo under the mark, through framebuffer fetch */
@@ -154,16 +209,35 @@ rm_fragment_mark(rm_mark_varying in [[stage_in]],
 		/* a dent (TASK436): bare metal where the picture has it, and the wall there shaded by the dent's form and its
 		   burnt edge, paint and metal alike. All of the pixel is written, so a dent over another is shaded as the first */
 		const float2 f = fract(uv * float2(RM_MARK_COLS, 8.0f));
-		/* a wall that shows its material: its plate is the dent's bare metal, and a dark place of it is no hole */
-		const bool plate = (in.metal.x + in.metal.y + in.metal.z) > 0.0f;
-		const float in_tile = mtl_mark_inside(f.x, f.y) * (plate ? 1.0f : solid);
-		/* (the mean's least before its third: two constant factors in a row are folded into one that assumes no NaN) */
-		const float form = mtl_mark_dent(lit, r.a, in.dent), tm = (t.r + t.g + t.b) / 3.0f;
-		const float wm = max(wall.r + wall.g + wall.b, 3.0e-4f) / 3.0f;
+		const float tm = (t.r + t.g + t.b) / 3.0f;
 
-		c.r = mtl_mark_dented(wall.r, plate ? mtl_mark_metal(tm, in.metal.x) : mtl_mark_bare(tm, wall.r, wm, in.lighter), t.a, form, in_tile);
-		c.g = mtl_mark_dented(wall.g, plate ? mtl_mark_metal(tm, in.metal.y) : mtl_mark_bare(tm, wall.g, wm, in.lighter), t.a, form, in_tile);
-		c.b = mtl_mark_dented(wall.b, plate ? mtl_mark_metal(tm, in.metal.z) : mtl_mark_bare(tm, wall.b, wm, in.lighter), t.a, form, in_tile);
+		if ((in.metal.x + in.metal.y + in.metal.z) > 0.0f)
+		{
+			/* on a wall that shows its material the plate bends and keeps its rust: mtl_mark_plated. Where the trace
+			   lights the bowl by its tilt (the wall's alpha holds one), less of the light is painted, no highlight, and
+			   the bare metal is less fresh: the trace's lamp on it would make a white patch */
+			const rm_mark_place o = rm_mark_at(in, p);
+			const bool traced = mtl_detail_packed(wall.a);
+			const float bend = mtl_mark_bend(lit, in.dent, o.gain * (traced ? MTL_MARK_BEND * MTL_MARK_BEND_TRACED : MTL_MARK_BEND));
+			const mtl_rgba_t w = { wall.r, wall.g, wall.b, 1.0f }, m = { in.metal.x, in.metal.y, in.metal.z, 1.0f };
+			const mtl_rgba_t d = mtl_mark_plated(w, m, traced ? tm * MTL_MARK_TRACED : tm, o.calm * in.dent, o.core, o.edge, bend, traced ? 0.0f : mtl_mark_glint(lit) * o.core * in.dent);
+
+			c.r = wall.r + (d.r - wall.r) * o.inside;
+			c.g = wall.g + (d.g - wall.g) * o.inside;
+			c.b = wall.b + (d.b - wall.b) * o.inside;
+		}
+		else
+		{
+			const float in_tile = mtl_mark_inside(f.x, f.y) * solid;
+			/* (the mean's least before its third: two constant factors in a row are folded into one that assumes no NaN) */
+			const float form = mtl_mark_dent(lit, r.a, in.dent);
+			const float wm = max(wall.r + wall.g + wall.b, 3.0e-4f) / 3.0f;
+
+			c.r = mtl_mark_dented(wall.r, mtl_mark_bare(tm, wall.r, wm, in.lighter), t.a, form, in_tile);
+			c.g = mtl_mark_dented(wall.g, mtl_mark_bare(tm, wall.g, wm, in.lighter), t.a, form, in_tile);
+			c.b = mtl_mark_dented(wall.b, mtl_mark_bare(tm, wall.b, wm, in.lighter), t.a, form, in_tile);
+		}
+
 		c.a = 1.0f;
 	}
 	else
@@ -190,27 +264,39 @@ struct rm_mark_level_out
 /*
  * TASK436: the marks' second draw, in a view whose walls with detail have
  * their tilt packed (rmb_marks.m; its pipeline writes the two alphas alone).
- * Where a dent's bare metal covers such a wall, the place becomes level and
- * dull for the trace, so the wall's bumps and its highlight end at the dent.
+ * A dent on such a wall adds its bowl's tilt to the wall's own there, of
+ * which the bowl keeps a third, so that the trace's light and its highlight
+ * bend over the dent. The polish stays the wall's.
  */
 fragment rm_mark_level_out
 rm_fragment_mark_level(rm_mark_varying in [[stage_in]],
+		float4 first [[color(0)]],    /* the wall's two alphas, through framebuffer fetch */
+		float4 second [[color(4)]],
 		texture2d<float> tex [[texture(0)]],
 		sampler smp [[sampler(0)]])
 {
 	rm_mark_level_out out;
 	const rm_mark_texel p = rm_mark_read(in, tex, smp);
-	const float2 f = fract(p.uv * float2(RM_MARK_COLS, 8.0f));
-	mtl_rgba_t c = { 0.0f, 0.0f, 0.0f, p.t.a * mtl_mark_inside(f.x, f.y) };
 
-	c = mtl_mark_color(c, in.fade);
-
-	if (!mtl_mark_levels(c.a, in.dent, in.metal.x + in.metal.y + in.metal.z))
+	if (!(in.dent > 0.0f) || !((in.metal.x + in.metal.y + in.metal.z) > 0.0f) ||
+		!mtl_detail_packed(first.a) || !mtl_detail_packed(second.a))
 	{
 		discard_fragment();
 	}
 
-	/* (a constant: mtl_detail_pack of a constant is folded into a product that assumes no NaN) */
-	out.albedo = out.light = float4(0.0f, 0.0f, 0.0f, MTL_MARK_FLAT);
+	const rm_mark_place o = rm_mark_at(in, p);
+	mtl_rgba_t c = { 0.0f, 0.0f, 0.0f, o.inside };
+
+	c = mtl_mark_color(c, in.fade);
+
+	/* a mark that is drawn out is as much flatter along its length, as its painted light is */
+	const float sx = (p.r.r - MTL_MARK_LEVEL) * MTL_MARK_RELIEF / max(in.graze, 1.0f);
+	const float sy = (p.r.g - MTL_MARK_LEVEL) * MTL_MARK_RELIEF;
+	const float much = in.dent * o.gain;
+
+	out.albedo = float4(0.0f, 0.0f, 0.0f, mtl_detail_pack(mtl_mark_tilted(mtl_detail_unpack(first.a),
+					mtl_mark_tilt(sx, sy, in.turn.x, in.turn.y, 0) * much, o.calm * in.dent, c.a), mtl_detail_bit(first.a)));
+	out.light = float4(0.0f, 0.0f, 0.0f, mtl_detail_pack(mtl_mark_tilted(mtl_detail_unpack(second.a),
+					mtl_mark_tilt(sx, sy, in.turn.x, in.turn.y, 1) * much, o.calm * in.dent, c.a), mtl_detail_bit(second.a)));
 	return out;
 }
