@@ -333,6 +333,22 @@ mtl_rtw_normal(mtl_rtw_v3_t n, mtl_rtw_axes_t a, float ps, float pt, float amp)
 }
 
 /*
+ * TASK459 (r_rt_mirror_models): the tilt that a figure is mirrored with in
+ * moving water, a part of the water's (amp). The whole tilt moves the end of
+ * a ray that goes 300 units by the width of a soldier and more, each ripple
+ * another way, and the figure came back as a broken shape; the room behind
+ * it, which has no outline to lose, keeps the whole tilt. With this part a
+ * soldier at 300 units keeps his outline and still moves with the water.
+ */
+#define MTL_RTW_FIGURE 0.25f
+
+static inline float
+mtl_rtw_figure(float amp)
+{
+	return (amp > 0.0f) ? amp * MTL_RTW_FIGURE : 0.0f;
+}
+
+/*
  * The reflected direction of the unit view direction d (eye to the water)
  * about the perturbed unit normal np, kept at least MTL_RTW_MIN_COS above
  * the flat plane of unit normal n, which faces the eye (d . n < 0): a

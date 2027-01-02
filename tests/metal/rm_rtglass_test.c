@@ -18,6 +18,7 @@
 #include "common/mtl_gbuf_math.h"
 #include "common/mtl_rts_math.h"     /* what common/mtl_rtdir_math.h's dynamic lights are written with */
 #include "common/mtl_rtdir_math.h"
+#include "common/mtl_rtw_math.h"     /* TASK459: mtl_rtw_figure */
 
 static int checks, failures;
 
@@ -275,6 +276,13 @@ test_relit(void)
 	CHECK(mtl_relit_at(6u, 3u, 7u, 0u) == 0u);
 	CHECK(MTL_RELIT_LIGHT + 3u * MTL_RELIT_SIDES == MTL_RELIT_DONE);
 	CHECK(MTL_RELIT_DONE < MTL_RELIT_STRIDE);
+
+	/* TASK459: a figure in moving water is mirrored with a part of the ripple's tilt, and with none in still water */
+	CHECK(NEAR(mtl_rtw_figure(0.08f), 0.08f * MTL_RTW_FIGURE, 1.0e-7f));
+	CHECK((MTL_RTW_FIGURE > 0.0f) && (MTL_RTW_FIGURE <= 0.5f));
+	CHECK(mtl_rtw_figure(0.0f) == 0.0f);
+	CHECK(mtl_rtw_figure(-1.0f) == 0.0f);
+	CHECK(mtl_rtw_figure(t_nan()) == 0.0f);
 
 	/* a wall in the glass is drawn twice as bright as its file, and the light is traced a little before the model */
 	CHECK(MTL_RTDIR_GLASS_WALL == 2.0f);

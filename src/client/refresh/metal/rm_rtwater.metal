@@ -1203,6 +1203,37 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 
 			/* the first hit: every face stops it, the water and translucent faces too (design section 1); past an alias model the picture does not show it goes on, see TASK158 below */
 			isect.assume_geometry_type(geometry_type::triangle);
+#ifndef RM_RTW_RS_TU
+			/*
+			 * TASK459 (r_rt_mirror_models): a figure in moving water. First the ray with a part of the ripple's
+			 * tilt (mtl_rtw_figure): where a model is the first thing it meets, the pixel mirrors along it, so
+			 * the figure keeps its outline. Else the ray with the whole tilt, which meets the map alone: the
+			 * room ripples as it did, and no shard of a model stands beside the figure. One ray more for a
+			 * pixel of water that shows no model; none with the setting off or in still water.
+			 */
+			bool room = false;
+
+			if ((mir.models != 0u) && (v.amp > 0.0f))
+			{
+				const mtl_rtw_v3_t part = mtl_rtw_reflect(rm_rtw_v(dir), mtl_rtw_normal(nf, ax,
+						turb[mtl_rtw_warp_index(dot(p, rm_rtw_f3(ax.t)), v.time)],
+						turb[mtl_rtw_warp_index(dot(p, rm_rtw_f3(ax.s)), v.time)], mtl_rtw_figure(v.amp)), nf);
+
+				hit = isect.intersect(ray(o, rm_rtw_f3(part), 0.0f, MTL_RTW_FAR), ias, RM_RTW_WS_MASK);
+
+				if ((hit.type != intersection_type::none) && (inst[2 * hit.instance_id] == 0xffffffffu))
+				{
+					rd = part;
+					r3 = rm_rtw_f3(rd);
+				}
+				else
+				{
+					room = true;
+					hit = isect.intersect(ray(o, r3, 0.0f, MTL_RTW_FAR), ias, MTL_RTW_MASK_MAP);
+				}
+			}
+			else
+#endif
 			hit = isect.intersect(ray(o, r3, 0.0f, MTL_RTW_FAR), ias, RM_RTW_WS_MASK);
 
 			/*
@@ -1220,6 +1251,14 @@ rm_rtw_ws_px(RM_RTW_LO_P uint2 px, bool inside, uint w, uint h,
 			 */
 			uint qmask = RM_RTW_WS_MASK;
 			int map = 0;
+
+#ifndef RM_RTW_RS_TU
+			if (room)
+			{
+				qmask = MTL_RTW_MASK_MAP;   /* TASK459: the room's ray stays with the map */
+				map = 1;
+			}
+#endif
 			float4 acc = float4(0.0f, 0.0f, 0.0f, 1.0f);   /* TASK442: the models on the way, and what still gets through */
 
 			for (int layer = 0; ; layer++)
