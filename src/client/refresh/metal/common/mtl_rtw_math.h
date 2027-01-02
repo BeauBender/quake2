@@ -116,6 +116,7 @@ mtl_rtw_inst_mask_ws(unsigned mask, unsigned norefl, unsigned alias)
 #define MTL_RTW_CLASS_FROM 0x3u    /* the choice, MTL_RTW_MISS, _LIT or _SKY */
 #define MTL_RTW_CLASS_WS MTL_RTW_WS   /* the choice was shaded in world space */
 #define MTL_RTW_CLASS_FIRE 0x20u   /* TASK459: a frame with a burst in it; the reflection is stored at a part of itself (mtl_rtw_stored) */
+#define MTL_RTW_CLASS_GLASS 0x40u  /* TASK462: the pixel's water is a window's glass: still, and mixed by the angle (mtl_rtw_glass_part) */
 
 /*
  * TASK158: the class byte its separate candidates' raster wrote where a
@@ -134,6 +135,10 @@ mtl_rtw_inst_mask_ws(unsigned mask, unsigned norefl, unsigned alias)
 #define MTL_RTW_EYE_WATER 0
 #define MTL_RTW_EYE_PASS 1
 #define MTL_RTW_EYE_STOP 2
+#define MTL_RTW_EYE_GLASS 3   /* TASK462: a window's glass, the pixel's still mirror (mtl_rtw_eye_step_at) */
+
+/* TASK462: the word of a map triangle's shading record (the MTL_RTW_SF_ flags below) that says a window's glass */
+#define MTL_RTW_SF_GLASS 0x10u
 
 typedef struct
 {
@@ -224,6 +229,26 @@ mtl_rtw_eye_step(unsigned mat)
 	}
 
 	return MTL_RTW_EYE_STOP;
+}
+
+/*
+ * TASK462 (r_rt_windows): mtl_rtw_eye_step at a face whose shading record
+ * has the flags flags (0 for a model and for a map without records). A
+ * see-through face of the map that the table knows as a window's glass
+ * (MTL_RTW_SF_GLASS, set only while the setting is on) is the pixel's
+ * mirror, and the ray ends there: a second pane or water behind it
+ * mirrors nothing. Every other face is what it was: a liquid is water
+ * whatever its record says, a model is passed, the world stops the ray.
+ */
+static inline int
+mtl_rtw_eye_step_at(unsigned mat, unsigned flags)
+{
+	if ((mat == MTL_GB_MAT_TRANS) && (flags & MTL_RTW_SF_GLASS))
+	{
+		return MTL_RTW_EYE_GLASS;
+	}
+
+	return mtl_rtw_eye_step(mat);
 }
 
 /*
@@ -688,6 +713,7 @@ mtl_rtw_ss_next(int hit, int alias, int brush, unsigned from, int layer, int map
 #define MTL_RTW_SF_FLOW 0x02u    /* SURF_FLOWING: its texture scrolls (rm_flow_scroll) */
 #define MTL_RTW_SF_TRANS 0x04u   /* SURF_TRANS33 or 66: drawn with the inverse intensity, no lightmap */
 #define MTL_RTW_SF_SKY 0x08u     /* SURF_SKY: never shaded as a face (the sky brush) */
+/* 0x10 is MTL_RTW_SF_GLASS (TASK462), defined above beside the eye ray's steps */
 
 static inline unsigned
 mtl_rtw_shade_pack(unsigned tex, unsigned slice, unsigned flags)
@@ -1069,7 +1095,7 @@ mtl_rtw_class(int water, int trans, unsigned from)
 	}
 
 	return MTL_RTW_CLASS_WATER | (trans ? MTL_RTW_CLASS_TRANS : 0u) |
-		(from & (MTL_RTW_CLASS_FROM | MTL_RTW_CLASS_WS | MTL_RTW_CLASS_FIRE));
+		(from & (MTL_RTW_CLASS_FROM | MTL_RTW_CLASS_WS | MTL_RTW_CLASS_FIRE | MTL_RTW_CLASS_GLASS));
 }
 
 /*
@@ -1090,6 +1116,98 @@ mtl_rtw_is_trans_water(unsigned cls, float wdist, float dist)
 	}
 
 	return (dd <= tol) && (dd >= -tol);
+}
+
+/*
+ * TASK462 (r_rt_windows): a window's pane as a mirror.
+ *
+ * One face of glass gives back MTL_RTW_GLASS_FACE of the light that meets
+ * it from the front and more as the view leans, by Schlick's rule: the
+ * fifth power of one less the cosine, all of it along the glass. A pane
+ * has two faces, and the light goes to and fro between them: together
+ * they give back 2 F / (1 + F) of it (mtl_rtw_glass_part). The face's
+ * number is 1 / 39, so that the pane gives back a twentieth from the
+ * front: 0.054 at 45 degrees, 0.106 at 60, 0.25 at 70, 0.57 at 80, 0.78 at
+ * 85. A cosine that is no number mirrors nothing.
+ */
+#define MTL_RTW_GLASS_FACE (1.0f / 39.0f)
+
+static inline float
+mtl_rtw_glass_face(float cosi)
+{
+	float lean;
+
+	if (!mtl_rtt_finite(cosi))
+	{
+		return 0.0f;
+	}
+
+	if (!(cosi > 0.0f))
+	{
+		return 1.0f;
+	}
+
+	lean = (cosi < 1.0f) ? 1.0f - cosi : 0.0f;
+	return MTL_RTW_GLASS_FACE + (1.0f - MTL_RTW_GLASS_FACE) * lean * lean * lean * lean * lean;
+}
+
+static inline float
+mtl_rtw_glass_part(float cosi)
+{
+	const float f = mtl_rtw_glass_face(cosi);
+
+	return 2.0f * f / (1.0f + f);
+}
+
+/*
+ * What the dirt on a pane leaves of its mirror at a texel of the face's
+ * own picture, luma the texel's lightness and mean that of the whole
+ * picture (its smallest mip): the pictures of the game's windows are
+ * streaked, and a streak, lighter or darker than the pane, is dust, a
+ * smear or blood, which mirror less. All of the mirror where the texel is
+ * as light as the mean, down to 1 - MTL_RTW_GLASS_DIRT of it where it is
+ * MTL_RTW_GLASS_STREAK or more away. It dulls the mirror alone: what is
+ * behind the glass is seen as the face's own blend shows it. The picture
+ * is the face's, so the streaks stand still on the pane.
+ */
+#define MTL_RTW_GLASS_DIRT 0.5f
+#define MTL_RTW_GLASS_STREAK 0.12f
+
+static inline float
+mtl_rtw_glass_clean(float luma, float mean)
+{
+	float d = luma - mean;
+
+	if (!mtl_rtt_finite(d))
+	{
+		return 1.0f;
+	}
+
+	d = ((d < 0.0f) ? -d : d) / MTL_RTW_GLASS_STREAK;
+	return 1.0f - MTL_RTW_GLASS_DIRT * ((d < 1.0f) ? d : 1.0f);
+}
+
+/*
+ * One colour of a pixel of the pane: through, the face over what is
+ * behind it as the stock blend makes it, and mirror, what the pane
+ * mirrors there, by the pane's part. Light adds as light: the picture's
+ * numbers are squared, mixed and rooted, so a twentieth of a lamp's light
+ * is 0.22 of its number over a dark room, and what is behind the glass
+ * fades by the same part. No part, and a mirror that is no number, is
+ * through bit for bit; a mirror brighter than 1 (a burst's fire) stays so.
+ */
+static inline float
+mtl_rtw_glass_light(float through, float mirror, float part)
+{
+	const float t = (through > 0.0f) ? through : 0.0f, m = (mirror > 0.0f) ? mirror : 0.0f;
+	const float p = (part < 1.0f) ? part : 1.0f;
+
+	if (!(part > 0.0f) || !mtl_rtt_finite(mirror))
+	{
+		return through;
+	}
+
+	return MTL_SQRT(t * t * (1.0f - p) + m * m * p);
 }
 
 #endif

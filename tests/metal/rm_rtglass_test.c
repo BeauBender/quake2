@@ -468,6 +468,105 @@ test_broken(void)
 	CHECK((l.r > 0.0f) && (l.r < 0.5f * fig.r));
 }
 
+/*
+ * TASK462 (r_rt_windows): a window's pane as a mirror. What the eye's ray does at a face, the pane's part by the
+ * angle (Schlick's rule at each of its two faces), what the dirt of the face's own picture leaves of it, the two
+ * lights added as light adds, and the class's bit.
+ */
+static void
+test_window(void)
+{
+	const float c80 = 0.17364818f, c60 = 0.5f, c45 = 0.70710678f;
+	float last = 0.0f;
+	int i;
+
+	/* the eye's ray: a see-through face of the map that the table knows is the pixel's mirror, and nothing else is */
+	CHECK(mtl_rtw_eye_step_at(MTL_GB_MAT_TRANS, MTL_RTW_SF_TRANS | MTL_RTW_SF_GLASS) == MTL_RTW_EYE_GLASS);
+	CHECK(mtl_rtw_eye_step_at(MTL_GB_MAT_TRANS, MTL_RTW_SF_TRANS) == MTL_RTW_EYE_PASS);
+	CHECK(mtl_rtw_eye_step_at(MTL_GB_MAT_WATER, MTL_RTW_SF_WARP | MTL_RTW_SF_GLASS) == MTL_RTW_EYE_WATER);
+	CHECK(mtl_rtw_eye_step_at(MTL_RTW_MAT_ALIAS, MTL_RTW_SF_GLASS) == MTL_RTW_EYE_PASS);
+	CHECK(mtl_rtw_eye_step_at(MTL_GB_MAT_WORLD, MTL_RTW_SF_GLASS) == MTL_RTW_EYE_STOP);
+	CHECK(mtl_rtw_eye_step_at(MTL_GB_MAT_SKY, MTL_RTW_SF_GLASS) == MTL_RTW_EYE_STOP);
+
+	for (i = 0; i < 8; i++)
+	{
+		const unsigned mat = (unsigned)i;
+
+		/* without the table's word every face is what it was */
+		CHECK(mtl_rtw_eye_step_at(mat, 0u) == mtl_rtw_eye_step(mat));
+		CHECK(mtl_rtw_eye_step_at(mat, MTL_RTW_SF_WARP | MTL_RTW_SF_FLOW | MTL_RTW_SF_TRANS | MTL_RTW_SF_SKY) == mtl_rtw_eye_step(mat));
+	}
+
+	/* the shading record carries the word, and the other flags are what they were */
+	CHECK(mtl_rtw_shade_flags(mtl_rtw_shade_pack(5u, 2u, MTL_RTW_SF_TRANS | MTL_RTW_SF_GLASS)) == (MTL_RTW_SF_TRANS | MTL_RTW_SF_GLASS));
+	CHECK((MTL_RTW_SF_GLASS & (MTL_RTW_SF_WARP | MTL_RTW_SF_FLOW | MTL_RTW_SF_TRANS | MTL_RTW_SF_SKY)) == 0u);
+
+	/* one face from the front, and the pane: a twentieth from the front, at least half at 80 degrees, all along the glass */
+	CHECK(NEAR(mtl_rtw_glass_face(1.0f), MTL_RTW_GLASS_FACE, 1.0e-7f));
+	CHECK(NEAR(mtl_rtw_glass_part(1.0f), 1.0f / 20.0f, 1.0e-6f));
+	CHECK(mtl_rtw_glass_part(1.5f) == mtl_rtw_glass_part(1.0f));
+	CHECK(mtl_rtw_glass_part(c80) >= 0.5f);
+	CHECK(NEAR(mtl_rtw_glass_part(c80), 0.5725f, 0.001f));
+	CHECK(NEAR(mtl_rtw_glass_part(c60), 0.1062f, 0.001f));
+	CHECK(mtl_rtw_glass_part(c45) < 0.06f);
+	CHECK(mtl_rtw_glass_part(0.0f) == 1.0f);
+	CHECK(mtl_rtw_glass_part(-0.5f) == 1.0f);
+	CHECK(mtl_rtw_glass_part(t_nan()) == 0.0f);
+	CHECK(NEAR(mtl_rtw_glass_face(c60), MTL_RTW_GLASS_FACE + (1.0f - MTL_RTW_GLASS_FACE) / 32.0f, 1.0e-6f));
+
+	for (i = 0; i <= 90; i++)
+	{
+		const float part = mtl_rtw_glass_part(cosf((float)(90 - i) * 0.017453293f));
+
+		/* from along the glass to the front: never more, never above all, never under the front's */
+		CHECK((i == 0) || (part <= last));
+		CHECK((part <= 1.0f) && (part >= 1.0f / 20.0f - 1.0e-6f));
+		last = part;
+	}
+
+	/* the dirt: a texel as light as the picture's mean leaves the mirror whole, one far from it takes the most, no more */
+	CHECK(mtl_rtw_glass_clean(0.3f, 0.3f) == 1.0f);
+	CHECK(NEAR(mtl_rtw_glass_clean(0.3f + 0.5f * MTL_RTW_GLASS_STREAK, 0.3f), 1.0f - 0.5f * MTL_RTW_GLASS_DIRT, 1.0e-5f));
+	CHECK(NEAR(mtl_rtw_glass_clean(0.3f - 0.5f * MTL_RTW_GLASS_STREAK, 0.3f), 1.0f - 0.5f * MTL_RTW_GLASS_DIRT, 1.0e-5f));
+	CHECK(NEAR(mtl_rtw_glass_clean(1.0f, 0.0f), 1.0f - MTL_RTW_GLASS_DIRT, 1.0e-6f));
+	CHECK(NEAR(mtl_rtw_glass_clean(0.0f, 1.0f), 1.0f - MTL_RTW_GLASS_DIRT, 1.0e-6f));
+	CHECK(mtl_rtw_glass_clean(t_nan(), 0.3f) == 1.0f);
+	CHECK(mtl_rtw_glass_clean(0.3f, t_nan()) == 1.0f);
+	CHECK((MTL_RTW_GLASS_DIRT > 0.2f) && (MTL_RTW_GLASS_DIRT <= 0.6f));
+
+	/* the two lights as light adds: the squares; no part is the face bit for bit; what is behind fades by the same part */
+	CHECK(mtl_rtw_glass_light(0.37f, 0.9f, 0.0f) == 0.37f);
+	CHECK(mtl_rtw_glass_light(0.37f, 0.9f, t_nan()) == 0.37f);
+	CHECK(mtl_rtw_glass_light(0.37f, 0.9f, -1.0f) == 0.37f);
+	CHECK(NEAR(mtl_rtw_glass_light(0.0f, 1.0f, 0.05f), sqrtf(0.05f), 1.0e-6f));
+	CHECK(NEAR(mtl_rtw_glass_light(0.6f, 0.0f, 0.5f), 0.6f * sqrtf(0.5f), 1.0e-6f));
+	CHECK(NEAR(mtl_rtw_glass_light(0.3f, 1.0f, 0.05f), sqrtf(0.09f * 0.95f + 0.05f), 1.0e-6f));
+	CHECK(NEAR(mtl_rtw_glass_light(0.3f, 0.8f, 2.0f), 0.8f, 1.0e-6f));
+	CHECK(NEAR(mtl_rtw_glass_light(0.5f, 0.5f, 0.3f), 0.5f, 1.0e-6f));
+	CHECK(mtl_rtw_glass_light(0.4f, t_nan(), 0.5f) == 0.4f);
+	CHECK(NEAR(mtl_rtw_glass_light(0.2f, 2.0f, 0.5f), sqrtf(0.02f + 2.0f), 1.0e-6f));
+
+	for (i = 0; i <= 20; i++)
+	{
+		const float part = (float)i / 20.0f, got = mtl_rtw_glass_light(0.25f, 0.75f, part);
+
+		/* between the two, whatever the part */
+		CHECK((got >= 0.25f - 1.0e-6f) && (got <= 0.75f + 1.0e-6f));
+	}
+
+	/* the class keeps the pane's bit beside the fire's, and a pixel without water has neither */
+	CHECK(mtl_rtw_class(1, 1, MTL_RTW_LIT | MTL_RTW_CLASS_GLASS) == (MTL_RTW_CLASS_WATER | MTL_RTW_CLASS_TRANS | MTL_RTW_LIT | MTL_RTW_CLASS_GLASS));
+	CHECK(mtl_rtw_class(1, 1, MTL_RTW_LIT | MTL_RTW_WS | MTL_RTW_CLASS_FIRE | MTL_RTW_CLASS_GLASS) ==
+		(MTL_RTW_CLASS_WATER | MTL_RTW_CLASS_TRANS | MTL_RTW_LIT | MTL_RTW_WS | MTL_RTW_CLASS_FIRE | MTL_RTW_CLASS_GLASS));
+	CHECK(mtl_rtw_class(0, 1, MTL_RTW_LIT | MTL_RTW_CLASS_GLASS) == 0u);
+	CHECK((MTL_RTW_CLASS_GLASS & (MTL_RTW_CLASS_WATER | MTL_RTW_CLASS_TRANS | MTL_RTW_CLASS_FROM | MTL_RTW_CLASS_WS | MTL_RTW_CLASS_FIRE |
+		MTL_RTW_CLASS_CAND)) == 0u);
+	CHECK(MTL_RTW_CLASS_GLASS < 256u);
+	CHECK(mtl_rtw_is_trans_water(MTL_RTW_CLASS_WATER | MTL_RTW_CLASS_TRANS | MTL_RTW_CLASS_GLASS | MTL_RTW_LIT, 100.0f, 101.0f));
+	/* the far face of a pane, 8 units behind, is not the glass that the kernel found */
+	CHECK(!mtl_rtw_is_trans_water(MTL_RTW_CLASS_WATER | MTL_RTW_CLASS_TRANS | MTL_RTW_CLASS_GLASS | MTL_RTW_LIT, 100.0f, 108.0f));
+}
+
 int
 main(void)
 {
@@ -477,6 +576,7 @@ main(void)
 	test_relit();
 	test_model();
 	test_broken();
+	test_window();
 
 	printf("rm_rtglass_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

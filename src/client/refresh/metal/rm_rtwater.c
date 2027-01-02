@@ -29,6 +29,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include "header/rm_rtwater.h"
 #include "header/rm_rtshadow.h"
@@ -326,6 +327,127 @@ rm_rtw_shade_build(const rm_surfrec_t *recs, long nrecs, unsigned long nindices,
 	}
 
 	return (at == nindices) ? (long)tri : -1;
+}
+
+/*
+ * TASK462 (r_rt_windows): the pictures of the see-through faces that are a
+ * window's glass, in the game's maps (docs/runbook/TASK462.md): panes with
+ * streaks, with wire in them, with blood and with the emblem. Names only.
+ * The other see-through pictures that are no liquid are screens, a
+ * laser's light, force fields and a crystal, and have no row.
+ */
+static const char *const rtw_glass[] = {
+	"e1u1/wndow0_1", "e1u1/wndow0_3", "e1u1/wndow1_2", "e1u2/brwind5_2",
+	"e1u2/window4_2", "e1u2/wndow1_2", "e1u3/wndow0_3", "e1u3/wndow1_2",
+	"e2u2/window4_2", "e2u2/wndow0_1", "e2u2/wndow1_1", "e2u2/wndow1_2",
+	"e2u2/wndow1_8", "e2u3/window1", "e2u3/window5_1", "e3u1/window1",
+	"e3u1/window4_1", "e3u1/wndow0_3", "e3u2/window4_1", "e3u2/window4_2",
+	"e3u2/window6_1", "e3u2/wndow1_2", "e3u3/windowc1_7", "e3u3/wndow1_2",
+};
+
+#define RTW_GLASS ((int)(sizeof(rtw_glass) / sizeof(rtw_glass[0])))
+
+int
+rm_rtw_glass_rows(void)
+{
+	return RTW_GLASS;
+}
+
+const char *
+rm_rtw_glass_row(int i)
+{
+	return ((i >= 0) && (i < RTW_GLASS)) ? rtw_glass[i] : NULL;
+}
+
+int
+rm_rtw_glass_name(const char *name)
+{
+	static const char dir[] = "textures/";
+	int i;
+
+	if (!name || strncasecmp(name, dir, sizeof(dir) - 1))
+	{
+		return 0;
+	}
+
+	name += sizeof(dir) - 1;
+
+	for (i = 0; i < RTW_GLASS; i++)
+	{
+		const size_t len = strlen(rtw_glass[i]);
+
+		if (!strncasecmp(name, rtw_glass[i], len) && (!name[len] || (name[len] == '.')))
+		{
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
+int
+rm_rtw_glass(int texflags, const char *name)
+{
+	if (!(texflags & (RM_TEX_TRANS33 | RM_TEX_TRANS66)) || (texflags & (RM_TEX_WARP | RM_TEX_SKY)))
+	{
+		return 0;
+	}
+
+	return rm_rtw_glass_name(name);
+}
+
+long
+rm_rtw_glass_tris(const rm_surfrec_t *recs, long nrecs, unsigned long nindices, const unsigned char *glass,
+		unsigned *rec, unsigned *ids, unsigned long cap)
+{
+	unsigned long at = 0, tri = 0, n = 0;
+	long s;
+
+	if ((nrecs < 0) || (nindices % 3) || (rec && (nindices / 3 > cap)) || (nrecs && !recs))
+	{
+		return -1;
+	}
+
+	/* the walk of rm_rtw_shade_build: each record where the last ended, whole triangles, inside the buffer */
+	for (s = 0; s < nrecs; s++)
+	{
+		const rm_surfrec_t *r = &recs[s];
+		const unsigned long k = r->num_indices / 3;
+		unsigned long i;
+
+		if ((r->first_index != at) || (r->num_indices % 3) || (r->num_indices > nindices - at))
+		{
+			return -1;
+		}
+
+		if (glass && glass[s])
+		{
+			if (ids && (k > cap - ((n < cap) ? n : cap)))
+			{
+				return -1;
+			}
+
+			for (i = 0; i < k; i++)
+			{
+				if (rec)
+				{
+					rec[tri + i] |= MTL_RTW_SF_GLASS << 20;
+				}
+
+				if (ids)
+				{
+					ids[n + i] = (unsigned)(tri + i);
+				}
+			}
+
+			n += k;
+		}
+
+		tri += k;
+		at += r->num_indices;
+	}
+
+	return (at == nindices) ? (long)n : -1;
 }
 
 /* a time of the stats line: three decimals, "-" when not measured (below 0 or not finite) */

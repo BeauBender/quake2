@@ -2121,6 +2121,115 @@ test_alpha_level_edges(void)
 	CHECK(bad == 0);
 }
 
+/*
+ * TASK462 (r_rt_windows): which picture is a window's glass (the table's names, a see-through face that is no
+ * liquid and no sky), and the glass triangles of a map: their word in the shading records and their ids for the marks.
+ */
+static void
+test_glass(void)
+{
+	static const char *const glass[] = {
+		"textures/e1u1/wndow0_1.wal", "textures/e1u1/wndow0_3.wal", "textures/e1u1/wndow1_2.wal", "textures/e1u2/brwind5_2.wal",
+		"textures/e1u2/window4_2.wal", "textures/e1u2/wndow1_2.wal", "textures/e1u3/wndow0_3.wal", "textures/e1u3/wndow1_2.wal",
+		"textures/e2u2/window4_2.wal", "textures/e2u2/wndow0_1.wal", "textures/e2u2/wndow1_1.wal", "textures/e2u2/wndow1_2.wal",
+		"textures/e2u2/wndow1_8.wal", "textures/e2u3/window1.wal", "textures/e2u3/window5_1.wal", "textures/e3u1/window1.wal",
+		"textures/e3u1/window4_1.wal", "textures/e3u1/wndow0_3.wal", "textures/e3u2/window4_1.wal", "textures/e3u2/window4_2.wal",
+		"textures/e3u2/window6_1.wal", "textures/e3u2/wndow1_2.wal", "textures/e3u3/windowc1_7.wal", "textures/e3u3/wndow1_2.wal",
+	};
+	/* every other picture of a see-through face that is no liquid in the game's maps: screens, a laser's light, force fields, a crystal */
+	static const char *const other[] = {
+		"textures/e1u1/+0comp10_1.wal", "textures/e1u1/comp3_6.wal", "textures/e1u1/comp3_8.wal", "textures/e1u1/comp5_2.wal",
+		"textures/e2u1/lsrlt1.wal", "textures/e2u3/mont1_3.wal", "textures/e2u3/mont1_4.wal", "textures/e2u3/mont1_4tr.wal",
+		"textures/e3u1/black.wal", "textures/e3u1/citycomp1.wal", "textures/e3u1/glocrys_1.wal", "textures/e3u2/block1_7.wal",
+		"textures/e3u3/color1_2.wal", "textures/e3u3/color1_5.wal",
+		/* liquids, and names that only begin or end as a row does */
+		"textures/e1u1/bluwter.wal", "textures/e1u1/wndow0_30.wal", "textures/e1u1/wndow0_.wal", "e1u1/wndow0_3.wal",
+		"textures/e4u1/wndow0_3.wal", "textures/wndow0_3.wal", "textures/e1u1/xwndow0_3.wal", "", "textures/",
+	};
+	const int n = (int)(sizeof(glass) / sizeof(glass[0]));
+	rm_surfrec_t r[5];
+	unsigned char g[5] = { 0, 1, 0, 1, 1 };
+	unsigned rec[12], ids[12];
+	int i, k;
+
+	CHECK(rm_rtw_glass_rows() == n);
+
+	for (i = 0; i < n; i++)
+	{
+		char up[64];
+
+		CHECK(rm_rtw_glass_name(glass[i]));
+		/* a row is the name without the folder of all pictures and without the file's kind */
+		CHECK(rm_rtw_glass_row(i) && !strncmp(rm_rtw_glass_row(i), glass[i] + 9, strlen(rm_rtw_glass_row(i))) &&
+			!strcmp(glass[i] + 9 + strlen(rm_rtw_glass_row(i)), ".wal"));
+
+		/* the name's case does not count, nor does the file's kind (a picture that stands in for it) */
+		for (k = 0; glass[i][k] && (k < 63); k++)
+		{
+			up[k] = ((glass[i][k] >= 'a') && (glass[i][k] <= 'z')) ? (char)(glass[i][k] - 32) : glass[i][k];
+		}
+
+		up[k] = 0;
+		CHECK(rm_rtw_glass_name(up));
+		up[k - 4] = 0;
+		CHECK(rm_rtw_glass_name(up));
+
+		/* a see-through face of it is glass at either alpha; a liquid, the sky and a solid face of that name are not */
+		CHECK(rm_rtw_glass(RM_TEX_TRANS33, glass[i]) && rm_rtw_glass(RM_TEX_TRANS66, glass[i]));
+		CHECK(rm_rtw_glass(RM_TEX_TRANS33 | RM_TEX_FLOWING, glass[i]));
+		CHECK(!rm_rtw_glass(0, glass[i]));
+		CHECK(!rm_rtw_glass(RM_TEX_TRANS33 | RM_TEX_WARP, glass[i]));
+		CHECK(!rm_rtw_glass(RM_TEX_TRANS66 | RM_TEX_SKY, glass[i]));
+		CHECK(!rm_rtw_glass(RM_TEX_WARP, glass[i]));
+	}
+
+	CHECK(!rm_rtw_glass_row(-1) && !rm_rtw_glass_row(n));
+	CHECK(!rm_rtw_glass_name(NULL) && !rm_rtw_glass(RM_TEX_TRANS33, NULL));
+
+	for (i = 0; i < (int)(sizeof(other) / sizeof(other[0])); i++)
+	{
+		CHECK(!rm_rtw_glass_name(other[i]));
+		CHECK(!rm_rtw_glass(RM_TEX_TRANS33, other[i]) && !rm_rtw_glass(RM_TEX_TRANS66, other[i]));
+	}
+
+	/* five records, 1, 2, 1, 3 and 1 triangles; the second, fourth and fifth are glass */
+	memset(r, 0, sizeof(r));
+	r[0].first_index = 0; r[0].num_indices = 3;
+	r[1].first_index = 3; r[1].num_indices = 6; r[1].texflags = RM_TEX_TRANS33;
+	r[2].first_index = 9; r[2].num_indices = 3; r[2].texflags = RM_TEX_TRANS66;
+	r[3].first_index = 12; r[3].num_indices = 9; r[3].texflags = RM_TEX_TRANS66;
+	r[4].first_index = 21; r[4].num_indices = 3; r[4].texflags = RM_TEX_TRANS33;
+
+	for (i = 0; i < 12; i++)
+	{
+		rec[i] = mtl_rtw_shade_pack((unsigned)i, 3u, MTL_RTW_SF_TRANS);
+		ids[i] = 99u;
+	}
+
+	CHECK(rm_rtw_glass_tris(r, 5, 24, g, rec, ids, 12) == 6);
+	CHECK((ids[0] == 1u) && (ids[1] == 2u) && (ids[2] == 4u) && (ids[3] == 5u) && (ids[4] == 6u) && (ids[5] == 7u) && (ids[6] == 99u));
+
+	for (i = 0; i < 8; i++)
+	{
+		const int is = (i == 1) || (i == 2) || (i >= 4);
+
+		/* the word on the glass's triangles alone, and the rest of each record as it was */
+		CHECK(rec[i] == mtl_rtw_shade_pack((unsigned)i, 3u, MTL_RTW_SF_TRANS | (is ? MTL_RTW_SF_GLASS : 0u)));
+	}
+
+	/* the count alone, with no table to write; no glass; and a walk that breaks the records' rules */
+	CHECK(rm_rtw_glass_tris(r, 5, 24, g, NULL, NULL, 0) == 6);
+	CHECK(rm_rtw_glass_tris(r, 5, 24, NULL, NULL, NULL, 0) == 0);
+	memset(g, 0, sizeof(g));
+	CHECK(rm_rtw_glass_tris(r, 5, 24, g, rec, ids, 12) == 0);
+	g[3] = 1;
+	CHECK(rm_rtw_glass_tris(r, 5, 24, g, rec, ids, 2) == -1);
+	CHECK(rm_rtw_glass_tris(r, 5, 27, g, NULL, NULL, 0) == -1);
+	CHECK(rm_rtw_glass_tris(r, -1, 24, g, NULL, NULL, 0) == -1);
+	r[3].first_index = 15;
+	CHECK(rm_rtw_glass_tris(r, 5, 24, g, NULL, NULL, 0) == -1);
+}
+
 int
 main(void)
 {
@@ -2145,6 +2254,7 @@ main(void)
 	test_shade_build();
 	test_shading();
 	test_gbuf_mark();
+	test_glass();
 
 	printf("rm_rtwater_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

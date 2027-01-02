@@ -205,6 +205,35 @@ int rm_rtw_tex_slots(const int *img, long nrecs, int *slot, int cap, int *tex);
 long rm_rtw_shade_build(const rm_surfrec_t *recs, long nrecs, unsigned long nindices, const int *tex, unsigned *out,
 		unsigned long cap);
 
+/*
+ * TASK462 (r_rt_windows): which see-through faces are a window's glass.
+ * The table holds names only, the pictures' without "textures/" and
+ * without the file's kind (docs/runbook/TASK462.md has the list of every
+ * see-through picture of the game's maps and why the others are left
+ * out). rm_rtw_glass_rows is the table's length and rm_rtw_glass_row a
+ * row, NULL outside it. rm_rtw_glass_name is 1 when an image's name
+ * ("textures/e1u1/wndow0_3.wal", any case, any kind of file) is a row.
+ * rm_rtw_glass is 1 for a face of such a picture that is see-through
+ * (RM_TEX_TRANS33 or 66) and neither a liquid (RM_TEX_WARP) nor the sky.
+ */
+int rm_rtw_glass_rows(void);
+const char *rm_rtw_glass_row(int i);
+int rm_rtw_glass_name(const char *name);
+int rm_rtw_glass(int texflags, const char *name);
+
+/*
+ * TASK462: the glass triangles of a map, in rm_rtw_shade_build's walk of
+ * the surface records: glass has a byte a record, not 0 for a window's
+ * glass (NULL: none). Where rec is given (cap triangles' records, as
+ * rm_rtw_shade_build wrote them) each glass triangle's record gets
+ * MTL_RTW_SF_GLASS; where ids is given (room for cap) their numbers are
+ * written in order, for the marks. The number of glass triangles, or -1
+ * when the records do not cover the index buffer or a table given does
+ * not fit in cap.
+ */
+long rm_rtw_glass_tris(const rm_surfrec_t *recs, long nrecs, unsigned long nindices, const unsigned char *glass,
+		unsigned *rec, unsigned *ids, unsigned long cap);
+
 /* One frame's pass, for the r_rt_stats 2 line (counted on the GPU, read once the frame completed). */
 typedef struct
 {
@@ -325,6 +354,20 @@ int rmb_rtw_shown(void);
 
 /* TASK158: the map's triangles' shading records (rm_rtw_shade_build), n of them, copied; NULL or 0 releases them */
 void rmb_rtw_set_shade(const unsigned *rec, unsigned long n);
+
+/*
+ * TASK462 (r_rt_windows): the numbers of the map's glass triangles
+ * (rm_rtw_glass_tris), n of them, copied, with the world's static vertex
+ * and index buffers that they count in; the marks draw them after the
+ * water's (rmb_rtw_mark), and the forward pass's see-through faces then
+ * take the pane's pipeline (rm_fragment_rtw_trans_glass). NULL or 0
+ * releases them: no mark, and the pipeline of before. rmb_rtw_glass_ok is
+ * 1 when that pipeline can be made on this device (it reads the picture
+ * as it stands, which needs a GPU of Metal's Apple families); else err
+ * has the reason and the scene hands over no glass.
+ */
+void rmb_rtw_set_glass(const unsigned *ids, unsigned long n, int vbuf, int ibuf);
+int rmb_rtw_glass_ok(char *err, size_t errlen);
 
 /*
  * TASK158: this frame's texture table: the back end's texture ids of the
