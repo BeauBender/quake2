@@ -66,9 +66,10 @@ static const detail_at_t bolts[] = {
 #define RIVET 1.6f    /* a rivet's radius */
 
 /*
- * The textures that have detail, without "textures/" and extension; the
- * other walls come after the first looks right. Each is a plate of w x h
- * units whose edges, where the picture repeats, are its seams.
+ * The textures that have detail, without "textures/" and extension. Each is
+ * a plate of w x h units whose edges, where the picture repeats, are its
+ * seams, but for one whose worked shape is whole (rm_relief.h). A new row
+ * comes after the first, whose draw is as it was approved (detail_told).
  */
 static const struct
 {
@@ -101,6 +102,24 @@ static const struct
 	{ "e1u1/metal2_4", 10980, 0xa5ead682049598b5ull, RM_DETAIL_RUST, 64, 128, { 26.0f, 44.0f },
 		metal2_4_rivets, sizeof(metal2_4_rivets) / sizeof(metal2_4_rivets[0]), 1, RM_RELIEF_NONE },
 };
+
+int
+rm_detail_row(int row, rm_detail_row_t *out)
+{
+	if ((row < 0) || (row >= (int)(sizeof(detail_textures) / sizeof(detail_textures[0]))))
+	{
+		return 0;
+	}
+
+	out->name = detail_textures[row].name;
+	out->size = detail_textures[row].size;
+	out->sum = detail_textures[row].sum;
+	out->w = detail_textures[row].w;
+	out->h = detail_textures[row].h;
+	out->nrivets = detail_textures[row].nrivets;
+	out->relief = detail_textures[row].relief;
+	return 1;
+}
 
 /* the texture's row, -1 without one */
 static int

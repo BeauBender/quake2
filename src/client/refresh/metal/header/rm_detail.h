@@ -92,6 +92,18 @@ int rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm
 /* the most rivets of a wall's plate */
 #define RM_DETAIL_RIVETS 32
 
+/* TASK429: a row of the table of the walls that have detail, as it is written there: the rivets are not cut to RM_DETAIL_RIVETS. 0 outside the table */
+typedef struct
+{
+	const char *name;             /* without "textures/" and extension */
+	long size;
+	unsigned long long sum;
+	int w, h, nrivets;
+	int relief;                   /* its worked shape, a row of rm_relief.h */
+} rm_detail_row_t;
+
+int rm_detail_row(int row, rm_detail_row_t *out);
+
 /* a strength from a cvar: held to 0 to max, 0 for what is no number */
 float rm_detail_strength(float v, float max);
 
@@ -109,7 +121,7 @@ typedef struct
 	float ratio[3];             /* its rust's over that */
 	int nrivets;
 	float rivets[RM_DETAIL_RIVETS][2];
-	float worn[6];              /* TASK451, a wall without detail of its own: rm_material_wall's numbers; all 0: dull. TASK429, on MTL_RELIEF_ON: the shape's deep, high, bend, plate, whole and rivet (rm_relief.h) */
+	float worn[6];              /* TASK451, a wall without detail of its own: rm_material_wall's numbers; all 0: dull. TASK429, on MTL_RELIEF_ON: the shape's deep, high, bend, plate, whole and rivet (rm_relief.h); on a plate without one: that it keeps its picture's heights, and that it is a later row than the first */
 } rm_detail_t;
 
 /* the plate's size and rivets of a listed wall, by its path; nothing for another. TASK429: and its worked shape's numbers, with on, where that is set, made MTL_RELIEF_ON */

@@ -916,6 +916,75 @@ if [ -n "$dsp" ] && [ "$mskip" != 1 ]; then
 	done
 fi
 seg 3.15 "; displays ${dsp:-host test}, $dsp_mutants mutants refused"
+# TASK429, second part: the walls with detail, every row of the table in rm_detail.c, and the worked shape of most of
+# them: rm_relief.c, which makes it, and the rule that rm_gbuf.metal shares (common/mtl_relief_math.h).
+# tests/unit/test_rm_relief.c, which `make test` runs with the suite, is built alone as the screens' test above, in
+# the same copy, and each mutant must fail it by its own check.
+rel=""
+rel_mutants=0
+if ! { cp tests/unit/test_rm_relief.c "$scr_root/tests/unit/" &&
+	cp "$rm_dir/rm_detail.c" "$rm_dir/rm_relief.c" "$scr_root/src/client/refresh/metal/" &&
+	cp src/client/refresh/files/md5.h "$scr_root/src/client/refresh/files/" &&
+	sed 's/rm_screens: %d tests/rm_relief: %d tests/' "$scr_root/run.c" > "$scr_root/run429.c"; }; then
+	bad "the worked walls' test and what it reads could not be copied"
+fi
+rel_build() { # the copy's test, built: 0 when it compiled; its messages in cc.out
+	# shellcheck disable=SC2086 # flags is a word list
+	cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$scr_root" -O2 -o "$scr_root/t429" "$scr_root/run429.c" \
+		"$scr_root/tests/unit/test_rm_relief.c" "$scr_root/src/client/refresh/metal/rm_detail.c" \
+		"$scr_root/src/client/refresh/metal/rm_relief.c" -lm > "${tmp:?}/cc.out" 2>&1
+}
+if ! rel_build; then
+	cat "${tmp:?}/cc.out"
+	bad "tests/unit/test_rm_relief.c does not compile alone"
+elif ! UBSAN_OPTIONS=print_stacktrace=1 "$scr_root/t429" > "${tmp:?}/out" 2>&1; then
+	cat "${tmp:?}/out"
+	bad "tests/unit/test_rm_relief.c failed"
+else
+	rel=$(tail -n 1 "${tmp:?}/out" | sed 's/^rm_relief: //')
+	case $rel in [1-9]*" tests, 0 failed") ;; *) bad "tests/unit/test_rm_relief.c printed no result line"; rel="";; esac
+fi
+# a line a mutant: its name ~ the file ~ what sed does ~ the check that refuses it
+if [ -n "$rel" ] && [ "$mskip" != 1 ]; then
+	while IFS='~' read -r em ef sed_it eline; do
+		sed "$sed_it" "$rm_dir/$ef" > "$scr_root/src/client/refresh/metal/$ef"
+		if cmp -s "$rm_dir/$ef" "$scr_root/src/client/refresh/metal/$ef"; then
+			bad "the worked walls' mutant ($em) changed nothing"
+		elif ! rel_build; then
+			cat "${tmp:?}/cc.out"
+			bad "the worked walls' mutant ($em) does not compile"
+		elif "$scr_root/t429" > "${tmp:?}/out" 2>&1; then
+			bad "tests/unit/test_rm_relief.c passes the worked walls' mutant ($em)"
+		elif ! grep -qF -- "$eline" "${tmp:?}/out"; then
+			cat "${tmp:?}/out"
+			bad "tests/unit/test_rm_relief.c refuses the worked walls' mutant ($em) for another reason"
+		else
+			rel_mutants=$((rel_mutants + 1))
+		fi
+		cp "$rm_dir/$ef" "$scr_root/src/client/refresh/metal/$ef"
+	done <<'EOF'
+rivet-33-first~rm_detail.c~s/^static const detail_at_t metal2_1_rivets\[\] = {$/&{ 5.0f, 5.0f }, { 5.0f, 6.0f }, { 5.0f, 7.0f }, { 5.0f, 8.0f },/~check failed: row.nrivets <= RM_DETAIL_RIVETS
+rivet-33-last~rm_detail.c~s/^static const detail_at_t metal2_4_rivets\[\] = {$/&{ 5.0f, 5.0f }, { 5.0f, 6.0f }, { 5.0f, 7.0f }, { 5.0f, 8.0f }, { 5.0f, 9.0f }, { 5.0f, 10.0f }, { 5.0f, 11.0f }, { 5.0f, 12.0f }, { 5.0f, 13.0f }, { 5.0f, 14.0f },/~check failed: row.nrivets <= RM_DETAIL_RIVETS
+rivet-off-the-plate~rm_detail.c~s/{ 117\.4f, 107\.6f },/{ 129.4f, 107.6f },/~(d.rivets[k][0] < d.size[0])
+wrong-size~rm_detail.c~s/{ "e2u3\/lead1_2", 10980, /{ "e2u3\/lead1_2", 21860, /~check failed: row.size == 100 + row.w * row.h * 85L / 64
+off-is-on~rm_detail.c~s/^	d->on = d->on ? MTL_RELIEF_ON : 0;$/	d->on = MTL_RELIEF_ON;/~check failed: d.on == 0
+first-wall-changed~rm_detail.c~s/^		d->worn\[1\] = later ? 1\.0f : 0\.0f;$/		d->worn[1] = (later >= 0) ? 1.0f : 0.0f;/~check failed: d.worn[1] == (i ? 1.0f : 0.0f)
+moss-shuffled~rm_detail.c~s/^		d->worn\[0\] = keeps ? 1\.0f : 0\.0f;$/		d->worn[0] = (keeps < 0) ? 1.0f : 0.0f;/~check failed: d.worn[0] == (strcmp(row.name, "e1u1/metal2_4") ? 0.0f : 1.0f)
+seam-at-the-edge~rm_relief.c~s/^	const int x0 = (int)floorf((px - round) \* MTL_DETAIL_DENSITY), x1 = /	const int x0 = (px < 1.0f) ? 0 : (int)floorf((px - round) * MTL_DETAIL_DENSITY), x1 = /~check failed: over <= in * 1.05f + 0.001f
+too-deep~rm_relief.c~s/^		z\[i\] = (z\[i\] < -r->deep) ? .*$/		z[i] = z[i] * 1.5f;/~required: (a >= -r->deep) && (a <= r->high)
+hole-filled~rm_relief.c~s/^	{ RM_RELIEF_FLAT, 1\.9f, -3\.2f, 4\.1f, 3\.2f, -4\.0f, /	{ RM_RELIEF_FLAT, 1.9f, -3.2f, 4.1f, 3.2f, -3.0f, /~check failed: t_at(z, 128, 128, 3.0f + 6.4f * (float)i, 0.5f) < -3.6f
+hole-is-lit~common/mtl_relief_math.h~s/(1\.0f - mtl_detail_step(1\.6f, 3\.4f, d))/(1.0f - 0.85f * mtl_detail_step(1.6f, 3.4f, d))/~check failed: mtl_relief_shade(4.0f, 0.0f, 0.0f, 0.0f).light == 0.0f
+bars-alike~rm_relief.c~s/0\.3f \* (mtl_detail_rand(own, \([012]\)) - 0\.5f)/0.0f * (mtl_detail_rand(own, \1) - 0.5f)/~check failed: most - least > 0.1f
+grooves-elsewhere~rm_relief.c~s/{ RM_RELIEF_NET, 8\.4f, /{ RM_RELIEF_NET, 0.4f, /~check failed: plate / (float)n - groove / (float)n > 0.25f
+bolt-stays-painted~rm_relief.c~s/^		most = (in > most) ? in : most;$/		most = 0.0f * in;/~check failed: abs(bolt[0] - far[0]) < 25
+no-ring~rm_relief.c~s/^	for (i = 0; (r->collar > 0\.0f) \&\& (i < n); i++)$/	for (i = 0; (r->collar > 9.0f) \&\& (i < n); i++)/~check failed: t_at(z, 128, 128, 10.4f + 3.2f, 43.2f) - t_at(z, 128, 128, 10.4f + 7.0f, 43.2f) > 0.2f
+folds-inside-out~rm_relief.c~s/^		const float v = 2\.2f \* (light/		const float v = -2.2f * (light/~check failed: t_at(z, 64, 128, 6.8f
+paler~rm_relief.c~s/^#define RM_RELIEF_MORE 1\.0f$/#define RM_RELIEF_MORE 2.0f/~check failed: (most <= 78) && (most >= 50)
+slant-unbounded~common/mtl_relief_math.h~s/^	return (facing > 0\.25f) ? /	return (facing > 0.001f) ? /~check failed: mtl_relief_slant(0.01f) == 4.0f
+rust-is-moss~common/mtl_relief_math.h~s/mtl_detail_step(0\.86f, 0\.98f, g \/ all)/mtl_detail_step(0.3f, 0.4f, g \/ all)/~check failed: mtl_relief_moss(0.35f, 0.18f, 0.07f) == 0.0f
+EOF
+fi
+seg 3.17 "; worked walls ${rel:-host test}, $rel_mutants mutants refused"
 # TASK455: the light that a screen gives: rm_screenlight.c, which the first of the two tests calls, and
 # rm_screenlightscene.c, which the second includes whole (T_SCREENLIGHT_SCENE names the copy). `make test` runs both
 # with the suite; here they are built alone with the runner of the screens' test, and each mutant, a copy of one of
@@ -928,7 +997,7 @@ scl_build() { # <rm_screenlight.c> <rm_screenlightscene.c>: both tests built ove
 	# shellcheck disable=SC2086 # flags is a word list
 	cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' "-DT_SCREENLIGHT_SCENE=\"$2\"" -I"$rm_dir" -I"$scr_root" \
 		-o "$scl_dir/t" "$scr_root/run.c" tests/unit/test_rm_screenlight.c tests/unit/test_rm_screenlightscene.c \
-		"$1" "$rm_dir/rm_screens.c" "$rm_dir/rm_detail.c" -lm > "${tmp:?}/cc.out" 2>&1
+		"$1" "$rm_dir/rm_screens.c" "$rm_dir/rm_detail.c" "$rm_dir/rm_relief.c" -lm > "${tmp:?}/cc.out" 2>&1
 }
 scl_scene=$(cd "$rm_dir" && pwd -P)/rm_screenlightscene.c
 if ! scl_build "$rm_dir/rm_screenlight.c" "$scl_scene"; then
