@@ -1439,7 +1439,7 @@ rm_fragment_rtw_trans_refract(rm_varying3d in [[stage_in]],
 	mtl_rgba_t c = mtl_world_color(rm_rtw_rgba(saturate(in.color)), rm_rtw_rgba(tex.sample(smp, in.uv)));
 	const uint2 px = uint2(in.position.xy);
 	const bool angle = (rv.set.z > 0.5f) && !(rv.set.y > 0.5f);
-	float3 mirror = float3(0.0f);
+	float3 mirror = float3(0.0f), glint = float3(0.0f);
 	bool has = false;
 	mtl_rfr_seen o;
 
@@ -1457,7 +1457,14 @@ rm_fragment_rtw_trans_refract(rm_varying3d in [[stage_in]],
 
 			if (!angle)
 			{
-				c = mtl_rtw_blend(c, r.r, r.g, r.b, v.reflect, cls & MTL_RTW_CLASS_FROM);
+				/* the light that today's mirror adds to the pixel, at the face's stock share: the bend takes none of it away */
+				const mtl_rgba_t m = mtl_rtw_blend(c, r.r, r.g, r.b, v.reflect, cls & MTL_RTW_CLASS_FROM);
+
+				glint = max(float3(m.r - c.r, m.g - c.g, m.b - c.b), 0.0f) * c.a;
+				/* and where it mirrors what is dark the face is as dark as today's: its foam is no lighter than it was */
+				c.r = min(c.r, m.r);
+				c.g = min(c.g, m.g);
+				c.b = min(c.b, m.b);
 			}
 		}
 	}
@@ -1466,7 +1473,26 @@ rm_fragment_rtw_trans_refract(rm_varying3d in [[stage_in]],
 
 	if (has && angle)
 	{
-		o.rgb = mix(o.rgb, mirror, mtl_rfr_mirror(o.cosi));
+		/* the mirror's picture where the waves move it to, if that pixel is the water's too */
+		const uint2 mp = uint2(o.mirror);
+
+		if ((mp.x < refl.get_width()) && (mp.y < refl.get_height()))
+		{
+			const float4 r2 = refl.read(mp);
+			const uint c2 = rm_rtw_cls(r2.a);
+
+			if ((c2 & MTL_RTW_CLASS_WATER) && (c2 & MTL_RTW_CLASS_TRANS) && ((c2 & MTL_RTW_CLASS_FROM) != MTL_RTW_MISS))
+			{
+				mirror = r2.rgb;
+			}
+		}
+
+		/* by the angle, and what shines from every angle */
+		o.rgb = mix(o.rgb, mirror, mtl_rfr_glint(mtl_rfr_mirror(o.cosi), mtl_rfr_luma(mirror.r, mirror.g, mirror.b)));
+	}
+	else if (has)
+	{
+		o.rgb += glint;
 	}
 
 	return float4(o.rgb, 1.0f);

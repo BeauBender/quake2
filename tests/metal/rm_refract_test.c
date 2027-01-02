@@ -22,6 +22,7 @@
 #include <stdio.h>
 
 #include "common/mtl_refract_math.h"
+#include "common/mtl_matrix.h"   /* mtl_mat_invert: the view's matrix back to the world */
 
 static int checks, failed;
 
@@ -268,11 +269,11 @@ water_mirrors_by_the_angle(void)
 	float c, last = 2.0f;
 
 	CHECK(fabsf(mtl_rfr_mirror(1.0f) - MTL_RFR_F0) < 1.0e-6f);   /* weak from above: the bottom is seen */
-	CHECK(mtl_rfr_mirror(1.0f) < 0.05f);
+	CHECK(mtl_rfr_mirror(1.0f) < 0.15f);
 	CHECK(mtl_rfr_mirror(0.0f) == 1.0f);                        /* full along the surface */
 	CHECK(mtl_rfr_mirror(0.1f) > 0.7f);
-	CHECK(mtl_rfr_mirror(0.5f) < 0.16f);
-	CHECK(mtl_rfr_mirror(0.8f) < 0.04f);
+	CHECK(mtl_rfr_mirror(0.5f) < 0.25f);
+	CHECK(mtl_rfr_mirror(0.8f) < 0.14f);
 
 	for (c = 0.0f; c <= 1.0f; c += 0.05f)
 	{
@@ -288,6 +289,232 @@ water_mirrors_by_the_angle(void)
 	CHECK(mtl_rfr_mirror(NAN) == 0.0f);
 }
 
+/* what shines is seen from every angle: the floor of the mirror's share by the light of what is mirrored */
+static void
+what_shines_is_seen_from_every_angle(void)
+{
+	float l, last = -1.0f;
+
+	CHECK(mtl_rfr_glint(0.0f, 0.0f) == MTL_RFR_F0);
+	CHECK(mtl_rfr_glint(0.0f, MTL_RFR_SHINE_LO) == MTL_RFR_F0);
+	CHECK(fabsf(mtl_rfr_glint(0.0f, MTL_RFR_SHINE_HI) - MTL_RFR_SHINE) < 1.0e-6f);
+	CHECK(fabsf(mtl_rfr_glint(0.0f, 1.0f) - MTL_RFR_SHINE) < 1.0e-6f);
+	CHECK((mtl_rfr_glint(0.0f, 0.3f) > MTL_RFR_F0) && (mtl_rfr_glint(0.0f, 0.3f) < MTL_RFR_SHINE));
+
+	for (l = 0.0f; l <= 1.0f; l += 0.05f)
+	{
+		CHECK(mtl_rfr_glint(0.0f, l) >= last);
+		last = mtl_rfr_glint(0.0f, l);
+	}
+
+	/* along the surface the curve is the larger, and no share is over 1 */
+	CHECK(mtl_rfr_glint(0.8f, 1.0f) == 0.8f);
+	CHECK(mtl_rfr_glint(0.8f, 0.0f) == 0.8f);
+	CHECK(mtl_rfr_glint(2.0f, 0.0f) == 1.0f);
+	CHECK(mtl_rfr_glint(NAN, 0.0f) == MTL_RFR_F0);
+	CHECK(mtl_rfr_glint(0.0f, NAN) == MTL_RFR_F0);
+
+	/* from straight above a lit sign stands in the pool, fainter than the third of the pixel it has today; a dark ceiling veils the bottom less */
+	CHECK(mtl_rfr_glint(mtl_rfr_mirror(1.0f), 0.6f) >= 0.2f);
+	CHECK(mtl_rfr_glint(mtl_rfr_mirror(1.0f), 0.6f) < 0.33f);
+	CHECK(mtl_rfr_glint(mtl_rfr_mirror(1.0f), 0.05f) <= 0.15f);
+
+	CHECK(mtl_rfr_luma(0.0f, 0.0f, 0.0f) == 0.0f);
+	CHECK(mtl_rfr_luma(1.0f, 1.0f, 1.0f) > 0.999f);
+	CHECK(mtl_rfr_luma(9.0f, 9.0f, 9.0f) == 1.0f);
+	CHECK(mtl_rfr_luma(0.0f, 1.0f, 0.0f) > mtl_rfr_luma(1.0f, 0.0f, 0.0f));
+	CHECK(mtl_rfr_luma(NAN, 0.0f, 0.0f) == 0.0f);
+}
+
+/* where the water is shallow the bend fades to nothing */
+static void
+the_rim_does_not_tear(void)
+{
+	float u, last = -1.0f;
+
+	CHECK(mtl_rfr_shallow(0.0f) == 0.0f);
+	CHECK(mtl_rfr_shallow(-3.0f) == 0.0f);
+	CHECK(mtl_rfr_shallow(MTL_RFR_SHALLOW) == 1.0f);
+	CHECK(mtl_rfr_shallow(500.0f) == 1.0f);
+	CHECK(mtl_rfr_shallow(NAN) == 0.0f);
+	CHECK(fabsf(mtl_rfr_shallow(0.5f * MTL_RFR_SHALLOW) - 0.5f) < 1.0e-6f);
+	CHECK(mtl_rfr_shallow(1.0f) < 0.05f);   /* a finger deep: next to no bend */
+
+	for (u = 0.0f; u <= 2.0f * MTL_RFR_SHALLOW; u += 0.5f)
+	{
+		CHECK(mtl_rfr_shallow(u) >= last);
+		last = mtl_rfr_shallow(u);
+	}
+}
+
+/* the foam of the water's picture keeps what the stock water gives it */
+static void
+the_foam_stays(void)
+{
+	CHECK(mtl_rfr_foam(0.0f) == 0.0f);
+	CHECK(mtl_rfr_foam(MTL_RFR_FOAM_LO) == 0.0f);
+	CHECK(fabsf(mtl_rfr_foam(MTL_RFR_FOAM_HI) - 1.0f) < 1.0e-6f);
+	CHECK(mtl_rfr_foam(1.0f) == 1.0f);
+	CHECK(fabsf(mtl_rfr_foam(0.5f * (MTL_RFR_FOAM_LO + MTL_RFR_FOAM_HI)) - 0.5f) < 1.0e-6f);
+	CHECK(mtl_rfr_foam(NAN) == 0.0f);
+}
+
+/* at a slant the water keeps more of its stock share */
+static void
+the_rim_is_clear_from_above(void)
+{
+	float c, last = 2.0f;
+
+	CHECK(mtl_rfr_veil(1.0f) == 0.0f);
+	CHECK(mtl_rfr_veil(0.0f) == 1.0f);
+	CHECK(fabsf(mtl_rfr_veil(0.5f) - 0.25f) < 1.0e-6f);
+	CHECK(mtl_rfr_veil(0.9f) < 0.02f);
+	CHECK(mtl_rfr_veil(2.0f) == 0.0f);
+	CHECK(mtl_rfr_veil(-0.5f) == 1.0f);
+	CHECK(mtl_rfr_veil(NAN) == 0.0f);
+
+	for (c = 0.0f; c <= 1.0f; c += 0.05f)
+	{
+		CHECK(mtl_rfr_veil(c) <= last);
+		last = mtl_rfr_veil(c);
+	}
+}
+
+/* out = a * b, column-major, in double */
+static void
+mul(const float *a, const float *b, double *out)
+{
+	int c, r, k;
+
+	for (c = 0; c < 4; c++)
+	{
+		for (r = 0; r < 4; r++)
+		{
+			out[c * 4 + r] = 0.0;
+
+			for (k = 0; k < 4; k++)
+			{
+				out[c * 4 + r] += (double)a[k * 4 + r] * (double)b[c * 4 + k];
+			}
+		}
+	}
+}
+
+static int
+is_identity(const float *m)
+{
+	int i;
+
+	for (i = 0; i < 16; i++)
+	{
+		if (m[i] != ((i % 5 == 0) ? 1.0f : 0.0f))
+		{
+			return 0;
+		}
+	}
+
+	return 1;
+}
+
+/* the view's matrix back to the world (common/mtl_matrix.h) */
+static void
+the_views_inverse(void)
+{
+	/* a frustum (near 4, far 4096), and a turn of 30 degrees about z with a shift: column-major */
+	static const float proj[16] = { 1.2f, 0.0f, 0.0f, 0.0f, 0.0f, 1.6f, 0.0f, 0.0f, 0.0f, 0.0f, -1.002f, -1.0f, 0.0f, 0.0f, -8.008f, 0.0f };
+	static const float turn[16] = { 0.8660254f, 0.5f, 0.0f, 0.0f, -0.5f, 0.8660254f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f,
+		-420.0f, 700.0f, -150.0f, 1.0f };
+	/* rows 0 and 1, and 2 and 3, changed over: its first entry is 0, and it is its own inverse */
+	static const float swap[16] = { 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f };
+	static const float ident[16] = { 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f };
+	const float p[4] = { 100.0f, 200.0f, -50.0f, 1.0f };
+	float m[16], inv[16], bad[16], clip[4], back[4];
+	double md[16], one[16];
+	int i, c, r;
+
+	mul(proj, turn, md);
+
+	for (i = 0; i < 16; i++)
+	{
+		m[i] = (float)md[i];
+	}
+
+	CHECK(mtl_mat_invert(m, inv) == 1);
+	mul(m, inv, one);
+
+	for (i = 0; i < 16; i++)
+	{
+		CHECK(fabs(one[i] - ((i % 5 == 0) ? 1.0 : 0.0)) < 2.0e-3);
+	}
+
+	mul(inv, m, one);
+
+	for (i = 0; i < 16; i++)
+	{
+		CHECK(fabs(one[i] - ((i % 5 == 0) ? 1.0 : 0.0)) < 2.0e-3);
+	}
+
+	/* a place of the world to clip coordinates and back */
+	for (r = 0; r < 4; r++)
+	{
+		clip[r] = 0.0f;
+
+		for (c = 0; c < 4; c++)
+		{
+			clip[r] += m[c * 4 + r] * p[c];
+		}
+	}
+
+	for (r = 0; r < 4; r++)
+	{
+		back[r] = 0.0f;
+
+		for (c = 0; c < 4; c++)
+		{
+			back[r] += inv[c * 4 + r] * clip[c];
+		}
+	}
+
+	for (r = 0; r < 3; r++)
+	{
+		CHECK(fabsf(back[r] / back[3] - p[r]) < 0.05f);
+	}
+
+	CHECK(mtl_mat_invert(ident, inv) == 1);
+	CHECK(is_identity(inv));
+	CHECK(mtl_mat_invert(swap, inv) == 1);
+
+	for (i = 0; i < 16; i++)
+	{
+		CHECK(inv[i] == swap[i]);
+	}
+
+	/* a matrix with no inverse, and one with no number: 0, and the identity */
+	for (i = 0; i < 16; i++)
+	{
+		bad[i] = ((i >= 8) && (i < 12)) ? 0.0f : m[i];
+		inv[i] = 7.0f;
+	}
+
+	CHECK(mtl_mat_invert(bad, inv) == 0);
+	CHECK(is_identity(inv));
+
+	for (i = 0; i < 16; i++)
+	{
+		bad[i] = m[i];
+		inv[i] = 7.0f;
+	}
+
+	bad[5] = NAN;
+	CHECK(mtl_mat_invert(bad, inv) == 0);
+	CHECK(is_identity(inv));
+	bad[5] = m[5];
+	bad[14] = INFINITY;
+	inv[3] = 7.0f;
+	CHECK(mtl_mat_invert(bad, inv) == 0);
+	CHECK(is_identity(inv));
+}
+
 int
 main(void)
 {
@@ -301,6 +528,11 @@ main(void)
 	the_waters_own_warp();
 	deep_water_takes_light_and_colour();
 	water_mirrors_by_the_angle();
+	what_shines_is_seen_from_every_angle();
+	the_rim_does_not_tear();
+	the_foam_stays();
+	the_rim_is_clear_from_above();
+	the_views_inverse();
 	printf("rm_refract_test: %d checks, %d failed\n", checks, failed);
 	return failed != 0;
 }

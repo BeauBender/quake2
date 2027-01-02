@@ -87,8 +87,27 @@
 #define MTL_RFR_FULL 0.9f
 #define MTL_RFR_DARK 0.35f
 
-/* what water mirrors seen from straight above */
-#define MTL_RFR_F0 0.03f
+/* what water mirrors seen from straight above, whatever it mirrors */
+#define MTL_RFR_F0 0.12f
+
+/*
+ * What shines is seen from every angle: where what is mirrored is as light
+ * as MTL_RFR_SHINE_HI or lighter the mirror's share is never less than
+ * MTL_RFR_SHINE, and that floor falls to MTL_RFR_F0 at MTL_RFR_SHINE_LO
+ */
+#define MTL_RFR_SHINE 0.26f
+#define MTL_RFR_SHINE_LO 0.15f
+#define MTL_RFR_SHINE_HI 0.5f
+
+/* how far the waves move the mirror's picture: the tilt times this many units */
+#define MTL_RFR_GLINT 16.0f
+
+/* the depth under the surface, in units, from which the bend is whole: above it it fades to nothing at the rim */
+#define MTL_RFR_SHALLOW 12.0f
+
+/* the face's own colour keeps its stock share and light where it is this light and lighter: the foam of the water's picture */
+#define MTL_RFR_FOAM_LO 0.2f
+#define MTL_RFR_FOAM_HI 0.5f
 
 /* the units a second that a flowing picture moves (rm_flow_scroll: 64 texels in 2 seconds) */
 #define MTL_RFR_FLOW_SPEED 32.0f
@@ -286,10 +305,77 @@ mtl_rfr_dim(float absorb)
 	return 1.0f - (1.0f - MTL_RFR_DARK) * absorb;
 }
 
+/* v held to 0..1; no number is 0 */
+static inline float
+mtl_rfr_01(float v)
+{
+	return !(v > 0.0f) ? 0.0f : ((v < 1.0f) ? v : 1.0f);
+}
+
+/* how light a colour is, 0 to 1 */
+static inline float
+mtl_rfr_luma(float r, float g, float b)
+{
+	return mtl_rfr_01(0.299f * r + 0.587f * g + 0.114f * b);
+}
+
+/*
+ * How much of the bend is left by the depth under the surface: nothing at
+ * the rim, all of it from MTL_RFR_SHALLOW units down, smooth between. So
+ * the place where shallow water meets a wall does not tear.
+ */
+static inline float
+mtl_rfr_shallow(float under)
+{
+	const float k = mtl_rfr_01(under / MTL_RFR_SHALLOW);
+
+	return k * k * (3.0f - 2.0f * k);
+}
+
+/*
+ * How much of its stock share and light the face's own colour keeps by
+ * how light it is: the foam of the water's picture all, 1, the dark
+ * water between it none, 0.
+ */
+static inline float
+mtl_rfr_foam(float luma)
+{
+	return mtl_rfr_01((luma - MTL_RFR_FOAM_LO) / (MTL_RFR_FOAM_HI - MTL_RFR_FOAM_LO));
+}
+
+/*
+ * How much of its stock share the water's own colour keeps by the angle:
+ * none seen from straight above, where the rim of a pool is clear, all
+ * of it along the surface, where water shows its own face more than
+ * its bed. cosi as mtl_rfr_mirror's; no number keeps none.
+ */
+static inline float
+mtl_rfr_veil(float cosi)
+{
+	const float m = 1.0f - mtl_rfr_01(cosi);
+
+	return !(cosi >= 0.0f) ? ((cosi < 0.0f) ? 1.0f : 0.0f) : m * m;
+}
+
+/*
+ * The mirror's share where what is mirrored is as light as luma: the
+ * share by the angle, and never less than the floor that its light asks
+ * for, so that a lamp or a lit sign stands in the water seen from
+ * straight above too.
+ */
+static inline float
+mtl_rfr_glint(float share, float luma)
+{
+	const float k = mtl_rfr_01((luma - MTL_RFR_SHINE_LO) / (MTL_RFR_SHINE_HI - MTL_RFR_SHINE_LO));
+	const float low = MTL_RFR_F0 + (MTL_RFR_SHINE - MTL_RFR_F0) * k;
+
+	return !(share > low) ? low : ((share < 1.0f) ? share : 1.0f);
+}
+
 /*
  * How much water mirrors by the angle: cosi is the cosine between the
  * view and the surface's normal, 1 from straight above, where it mirrors
- * next to nothing and the bottom is seen, 0 along the surface, where it
+ * little (MTL_RFR_F0) and the bottom is seen, 0 along the surface, where it
  * mirrors all. Schlick's curve with the third power in place of the
  * fifth: the lamps of a room show on its pool from the other side of it,
  * not only at its far rim. No number mirrors nothing.
@@ -322,11 +408,16 @@ struct mtl_rfr_view
 
 static_assert(sizeof(mtl_rfr_view) == 176, "rm_refract_view_t's 176 bytes");
 
-/* what a see-through fragment shows: the colour to write, and the cosine of the view on its tilted surface */
+/*
+ * What a see-through fragment shows: the colour to write, the cosine of
+ * the view on its tilted surface, and the pixel that the waves move the
+ * mirror's picture to (the fragment's own for glass and from below)
+ */
 struct mtl_rfr_seen
 {
 	float3 rgb;
 	float cosi;
+	float2 mirror;
 };
 
 /* the place in the world of pixel px at depth d of the view */
@@ -401,8 +492,9 @@ mtl_rfr_look(constant mtl_rfr_view &v, float4 frag, float4 c, float3 dst, textur
 		const float flow = (kind == MTL_RFR_FLOW) ? MTL_RFR_FLOW_SPEED * v.eye.w : 0.0f;
 		const float os = dot(w, sa) - flow, ot = dot(w, ta);
 
+		/* at a slant the waves bend less: far water, where many of them fall into few pixels, lies calm and does not fray */
 		n = mtl_rfr_m(mtl_rfr_tilt(mtl_rfr_c(ng), mtl_rfr_c(s), mtl_rfr_c(t), mtl_rfr_wave(ot, os, v.eye.w),
-				mtl_rfr_wave(os, ot, v.eye.w), MTL_RFR_TILT));
+				mtl_rfr_wave(os, ot, v.eye.w), MTL_RFR_TILT * mtl_rfr_01(-dot(i, ng))));
 	}
 
 	if (water && below)
@@ -414,6 +506,12 @@ mtl_rfr_look(constant mtl_rfr_view &v, float4 frag, float4 c, float3 dst, textur
 	{
 		d = mtl_rfr_m(mtl_rfr_shift(mtl_rfr_c(i), mtl_rfr_c(n), water ? MTL_RFR_ETA_WATER : MTL_RFR_ETA_GLASS,
 				water ? depth : MTL_RFR_PANE, MTL_RFR_REACH));
+
+		if (water)
+		{
+			/* where the water is shallow the bend fades to nothing: the rim, and a stream's end at a wall */
+			d *= mtl_rfr_shallow(-dot(s0 - w, ng));
+		}
 	}
 
 	if (dot(d, d) > 0.0f)
@@ -437,11 +535,31 @@ mtl_rfr_look(constant mtl_rfr_view &v, float4 frag, float4 c, float3 dst, textur
 		const float3 bent = (q.x == frag.x) && (q.y == frag.y) ? dst :
 				max(dst + scene.sample(lin, q).rgb - scene.read(uint2(frag.xy)).rgb, 0.0f);
 		/* water takes light and colour away with its depth; seen from below, and glass, keep the face's alpha */
-		const float ab = (water && !below) ? mtl_rfr_absorb(distance(at, w)) : 0.0f;
-		const float al = (water && !below) ? mtl_rfr_alpha(c.a, ab) : c.a;
+		/*
+		 * the depth of the straight view, not of the bent one: what the depth takes lies still while the picture moves
+		 * under it, and the line between shallow and deep water does not fray
+		 */
+		const float ab = (water && !below) ? mtl_rfr_absorb(depth) : 0.0f;
+		const float thin = (water && !below) ? mtl_rfr_alpha(c.a, ab) : c.a;
+		/* the foam of the water's picture keeps the share and the light that the stock water gives it */
+		const float foam = (water && !below) ? mtl_rfr_foam(mtl_rfr_luma(c.r, c.g, c.b)) : 0.0f;
+		/* and at a slant the water keeps more of its stock share: its rim is clear seen from above */
+		const float keep = (water && !below) ? max(foam, mtl_rfr_veil(-dot(i, ng))) : 0.0f;
+		const float al = thin + (max(c.a, thin) - thin) * keep;
+		const float dim = mtl_rfr_dim(ab);
 
-		o.rgb = c.rgb * (mtl_rfr_dim(ab) * al) + bent * (1.0f - al);
+		o.rgb = c.rgb * ((dim + (1.0f - dim) * foam) * al) + bent * (1.0f - al);
 		o.cosi = -dot(i, n);
+		o.mirror = frag.xy;
+
+		if (water && !below)
+		{
+			/* the waves move the mirror's picture too */
+			const float2 to = frag.xy + (mtl_rfr_at(v, w + (n - ng) * MTL_RFR_GLINT) - mtl_rfr_at(v, w));
+			const float most = MTL_RFR_SCREEN * v.rect.w;
+
+			o.mirror = float2(mtl_rfr_pixel(frag.x, to.x, most, lo.x, hi.x), mtl_rfr_pixel(frag.y, to.y, most, lo.y, hi.y));
+		}
 	}
 
 	return o;

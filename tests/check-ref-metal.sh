@@ -1318,6 +1318,21 @@ s/const float a = alpha \* MTL_RFR_CLEAR;/const float a = alpha;/
 s/return 1.0f - (1.0f - MTL_RFR_DARK) \* absorb;/return 1.0f - 0.0f * absorb;/
 s/return MTL_RFR_F0 + (1.0f - MTL_RFR_F0) \* m \* m \* m;/return MTL_RFR_F0 + (1.0f - MTL_RFR_F0) * m;/
 s/return (cosi < 0.0f) ? 1.0f : 0.0f;/return 1.0f;/
+s/const float low = MTL_RFR_F0 + (MTL_RFR_SHINE - MTL_RFR_F0) \* k;/const float low = MTL_RFR_F0 + 0.0f * k;/
+s/return !(share > low) ? low : ((share < 1.0f) ? share : 1.0f);/return !(share > low) ? share : ((share < 1.0f) ? share : 1.0f);/
+s/return k \* k \* (3.0f - 2.0f \* k);/return 1.0f + 0.0f * k;/
+s/const float k = mtl_rfr_01(under \/ MTL_RFR_SHALLOW);/const float k = mtl_rfr_01(under);/
+s/return mtl_rfr_01((luma - MTL_RFR_FOAM_LO) \/ (MTL_RFR_FOAM_HI - MTL_RFR_FOAM_LO));/return mtl_rfr_01(luma \/ MTL_RFR_FOAM_HI);/
+s/return !(v > 0.0f) ? 0.0f : ((v < 1.0f) ? v : 1.0f);/return (v < 0.0f) ? 0.0f : ((v < 1.0f) ? v : 1.0f);/
+s/return !(cosi >= 0.0f) ? ((cosi < 0.0f) ? 1.0f : 0.0f) : m \* m;/return !(cosi >= 0.0f) ? ((cosi < 0.0f) ? 1.0f : 0.0f) : m;/
+s/return !(cosi >= 0.0f) ? ((cosi < 0.0f) ? 1.0f : 0.0f) : m \* m;/return m * m;/
+EOT
+# the view's matrix back to the world: the inverse of common/mtl_matrix.h, which the same test holds
+math_mutants rm_refract_test mtl_matrix.h <<'EOT'
+s/if (fabs(a\[i\]\[k\]) > best)/if (fabs(a[i][k]) > best + 1.0e30)/
+s/a\[i\]\[j\] -= s \* a\[k\]\[j\];/a[i][j] += s * a[k][j];/
+s/if (!(best > MTL_MAT_TINY))/if (best < 0.0)/
+s/out\[j \* 4 + i\] = (float)a\[i\]\[j + 4\];/out[i * 4 + j] = (float)a[i][j + 4];/
 EOT
 seg 7.055 "; refraction ${math_said:-host test}, $math_mut mutants refused"
 
