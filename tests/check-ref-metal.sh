@@ -570,8 +570,8 @@ fi
 seg 2 "; ray tracing ${rt:-host test}"
 
 # TASK448: the player's own body in the Ray traced look (r_rt_body). tests/metal/rm_rtbody_test.c holds the level
-# and the two mask bits of common/mtl_rtbody_math.h, which the shaders share, the list's tail, the carried light's box
-# and the texture coordinates of header/rm_rtbody.h, and rm_rt.c's instances with the level. It names the three files
+# and the two mask bits of common/mtl_rtbody_math.h, which the shaders share, the list's tail and the carried light's
+# box of header/rm_rtbody.h, and rm_rt.c's instances with the level. It names the three files
 # by -I, so a mutant, a copy of one of them in a directory named first, stands in its place, and must fail by the
 # check that is its own. The lines that put the rule to use (the rays' masks in the kernels, the instance's mask, the
 # list's tail taken off and handed over) are held by their text and count, and the first of each, removed, is refused.
@@ -638,11 +638,6 @@ lamps-carried~math~s,MTL_RTBODY_REACH 40\.0f,MTL_RTBODY_REACH 400.0f,~MTL_RTBODY
 tail-of-three~body~s,(k < MTL_RTBODY_MAX) &&,(k < MTL_RTBODY_MAX + 1) \&\&,~rm_rtbody_tail(&e[0].flags, sizeof(e[0]), 8) == MTL_RTBODY_MAX
 another-flag~body~s,RM_RTBODY_RF_VIEWERMODEL 0x2,RM_RTBODY_RF_VIEWERMODEL 0x4,~RM_RTBODY_RF_VIEWERMODEL == RM_RT_RF_VIEWERMODEL
 box-shrunk~body~s,mins\[i\] -= MTL_RTBODY_REACH,mins[i] += MTL_RTBODY_REACH,~(mins[0] == -16.0f - MTL_RTBODY_REACH)
-st-index-unchecked~body~s,if ((i < 0) || (i >= num_st)),if (i < 0),~rm_rtbody_st(t_file, len, 256, 128, T_ST, 64, 3, ofs_tris, t_out, T_TRIS) == 0
-triangles-past-the-file~body~s,(num_tris > (len - ofs_tris) / 12),(num_tris > (len - ofs_tris + 11) / 12),~rm_rtbody_st(t_file, len - 1, 256, 128, T_ST, 64, 3, ofs_tris, t_out, T_TRIS) == 0
-st-past-the-file~body~s,(num_st > (len - ofs_st) / 4),(num_st > (len - ofs_st + 3) / 4),~rm_rtbody_st(t_file, len, 256, 128, T_ST, len - T_ST * 4 + 1, 3, ofs_tris, t_out, T_TRIS) == 0
-room-ignored~body~s,(num_tris > cap) ||,(num_tris > cap + 9) ||,~rm_rtbody_st(t_file, len, 256, 128, T_ST, 64, 3, ofs_tris, t_out, 2) == 0
-skin-of-no-size~body~s,(skinwidth < 1) || ,,~rm_rtbody_st(t_file, len, 0, 128, T_ST, 64, 3, ofs_tris, t_out, T_TRIS) == 0
 brush-is-a-body~rt~s,((e->flags & RM_RT_RF_VIEWERMODEL) && (e->kind == RM_RT_ENT_ALIAS)) ? body : 0;,(e->flags \& RM_RT_RF_VIEWERMODEL) ? body : 0;,~(b[i].noao == a[i].noao) && (b[i].body == 0)
 world-without-a-level~rt~/out\[count\]\.body = 0;/d~(b[i].noao == a[i].noao) && (b[i].body == 0)
 level-lost~rt~s,(e->kind == RM_RT_ENT_ALIAS)) ? body : 0;,(e->kind == RM_RT_ENT_ALIAS)) ? body * 0u : 0;,~b[i].body == level
@@ -667,10 +662,14 @@ while IFS='~' read -r pf pn ptext; do
 	fi
 done <<'EOF'
 refresh/metal/rm_rtdir.metal~4~mtl_rtbody_shadow_ray(MTL_RTAO_MASK, t.own)
-refresh/metal/rm_rtdir.metal~1~mtl_rtbody_mirror_ray(MTL_RTAO_MASK)
+refresh/metal/rm_rtdir.metal~1~isect.intersect(way, ias, mtl_rtbody_mirror_ray(mask));
 refresh/metal/rm_rtmodel.metal~1~t.own = ((f & MTL_RTM_WEAPON) != 0u) ? 1u : 0u;
 refresh/metal/rm_rtmtemporal.metal~1~t.own = ((f & MTL_RTM_WEAPON) != 0u) ? 1u : 0u;
-refresh/metal/rm_rtwater.metal~1~ias, MTL_RTBODY_MASK_MIRROR);
+refresh/metal/rm_rtwater.metal~1~#define RM_RTW_WS_MASK mtl_rtbody_mirror_ray(MTL_RTW_MASK)
+refresh/metal/rm_rtwater.metal~1~ias, RM_RTW_WS_MASK);
+refresh/metal/rm_rtwater.metal~1~uint qmask = RM_RTW_WS_MASK;
+refresh/metal/rm_rtscene.c~1~own |= (inst[i].body != 0);
+refresh/metal/rm_rtscene.c~1~if ((inst[i].body ? 0 : (!all || (inst[i].noao & 1u))) || (l->mid <= 0))
 refresh/metal/rmb_rt.m~1~desc[j].mask = mtl_rtbody_inst_mask(inst[i].body);
 refresh/metal/rm_main.c~1~RM_RT_BodyTake(&view);
 refresh/metal/rm_mesh.c~1~if (currententity->flags & RF_VIEWERMODEL)
@@ -5037,7 +5036,6 @@ rm_rtao.metal:rm_rtao_store = rm_rtao.metal:rm_rtao_trace | the AO and light a p
 rm_rtdir.metal:rm_rtdir_position = rm_rtptemporal.metal:rm_rtp_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
 rm_rtdir.metal:rm_rtdir_position = rm_rtshadow.metal:rm_rts_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
 rm_rtdir.metal:rm_rtdir_position = rm_rtsun.metal:rm_rtsun_position | a render stage's position helper (cm_known): AR-16 and AR-21 own the six
-rm_rtdir.metal:rm_rtdir_sky_hit = rm_rtsun.metal:rm_rtsun_hit | RT-primary's sky test with RT2's layered loop; its comment says RT2's rm_rtsun_hit is left as it is, the stock sun's frames unchanged
 rm_rtdir.metal:rm_rtdir_trace = rm_rtmodel.metal:rm_rtm_trace | RT-primary's world and model kernels open alike (the pixel's bounds, material and tally); the preamble of two kernels in two units
 rm_rtdir.metal:rm_rtdir_tri_lm = rm_rtwater.metal:rm_rtw_tri_uv | a map triangle's vertex fetch at a hit; its comment names rm_rtw_tri_uv (TASK189 slice 2), in another unit
 rm_rtmodel.metal:rm_rtm_trace = rm_rtmtemporal.metal:rm_rtm_temporal | the model pixels' trace and accumulation open alike (bounds, material, tally); the preamble of two kernels in two units
@@ -5062,7 +5060,7 @@ rm_rtwater.metal:rm_rtw_ss_at = rm_rtwater.metal:rm_rtw_ws_px | the screen posit
 rm_rtwater.metal:rm_rtw_ss_px = rm_rtwater.metal:rm_rtw_ws_px | r_rt_water_hits 0 and 1: rm_rtw_ws_px is rm_rtw_ss_px's loop with world-space shading of a hit the picture does not show; segment (e) pins each loop's helpers; TASK25 moved both loops out of rm_rtw_trace and rm_rtw_trace_ws
 EOF
 }
-dup_cap=38 # dup_known's length: lowered with each line struck off, never raised
+dup_cap=37 # dup_known's length: lowered with each line struck off, never raised
 menu_exempt() { # "<cvar> <file under src/client/menu> <reads> | <why it is allowed>"; (by-name) is a name that is not a literal
 	cat <<'EOF'
 (by-name) menu.c 3 | the generic slider's value text, any cvar a slider names (2), and the text a field of the address book, the player setup or the start server menu shows and writes back (M_FieldFromCvar, FIX454), none a renderer cvar

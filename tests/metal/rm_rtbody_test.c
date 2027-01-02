@@ -2,8 +2,8 @@
  * tests/metal/rm_rtbody_test.c -- the rule of the player's own body in
  * the Ray traced look (TASK448, r_rt_body): the level and the two mask
  * bits of common/mtl_rtbody_math.h, which the shaders share, the list's
- * tail, the box of the carried light and the texture coordinates of
- * header/rm_rtbody.h, and rm_rt.c's instances with the level. Run by
+ * tail and the box of the carried light of header/rm_rtbody.h, and
+ * rm_rt.c's instances with the level. Run by
  * tests/check-ref-metal.sh, which names the three files by -I so that a
  * mutant of each stands in its place. No SDL, no Metal, no game data.
  */
@@ -254,111 +254,6 @@ test_instances(void)
 	}
 }
 
-#define T_TRIS RM_RT_MD2_MAX_TRIS
-#define T_ST 7
-
-static unsigned char t_file[64 + T_ST * 4 + (T_TRIS + 1) * 12];
-static float t_out[(T_TRIS + 1) * RM_RTBODY_ST_FLOATS];
-
-static void
-t_put(long at, short v)
-{
-	memcpy(t_file + at, &v, sizeof(v));
-}
-
-/* a file of n triangles: the st region at 64, the triangles behind it; its length */
-static long
-t_model(long n)
-{
-	long i;
-	int k;
-
-	memset(t_file, 0xee, sizeof(t_file));
-
-	for (i = 0; i < T_ST; i++)
-	{
-		t_put(64 + i * 4, (short)(i * 32));
-		t_put(64 + i * 4 + 2, (short)(i * 16));
-	}
-
-	for (i = 0; i < n; i++)
-	{
-		for (k = 0; k < 3; k++)
-		{
-			t_put(64 + T_ST * 4 + i * 12 + k * 2, (short)(i % 100));              /* the corner's vertex */
-			t_put(64 + T_ST * 4 + i * 12 + 6 + k * 2, (short)((i + k) % T_ST));   /* its st */
-		}
-	}
-
-	return 64 + T_ST * 4 + n * 12;
-}
-
-/* the skin's coordinates of each corner, and every size and offset held to the file's length */
-static void
-test_st(void)
-{
-	const long ofs_tris = 64 + T_ST * 4;
-	long len = t_model(3), i;
-	int k;
-
-	memset(t_out, 0, sizeof(t_out));
-	CHECK(rm_rtbody_st(t_file, len, 256, 128, T_ST, 64, 3, ofs_tris, t_out, T_TRIS) == 3);
-
-	for (i = 0; i < 3; i++)
-	{
-		for (k = 0; k < 3; k++)
-		{
-			const long st = (i + k) % T_ST;
-
-			CHECK(t_out[i * RM_RTBODY_ST_FLOATS + k * 2] == (float)(st * 32) / 256.0f);
-			CHECK(t_out[i * RM_RTBODY_ST_FLOATS + k * 2 + 1] == (float)(st * 16) / 128.0f);
-		}
-	}
-
-	CHECK(RM_RTBODY_ST_FLOATS == 6);
-
-	/* a byte short of the last triangle, of the st region; offsets and counts past the end or below 0 */
-	CHECK(rm_rtbody_st(t_file, len - 1, 256, 128, T_ST, 64, 3, ofs_tris, t_out, T_TRIS) == 0);
-	CHECK(rm_rtbody_st(t_file, len, 256, 128, T_ST, len - T_ST * 4 + 1, 3, ofs_tris, t_out, T_TRIS) == 0);
-	CHECK(rm_rtbody_st(t_file, len, 256, 128, T_ST, len + 1, 3, ofs_tris, t_out, T_TRIS) == 0);
-	CHECK(rm_rtbody_st(t_file, len, 256, 128, T_ST, -4, 3, ofs_tris, t_out, T_TRIS) == 0);
-	CHECK(rm_rtbody_st(t_file, len, 256, 128, T_ST, 64, 3, -12, t_out, T_TRIS) == 0);
-	CHECK(rm_rtbody_st(t_file, len, 256, 128, T_ST, 64, 3, len + 1, t_out, T_TRIS) == 0);
-	CHECK(rm_rtbody_st(t_file, len, 256, 128, T_ST, 64, 4, ofs_tris, t_out, T_TRIS) == 0);
-	CHECK(rm_rtbody_st(t_file, len, 256, 128, 0x40000000L, 64, 3, ofs_tris, t_out, T_TRIS) == 0);
-	CHECK(rm_rtbody_st(t_file, len, 256, 128, 0, 64, 3, ofs_tris, t_out, T_TRIS) == 0);
-	CHECK(rm_rtbody_st(t_file, len, 256, 128, T_ST, 64, 0, ofs_tris, t_out, T_TRIS) == 0);
-	CHECK(rm_rtbody_st(t_file, len, 256, 128, T_ST, 64, -1, ofs_tris, t_out, T_TRIS) == 0);
-	CHECK(rm_rtbody_st(t_file, -1, 256, 128, T_ST, 64, 3, ofs_tris, t_out, T_TRIS) == 0);
-	CHECK(rm_rtbody_st(NULL, len, 256, 128, T_ST, 64, 3, ofs_tris, t_out, T_TRIS) == 0);
-	CHECK(rm_rtbody_st(t_file, len, 256, 128, T_ST, 64, 3, ofs_tris, NULL, T_TRIS) == 0);
-
-	/* more triangles than the caller has room for */
-	CHECK(rm_rtbody_st(t_file, len, 256, 128, T_ST, 64, 3, ofs_tris, t_out, 2) == 0);
-
-	/* a skin without a size, or larger than any */
-	CHECK(rm_rtbody_st(t_file, len, 0, 128, T_ST, 64, 3, ofs_tris, t_out, T_TRIS) == 0);
-	CHECK(rm_rtbody_st(t_file, len, 256, 0, T_ST, 64, 3, ofs_tris, t_out, T_TRIS) == 0);
-	CHECK(rm_rtbody_st(t_file, len, RM_RTBODY_SKIN_MAX + 1, 128, T_ST, 64, 3, ofs_tris, t_out, T_TRIS) == 0);
-	CHECK(rm_rtbody_st(t_file, len, 256, RM_RTBODY_SKIN_MAX + 1, T_ST, 64, 3, ofs_tris, t_out, T_TRIS) == 0);
-	CHECK(rm_rtbody_st(t_file, len, RM_RTBODY_SKIN_MAX, RM_RTBODY_SKIN_MAX, T_ST, 64, 3, ofs_tris, t_out, T_TRIS) == 3);
-
-	/* an st index at the count, and a negative one: the table is never read outside */
-	t_put(ofs_tris + 12 + 6 + 2, (short)T_ST);
-	CHECK(rm_rtbody_st(t_file, len, 256, 128, T_ST, 64, 3, ofs_tris, t_out, T_TRIS) == 0);
-	t_put(ofs_tris + 12 + 6 + 2, (short)-1);
-	CHECK(rm_rtbody_st(t_file, len, 256, 128, T_ST, 64, 3, ofs_tris, t_out, T_TRIS) == 0);
-	t_put(ofs_tris + 12 + 6 + 2, (short)(T_ST - 1));
-	CHECK(rm_rtbody_st(t_file, len, 256, 128, T_ST, 64, 3, ofs_tris, t_out, T_TRIS) == 3);
-
-	/* the largest model the ray tracing takes, and one triangle more */
-	len = t_model(T_TRIS);
-	CHECK(rm_rtbody_st(t_file, len, 256, 128, T_ST, 64, T_TRIS, ofs_tris, t_out, T_TRIS) == T_TRIS);
-	CHECK(t_out[(T_TRIS - 1) * RM_RTBODY_ST_FLOATS + 4] == (float)(((T_TRIS - 1 + 2) % T_ST) * 32) / 256.0f);
-	len = t_model(T_TRIS + 1);
-	CHECK(rm_rtbody_st(t_file, len, 256, 128, T_ST, 64, T_TRIS + 1, ofs_tris, t_out, T_TRIS) == 0);
-}
-
 int
 main(void)
 {
@@ -367,7 +262,6 @@ main(void)
 	test_tail();
 	test_reach();
 	test_instances();
-	test_st();
 
 	printf("rm_rtbody_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

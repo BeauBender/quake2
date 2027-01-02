@@ -113,7 +113,7 @@ rm_rtm_temporal(depth2d<float, access::read> depth [[texture(0)]],
 		const float3 pt = rm_rtm_point(v, p, px, d, f, ias, inst, tmat, ntris);
 		const float3 n = normalize(nn.xyz * 2.0f - 1.0f);
 
-		/* TASK448: as rm_rtm_trace's: the weapon in the hand never takes the shadow of the player's own body */
+		/* TASK448: the weapon in the hand never takes the shadow of the player's own body */
 		t.own = ((f & MTL_RTM_WEAPON) != 0u) ? 1u : 0u;
 
 		/* the world's terms at the model's point and normal, as rm_rtm_trace's */
