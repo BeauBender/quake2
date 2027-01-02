@@ -41,8 +41,8 @@
 /* the sky rays a world pixel traces: one, cosine-weighted about its normal */
 #define MTL_RTSKY_RAYS 1
 
-/* the sun rays a world pixel traces: one, toward TASK56's direction */
-#define MTL_RTSKY_SUN_RAYS 1
+/* the sun rays a world pixel traces, at most: one toward TASK56's direction, or the few of a sun with a width (TASK447) */
+#define MTL_RTSKY_SUN_RAYS MTL_RTDIR_SUN_RAYS
 
 /* TASK189 slice 2: the bounce rays a world pixel traces: one, cosine-weighted about its normal */
 #define MTL_RTSKY_BOUNCE_RAYS 1

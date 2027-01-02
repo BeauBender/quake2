@@ -1490,7 +1490,7 @@ seg 7.61 "; work left out counted on the host, $cnt_mut mutants refused by name"
 # test_low of rm_rtsun_test.c ran above; each mutant here must compile and fail its test. "~" between the test, the file,
 # the function, what is taken out and what is put in: the rays gathered in the middle, a ray no longer of unit length,
 # a disc that is an ellipse, one turned over where the sun is under the horizon, a width of 0 that moves the ray, the
-# width taken for its half, no end to the width, a width that is no number; the word "low" read without its blank, a
+# rays of a pixel in one line or all in one ring, the width taken for its half, no end to the width, a width that is no number; the word "low" read without its blank, a
 # low row taken for a second row of its map, and the look-ups that give each other's rows
 sunw_dir=${tmp:?}/sunw sunw_mut=0 sunw_rows=0
 if [ -n "$rtdir" ] && [ -n "$rtsun" ] && [ "$mskip" != 1 ]; then
@@ -1504,6 +1504,8 @@ rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_dir~1.0f / MTL_SQRT(1.0f + r * r)~1.
 rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_dir~c = r * MTL_RTAO_COS(~c = 0.5f * r * MTL_RTAO_COS(
 rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_dir~(l.z >= 0.0f) ? 1.0f : -1.0f~(l.z >= -2.0f) ? 1.0f : -1.0f
 rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_dir~if (!(spread > 0.0f))~if (spread < 0.0f)
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_ray~0.38196601f * (float)k~0.0f * (float)k
+rtdir~common/mtl_rtdir_math.h~mtl_rtdir_sun_ray~((float)k + w) / (float)MTL_RTDIR_SUN_RAYS~w
 rtdir~rm_rtdir.c~rm_rtdir_view_soft~M_PI / 360.0~M_PI / 180.0
 rtdir~rm_rtdir.c~rm_rtdir_view_soft~(degrees < MTL_RTDIR_SUN_WIDTH_MAX)~(degrees < 1e9f)
 rtdir~rm_rtdir.c~rm_rtdir_view_soft~!isfinite(degrees) || ~

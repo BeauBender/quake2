@@ -111,6 +111,13 @@
 #define MTL_RTDIR_SUN_WIDTH_MAX 12.0f
 
 /*
+ * TASK447: the rays of a pixel to a sun that has a width. With one ray a
+ * frame the accumulation's last ten frames left grain in a soft edge; four
+ * that lie apart do not.
+ */
+#define MTL_RTDIR_SUN_RAYS 4
+
+/*
  * TASK447: the direction of a sun ray toward a point of the sun's disc.
  * l is the unit vector toward its middle, spread the tangent of half its
  * width, u (around) and w (out from the middle) two numbers in [0, 1),
@@ -143,6 +150,17 @@ mtl_rtdir_sun_dir(mtl_rtao_v3_t l, float spread, float u, float w)
 			l.z - c * k * l.x - s * l.y);
 	r = 1.0f / MTL_SQRT(1.0f + r * r);
 	return mtl_rtao_v3(d.x * r, d.y * r, d.z * r);
+}
+
+/*
+ * TASK447: ray k of MTL_RTDIR_SUN_RAYS: the disc is cut into as many rings
+ * of one area, a ray in each, a golden angle on from the last one, so that
+ * the rays of a pixel never crowd on one side of the sun.
+ */
+static inline mtl_rtao_v3_t
+mtl_rtdir_sun_ray(mtl_rtao_v3_t l, float spread, int k, float u, float w)
+{
+	return mtl_rtdir_sun_dir(l, spread, u + 0.38196601f * (float)k, ((float)k + w) / (float)MTL_RTDIR_SUN_RAYS);
 }
 
 /* the exposure fit's samples: a pixel's channel mean, at most MTL_RTDIR_QMAX, in steps of 1 / MTL_RTDIR_QSCALE */

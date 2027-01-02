@@ -478,7 +478,7 @@ typedef struct
 	unsigned long fit_n;
 	unsigned long sky_rays;     /* TASK189: the sky rays traced (one a world pixel at most, MTL_RTSKY_RAYS) */
 	unsigned long sky_hits;     /* the ones that reached the sky */
-	unsigned long sun_rays;     /* the sun rays traced (one a world pixel facing the sun at most, MTL_RTSKY_SUN_RAYS) */
+	unsigned long sun_rays;     /* the sun rays traced (one a world pixel facing the sun, MTL_RTSKY_SUN_RAYS where it has a width) */
 	unsigned long sun_lit;      /* the ones that reached the sky toward the sun */
 	unsigned long bounce_rays;  /* slice 2: the bounce rays traced (one a world pixel at most, MTL_RTSKY_BOUNCE_RAYS) */
 	unsigned long bounce_hits;  /* the ones that read a lightmap at their hit */
