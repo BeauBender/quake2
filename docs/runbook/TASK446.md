@@ -58,23 +58,69 @@ of such a wall says nothing about the mood).
 
 | place | without the mood | with it |
 | --- | --- | --- |
-| the window room of `base1` (`-1464 1272 121`, yaw 60) | @@WINDOW_OFF@@ | @@WINDOW_ON@@ |
-| the dim hall of `base1` (`92 -424 25`, yaw 105), a soldier in it | @@HALL_OFF@@ | @@HALL_ON@@ |
-| the yard of `base1` (`80 584 -103`, yaw 120), under the sky | @@YARD_OFF@@ | @@YARD_ON@@ |
-| a corridor of `base2` (`816 2576 25`, yaw 180), an infantry soldier in it | @@CORR_OFF@@ | @@CORR_ON@@ |
-| `demo1`, frame 388: the displays | @@D388_OFF@@ | @@D388_ON@@ |
-| `demo1`, frame 536: a hall, a lamp, a soldier | @@D536_OFF@@ | @@D536_ON@@ |
-| `demo1`, frame 632: outdoors, two soldiers | @@D632_OFF@@ | @@D632_ON@@ |
-| `demo2`, frame 248: the vault, while an explosion lights it | @@V248_OFF@@ | @@V248_ON@@ |
-| `demo2`, frame 308: a monster among explosions | @@V308_OFF@@ | @@V308_ON@@ |
+| the window room of `base1` (`-1464 1272 121`, yaw 60) | orange-brown walls and floor in a warm haze | cold steel that keeps its light and dark; the shaft from the windows is pale; the small lamp is the warm thing |
+| the dim hall of `base1` (`92 -424 25`, yaw 105), a soldier in it | the whole hall orange-brown, lit like a day | a dark hall, blue-green where it is dark; the lamps and their pools on the floor are warm; the soldier is a grey shape |
+| the yard of `base1` (`80 584 -103`, yaw 120), under the sky | red-brown everywhere, the crate orange | cold grey stone; the sky, the grilles and the lamp at the door keep their red and orange; the crate is nearly black |
+| a corridor of `base2` (`816 2576 25`, yaw 180), an infantry soldier in it | yellow walls in yellow air | grey steel with a rest of rust; the lamps and their glow are yellow; the soldier is seen |
+| `demo1`, frame 388: the displays | two red displays, the wall around them red from their light | both displays keep their red, dimmer; the wall is cold |
+| `demo1`, frame 536: a hall, a lamp, a soldier | a hall in yellow and rust | cold, and dark at the left; the lamp and the wall beside it are warm; the lava below keeps its red |
+| `demo1`, frame 632: outdoors, two soldiers | everything red under the sky | the sky as it was; the stone is grey; the soldiers and the weapon are still red |
+| `demo2`, frame 248: the vault, while an explosion lights it | a cave of glowing orange rock | a dark, cold vault with a faint warm haze low at the right; the weapon is dark |
+| `demo2`, frame 308: a monster among explosions | orange rock, a green boulder, a warm floor | grey rock and floor; the explosions and sparks keep their fire; the monster is about as bright as the wall behind it |
 
 ## What was measured
 
-@@MEASURED@@
+- **Off is the picture as it was, in all four looks; on changes the Ray traced look alone.** `demo1` drawn by the pin
+  harness at 1280x720 with `r_metalfx 0` and every switch named, by a build of the commit this card started from and by
+  this one; the sha256 of the raw pictures of frames 100, 388, 536 and 632. The last row is not decided by bytes: with
+  `r_rt_adapt`, `r_rt_live` and the denoiser on, two runs of one build differ from each other (seen in this run), since the
+  brightness that follows the view moves by the clock. There, that the mood off changes nothing is read from the code
+  and not measured: the two new fields are 0, and each new branch then takes the value that was there.
+
+| look | mood 0: this build against the base | mood 1 against mood 0 in this build |
+| --- | --- | --- |
+| the stock look (`r_presentation 0`, every switch off) | the same four frames | the same four frames; the pass was drawn: no |
+| Enhanced as the menu writes it (`r_presentation 0` with `r_rt_shadows`, `r_rt_sun`, `r_rt_ao`, `r_rt_water`, and `r_rt_air` and `r_bloom` too) | the same four frames | the same four frames; the pass was drawn: no |
+| `r_presentation 1` | the same four frames | the same four frames; the pass was drawn: no |
+| Retro (`r_presentation 2`) | the same four frames | the same four frames; the pass was drawn: no |
+| Ray traced (`r_presentation 3`), every switch off | the same four frames | all four frames differ, as they must; the pass was drawn: yes |
+| Ray traced with `r_bloom`, `r_rt_live`, `r_rt_air`, `r_rt_adapt`, `r_detail` and the denoiser on | not decided: two runs of this build differ from each other too | all four frames differ, as they must; the pass was drawn: yes |
+
+- **The status bar is not tinted.** In the nine pictures of the table above, the 840 pixels inside the health icon are
+  the same with and without the mood (0 differ in each), while 765,252 to 768,000 of the 768,000 pixels of the view
+  above it differ. The menus and the console are drawn in the same 2D layer after the pass and were not drawn
+  separately; a view without a world, as a menu's model is, is left out by `R_Mood`.
+- **A monster against its background: lower with the mood, not the same or higher.** Michelson contrast of the mean
+  luma of a box on the body and of a box of the wall beside it, in the pictures' own values:
+
+  | view | without | with |
+  | --- | --- | --- |
+  | the soldier in the dim hall (alive, so its pose differs from run to run) | 0.232 | 0.189 in one run, 0.017 in the next |
+  | `demo1` frame 536, a soldier before a lamp-lit wall | 0.361 | 0.272 |
+  | `demo2` frame 308, a monster before rock | 0.178 | 0.055 |
+
+  The deviation of the luma over its mean in the box that holds both rises in the hall (0.515 to 0.659 and 0.759) and
+  falls in the other two (0.361 to 0.293, 0.202 to 0.155). The cause: the walls lose the light that walls give back
+  (`r_rt_live` at 0.12) and half of a moving light, and a model in a lamp's or an explosion's light keeps what it had,
+  so a monster that was darker than its wall comes close to it. The card's line on this is not met.
+- **The arithmetic** has `tests/metal/rm_mood_test.c` (18,073 checks) and twenty mutants of the header in
+  `tests/check-ref-metal.sh`, each refused.
 
 ## What is open
 
-@@OPEN@@
+- The monsters' contrast, above. A way that was not tried: the light a traced model takes from its room scaled with the
+  mood as the walls' returned light is, so that a monster before a lit wall is the darker shape again.
+- The shadowed side of the crate in the yard is nearly black, and its emblem is hardly read: what only returned light
+  reached has little left.
+- The hand and the weapon are grey; skin has lost its tone.
+- Outdoors (`demo1`, frame 632) the soldiers are still red: the light of a traced model is not cooled, only the light
+  a model takes from its room in `rm_mesh.c`.
+- With `r_detail 1` nothing was judged, for the reason above the table.
+- Speed was not measured. The pass copies the view and draws it once more.
+- `r_hdr 1` was not drawn. The pass runs before the HDR tone map, on the wide target, and a value over 1 keeps its
+  colour or fades as one under 1 does; nothing checks the look there.
+- With the mood, `r_rt_adapt_goal`, `r_rt_adapt_amount`, `r_rt_adapt_min`, `r_rt_adapt_max` and `r_rt_adapt_contrast`
+  are not read; a player who set them sees no effect until the mood is off.
 
 ## How the pictures were made
 
