@@ -407,7 +407,7 @@ l_files(void)
 
 	/* by the animation's numbers: 220 is MD2 frame 187, and 187 is none's */
 	snprintf(l_scale, sizeof(l_scale), "{ \"%s\": { \"3\": 0.5, \"187\": 0.25, \"220\": 0%s }, \"root\": { \"4\": 2, "
-			"\"222\": 1.5 } }", l_ball ? "Head" : "arm", l_ball ? ", \"103\": 1e-30" : "");
+			"\"222\": 1.5 } }", l_ball ? "Head" : "arm", l_ball ? ", \"103\": 0.001953125" : "");
 }
 
 /* what the files above say of MD2 frame f: its animation frame, the two sizes, and how far the MD2 is from it */
@@ -1188,7 +1188,7 @@ TEST(rm_md5load_round_is_the_games_infantry_when_on)
 
 	s_toldscale = 1;
 	l_scalefile = l_scale;  /* frame 103 has a head of no size to speak of, and MD2 frame 187 one of none */
-	T_CHECK(1e-30f < RM_MD5_ROUND_FOLD);
+	T_CHECK(0.001953125f < RM_MD5_ROUND_FOLD);   /* small, and its triangles still have normals */
 	l_noskin = 0;
 	l_ball = 1;
 	r_md5_round = &round;
