@@ -204,3 +204,14 @@ full size, within 0.2 of a percent.
   pictures that `upscale_textures` made, and anything between the four places
   of the walk. No speed was measured: the effect costs one more read of the
   wall's texture a pixel and sends no ray.
+
+## Measured again with the other tickets
+
+Made on the branch that holds all of these tickets, *Ray traced*. A step is the mean change of a picture to the next, in
+levels of 255. Where a run with the setting off was made twice, the two were the same to the byte.
+
+- **A far wall** (base2, about 1100 units away, a walk with a turn, 1280x720, 1/60 s a picture), `r_material` from 0 to 1, in
+  the part of the picture that holds it: the mean step goes from 2.039 to 2.020, and with MetalFX's denoiser from 0.628 to
+  0.622. Pixels that blink: 14 and 9 in a million, none with MetalFX. It does not sparkle.
+- **demo1 and demo2** (640x360, each picture): the mean step goes from 9.806 to 9.729 and from 8.976 to 8.926; with MetalFX's
+  denoiser from 9.118 to 8.989 and from 8.466 to 8.394. The largest gain of one step is 0.85.
