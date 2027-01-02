@@ -39,6 +39,7 @@
 #define MTL_GB_MAT_WATER 3
 #define MTL_GB_MAT_SKY 4
 #define MTL_GB_MAT_TRANS 5
+#define MTL_GB_MAT_GLASS 6   /* TASK449: the glass of a screen, and the display behind it; no rm_rt.h id, the trace has it as a wall */
 
 typedef struct
 {
@@ -141,6 +142,82 @@ mtl_gb_resolve(mtl_rgba_t albedo, mtl_rgba_t light, unsigned material, int env, 
 	}
 
 	return albedo;
+}
+
+/*
+ * TASK449: a screen's glass. Its pixels have MTL_GB_MAT_GLASS, a material
+ * that mtl_gb_resolve and the traced passes do not know: the albedo is the
+ * pixel's colour as it is, and no light of the room is multiplied into it.
+ * So the albedo is made here as the screen looks by itself.
+ *
+ * MTL_GB_SCREEN is rm_detail_t's on for a draw of a screen (1 is a wall with
+ * detail): its glass is the rectangles that rm_screen_glass wrote.
+ */
+#define MTL_GB_SCREEN 2
+
+/* the point u, v of a picture that repeats (1 is its width and its height) is inside the rectangle from x0, y0 up to but without x1, y1 */
+static inline int
+mtl_gb_screen_in(float u, float v, float x0, float y0, float x1, float y1)
+{
+	u -= MTL_FLOOR(u);
+	v -= MTL_FLOOR(v);
+	return (u >= x0) && (u < x1) && (v >= y0) && (v < y1);
+}
+
+/*
+ * The share of a texel under the glass that is the display's light, by its
+ * largest channel m: none of the tube's black and of its dark bezel (up to
+ * the byte 20), all of what is lit (from the byte 50), smooth between. The
+ * displays of the game's pictures are dim paint, the text of one the bytes
+ * 64 to 95.
+ */
+#define MTL_GB_SCREEN_LO 0.08f
+#define MTL_GB_SCREEN_HI 0.20f
+
+static inline float
+mtl_gb_screen_lit(float m)
+{
+	float t;
+
+	if (!(m > MTL_GB_SCREEN_LO))
+	{
+		return 0.0f;
+	}
+
+	t = (m < MTL_GB_SCREEN_HI) ? ((m - MTL_GB_SCREEN_LO) / (MTL_GB_SCREEN_HI - MTL_GB_SCREEN_LO)) : 1.0f;
+	return t * t * (3.0f - 2.0f * t);
+}
+
+/*
+ * The colour of a pixel of the glass from its texel t. The display: the
+ * texel's own colour, MTL_GB_SCREEN_GAIN times as bright, so that its dim
+ * and its bright parts stay apart as they were painted; what would pass
+ * white is held at white in its own colour. The glass where nothing is lit:
+ * nearly black and cool, never quite black, with the brightness of the
+ * texel left in it as a trace (MTL_GB_SCREEN_TRACE of it), so that it is a
+ * pane with the game's picture behind it and not a hole. The two are mixed
+ * by mtl_gb_screen_lit. The alpha is the texel's.
+ */
+#define MTL_GB_SCREEN_GAIN 2.4f
+#define MTL_GB_SCREEN_TRACE 0.3f
+#define MTL_GB_SCREEN_GLASS_R 0.010f
+#define MTL_GB_SCREEN_GLASS_G 0.014f
+#define MTL_GB_SCREEN_GLASS_B 0.020f
+
+static inline mtl_rgba_t
+mtl_gb_screen(mtl_rgba_t t)
+{
+	const float m = (t.r > t.g) ? ((t.r > t.b) ? t.r : t.b) : ((t.g > t.b) ? t.g : t.b);
+	const float lit = mtl_gb_screen_lit(m);
+	const float gain = (m * MTL_GB_SCREEN_GAIN > 1.0f) ? (1.0f / m) : MTL_GB_SCREEN_GAIN;
+	const float trace = 1.0f + MTL_GB_SCREEN_TRACE * (0.3f * t.r + 0.6f * t.g + 0.1f * t.b) / MTL_GB_SCREEN_GLASS_G;
+	mtl_rgba_t c;
+
+	c.r = MTL_GB_SCREEN_GLASS_R * trace * (1.0f - lit) + t.r * gain * lit;
+	c.g = MTL_GB_SCREEN_GLASS_G * trace * (1.0f - lit) + t.g * gain * lit;
+	c.b = MTL_GB_SCREEN_GLASS_B * trace * (1.0f - lit) + t.b * gain * lit;
+	c.a = t.a;
+	return c;
 }
 
 #endif
