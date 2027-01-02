@@ -28,13 +28,16 @@
 
 #include <time.h>
 
+#ifdef __APPLE__
+#include <dispatch/dispatch.h>   /* of the system: the walls of a level are made side by side */
+#endif
+
 #include "header/local.h"
 #include "header/rm_detail.h"
 #include "header/rm_gbuf.h"
 #include "header/rm_gbufscene.h"   /* TASK452: the view's size under a scaler */
 #include "header/rm_material.h"
 #include "header/rm_md5.h"
-#include "header/rm_relief.h"   /* the walls are made several at a time (rm_relief_rows) */
 #include "header/rm_rtdirscene.h"
 #include "header/rm_screenlight.h"
 
@@ -581,18 +584,59 @@ typedef struct
 	int made;
 } detail_job_t;
 
-/* some of the walls, each on whatever core is free: rm_detail_wall reads its picture and the tables and writes what it is given */
+/* one wall, on whatever core is free: rm_detail_wall reads its picture and the tables and writes what it is given */
 static void
-RM_Detail_Bake(void *arg, int from, int to)
+RM_Detail_Bake(void *arg)
 {
-	detail_job_t *jobs = arg;
-	int i;
+	detail_job_t *job = arg;
+	const image_t *image = job->image;
 
-	for (i = from; i < to; i++)
+	job->made = rm_detail_wall(image->name, image->detail_rgba, image->upload_width, image->upload_height, &job->own);
+}
+
+/*
+ * n walls, side by side where the system can, the largest first: the rock
+ * takes longest, and its own rows are shared too (rm_relief_rows). Not as
+ * rows of one dispatch_apply, within which a second one has a single core.
+ */
+static void
+RM_Detail_BakeAll(detail_job_t *jobs, int n)
+{
+	int i, k;
+
+	for (i = 1; i < n; i++)
 	{
-		const image_t *image = jobs[i].image;
+		const detail_job_t job = jobs[i];
 
-		jobs[i].made = rm_detail_wall(image->name, image->detail_rgba, image->upload_width, image->upload_height, &jobs[i].own);
+		for (k = i; (k > 0) && (jobs[k - 1].image->width * jobs[k - 1].image->height < job.image->width * job.image->height); k--)
+		{
+			jobs[k] = jobs[k - 1];
+		}
+
+		jobs[k] = job;
+	}
+
+#ifdef __APPLE__
+	{
+		dispatch_group_t group = (n > 1) ? dispatch_group_create() : NULL;
+
+		if (group)
+		{
+			for (k = 0; k < n; k++)
+			{
+				dispatch_group_async_f(group, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), &jobs[k], RM_Detail_Bake);
+			}
+
+			dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+			dispatch_release(group);
+			return;
+		}
+	}
+#endif
+
+	for (k = 0; k < n; k++)
+	{
+		RM_Detail_Bake(&jobs[k]);
 	}
 }
 
@@ -621,10 +665,10 @@ RM_Detail_MakeWalls(void)
 			}
 		}
 
-		rm_relief_rows(n, 1, jobs, RM_Detail_Bake);
+		RM_Detail_BakeAll(jobs, n);
 		all += n;
 
-		/* the textures, in the list's order, on the thread that draws */
+		/* the textures, on the thread that draws */
 		for (k = 0; k < n; k++)
 		{
 			image_t *image = jobs[k].image;
