@@ -140,7 +140,8 @@ each, and the share of the pixels that change by more than 8 levels of 255:
   it was.
 - **base1, a soldier on the corridor's floor.** The soldier is as he was; the
   floor is a little darker.
-- **base2, rock beside a metal wall.** The rock does not change: in a pair
+- **base2, rock beside a metal wall.** The rock does not change (with
+  `r_material 1`; without it, it does, see the last section): in a pair
   with the noise seeds fixed, of each second pixel of the rock's part of the
   picture none differs by more than 2 levels. The metal wall beside it does.
 - **base2, a room of rusty metal plates.** A little darker all over, since
@@ -220,3 +221,20 @@ is refused, and 200 ponds give the table's 128 places and no more.
   angle, are not made.
 - Nothing was measured for speed. A place that answers costs one short ray,
   up to four shadow rays and four rays of the room.
+
+## Measured again with the other tickets
+
+Made on the branch that holds all of these tickets, *Ray traced*. A step is the mean change of a picture to the next, in
+levels of 255. Where a run with the setting off was made twice, the two were the same to the byte.
+
+- **Wrong: with `r_rt_gloss 1` alone, rock changes.** With `r_material 0`, two views of rock in mine1 are darker by 15 %
+  and 19 %, and one in base2 by about 17 %. The change is another one on each face, so a straight edge stands in the
+  rock where two faces meet. `r_rt_gloss 0.02` gives the same picture as 1, so it is not the mirror. With `r_material 1`,
+  which all pairs above have, one view of mine1 does not change at all and 1 % of the other does; in base2 18 % of the
+  pixels differ by more than 2 levels, 17 at the most, in a view that is not of rock alone.
+- **The cause, by reading.** `r_rt_gloss` above 0 chooses the kernel of the walls' detail also where no detail was
+  packed (`rmb_rtdir.m`). That kernel reads the light's alpha as a tilt (`mtl_detail_untilt`). Where nothing was packed,
+  that alpha is the lightmap's own, so the wall is lit as if it leaned. `r_detail 1` does not help on a view without a
+  wall that has detail. Not mended here.
+- **demo1 and demo2 with MetalFX's denoiser** (640x360, each picture, `r_material 1`): from 0 to 1 the mean step goes from
+  8.989 to 8.813 and from 8.394 to 8.362. The sheen on the floor moves with the view, and nothing swims.
