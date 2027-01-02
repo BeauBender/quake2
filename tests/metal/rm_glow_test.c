@@ -776,8 +776,6 @@ main(void)
 	t_view(3, 1);
 	CHECK(!strncmp(said, " keep begin", 11));
 
-	soft_rules();
-	soft_view();
 	/*
 	 * TASK449: a screen of the game's gives the halo its display: the wall of the world and the door's face, which are
 	 * no lamps, are drawn there with the picture of their own light and not with their texture; without that picture
@@ -793,6 +791,9 @@ main(void)
 	screens = 0;
 	t_view(10, 0);
 	t_said(__LINE__, " keep begin(0.25 -0.5) ent4w ent1- ent3 ent5w pane17w- ent7w- ent8w- pane18w- pane16w- pane12w- blend0- end");
+
+	soft_rules();
+	soft_view();   /* the last: it leaves the room without a surface */
 
 	printf("rm_glow_test: %d checks, %d failed\n", checks, failures);
 	return failures != 0;
