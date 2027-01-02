@@ -27,6 +27,8 @@
 
 #include "header/rm_detail.h"
 #include "header/rm_md5.h"
+#include "header/rm_relief.h"   /* TASK429: the walls with a worked shape */
+#include "common/mtl_relief_math.h"
 
 #define SIDE MTL_DETAIL_SIZE
 #define AT(x, y) ((((y) & (SIDE - 1)) * SIDE) + ((x) & (SIDE - 1)))   /* the picture repeats */
@@ -46,12 +48,28 @@ static const detail_at_t metal2_1_rivets[] = {
 	{ 28.3f, 121.8f }, { 38.8f, 122.4f }, { 50.3f, 122.5f },
 };
 
+/* metal2_4 is the same plate to the texel down to row 102, and moss below that, which hides the lowest rivets */
+static const detail_at_t metal2_4_rivets[] = {
+	{ 5.5f, 4.5f }, { 16.5f, 4.2f }, { 27.8f, 4.3f }, { 38.8f, 4.3f }, { 50.6f, 4.3f }, { 60.2f, 4.5f },
+	{ 4.4f, 16.0f }, { 5.5f, 26.4f }, { 5.5f, 37.5f }, { 5.5f, 50.4f }, { 5.5f, 61.5f }, { 5.2f, 73.4f }, { 4.4f, 80.0f },
+	{ 5.5f, 90.4f }, { 5.5f, 101.5f },
+	{ 61.3f, 15.5f }, { 59.3f, 26.7f }, { 59.3f, 37.5f }, { 59.3f, 58.7f }, { 59.3f, 69.5f }, { 61.3f, 80.5f },
+	{ 59.3f, 90.7f }, { 59.3f, 101.5f },
+};
+
+/* the bolts of metal2_2 and of metl5b_1, 1.7 times as large, each on a ring (rm_relief.c) */
+static const detail_at_t bolts[] = {
+	{ 10.4f, 11.2f }, { 10.4f, 43.2f }, { 10.4f, 75.4f }, { 10.4f, 107.2f },
+	{ 118.6f, 12.4f }, { 118.6f, 44.4f }, { 118.6f, 76.6f }, { 117.4f, 107.6f },
+};
+
 #define RIVET 1.6f    /* a rivet's radius */
 
 /*
- * The textures that have detail, without "textures/" and extension; the
- * other walls come after the first looks right. Each is a plate of w x h
- * units whose edges, where the picture repeats, are its seams.
+ * The textures that have detail, without "textures/" and extension. Each is
+ * a plate of w x h units whose edges, where the picture repeats, are its
+ * seams, but for one whose worked shape is whole (rm_relief.h). A new row
+ * comes after the first, whose draw is as it was approved (detail_told).
  */
 static const struct
 {
@@ -63,10 +81,46 @@ static const struct
 	detail_at_t spare;    /* the middle of a strip across and of one down, 10 wide, whose picture covers the seams in the plain picture */
 	const detail_at_t *rivets;
 	int nrivets;
+	int keeps;            /* TASK429: its lower part is not as its upper one (moss): each part of the plain picture stays at its height */
+	int relief;           /* TASK429: its worked shape, a row of rm_relief.c; such a wall keeps every part of its picture where it is, and has no spare place */
 } detail_textures[] = {
 	{ "e1u1/metal2_1", 10980, 0x4a2408bd8bd51f16ull, RM_DETAIL_RUST, 64, 128, { 26.0f, 44.0f },
-		metal2_1_rivets, sizeof(metal2_1_rivets) / sizeof(metal2_1_rivets[0]) },
+		metal2_1_rivets, sizeof(metal2_1_rivets) / sizeof(metal2_1_rivets[0]), 0, RM_RELIEF_NONE },
+	{ "e1u1/ggrat4_2", 21860, 0x76e2904ebdebc087ull, RM_DETAIL_RUST, 128, 128, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_GGRAT4_2 },
+	{ "e1u1/ggrat4_1", 21860, 0xcded16f1a405c39eull, RM_DETAIL_RUST, 128, 128, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_GGRAT4_1 },
+	{ "e1u1/metal3_5", 5540, 0xf15c8ff166689326ull, RM_DETAIL_RUST, 64, 64, { 32.0f, 32.0f }, NULL, 0, 0, RM_RELIEF_NONE },
+	{ "e1u1/grate2_5", 5540, 0x52f4e4657800f85cull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_GRATE2_5 },
+	{ "e1u1/grate2_2", 5540, 0x84fe21195f992a41ull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_GRATE2_2 },
+	{ "e1u1/floor3_1", 5540, 0xec124d518ab7a2deull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_DIAMONDS },
+	{ "e2u3/floor1_6", 5540, 0xc1286b0e0fe4f11aull, RM_DETAIL_RUST, 64, 64, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_DIAMONDS },
+	{ "e2u3/metal2_2", 21860, 0x99dccf88fdd08b34ull, RM_DETAIL_RUST, 128, 128, { 0.0f, 0.0f },
+		bolts, sizeof(bolts) / sizeof(bolts[0]), 1, RM_RELIEF_METAL2_2 },
+	{ "e2u3/metl10_2", 21860, 0x08609be39baca8a2ull, RM_DETAIL_RUST, 128, 128, { 0.0f, 0.0f },
+		bolts, sizeof(bolts) / sizeof(bolts[0]), 1, RM_RELIEF_METAL2_2 },
+	{ "e2u3/lead1_2", 10980, 0x8d1180aad123a5b5ull, RM_DETAIL_RUST, 64, 128, { 0.0f, 0.0f }, NULL, 0, 1, RM_RELIEF_LEAD1_2 },
+	{ "e2u3/metl5b_1", 21860, 0x23a652b2db5053adull, RM_DETAIL_RUST, 128, 128, { 0.0f, 0.0f },
+		bolts, sizeof(bolts) / sizeof(bolts[0]), 1, RM_RELIEF_METL5B_1 },
+	{ "e1u1/metal2_4", 10980, 0xa5ead682049598b5ull, RM_DETAIL_RUST, 64, 128, { 26.0f, 44.0f },
+		metal2_4_rivets, sizeof(metal2_4_rivets) / sizeof(metal2_4_rivets[0]), 1, RM_RELIEF_NONE },
 };
+
+int
+rm_detail_row(int row, rm_detail_row_t *out)
+{
+	if ((row < 0) || (row >= (int)(sizeof(detail_textures) / sizeof(detail_textures[0]))))
+	{
+		return 0;
+	}
+
+	out->name = detail_textures[row].name;
+	out->size = detail_textures[row].size;
+	out->sum = detail_textures[row].sum;
+	out->w = detail_textures[row].w;
+	out->h = detail_textures[row].h;
+	out->nrivets = detail_textures[row].nrivets;
+	out->relief = detail_textures[row].relief;
+	return 1;
+}
 
 /* the texture's row, -1 without one */
 static int
@@ -440,6 +494,13 @@ detail_color(const unsigned char *rgba, int w, int h, int row, float u, float v,
 	}
 }
 
+/* TASK429: moss is as dull and as rough as rust, but it is no part of the rust's colour */
+static int
+detail_mossy(const float *c)
+{
+	return mtl_relief_moss(c[0], c[1], c[2]) > 0.5f;
+}
+
 /* red over blue */
 static float
 detail_rusty(const float *c)
@@ -501,14 +562,39 @@ detail_plain(const unsigned char *rgba, int w, int h, int row, float u, float v,
 
 	if (seams && (part > 0.0f))
 	{
+		const float over = detail_apart(v, 0.0f, ph);
+
+		/* where the lower part is not as the upper one, a seam across has what is next to it, on its own side */
 		detail_plain(rgba, w, h, row, (across > 0.0f) ? detail_textures[row].spare.x + detail_apart(u, 0.0f, pw) : u,
-				(down > 0.0f) ? detail_textures[row].spare.y + detail_apart(v, 0.0f, ph) : v, 0, other);
+				!(down > 0.0f) ? v : detail_textures[row].keeps ? ((over < 0.0f) ? -11.0f : 11.0f) - over : detail_textures[row].spare.y + over, 0, other);
 
 		for (i = 0; i < 3; i++)
 		{
 			out[i] += part * (other[i] - out[i]);
 		}
 	}
+}
+
+/* TASK429: what the draw of a wall with a worked shape is told of it, in the fields that a wall of its class alone uses else */
+static void
+detail_told(int row, int keeps, int later, rm_detail_t *d)
+{
+	const rm_relief_t *r = rm_relief(row);
+
+	if (!r)
+	{
+		d->worn[0] = keeps ? 1.0f : 0.0f;
+		d->worn[1] = later ? 1.0f : 0.0f;
+		return;
+	}
+
+	d->on = d->on ? MTL_RELIEF_ON : 0;
+	d->worn[0] = r->deep;
+	d->worn[1] = r->high;
+	d->worn[2] = r->bend;
+	d->worn[3] = r->plate;
+	d->worn[4] = r->whole ? 1.0f : 0.0f;
+	d->worn[5] = r->rivet;
 }
 
 void
@@ -523,16 +609,40 @@ rm_detail_plate(const char *name, rm_detail_t *d)
 		d->size[0] = (float)detail_textures[row].w;
 		d->size[1] = (float)detail_textures[row].h;
 		d->nrivets = (detail_textures[row].nrivets < RM_DETAIL_RIVETS) ? detail_textures[row].nrivets : RM_DETAIL_RIVETS;
-		memcpy(d->rivets, detail_textures[row].rivets, (size_t)d->nrivets * sizeof(d->rivets[0]));
+
+		if (d->nrivets > 0)
+		{
+			memcpy(d->rivets, detail_textures[row].rivets, (size_t)d->nrivets * sizeof(d->rivets[0]));
+		}
+
+		detail_told(detail_textures[row].relief, detail_textures[row].keeps, row > 0, d);   /* TASK429 */
 	}
+}
+
+/* TASK429: the wall's colour at a place, for rm_relief_plain */
+typedef struct
+{
+	const unsigned char *rgba;
+	int w, h, row;
+} detail_from_t;
+
+static void
+detail_from(void *arg, float u, float v, float *rgb)
+{
+	const detail_from_t *f = arg;
+
+	detail_color(f->rgba, f->w, f->h, f->row, u, v, rgb);
 }
 
 int
 rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm_detail_wall_t *out)
 {
 	const int row = detail_row(name);
+	const rm_relief_t *relief = rm_relief((row < 0) ? RM_RELIEF_NONE : detail_textures[row].relief);   /* TASK429 */
+	detail_from_t from = { rgba, w, h, row };
+	rm_relief_wall_t wall = { 0, 0, detail_from, &from, NULL, 0, 0.0f };
 	double sum[2][3] = { { 0 } }, part[2] = { 0 };
-	float *field;
+	float *field, *heights = NULL;
 	int x, y, i, k;
 
 	memset(out, 0, sizeof(*out));
@@ -542,6 +652,11 @@ rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm_det
 		return 0;
 	}
 
+	wall.w = detail_textures[row].w;
+	wall.h = detail_textures[row].h;
+	wall.rivets = (const float *)detail_textures[row].rivets;
+	wall.nrivets = detail_textures[row].nrivets;
+	wall.rivet = relief ? RIVET * relief->rivet : RIVET;
 	out->pw = detail_textures[row].w * 2;
 	out->ph = detail_textures[row].h * 2;
 	out->sw = detail_textures[row].w * (int)MTL_DETAIL_DENSITY;
@@ -550,8 +665,15 @@ rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm_det
 	out->shapes = malloc((size_t)out->sw * (size_t)out->sh * 4);
 	field = malloc((size_t)out->sw * (size_t)out->sh * sizeof(*field));
 
-	if (!out->plain || !out->shapes || !field)
+	if (relief && out->plain)
 	{
+		heights = rm_relief_heights(relief, &wall);
+	}
+
+	if (!out->plain || !out->shapes || !field || (relief && (!heights ||
+		!rm_relief_plain(relief, &wall, heights, out->plain))))
+	{
+		free(heights);
 		free(out->plain);
 		free(out->shapes);
 		free(field);
@@ -563,19 +685,30 @@ rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm_det
 	{
 		float c[3], rust;
 
-		detail_plain(rgba, w, h, row, ((float)(i % out->pw) + 0.5f) * 0.5f, ((float)(i / out->pw) + 0.5f) * 0.5f, 1, c);
+		if (relief)
+		{
+			for (k = 0; k < 3; k++)
+			{
+				c[k] = (float)out->plain[i * 4 + k] / 255.0f;
+			}
+		}
+		else
+		{
+			detail_plain(rgba, w, h, row, ((float)(i % out->pw) + 0.5f) * 0.5f, ((float)(i / out->pw) + 0.5f) * 0.5f, 1, c);
+		}
+
 		rust = detail_rusty(c);
 
 		for (k = 0; k < 3; k++)
 		{
 			out->plain[i * 4 + k] = (unsigned char)(255.0f * mtl_clamp01(c[k]) + 0.5f);
 			sum[0][k] += c[k] * (1.0f - rust);
-			sum[1][k] += c[k] * rust;
+			sum[1][k] += detail_mossy(c) ? 0.0f : c[k] * rust;
 		}
 
 		out->plain[i * 4 + 3] = (unsigned char)(255.0f * rust + 0.5f);
 		part[0] += 1.0f - rust;
-		part[1] += rust;
+		part[1] += detail_mossy(c) ? 0.0f : rust;
 	}
 
 	for (k = 0; k < 3; k++)
@@ -624,6 +757,12 @@ rm_detail_wall(const char *name, const unsigned char *rgba, int w, int h, rm_det
 		}
 	}
 
+	if (relief)
+	{
+		rm_relief_shapes(relief, detail_textures[row].w, detail_textures[row].h, heights, out->shapes);
+	}
+
+	free(heights);
 	free(field);
 	return 1;
 }

@@ -1342,8 +1342,11 @@ every other line of the console is.
 * **r_detail**: A trial: a wall shows its material up close: bare metal with
   fine scratches, crusted rust with a few pits, worn rivets and clean seams,
   which take the light from the side it comes from. `0` (the
-  default) is off, `1` on. Only the wall texture `e1u1/metal2_1` has it so
-  far, and only the original game's picture of it or one that
+  default) is off, `1` on. Thirteen textures have it: of `e1u1` `metal2_1`,
+  `metal2_4`, `metal3_5`, `ggrat4_1`, `ggrat4_2`, `grate2_2`, `grate2_5` and `floor3_1`, of
+  `e2u3` `metal2_2`, `metl10_2`, `metl5b_1`, `lead1_2` and `floor1_6`. The grates
+  have room between their bars, holes are deep, and the floor plates have
+  grooves. A texture has it only with the original game's picture or one that
   `upscale_textures` made from that: a mod's own picture of that name is drawn
   as it is. Only the looks *Enhanced* and *Ray traced* of the Metal
   renderer have it; the others read it as `0`. It is made by the game's own
@@ -1365,8 +1368,9 @@ every other line of the console is.
 
 * **r_detail_shine**: With `r_detail 1`, how strongly the bare metal shines,
   `0` (not at all) to `4`. The default is `1`. In *Enhanced* lights leave
-  highlights on it that move with the view; in *Ray traced* it also mirrors the
-  room, blurred. Rust hardly shines, and far away nothing of it is left.
+  highlights on it that move with the view; in *Ray traced* that of
+  `e1u1/metal2_1` also mirrors the room, blurred, and the other walls have a
+  faint shine alone. Rust hardly shines, and far away nothing of it is left.
 
 * **r_detail_scale**: With `r_detail 1`, how fine the material is: `1` (the
   default) has 8 of its texels for each of the wall's, `2` has 16. Above
