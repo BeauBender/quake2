@@ -79,8 +79,8 @@ not the view weapon, a shell, a beam or a model with a skin of its own (`rm_burs
   about 0.9 s; after a second it is smoke with a dull core.
 - **The smoke.** The side that faces the burst's middle has the light of what still burns there, warm and weak, and
   none once that is cold; the lower side is darker than the top (`mtl_burst_smoke`). In a dark room it is dark.
-- **A column.** A burst whose box is taller than wide (a grenade's from its third frame on, `mtl_burst_column`) is
-  a column: its foot thins to a stem, the more the older it is, and its top stands out as a cap (`mtl_burst_reach`).
+- **A column.** A burst whose box is taller than wide (`mtl_burst_column`: from 1.05 times as tall as wide, in full
+  from 1.38 times; in the frames that were looked at, a grenade's about half a second after it starts) is a column: its foot thins to a stem, the more the older it is, and its top stands out as a cap (`mtl_burst_reach`).
   The top rises as the game's box does.
 - **At a wall.** Over the last ten units before the level the burst thins (`mtl_burst_touch`), so it meets a floor or
   a wall without a line. An edge that stands in front of the burst still hides it with a line, as it must.
@@ -145,8 +145,8 @@ shader and the host test share.
 - A mirror of water and the ray-traced scene never held the ball and do not hold the fire.
 - The smoke's lit side is by its distance from the middle and by its height; no lump throws a shadow on another.
 - From arm's length the fire is soft: the noise has four sizes and none finer.
-- The flash's first tenth of a second is over before a frame of 0.1 s shows it: the sheets, which are drawn at the
-  game's frames, begin after it.
+- The flash's first tenth of a second is over before a frame of 0.1 s shows it: a capture that draws one picture
+  for each of the game's frames begins after it, and it was not looked at in play.
 - No speed was measured. The cost is 16 to 40 noise samples for each pixel of the burst's box, fewer where it is
   opaque early; a burst that fills the screen is the worst case.
 - The upscalers that read the view's motion (`r_metalfx`) were not tried with it: the fire writes no motion.
