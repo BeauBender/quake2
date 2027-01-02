@@ -1629,9 +1629,9 @@ s/return strength \* rest \* mtl_ctc_fade(depth) \* mtl_ctc_far(size);/return st
 s/return 1.0f - MTL_CTC_GIVE \* r \* r \* mtl_ctc_01(contrast);/return 1.0f - MTL_CTC_GIVE * mtl_ctc_01(contrast) + 0.0f * r;/
 s/return 1.0f - MTL_CTC_GIVE \* r \* r \* mtl_ctc_01(contrast);/return 1.0f - MTL_CTC_GIVE * r * r + 0.0f * contrast;/
 s/mtl_ctc_01(lit \/ top)/mtl_ctc_01(lit)/
-s/if (!(z > 0.7f) || !below || above)/if (!below || above)/
-s/if (!(z > 0.7f) || !below || above)/if (!(z > 0.7f) || above)/
-s/if (!(z > 0.7f) || !below || above)/if (!(z > 0.7f) || !below)/
+s/if (!(z > 0.7f) || !below || above)/if ((z < -9.0f) || !below || above)/
+s/if (!(z > 0.7f) || !below || above)/if (!(z > 0.7f) || (below == -9) || above)/
+s/if (!(z > 0.7f) || !below || above)/if (!(z > 0.7f) || !below || (above == -9))/
 s/const float z = (nz < 0.0f) ? -nz : nz;/const float z = nz;/
 s/return MTL_CTC_STILL;/return MTL_CTC_NONE;/
 s/((unsigned)((fy \/ l + 1.0f)/((unsigned)((fx \/ l + 1.0f)/
