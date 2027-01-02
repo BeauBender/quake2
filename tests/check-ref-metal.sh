@@ -1608,7 +1608,7 @@ seg 7.07 "; dust's scene ${dustsc:-host test}, $dustsc_mut mutants refused"
 # classes of rm_material.c (one unit with it) and the text of rm_rtgloss.h and of the kernel's lines that call it
 math_plain rm_gloss_test
 gloss_shader=$(sed -n 's/^rm_gloss_test: \([0-9][0-9]*\) shader mutants refused$/\1/p' "${tmp:?}/out" | tail -n 1)
-[ "${gloss_shader:-0}" = 25 ] || bad "tests/metal/rm_gloss_test.c refused ${gloss_shader:-no} shader mutants, not its 25"
+[ "${gloss_shader:-0}" = 28 ] || bad "tests/metal/rm_gloss_test.c refused ${gloss_shader:-no} shader mutants, not its 28"
 math_mutants rm_gloss_test mtl_gloss_math.h <<'EOT'
 s/return !(v > 0.0f) ? 0.0f : ((v < MTL_GLOSS_MOST) ? v : MTL_GLOSS_MOST);/return (v < MTL_GLOSS_MOST) ? v : MTL_GLOSS_MOST;/
 s/#define MTL_GLOSS_MOST 2.0f/#define MTL_GLOSS_MOST 4.0f/
@@ -1654,6 +1654,9 @@ s/return (1.0f - MTL_GLOSS_TAKES \* s) \* (1.0f - MTL_GLOSS_DAMP_DARK \* d);/ret
 s/return (1.0f - MTL_GLOSS_TAKES \* s) \* (1.0f - MTL_GLOSS_DAMP_DARK \* d);/return (1.0f - 0.0f * s) * (1.0f - MTL_GLOSS_DAMP_DARK * d);/
 s/#define MTL_GLOSS_TAKES 0.6f/#define MTL_GLOSS_TAKES 1.1f/
 s/? 0.0f : room \/ (room + most);/? 0.0f : ((most > room) ? room \/ most : 1.0f);/
+s/return MTL_GLOSS_CEIL \* top - dull;/return top - dull;/
+s/return MTL_GLOSS_CEIL \* top - dull;/return MTL_GLOSS_CEIL * top - 0.0f * dull;/
+s/#define MTL_GLOSS_CEIL 0.7f/#define MTL_GLOSS_CEIL 1.0f/
 s/return (float)(h \& 0xffffffu) \* (1.0f \/ 16777216.0f);/return (float)(h \& 0xffu) * (1.0f \/ 16777216.0f);/
 s/const float sx = tx \* tx \* (3.0f - 2.0f \* tx), sy = ty \* ty \* (3.0f - 2.0f \* ty);/const float sx = tx, sy = ty;/
 s/return (near > 0.0f) ? t \* t \* (3.0f - 2.0f \* t) : 0.0f;/return (near > 0.0f) ? ((t > 0.5f) ? 1.0f : 0.0f) : 0.0f;/

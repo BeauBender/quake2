@@ -51,9 +51,9 @@ the scene is in `rm_detailscene.c` and tested there), the larger picture of a sc
 the scene is in `rm_detailscene.c` and tested there), the classes by which a wall shines
 `src/client/refresh/metal/rm_material.c` (TASK451, the C library alone, tested in
 `tests/unit/test_rm_material.c`; what a draw is told of them is `rm_detailscene.c`'s), the scene's side of the
-mirror on worn metal `src/client/refresh/metal/rm_gloss.c` (TASK430, included whole by
-`tests/unit/test_rm_detailscene.c` beside `rm_detailscene.c`; its arithmetic is tested in
-`tests/metal/rm_gloss_test.c`), the light that a screen gives
+floors that answer the lamps `src/client/refresh/metal/rm_gloss.c` (TASK430, a map's table of its triangles
+and damp places; included whole by `tests/unit/test_rm_detailscene.c` beside `rm_detailscene.c`; its
+arithmetic is tested in `tests/metal/rm_gloss_test.c`), the light that a screen gives
 `src/client/refresh/metal/rm_screenlight.c` (TASK455, the C library alone, tested in
 `tests/unit/test_rm_screenlight.c`; its part of the scene, `rm_screenlightscene.c`, is included whole by
 `tests/unit/test_rm_screenlightscene.c`, with a fake `ri` and renderer, and `tests/check-ref-metal.sh` builds

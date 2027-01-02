@@ -24,16 +24,17 @@
  * =======================================================================
  */
 
-/* rm_gloss_t (header/rm_gloss.h), 16 bytes */
+/* rm_gloss_t (header/rm_gloss.h), 20 bytes */
 struct rm_gloss
 {
 	float strength;   /* r_rt_gloss as it is used; 0: off, and the kernel writes what it wrote */
 	float head;       /* what the view's light is traced at: TASK433's head room, 1 without it */
 	uint ntris;       /* the triangles that the map's table has a word for; 0: no table, and nothing mirrors */
 	uint nspots;      /* its damp places, MTL_GLOSS_SPOTS at most */
+	float top;        /* the part of a wall's top that a traced value may reach: 1 over TASK433's head room, 1 without it */
 };
 
-static_assert(sizeof(rm_gloss) == 16, "rm_gloss_t's 16 bytes");
+static_assert(sizeof(rm_gloss) == 20, "rm_gloss_t's 20 bytes");
 
 /* what a place is to the mirror */
 struct rm_rtgloss_place
@@ -127,7 +128,7 @@ rm_rtgloss_at(constant rm_rtdir_view &v, constant rm_gloss &gl, float3 p, float3
  * a shadow ray, MTL_GLOSS_LAMPS of them at most, in the buffer's order.
  */
 static float3
-rm_rtgloss_lamps(constant rm_rtdir_view &v, float3 p, float3 n, float blur, float scale, constant packed_float3 *styles,
+rm_rtgloss_lamps(constant rm_rtdir_view &v, float3 p, float3 n, float blur, float scale, float faint, constant packed_float3 *styles,
 		instance_acceleration_structure ias, device const uint *inst, device const uchar *tmat, uint ntris,
 		device const rm_rtdir_light *lights, device const uint *grid)
 {
@@ -150,7 +151,7 @@ rm_rtgloss_lamps(constant rm_rtdir_view &v, float3 p, float3 n, float blur, floa
 		const float3 c = l.color.rgb * float3(styles[(uint)l.color.w & 255u]) * (scale * fade * max(give, 0.0f) *
 				mtl_gloss_streak(dot(n, normalize(to / max(dist, 0.001f) + eye)), nl, dot(n, eye), blur));
 
-		if (max(c.r, max(c.g, c.b)) > MTL_GLOSS_FAINT)
+		if (max(c.r, max(c.g, c.b)) > faint)
 		{
 			rays++;
 			sum += ((len > 1.0f) && (rm_rtdir_seen(ray(o, way / len, 0.0f, len - 1.0f), ias, inst, tmat, ntris, 0u) < 0.5f)) ? float3(0.0f) : c;
@@ -188,7 +189,7 @@ rm_rtgloss_room(constant rm_rtdir_view &v, constant rm_gloss &gl, uint2 px, floa
 		const float3 c = rm_rtdir_mirror_walk(v, ray(o, normalize(out + n * max(0.02f - dot(out, n), 0.0f)), 0.0f, MTL_RTSUN_RANGE),
 				gl.head, 0.0f, styles, ias, inst, tmat, ntris, self, atlas, verts, idx, g, brec);
 
-		sum += c * mtl_gloss_hold(max(c.r, max(c.g, c.b)), gl.head);
+		sum += c * mtl_gloss_hold(max(c.r, max(c.g, c.b)), gl.top);
 	}
 
 	return sum / float(MTL_GLOSS_RAYS);
@@ -217,10 +218,11 @@ rm_rtgloss_light(constant rm_rtdir_view &v, constant rm_gloss &gl, uint2 px, flo
 	}
 
 	const float3 dull = was.rgb * mtl_gloss_keep(at.share, at.damp);
-	const float3 add = (rm_rtgloss_lamps(v, p, n, at.blur, MTL_GLOSS_LAMP * at.share * (MTL_RTDIR_UNIT * v.exposure), styles, ias, inst,
+	const float3 add = (rm_rtgloss_lamps(v, p, n, at.blur, MTL_GLOSS_LAMP * at.share * (MTL_RTDIR_UNIT * v.exposure),
+			MTL_GLOSS_FAINT * gl.top, styles, ias, inst,
 			tmat, ntris, lights, grid) + rm_rtgloss_room(v, gl, px, p, n, at.blur, styles, ias, inst, tmat, ntris, self, tile, atlas,
 			verts, idx, g, brec) * at.share) * at.lift;
 
 	return float4(dull + add * mtl_gloss_fit(max(add.r, max(add.g, add.b)),
-			mtl_material_top(1, v.sun.w) * gl.head - max(dull.r, max(dull.g, dull.b))), was.a);
+			mtl_gloss_room(mtl_material_top(1, v.sun.w) * gl.top, max(dull.r, max(dull.g, dull.b)))), was.a);
 }

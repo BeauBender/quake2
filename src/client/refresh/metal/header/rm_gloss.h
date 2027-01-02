@@ -34,13 +34,14 @@
 #include "../common/mtl_material_math.h"
 #include "../common/mtl_gloss_math.h"
 
-/* what the kernel is told (struct rm_gloss in rm_rtgloss.h), 16 bytes */
+/* what the kernel is told (struct rm_gloss in rm_rtgloss.h), 20 bytes */
 typedef struct
 {
 	float strength;    /* r_rt_gloss as it is used; 0: off */
 	float head;        /* what the view's light is traced at (TASK433), 1 without head room */
 	unsigned ntris;    /* the back end's: the triangles of the map's table, 0 without one */
 	unsigned nspots;   /* and its damp places */
+	float top;         /* the part of a wall's top that a traced value may reach: 1 over the head room, 1 without it */
 } rm_gloss_t;
 
 /* what a face of the map is to the table */
@@ -82,7 +83,7 @@ void RM_Gloss_Init(void);
 void RM_Gloss_Map(const model_t *wm);
 
 /* the mirror of the view that is set next: head is what its light is traced at, 1 without head room */
-void RM_Gloss_View(float head);
+void RM_Gloss_View(float head, float top);
 #endif
 
 /* the mirror of the next traced view (copied; its ntris and nspots are the back end's own); NULL or a strength of 0 for none */

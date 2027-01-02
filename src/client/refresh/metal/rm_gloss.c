@@ -216,13 +216,14 @@ RM_Gloss_Map(const model_t *wm)
 }
 
 void
-RM_Gloss_View(float head)
+RM_Gloss_View(float head, float top)
 {
 	rm_gloss_t g;
 
 	memset(&g, 0, sizeof(g));
 	g.strength = r_rt_gloss ? mtl_gloss_strength(r_rt_gloss->value) : 0.0f;
 	g.head = (head > 0.0f) ? head : 1.0f;
+	g.top = ((top > 0.0f) && (top <= 1.0f)) ? top : 1.0f;
 	rmb_rtdir_set_gloss(&g);
 }
 #endif /* RM_GLOSS_PURE */

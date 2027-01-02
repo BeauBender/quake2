@@ -322,10 +322,23 @@ mtl_gloss_keep(float share, float damp)
 }
 
 /*
+ * The room that the mirror's light has at a place whose strongest channel
+ * is dull: to MTL_GLOSS_CEIL of the top that a traced value may reach, so
+ * that no streak is a white blot, whatever the view's brightness.
+ */
+#define MTL_GLOSS_CEIL 0.7f
+
+static inline float
+mtl_gloss_room(float top, float dull)
+{
+	return MTL_GLOSS_CEIL * top - dull;
+}
+
+/*
  * The mirror's light joins the place's: add on top of dull, and the sum
- * comes to top softly and never past it, as a whole, so that it keeps its
- * colour. The factor for add's three channels, from its strongest (most)
- * and the room that the place's strongest channel leaves under top.
+ * comes to that room softly and never past it, as a whole, so that it
+ * keeps its colour. The factor for add's three channels, from its
+ * strongest (most) and the room (mtl_gloss_room).
  */
 static inline float
 mtl_gloss_fit(float most, float room)

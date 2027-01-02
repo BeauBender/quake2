@@ -380,6 +380,16 @@ test_room(void)
 	CHECK(mtl_gloss_keep(7.0f, 7.0f) > 0.25f);
 
 	/*
+	 * The room is to MTL_GLOSS_CEIL of the top that a traced value may reach, less the dull light; with the head room
+	 * of TASK433 that top is a sixteenth, whatever the view's brightness is.
+	 */
+	CHECK(near(mtl_gloss_room(1.0f, 0.0f), MTL_GLOSS_CEIL));
+	CHECK(near(mtl_gloss_room(1.0f / 16.0f, 0.01f), MTL_GLOSS_CEIL / 16.0f - 0.01f));
+	CHECK(mtl_gloss_room(0.5f, 0.5f) < 0.0f);
+	CHECK(mtl_gloss_fit(1.0f, mtl_gloss_room(0.5f, 0.5f)) == 0.0f);
+	CHECK((MTL_GLOSS_CEIL >= 0.5f) && (MTL_GLOSS_CEIL <= 0.75f));
+
+	/*
 	 * The fit: what is added never brings the place past the room that is left, however bright it is, a small
 	 * addition is hardly changed, and a brighter one is never the darker (but for the last bit of a float).
 	 */
@@ -546,17 +556,18 @@ static const struct
 	{ 0, "at.lift = mtl_gloss_lift(mean);", "the mirror is lifted by a texel and not by the face's mean" },
 	{ 0, "(q < last) && (grid[q] < v.nlights) && (rays < MTL_GLOSS_LAMPS); q++)", "the streaks read lights past the view's, or trace more rays than their bound" },
 	{ 0, "const float fade = (l.spot.w == MTL_RTDIR_EMITTER) ? mtl_gloss_fade(l.pos.w / max(dist * dist, 1.0f)) : 1.0f;", "a far lamp's streak ends in a line" },
-	{ 0, "if (max(c.r, max(c.g, c.b)) > MTL_GLOSS_FAINT)", "a streak that the picture cannot show gets a ray" },
+	{ 0, "if (max(c.r, max(c.g, c.b)) > faint)", "a streak that the picture cannot show gets a ray" },
+	{ 0, "MTL_GLOSS_FAINT * gl.top, styles, ias, inst,", "a streak is cut where the picture still shows it: the least is not in the view's own scale" },
 	{ 0, "(rm_rtdir_seen(ray(o, way / len, 0.0f, len - 1.0f), ias, inst, tmat, ntris, 0u) < 0.5f)) ? float3(0.0f) : c;", "a lamp behind a wall has a streak" },
 	{ 0, "for (uint k = 0; k < uint(MTL_GLOSS_RAYS); k++)", "the room is not the mean of its rays" },
 	{ 0, "const float lean = mtl_gloss_lean(blur, w), turn = 6.2831853f * (u + float(k) / float(MTL_GLOSS_RAYS));", "the rays do not lean by the blur, or all turn alike" },
 	{ 0, "ray(o, normalize(out + n * max(0.02f - dot(out, n), 0.0f)), 0.0f, MTL_RTSUN_RANGE),\n\t\t\t\tgl.head, 0.0f,", "a ray goes into its face, or reads the lightmap without the head room, or a lamp that has its streak" },
-	{ 0, "sum += c * mtl_gloss_hold(max(c.r, max(c.g, c.b)), gl.head);", "one ray brings back more than the top" },
+	{ 0, "sum += c * mtl_gloss_hold(max(c.r, max(c.g, c.b)), gl.top);", "one ray brings back more than the top" },
 	{ 0, "return sum / float(MTL_GLOSS_RAYS);", "the room is not the mean of its rays" },
 	{ 0, "if (!mtl_gloss_sends(at.share))\n\t{\n\t\treturn was;", "a place without a share is not the picture it was" },
 	{ 0, "const float3 dull = was.rgb * mtl_gloss_keep(at.share, at.damp);", "a place that mirrors keeps all its dull light" },
 	{ 0, "verts, idx, g, brec) * at.share) * at.lift;", "the room is not by the share, or the mirror not lifted" },
-	{ 0, "return float4(dull + add * mtl_gloss_fit(max(add.r, max(add.g, add.b)),\n\t\t\tmtl_material_top(1, v.sun.w) * gl.head - max(dull.r, max(dull.g, dull.b))), was.a);", "the mirror passes the top of a wall by its class, or is cut channel by channel" },
+	{ 0, "return float4(dull + add * mtl_gloss_fit(max(add.r, max(add.g, add.b)),\n\t\t\tmtl_gloss_room(mtl_material_top(1, v.sun.w) * gl.top, max(dull.r, max(dull.g, dull.b)))), was.a);", "the mirror passes the top of a wall by its class, or is cut channel by channel" },
 };
 
 static const char *
@@ -623,11 +634,14 @@ test_shader(void)
 		{ 0, " && (grid[q] < v.nlights) && (rays < MTL_GLOSS_LAMPS); q++)", " && (rays < MTL_GLOSS_LAMPS); q++)", "the streaks read lights past the view's, or trace more rays than their bound" },
 		{ 0, " && (rays < MTL_GLOSS_LAMPS); q++)", "; q++)", "the streaks read lights past the view's, or trace more rays than their bound" },
 		{ 0, "(l.spot.w == MTL_RTDIR_EMITTER) ? mtl_gloss_fade(l.pos.w / max(dist * dist, 1.0f)) : 1.0f;", "1.0f;", "a far lamp's streak ends in a line" },
-		{ 0, "if (max(c.r, max(c.g, c.b)) > MTL_GLOSS_FAINT)", "if (max(c.r, max(c.g, c.b)) > 0.0f)", "a streak that the picture cannot show gets a ray" },
+		{ 0, "if (max(c.r, max(c.g, c.b)) > faint)", "if (max(c.r, max(c.g, c.b)) > 0.0f)", "a streak that the picture cannot show gets a ray" },
+		{ 0, "MTL_GLOSS_FAINT * gl.top, styles, ias, inst,", "MTL_GLOSS_FAINT, styles, ias, inst,", "a streak is cut where the picture still shows it: the least is not in the view's own scale" },
 		{ 0, "ntris, 0u) < 0.5f)) ? float3(0.0f) : c;", "ntris, 0u) < 0.5f)) ? c : c;", "a lamp behind a wall has a streak" },
 		{ 0, "mtl_gloss_lean(blur, w), turn = 6.2831853f * (u + float(k) / float(MTL_GLOSS_RAYS));", "mtl_gloss_lean(blur, w), turn = 6.2831853f * u;", "the rays do not lean by the blur, or all turn alike" },
 		{ 0, "\n\t\t\t\tgl.head, 0.0f,", "\n\t\t\t\tgl.head, 1.0f,", "a ray goes into its face, or reads the lightmap without the head room, or a lamp that has its streak" },
-		{ 0, "sum += c * mtl_gloss_hold(max(c.r, max(c.g, c.b)), gl.head);", "sum += c;", "one ray brings back more than the top" },
+		{ 0, "sum += c * mtl_gloss_hold(max(c.r, max(c.g, c.b)), gl.top);", "sum += c;", "one ray brings back more than the top" },
+		{ 0, "sum += c * mtl_gloss_hold(max(c.r, max(c.g, c.b)), gl.top);", "sum += c * mtl_gloss_hold(max(c.r, max(c.g, c.b)), gl.head);", "one ray brings back more than the top" },
+		{ 0, "mtl_gloss_room(mtl_material_top(1, v.sun.w) * gl.top, max(dull.r,", "mtl_gloss_room(mtl_material_top(1, v.sun.w) * gl.head, max(dull.r,", "the mirror passes the top of a wall by its class, or is cut channel by channel" },
 		{ 0, "if (!mtl_gloss_sends(at.share))\n\t{\n\t\treturn was;", "if (!mtl_gloss_sends(at.share))\n\t{\n\t\treturn was * mtl_gloss_keep(at.share, at.damp);", "a place without a share is not the picture it was" },
 		{ 0, "const float3 dull = was.rgb * mtl_gloss_keep(at.share, at.damp);", "const float3 dull = was.rgb;", "a place that mirrors keeps all its dull light" },
 		{ 0, "return float4(dull + add * mtl_gloss_fit(max(add.r, max(add.g, add.b)),", "return float4(dull + add * min(1.0f,", "the mirror passes the top of a wall by its class, or is cut channel by channel" },

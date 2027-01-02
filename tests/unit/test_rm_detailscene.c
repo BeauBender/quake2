@@ -1128,22 +1128,28 @@ TEST(rm_gloss_tells_the_kernel_the_strength_and_hands_over_the_maps_table)
 	t_start();
 	RM_Gloss_Init();
 
-	/* off, whatever "off" is: a strength of 0; on: the setting's value, 2 at most; the head room is passed on, 1 for none */
+	/*
+	 * off, whatever "off" is: a strength of 0; on: the setting's value, 2 at most; the head room and the part of the
+	 * top that a traced value may reach are passed on, 1 for none and for what is no part
+	 */
 	for (i = 0; i < 3; i++)
 	{
 		t_gloss.value = off[i];
-		RM_Gloss_View(1.0f);
-		T_CHECK((t_told.strength == 0.0f) && (t_told.head == 1.0f) && (t_told.ntris == 0u) && (t_told.nspots == 0u));
+		RM_Gloss_View(1.0f, 1.0f);
+		T_CHECK((t_told.strength == 0.0f) && (t_told.head == 1.0f) && (t_told.top == 1.0f));
+		T_CHECK((t_told.ntris == 0u) && (t_told.nspots == 0u));
 	}
 
 	t_gloss.value = 0.25f;
-	RM_Gloss_View(0.0625f);
-	T_CHECK((t_told.strength == 0.25f) && (t_told.head == 0.0625f));
+	RM_Gloss_View(0.25f, 0.0625f);
+	T_CHECK((t_told.strength == 0.25f) && (t_told.head == 0.25f) && (t_told.top == 0.0625f));
 	t_gloss.value = 50;
-	RM_Gloss_View(NAN);
-	T_CHECK((t_told.strength == MTL_GLOSS_MOST) && (t_told.head == 1.0f));
-	RM_Gloss_View(-1.0f);
-	T_CHECK(t_told.head == 1.0f);
+	RM_Gloss_View(NAN, NAN);
+	T_CHECK((t_told.strength == MTL_GLOSS_MOST) && (t_told.head == 1.0f) && (t_told.top == 1.0f));
+	RM_Gloss_View(-1.0f, -1.0f);
+	T_CHECK((t_told.head == 1.0f) && (t_told.top == 1.0f));
+	RM_Gloss_View(4.0f, 4.0f);
+	T_CHECK((t_told.head == 4.0f) && (t_told.top == 1.0f));
 	t_gloss.value = 0;
 
 	/* no map, or one without its buffers: the back end is told that there is no table */

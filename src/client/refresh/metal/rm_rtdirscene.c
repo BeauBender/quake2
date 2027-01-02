@@ -1000,7 +1000,7 @@ RM_RTDir_View(const rm_view_t *view)
 		mtl_rtlive_t k;
 
 		rmb_rtdir_set_view(&v, dir_styles);
-		RM_Gloss_View(traced);   /* TASK430: the mirror reads a lightmap, which takes the head room there */
+		RM_Gloss_View(traced, 1.0f / MTL_RTEXP_HEAD);   /* TASK430: its rays read a lightmap, which takes the head room there */
 		rmb_rtdir_set_tone(contrast, (unsigned long)w, (unsigned long)h);
 		RM_RTDir_Measure(adapt, traced);
 		memset(&k, 0, sizeof(k));
@@ -1014,7 +1014,7 @@ RM_RTDir_View(const rm_view_t *view)
 	else
 	{
 		rmb_rtdir_set_view(&v, dir_styles);
-		RM_Gloss_View(1.0f);
+		RM_Gloss_View(1.0f, 1.0f);
 		rmb_rtdir_set_live(NULL, 0, 0);
 	}
 
