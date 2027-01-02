@@ -408,6 +408,12 @@ needs its row there and a key of the test that reaches it.
 `menu_every_item_twice_beside_a_servers_values` finds the items by
 opening the pages from the main menu (TASK379). An item that writes no
 saved setting needs a row with the reason in its table `tw_left`.
+`tests/unit/test_key_layouts.c` (FIX580) includes what the Makefile cuts out of
+`input/sdl3.c` for a key, for text and for a controller's axis, and sends it the
+events of keyboards that are not US: what the key bindings page binds is what the
+game gets. Its `stick_*` tests push the left stick in a menu.
+`menu_press_every_action_of_every_page` (`tests/unit/test_menu_press.c`) binds,
+clears, binds again, saves and plays every action of the four binding pages.
 `tests/unit/test_menu_slots.c` opens that menu's pages of saved games over
 two game directories on the disk (FIX517), and every page that has a
 command as a server's line does (FIX523).
