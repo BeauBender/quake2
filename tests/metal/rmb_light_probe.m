@@ -55,6 +55,10 @@
  * before its brightness, and a floor under a lit ceiling gets light back
  * from it while its lamp is on and none when it is off.
  *
+ * Then a wall with r_detail in the Ray traced look (tilted, FIX582): the
+ * wall is drawn through the detail's pipeline, which packs its bumps, and
+ * the trace lights a bump that faces the lamp more than one that faces away.
+ *
  * Then the work that is left out (counts, TASK435), which no picture can
  * show: counted in the numbers the kernels write, in the threads each
  * kernel is given, and in those of a third library, whose kernels count
@@ -284,7 +288,8 @@ rmb_static_buffer(int bid)
 
 void rmb_upload_flush(void) {}
 static id<MTLTexture> room_atlas;   /* the small room's lightmap (TASK433) */
-id<MTLTexture> rmb_texture_for_draw(int tid) { return (tid == 9) ? room_atlas : nil; }
+static id<MTLTexture> wall_tex[3];  /* a wall's detail (FIX582): 10 the fine pictures, 11 the shapes, 12 the plain picture */
+id<MTLTexture> rmb_texture_for_draw(int tid) { return (tid == 9) ? room_atlas : (((tid >= 10) && (tid < 13)) ? wall_tex[tid - 10] : nil); }
 id<MTLRenderPipelineState> rmb_pipe3d(int i) { (void)i; return nil; }
 int rmb_retro_pass_view(id<MTLTexture> t, int x, int y, int w, int h, int board, float expo)
 { (void)t; (void)x; (void)y; (void)w; (void)h; (void)board; (void)expo; return 0; }
@@ -307,6 +312,8 @@ static int ceiling;        /* the fallback's scene: half the view under a ceilin
 static int refuse;         /* MTL_RT_STAGE_FAIL names the effect in view: 1 its pass is refused in this view, 2 it was before */
 static int ready;          /* the back end's last answer to the stage asked for (RM_RTG_STAGE_READY_*) */
 static unsigned char frame[SIDE * SIDE * 8];   /* the last view's target */
+static int wall_on;        /* FIX582: the floor is drawn as a wall with its detail's tilt packed: 1 with detail, 2 by the same pipeline without */
+static float aside;        /* how far beside the pixel the view's dynamic light is */
 
 int rm_rtfx_is_switch(const char *name) { (void)name; return 0; }   /* rm_rtgate.c's gate, not asked here */
 int rm_rtfx_pipe(int pass, int pipe, int surf, int (*forward)(rmb_rtfx_io_t *io), rmb_rtfx_io_t *io)
@@ -371,6 +378,84 @@ rm_rtfx_trace(rmb_rtfx_io_t *io)
 
 /* ---- the view -------------------------------------------------------------------------- */
 
+/* FIX582: the floor again, through the pipeline of a wall with detail, which packs its tilt into the two alphas that the trace reads */
+static void
+wall_draw(void)
+{
+	static const float corner[6][2] = { { -8, -8 }, { 8, -8 }, { 8, 8 }, { -8, -8 }, { 8, 8 }, { -8, 8 } };
+	static const float up[6][4] = { { 0, 0, 1, 0 }, { 0, 0, 1, 0 }, { 0, 0, 1, 0 }, { 0, 0, 1, 0 }, { 0, 0, 1, 0 }, { 0, 0, 1, 0 } };
+	const struct { float mvp[16], color[4]; } u = { { 0.125f, 0, 0, 0, 0, 0.125f, 0, 0, 0, 0, 0.125f, 0, 0, 0, 0, 1 }, { 1, 1, 1, 1 } };
+	const struct { int env; float scale; unsigned slice, filter; float flat; } lm = { .scale = 1, .flat = 0.5f };
+	const rm_viewport_t vp = { .w = SIDE, .h = SIDE, .zfar = 1 };
+	id<MTLRenderPipelineState> ps;
+	MTLTextureDescriptor *td = [MTLTextureDescriptor new];
+	id<MTLTexture> none;
+	rm_wvert_t v[6];
+	rm_plights_t l;
+	rm_detail_t w;
+	rm_gb_uniforms_t m;
+	int i;
+
+	memset(v, 0, sizeof(v));
+	memset(&l, 0, sizeof(l));
+	memset(&m, 0, sizeof(m));
+	memset(&w, 0, sizeof(w));
+
+	for (i = 0; i < 6; i++)
+	{
+		v[i].pos[0] = corner[i][0];
+		v[i].pos[1] = corner[i][1];
+		v[i].pos[3] = 1;
+		v[i].uv[0] = (corner[i][0] + 8) / 16;
+		v[i].uv[1] = (corner[i][1] + 8) / 16;
+	}
+
+	l.eye[2] = 50;
+	w.color = w.bump = w.shape = 1;
+	w.tile[0] = w.tile[1] = 0.005f;   /* a texel of it is a pixel or more */
+	w.on = wall_on == 1;
+	w.pack = 1;
+	w.size[0] = w.size[1] = 128;
+	w.ratio[0] = w.ratio[1] = w.ratio[2] = 1;
+	td.textureType = MTLTextureType2DArray;
+	td.pixelFormat = MTLPixelFormatRGBA8Unorm;
+	td.width = td.height = 1;
+	td.usage = MTLTextureUsageShaderRead;
+	none = [rmb_device newTextureWithDescriptor:td];
+	rmb_gbuf_set_detail(10, 10, 1, 0);
+	rmb_gbuf_set_detail_lights(&l);
+	rmb_gbuf_set_detail_wall(&w, 11, 12);
+	rmb_gbuf_set_dyn_normals(up, 6);
+	memcpy(m.cur, u.mvp, sizeof(m.cur));
+	memcpy(m.prev, u.mvp, sizeof(m.prev));
+	m.nrm[0] = m.nrm[5] = m.nrm[10] = m.nrm[15] = 1;
+	m.material = MTL_GB_MAT_WORLD;
+	rmb_gbuf_set_motion(&m);
+	view_detail = rmb_gbuf_detail_pipes();
+	view_surf = 0;
+	pass_kind = RMB_GB_PASS_RASTER;
+	CHECK(view_detail && gbd_pipes[0] && gbd_pipes[1]);
+	ps = rmb_gbuf_pipe3d(RM_PIPE_WORLD_LM);
+	CHECK(ps && (ps == gbd_pipes[0]));
+
+	if (!ps)
+	{
+		return;
+	}
+
+	[raster_enc setRenderPipelineState:ps];
+	[raster_enc setVertexBytes:v length:sizeof(v) atIndex:0];
+	[raster_enc setVertexBytes:&u length:sizeof(u) atIndex:1];
+	[raster_enc setFragmentBytes:&lm length:sizeof(lm) atIndex:1];
+	[raster_enc setFragmentTexture:wall_tex[2] atIndex:0];
+	[raster_enc setFragmentTexture:none atIndex:1];
+	[raster_enc setFragmentSamplerState:[rmb_device newSamplerStateWithDescriptor:[MTLSamplerDescriptor new]] atIndex:0];
+	[raster_enc setFragmentSamplerState:[rmb_device newSamplerStateWithDescriptor:[MTLSamplerDescriptor new]] atIndex:1];
+	rmb_gbuf_bind_motion(raster_enc, u.mvp, &vp);
+	CHECK(rmb_gbuf_bind_world(raster_enc, 1, 6));
+	[raster_enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6];
+}
+
 /* the G-buffer of a floor facing +z, the world's or opaque water: depth 0.5, light v, albedo a, no motion, in the raster's order; its pass is left open for the marks */
 static void
 gbuffer(double v, double al)
@@ -402,6 +487,11 @@ gbuffer(double v, double al)
 	rp.depthAttachment.clearDepth = 0.5;
 	rp.depthAttachment.storeAction = MTLStoreActionStore;
 	raster_enc = pass_enc = [cmdbuf renderCommandEncoderWithDescriptor:rp];
+
+	if (wall_on)
+	{
+		wall_draw();
+	}
 }
 
 /* the back end's answer to a view asked of the render stage or not */
@@ -428,7 +518,7 @@ view_draw(int lit, int stage, unsigned div, int acc, float px[4])
 	static float styles[3 * STYLES];
 	static unsigned seq;
 	/* 400 less the 50 units to the floor, in the lightmap's 255ths, is 1.37 */
-	const rm_rtdir_dlight_t above = { { 0, 0, 50, 400 }, { 1, 1, 1, 0 }, { 0 } };
+	const rm_rtdir_dlight_t above = { { 0, aside, 50, 400 }, { 1, 1, 1, 0 }, { 0 } };
 	const rm_gb_resolve_t r = { .env = MTL_LM_COMBINE, .scale = 2.0f };
 	rm_rt_inst_t world = { .kind = RM_RT_INST_WORLD, .ent = -1, .xform = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 } };
 	rm_rt_frame_stats_t fs;
@@ -1919,6 +2009,65 @@ rooms(void)
 	CHECK(rmb_rtdir_open(err, sizeof(err)));
 }
 
+/*
+ * FIX582: the wall with detail as Ray traced has it. Its fine picture is one slope, up the wall or down it, so the whole
+ * wall leans towards the lamp beside it or away; all else of the picture is the same. The pipeline without detail on
+ * the same wall, and no slope, are the light of the flat wall. tilt: the picture's blue.
+ */
+static float
+tilt_view(int on, int tilt)
+{
+	const unsigned char c[3][4] = { { 128, 128, (unsigned char)tilt, 128 }, { 128, 128, 0, 0 }, { 128, 128, 128, 0 } };
+	MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+			width:1 height:1 mipmapped:NO];
+	float px[4] = { 0 };
+	int i;
+
+	td.usage = MTLTextureUsageShaderRead;
+	td.storageMode = MTLStorageModeShared;
+
+	for (i = 0; i < 3; i++)
+	{
+		wall_tex[i] = [rmb_device newTextureWithDescriptor:td];
+		[wall_tex[i] replaceRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0 withBytes:c[i] bytesPerRow:4];
+	}
+
+	wall_on = on;
+	view_draw(1, 0, 1, 0, px);
+	wall_on = 0;
+	return px[0];
+}
+
+static void
+tilted(void)
+{
+	float off, flat, a, b;
+
+	what = "the wall with detail";
+	step = 0;
+	hdr = 1;
+	fx_ao = fx_sun = fx_rts = ceiling = 0;
+	fx_dir = 2;
+	aside = 60;
+
+	@autoreleasepool
+	{
+		off = tilt_view(2, 128);
+		flat = tilt_view(1, 128);
+		a = tilt_view(1, 255);
+		b = tilt_view(1, 0);
+	}
+
+	rmb_gbuf_set_detail(0, 0, 0, 0);
+	rmb_gbuf_set_motion(NULL);
+	view_detail = detail_bound = 0;
+	aside = 0;
+	CHECK((off > 0.2f) && (flat > 0.1f));
+	CHECK((fmaxf(a, b) > 1.1f * flat) && (fminf(a, b) < 0.9f * flat));   /* one leans to the lamp and one away */
+	printf("rmb_light_probe: the detailed wall, traced: %.4f without, %.4f flat, %.4f and %.4f leaning\n", off, flat, a, b);
+	fx_dir = hdr = 0;
+}
+
 static void
 counts(const char *off_path, const char *count_path)
 {
@@ -2004,6 +2153,7 @@ main(int argc, char **argv)
 
 			tiles((argc > 2) ? argv[2] : NULL);
 			CHECK(reopen(NULL, 1, err, sizeof(err)));
+			tilted();
 
 			dlights("the shadows", 0, 0, 0, 1.0f);
 			dlights("the shadows and the AO", 1, 0, 0, 1.44f);
