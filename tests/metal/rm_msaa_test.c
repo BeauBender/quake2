@@ -23,6 +23,7 @@
 #include "header/rm_gbufscene.h"
 #include "header/rm_rtfx.h"
 #include "header/rm_rtgate.h"
+#include "common/mtl_bloom_math.h"
 
 static int checks, failures;
 
@@ -274,6 +275,27 @@ views(void)
 	without(set_bloom, RM_GB_PATH_FORWARD, "r_bloom is on");
 	without(set_hdr, RM_GB_PATH_FORWARD, "r_hdr is on");
 	without(set_failed, RM_GB_PATH_FORWARD, "its pipelines or targets could not be made");
+
+	/*
+	 * the models' glow (r_md5_glow, TASK424) is drawn by mtl_bloom_look: no such look has samples, but Enhanced with
+	 * no layer wanted, whose glow is drawn with them (the probe's)
+	 */
+	{
+		int glows;
+
+		start(4);
+
+		for (look = RM_PRES_STOCK; look < RM_PRES_COUNT; look++)
+		{
+			for (traced = 0; traced < 2; traced++)
+			{
+				glows = mtl_bloom_look(look == RM_PRES_ENHANCED, look == RM_PRES_RTPRIMARY, look == RM_PRES_RETRO, traced);
+				CHECK((RM_MSAA_View(&world, RM_GB_PATH_FORWARD) == 4) ==
+					(!traced && ((look == RM_PRES_STOCK) || (look == RM_PRES_ENHANCED))));
+				CHECK(!glows || traced || (look == RM_PRES_RTPRIMARY) || (look == RM_PRES_ENHANCED));
+			}
+		}
+	}
 
 	/* the player model of a menu, a second view of the frame: no samples, no word, and the world keeps its targets */
 	start(4);

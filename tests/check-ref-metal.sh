@@ -6904,6 +6904,7 @@ else
 		grep -q '^rmb_msaa_probe: 4 samples drawn$' "${tmp:?}/probe.out" || bad "the multisampling probe drew nothing with 4 samples, which every GPU has"
 		grep -q 'Metal API Validation Enabled' "${tmp:?}/probe.out" || bad "the multisampling probe ran without Metal's validation"
 		[ "$mskip" = 1 ] || msaa_mutants msaa_probe <<'EOT'
+rmb_msaa.m~rmb_msaa_open~ok && (i < RM_PIPE_3D_COUNT)~ok && (i < RM_PIPE_ALIAS_GLOW)
 rmb_msaa.m~rmb_msaa_attach~ms_next = 0;~;
 rmb_msaa.m~rmb_msaa_attach~: *cleared;~: MTLClearColorMake(0, 0, 0, 1);
 rmb_msaa.m~rmb_msaa_attach~ms_failed = 1;~;
@@ -6919,6 +6920,7 @@ rmb_resource.m~rmb_texture_again~[blit copyFromTexture:old toTexture:t];~;
 rmb_resource.m~rmb_resources_close~rmb_msaa_close();~;
 rmb_encode.m~rmb_pass~(clear_draws == rmb_counts.draws)~1
 rmb_encode.m~rmb_end_encoder_keep~rmb_msaa_ended();~;
+rmb_encode.m~rmb_draw_alias~setDepthBias:RMB_GLOW_DEPTH_BIAS~setDepthBias:-RMB_GLOW_DEPTH_BIAS
 EOT
 	fi
 fi

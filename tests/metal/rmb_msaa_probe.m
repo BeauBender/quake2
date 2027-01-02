@@ -224,6 +224,12 @@ pipe_draw(int pipe)
 			d.add = 1;
 			alias(d, white, 0.5f, 0);
 			break;
+		case RM_PIPE_ALIAS_GLOW:
+			d.tex = white_tex;
+			d.glow = 1;
+			d.depth_write = 0;
+			alias(d, white, 0.5f, 0);
+			break;
 		case RM_PIPE_PARTICLE:
 			d.point = 1;
 			alias(d, white, 0.5f, 0);
@@ -555,6 +561,61 @@ depths(int n)
 	CHECK((red(shot[1], 30, 30) > 120) && (red(shot[1], 30, 30) < 135));   /* white, darkened once by the two */
 }
 
+/* a glow picture (TASK424) lies on the samples of its model, all of them and no other, and not on what is nearer */
+static void
+glow(int n)
+{
+	static shot_t shot[5];   /* the model, with its glow, that without samples, and the first two with something nearer */
+	const float red40[4] = { 0.4f, 0, 0, 1 }, grey[4] = { 0.2f, 0.2f, 0.2f, 1 };
+	rmb_alias_draw_t model = { .tex = white_tex, .depth_write = 1 }, near_ = { .depth_write = 1 };
+	rmb_alias_draw_t lit = { .tex = white_tex, .glow = 1 };
+	int k, x, y, apart = 0, edge = 0, wrong = 0, hidden = 0;
+
+	for (k = 0; k < 5; k++)
+	{
+		samples = (k == 2) ? 0 : n;
+		begin();
+		pass3d(0);
+
+		if (k > 2)
+		{
+			alias(near_, grey, 0.3f, 0.5f);
+		}
+
+		alias(model, red40, 0.5f, 0);
+
+		if ((k != 0) && (k != 3))
+		{
+			alias(lit, red40, 0.5f, 0);
+		}
+
+		end(shot[k]);
+	}
+
+	for (y = 0; y < SIDE; y++)
+	{
+		for (x = 0; x < SIDE; x++)
+		{
+			/* of the clear colour's 26: 102 of the model, 204 with its glow, each by the share of the samples */
+			const int m = red(shot[0], x, y) - 26, g = red(shot[1], x, y) - 26;
+
+			apart += abs(g * (102 - 26) - m * (204 - 26)) > (102 - 26) + (204 - 26);
+			edge += (m > 1) && (m < 102 - 26 - 1);
+			wrong += flat(shot[2], x, y) && memcmp(shot[1] + (y * SIDE + x) * 4, shot[2] + (y * SIDE + x) * 4, 4);
+
+			if (red(shot[3], x, y) == 51)
+			{
+				hidden++;
+				wrong += red(shot[4], x, y) != 51;
+			}
+		}
+	}
+
+	CHECK((apart == 0) && (edge > 40));
+	CHECK((red(shot[1], 30, 30) == 204) && (red(shot[2], 30, 30) == 204));
+	CHECK((wrong == 0) && (hidden > 200));
+}
+
 /* ---- the targets ---- */
 
 /* made at the first view that takes them, again at another size, dropped when asked; in memory or in the tiles alone */
@@ -691,6 +752,7 @@ main(int argc, char **argv)
 			rewritten(n, 0);
 			rewritten(n, 1);
 			depths(n);
+			glow(n);
 			targets(n);
 			refused(n, 0);
 			refused(n, 1);
