@@ -29,12 +29,12 @@ drew before, to the byte (below).
   blurred, against the same picture blurred over 8 of the wall's units (a
   smaller mip): a lighter texel is worn, an edge or a scratch, and has more
   polish; a darker one is grime and has less. The way from dull to polished has
-  a slope at both ends, so a worn place has no
-  outline. The blurred read is only for a texel that covers more than a pixel
-  (all of it from two pixels up): a smaller one is filtered for its distance
-  already, and a read at a fixed level of the picture would flicker there. A coloured texel (rust, moss: the share of its strongest channel that its
-  weakest lacks, from 0.2 to 0.45) is a stain and loses the class's share of its
-  polish. Paint is coloured itself, so its share is 0. The arithmetic is
+  a slope at both ends, so a worn place has no outline. The blurred read is only
+  for a texel that covers more than a pixel (all of it from two pixels up): a
+  smaller one is filtered for its distance already, and a read at a fixed level
+  of the picture would flicker there. A coloured texel (rust, moss: the share of
+  its strongest channel that its weakest lacks, from 0.2 to 0.45) is a stain and
+  loses the class's share of its polish. Paint is coloured itself, so its share is 0. The arithmetic is
   `common/mtl_material_math.h`, for C and the shaders alike.
 - **How it reaches the trace.** The wall is level, so nothing of TASK432's tilt
   is needed: the albedo's alpha carries the polish in all 8 bits, and the light's
