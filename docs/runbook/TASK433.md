@@ -98,14 +98,53 @@ This part is no switch: it changes *Ray traced* wherever a light is too bright f
 
 ## Pictures
 
-@@PICS433@@
+Made in a window of 2600x1464 pixels, *Ray traced*, no MetalFX, and looked at. They
+stay outside the repository.
+
+- **A dark hall in base1**: with both switches on the far walls, the roof's beams and the monster come out of the
+  black, and the lamp stays orange. With the light in the air on as well the picture keeps its dark and its bright
+  parts at a strength of 2 and of 4.
+- **A lamp switched off** (mine2): with `r_rt_live 1` the light that it returned goes with it. The floor before the
+  player is 8, 4, 1 of 255 with the lamp on and 4, 2, 1 with it off; with the stored light it is 2, 1, 0 in both. The far
+  red lamp's light stays. The place is very dark either way.
+- **A rocket in a small room of grey-red brick**: off, one wall and the near corner are dark. With the live light the
+  whole room is orange from the blast, the corner too.
+- **The sun through an opening**: with the live light the crate, the pillar and the ceiling beside the patch of sun are
+  lit by it; off they are nearly black.
+- **Coloured lamps**: beside a blue lamp the wall goes over into the red of the sunlit floor; under an orange one the far
+  wall turns red. A door stood open in one picture of the second place, so only its left half compares.
+- **A dark corridor, then daylight**: the corridor comes up from a mean of 6 of 255 to 20 and 25, and the yard after it
+  settles within two seconds without a white picture.
+
+Three dark places, a monster 160 units and more away. The mean difference to what is behind it in steps of 255, and the
+same as a share of the light of both:
+
+| Place | off | `r_rt_adapt 1` | and `r_rt_live 1` |
+|---|---|---|---|
+| base1, the hall | 15.0, 0.64 | 21.8, 0.39 | 23.2, 0.40 |
+| base1, before lamps | 16.5, 0.58 | 31.8, 0.43 | 38.0, 0.44 |
+| jail1, a corridor | 11.7, 0.64 | 18.5, 0.53 | 16.9, 0.53 |
+
+So the difference in the picture grows by 44 to 130 %, and the share falls: what was black behind the monster is no
+longer black. Two to three times as many of its pixels differ by more than 6 steps. In the first place, with
+`r_rt_adapt 1` alone, the lifted floor shows a fine grain.
+
+*Enhanced* does not read the two switches: the same monsters there give the same numbers with and without them, within
+the monster's own movement.
 
 ## How fast the brightness moves
 
-@@FIGHT433@@
+The rule's own limit is 3 stops a second, a factor of 8. A fire fight by script in jail2, one value a frame of 1/60 s:
+
+| | Frames | Brightness | Most in one second | In one frame |
+|---|---|---|---|---|
+| `r_rt_adapt 1` | 3,196 | 1.42 to 2.16 | 43 % up, 34 % down | 0.05 stops |
+| and `r_rt_live 1` | 1,558 | 0.57 to 1.36 | 113 % up, 58 % down | 0.05 stops |
 
 ## Not looked at, and open
 
-@@OPEN433@@
+- Turning views over demo1 and demo2, for flicker, blotches and trails, with the default denoiser and with MetalFX's:
+  not looked at.
+- Whether the contrast is "not lower" depends on the measure, see above; the owner has not judged this look.
 - The cost at 5120x2880 and whether the look still holds 30 frames a second at half of the width are not measured
   here; that is #1805.
