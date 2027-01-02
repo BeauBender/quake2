@@ -56,3 +56,82 @@ the lines (`mtl_ctc_room`), so that they can stand out. A dim floor keeps its li
 
 The pattern repeats after 2,048 units and 1,024 seconds, all waves being whole numbers of both, so there is no jump at
 either. One exception: flowing water whose direction is not along an axis jumps once in those 17 minutes.
+
+## What it costs
+
+The time is not measured (the card's order: the look first).
+
+- Nothing in a map without water, and in a view that can show none (`RM_RTSun_ViewNoWater`).
+- Otherwise one compute pass, with up to 13 rays for each pixel of the level under the map's highest water, covered or not.
+  A map with water in its upper part has most of its pixels there: that is the first thing to look at when it is timed.
+- Memory: one texture like the light's, and four bytes for each triangle of the map.
+
+## What holds it
+
+- `tests/metal/rm_caustic_test.c`, on the host: the mean over the pattern's whole square at six depths and three times,
+  and over time, is 1 within 1 and 2 %; it comes round after its period and its loop; the lines are few and thin; it moves
+  softly; nothing at the surface and in the deep; no number gives 1; Snell's law; the room; which faces count. 43
+  mutants of `mtl_caustic_math.h` are refused.
+- `tests/metal/rm_causticscene_test.c`, over `rm_caustic.c` with a small map: slime, lava, mud, a fall, a floor, water
+  under water or under a wall, and a file's numbers that point outside the map's tables have no word; off asks the map
+  nothing. 21 mutants are refused.
+- Both were written after the code they test; the mutants are what shows that each rule is held.
+- Not held by a test: the shader's walk and the back end's pass. They are seen in the pictures and counts below only.
+
+## Off is the earlier picture
+
+Small demos recorded at the places below (a still view, then a turning one) and `demo1.dm2`, played with `pins_capture` by
+a build of the tree without this change and by this one with the setting at 0, compared byte for byte at 640x360: *Stock*,
+*Retro*, *Enhanced* as the menu writes it, *Ray traced*, and *Ray traced* with `r_rt_air`, `r_rt_adapt`, `r_rt_live`,
+`r_rt_mood` and `r_refract` on. In each, every 10th frame of four places (a pool under the sky, one under lamps, slime, a dry
+room; 47 frames) and every 30th of `demo1` (23): all the same but one. That one is the last frame of the first
+place, drawn after the demo's end; the build without this change does not draw it the same twice either (five runs).
+
+With the setting at 1: *Stock*, *Retro* and *Enhanced* 0 of 25 frames differ from 0. In *Ray traced*, 22 frames each of a
+slime pool, a lava pool and a dry room, with and without the other trials: 0 differ.
+
+## Flicker
+
+The measure of TASK425: the step from each frame to the next, as the mean difference of a pixel in levels of 255, at
+640x360. A demo's frames are 0.1 s apart, so these steps are larger than those of play. *Ray traced*; MetalFX is
+`r_metalfx 2` at half size with `r_rt_denoiser 2`. The pools are a still view and then one that turns.
+
+| Place | Frames | Default: mean step without, with | largest | MetalFX: mean step without, with | largest |
+|---|---|---|---|---|---|
+| pool under the sky, from above (`waste2`) | 130 | 3.242, 3.225 | 7.794, 7.704 | 2.896, 2.834 | 7.503, 7.292 |
+| the same, in the water | 108 | 1.852, 1.888 | 4.942, 4.744 | 2.682, 2.581 | 6.733, 6.220 |
+| pool under lamps and some sun, in the water (`cool1`) | 108 | 1.354, 1.572 | 3.546, 3.548 | 2.066, 2.105 | 4.793, 4.660 |
+| basin with a lit rim, in the water (`boss2`) | 107 | 1.908, 1.819 | 4.658, 4.649 | 2.036, 1.967 | 4.573, 4.616 |
+| `demo1` | 688 | 8.530, 8.530 | 35.216, 35.216 | 7.998, 7.998 | 35.330, 35.330 |
+| `demo2` | 617 | 8.511, 8.511 | 105.328, 105.328 | 8.025, 8.025 | 76.335, 76.335 |
+
+In `cool1` with the default denoiser the mean step is 16 % larger with the setting: lines that move are a change from
+frame to frame, and the measure cannot tell them from flicker. The largest step is the same. Frames of a turning view over
+`waste2`'s pool were looked at with both denoisers: no band and no trail; MetalFX draws the lines softer.
+The demos say little: `demo1` has 27 frames that the setting changes, `demo2` none.
+
+## Pictures
+
+In a window of 1280x720, outside the repository. Each pair is the same frame of the same demo, so the setting is all that
+differs.
+
+| Place | What is seen |
+|---|---|
+| `waste2`, a pool in the sun | from above, from the side and in the water: uneven bright lines on the rock, darker between them. Faint with *Ray traced* as the menu writes it, plain with the other trials on |
+| `cool1`, a pool under lamps and some sun | in the water: streaks on the walls and lines on the lit floor. From above hardly anything with *Ray traced* as it is; on the sunlit part of the floor with the other trials on |
+| the same without the sun (`r_rt_live_sun 0`) | the lamps alone: streaks on the walls in the water; from above nothing that the eye finds |
+| `boss2`, `strike` | fine lines in the basin; lines on the one sunlit face of the rock, none on the shaded rock beside it |
+| a dry room, slime, lava | the same to the byte |
+
+## What is wrong or not known
+
+- **Pools under lamps, seen from above, hardly show it.** Their floors are dark, the water's own picture, a net of light
+  veins, lies over them, and where many lamps reach one place their lines level each other out, as real ones do. `base1`,
+  `bunk1`, `fact1`, `biggun` and `hangar2` were looked at. It was not forced.
+- On walls under lamps that hang high the lines are nearly upright streaks: light that comes from straight above slides
+  down a wall. It is what the rule gives, and it looks a little like stains until it moves.
+- On some edges of `waste2`'s rock a line ends hard where the next face of the rock begins. Why was not looked into.
+- A floor in full sun is darker by up to 42 % between its lines (`mtl_ctc_room`), so a sunlit pool as a whole is darker
+  than without the setting.
+- Glass between the lamp and the water is passed as the trace passes it; the lines do not bend at it.
+- Not looked at: `r_hdr 1`, flowing water from close by, water in a moving brush entity, and the time it takes.
