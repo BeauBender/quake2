@@ -220,7 +220,7 @@ test_file(void)
 		CHECK(rm_burst_file(f->name, f->size, f->sum ^ 0x8000000000000000ull) == 0);
 		CHECK(rm_burst_file(f->name, 0, 0) == 0);
 		CHECK(rm_burst_file(f->name, -1, f->sum) == 0);
-		CHECK(rm_burst_file("models/objects/explode/tris.md2", f->size, f->sum) == 0);
+		CHECK(rm_burst_file("models/objects/rocket/tris.md2", f->size, f->sum) == 0);
 		CHECK(rm_burst_file(NULL, f->size, f->sum) == 0);
 
 		for (m = 0; m < 2; m++)
@@ -1921,8 +1921,8 @@ test_hit(void)
 
 			for (i = 0; i < 72; i++)
 			{
-				const float reach = hit_reach((float)i / 72.0f, 0.07f, 1000u + (unsigned)s);
-				const int on = reach > 0.3f, before = hit_reach((float)(i + 71) / 72.0f, 0.07f, 1000u + (unsigned)s) > 0.3f;
+				const float reach = hit_reach((float)i / 72.0f, 0.15f, 1000u + (unsigned)s);
+				const int on = reach > 0.3f, before = hit_reach((float)(i + 71) / 72.0f, 0.15f, 1000u + (unsigned)s) > 0.3f;
 
 				CHECK(reach < 0.999f);
 				lit += on;
@@ -1952,7 +1952,7 @@ test_hit(void)
 			}
 
 			/* every hit has a tongue, and none is lit all around */
-			CHECK((lit >= 3) && (lit <= 58));
+			CHECK((lit >= 3) && (lit <= 40));
 			some += (runs >= 2) && (runs <= 9);
 
 			if (runs >= 2)
@@ -2008,14 +2008,14 @@ test_hit(void)
 	/* an unknown tint is the blaster's */
 	CHECK(mtl_hit_colour(0.0f, 9).g == mtl_hit_colour(0.0f, 0).g);
 
-	/* the middle is white at once and gone within a tenth of a second; a tongue keeps the bolt's colour */
+	/* the middle is white at once and no longer at 0.13 s; a tongue keeps the bolt's colour */
 	for (s = 0; s < 8; s++)
 	{
 		const hit_ray_t mid = hit_ray(0.0f, 0.0f, 0.0f, 50u + (unsigned)s, 0);
 		int tongues = 0;
 
 		CHECK((mid.cover > 0.9f) && (mid.rgb[0] > 0.85f) && (mid.rgb[1] > 0.85f) && (mid.rgb[2] > 0.85f));
-		CHECK(hit_ray(0.0f, 0.0f, 0.1f, 50u + (unsigned)s, 0).rgb[2] < 0.25f);
+		CHECK(hit_ray(0.0f, 0.0f, 0.13f, 50u + (unsigned)s, 0).rgb[2] < 0.2f);
 		CHECK(hit_ray(0.0f, 0.0f, 0.03f, 50u + (unsigned)s, 0).cover < mid.cover);
 
 		for (i = 0; i < 72; i++)
@@ -2042,9 +2042,9 @@ test_hit(void)
 	}
 
 	/*
-	 * Nothing jumps: from one sixtieth of a second to the next the light as a whole changes by less than a quarter
-	 * of its most, and the pixels' changes together are less than four tenths of that most: the tongues run and
-	 * fade, they do not flicker, and the light does not end with a step.
+	 * Nothing jumps: from one sixtieth of a second to the next the light as a whole changes by less than a fifth of
+	 * its most, and the pixels' changes together are less than a fifth of that most too: the pool shrinks, the
+	 * tongues run and fade, and neither goes out or leaps with a step.
 	 */
 	for (s = 0; s < 6; s++)
 	{
@@ -2077,8 +2077,8 @@ test_hit(void)
 			before = sum;
 		}
 
-		CHECK((most > 0.0f) && (step < 0.25f * most));
-		CHECK(flick < 0.4f * most);
+		CHECK((most > 0.0f) && (step < 0.2f * most));
+		CHECK(flick < 0.2f * most);
 		CHECK(before == 0.0f);      /* the last of them is past the life */
 	}
 

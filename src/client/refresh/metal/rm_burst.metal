@@ -197,6 +197,89 @@ rm_burst_walk(float3 from, float2 pixel, constant rm_burst_u &u, float4 walls, f
 	return out;
 }
 
+/*
+ * TASK461 (docs/runbook/TASK461.md): the light where a bolt hit, in the
+ * place of the game's ball. The burst's values are a room on the face
+ * that was hit (rm_burst_hit: rows that take a place from the hit into
+ * the room, whose third is the face's normal); the ray's stretch in that
+ * room (mtl_hit_span) is marched, the light of common/mtl_burst_math.h
+ * added up (mtl_hit_at) and held under 1 (mtl_hit_cover). It hides a
+ * part of what is behind it and adds the rest (MTL_HIT_HIDES), so the
+ * game's sparks under it show. On a face it is there only where the
+ * level stands at the face's plane (mtl_hit_backed): past the face's
+ * edge no light hangs in the air. walls, shares and taps as
+ * rm_burst_walk has them.
+ */
+static float4
+rm_hit_walk(float3 from, float2 pixel, constant rm_burst_u &u, float4 walls, float4 shares, const int taps)
+{
+	const float3 ro = u.eye.xyz;
+	const float3 rd = normalize(from - ro);
+	const float3 o = float3(dot(u.m0.xyz, ro), dot(u.m1.xyz, ro), dot(u.m2.xyz, ro));
+	const float3 d = float3(dot(u.m0.xyz, rd), dot(u.m1.xyz, rd), dot(u.m2.xyz, rd));
+	const bool face = int(u.m0.w) == MTL_HIT_FACE;
+	const int tint = int(u.m1.w);
+	const float high = 1.0f / max(length(u.m2.xyz), 1.0e-6f);   /* the room's height in units */
+	float sum[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	float3 rgb[4] = { float3(0.0f), float3(0.0f), float3(0.0f), float3(0.0f) };
+	float4 out = float4(0.0f);
+	float wall = walls[0], dt, t;
+	mtl_burst_span_t s;
+	int i, k;
+
+	for (k = 1; k < taps; k++)
+	{
+		wall = max(wall, walls[k]);
+	}
+
+	s = mtl_hit_span(o.x, o.y, o.z, d.x, d.y, d.z, face ? 0.0f : -1.0f, wall);
+
+	if (!(s.t1 > s.t0))
+	{
+		discard_fragment();
+	}
+
+	dt = (s.t1 - s.t0) / float(MTL_HIT_STEPS);
+	t = s.t0 + dt * rm_burst_grain(pixel);
+
+	for (i = 0; i < MTL_HIT_STEPS; i++, t += dt)
+	{
+		const float3 e = o + d * t;
+		const mtl_hit_at_t at = mtl_hit_at(e.x, e.y, e.z, u.eye.w, u.seed);
+		const mtl_burst_rgb_t c = mtl_hit_colour(at.heat, tint);
+		const float g = at.glow * dt * MTL_HIT_GAIN;
+
+		if (!(g > 0.0f))
+		{
+			continue;
+		}
+
+		for (k = 0; k < taps; k++)
+		{
+			/* what stands in front of the place hides it */
+			if (walls[k] > t)
+			{
+				sum[k] += g;
+				rgb[k] += g * float3(c.r, c.g, c.b);
+			}
+		}
+	}
+
+	for (k = 0; k < taps; k++)
+	{
+		if (sum[k] > 0.0f)
+		{
+			/* how far behind the face's plane the level stands at this place of the pixel, in units */
+			const float under = -(o.z + d.z * walls[k]) * high;
+			const float cover = mtl_hit_cover(sum[k]) * (face ? mtl_hit_backed(under) : 1.0f);
+
+			out += shares[k] * float4(rgb[k] / sum[k] * cover, MTL_HIT_HIDES * cover);
+		}
+	}
+
+	return out;
+}
+
 fragment float4
 rm_fragment_burst(rm_burst_varying in [[stage_in]],
 		constant rm_burst_u &u [[buffer(8)]],
@@ -205,6 +288,12 @@ rm_fragment_burst(rm_burst_varying in [[stage_in]],
 	/* the level's distance along the view's direction, so along this ray */
 	const float along = dot(normalize(in.from - u.eye.xyz), u.fwd.xyz);
 	const float wall = mtl_burst_level(scene.read(uint2(in.position.xy)), u.a, u.b, along);
+
+	/* TASK461: the light of a bolt's hit */
+	if (u.m0.w != 0.0f)
+	{
+		return rm_hit_walk(in.from, in.position.xy, u, float4(wall), float4(1.0f, 0.0f, 0.0f, 0.0f), 1);
+	}
 
 	return rm_burst_walk(in.from, in.position.xy, u, float4(wall), float4(1.0f, 0.0f, 0.0f, 0.0f), 1);
 }
@@ -241,7 +330,15 @@ rm_fragment_burst_late(rm_burst_varying in [[stage_in]],
 		shares[k] = mtl_burst_share(part.x, part.y, k);
 	}
 
-	out = rm_burst_walk(in.from, in.position.xy, u, walls, shares, 4);
+	/* TASK461: the light of a bolt's hit */
+	if (u.m0.w != 0.0f)
+	{
+		out = rm_hit_walk(in.from, in.position.xy, u, walls, shares, 4);
+	}
+	else
+	{
+		out = rm_burst_walk(in.from, in.position.xy, u, walls, shares, 4);
+	}
 	return float4(mtl_burst_under(out.r, out.a, l.blend[0], l.blend[3]), mtl_burst_under(out.g, out.a, l.blend[1], l.blend[3]),
 			mtl_burst_under(out.b, out.a, l.blend[2], l.blend[3]), out.a);
 }

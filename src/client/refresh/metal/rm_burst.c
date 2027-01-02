@@ -140,6 +140,116 @@ R_BurstView(const rm_view_t *view)
 }
 
 /*
+ * TASK461: the face of the level that the straight way from one place to another goes through, by the nodes whose
+ * plane the way meets, as the marks walk them (RM_MarkNode): 1 and its normal, towards from; 2 for a face of glass
+ * or water, which the level's depth does not hold; 0 for none. The sky is none.
+ */
+static int
+R_BurstFace(const mnode_t *node, const float *from, const float *to, float *normal)
+{
+	const rm_world_t *w = r_worldmodel->world;
+
+	while (node && (node->contents == CONTENTS_NODE))
+	{
+		const cplane_t *p = node->plane;
+		const float d0 = DotProduct(from, p->normal) - p->dist, d1 = DotProduct(to, p->normal) - p->dist;
+		unsigned i;
+
+		if ((d0 > 0.0f) && (d1 > 0.0f))
+		{
+			node = node->children[0];
+			continue;
+		}
+
+		if ((d0 < 0.0f) && (d1 < 0.0f))
+		{
+			node = node->children[1];
+			continue;
+		}
+
+		for (i = 0; i < node->numsurfaces; i++)
+		{
+			const unsigned at = (unsigned)node->firstsurface + i;
+			const msurface_t *s = (at < (unsigned)r_worldmodel->numsurfaces) ? &r_worldmodel->surfaces[at] : NULL;
+
+			/* the face's corners within the buffer, whatever the map's file said */
+			if (!s || !s->texinfo || (s->flags & SURF_DRAWSKY) || (s->texinfo->flags & (SURF_SKY | SURF_NODRAW)) ||
+				(s->num_vertices < 3) || (s->first_vertex > w->size.verts) ||
+				(s->num_vertices > w->size.verts - s->first_vertex))
+			{
+				continue;
+			}
+
+			if (rm_burst_crossed(from, to, w->verts[s->first_vertex].pos, (long)sizeof(w->verts[0]), (int)s->num_vertices))
+			{
+				VectorScale(p->normal, (d0 >= d1) ? 1.0f : -1.0f, normal);
+				return ((s->flags & SURF_DRAWTURB) || (s->texinfo->flags & (SURF_WARP | SURF_TRANS33 | SURF_TRANS66))) ? 2 : 1;
+			}
+		}
+
+		{
+			const int found = R_BurstFace(node->children[0], from, to, normal);
+
+			if (found)
+			{
+				return found;
+			}
+		}
+
+		node = node->children[1];
+	}
+
+	return 0;
+}
+
+/*
+ * TASK461: the light of a bolt's hit that stands in for the game's ball e, frames old in frames of 0.1 s. It lies on
+ * the face of the level that the hit's direction goes through at the ball's place, by that face's own normal, since
+ * the event's is one of the protocol's 162; where the level has no face there (a door, a lift), on the plane the
+ * event names; where the game wrote no direction (a bolt that met something at the muzzle), or the face is glass,
+ * which the level's depth does not hold, it faces the eye.
+ */
+static int
+R_BurstHit(const entity_t *e, float frames, rm_burst_t *out)
+{
+	vec3_t dir, normal, from, to;
+	int kind = RM_BURST_HIT_FREE;
+
+	if (rm_burst_hit_dir(e->angles[0], e->angles[1], dir))
+	{
+		VectorMA(e->origin, 3.0f, dir, from);
+		VectorMA(e->origin, -3.0f, dir, to);
+		VectorCopy(dir, normal);
+
+		if (!r_worldmodel || !r_worldmodel->world || !r_worldmodel->world->verts ||
+			(R_BurstFace(r_worldmodel->nodes, from, to, normal) != 2))
+		{
+			kind = RM_BURST_HIT_FACE;
+		}
+	}
+
+	if (kind == RM_BURST_HIT_FREE)
+	{
+		VectorSubtract(r_origin, e->origin, normal);
+
+		if (DotProduct(normal, normal) < 1.0e-6f)
+		{
+			VectorSet(normal, 0.0f, 0.0f, 1.0f);
+		}
+	}
+
+	if (!rm_burst_hit(e->origin, normal, kind, e->skinnum, frames, out))
+	{
+		return 0;
+	}
+
+	/* two hits at one place are two pictures: the tenth of a second the game made the ball in is in the seed, and is one for its life */
+	out->seed = rm_burst_seed(e->origin,
+			e->angles[1] + 360.0f * (float)((int)floorf((r_newrefdef.time - out->age) * 10.0f + 0.5f) & 1023));
+	return 1;
+}
+
+/*
  * The burst that stands for the entity of an explosion's model, by its frame's place in the run of the frames' names;
  * 0 for a model without such a run or with no shape, which is drawn as it is.
  */
@@ -169,6 +279,11 @@ R_BurstOf(const entity_t *currententity, const model_t *currentmodel, rm_burst_t
 			hdr->num_frames, e.frame, &index, &count))
 	{
 		return 0;
+	}
+
+	if (rm_burst_model(currentmodel->name) == RM_BURST_HIT)
+	{
+		return R_BurstHit(&e, (float)index - e.backlerp, out);
 	}
 
 	/* the model's forward, left and up (R_RotateForEntity) */
@@ -216,7 +331,8 @@ R_BurstMirror(const refdef_t *fd, int models)
 			vec3_t light, centre;
 			rm_burst_t b;
 
-			if (!R_BurstTakes(&e) || !R_BurstOf(&e, e.model, &b))
+			/* the light of a bolt's hit (TASK461) is in no mirror */
+			if (!R_BurstTakes(&e) || !R_BurstOf(&e, e.model, &b) || b.hit)
 			{
 				continue;
 			}
@@ -292,6 +408,12 @@ R_BurstPaint(const rm_burst_t *b, const entity_t *from, const rm_view_t *view, i
 	}
 
 	b_cannot = 0;
+
+	/* the light of a bolt's hit (TASK461) hides nothing: no depth */
+	if (b->hit)
+	{
+		return 1;
+	}
 
 	/* then the depth of its opaque part, so that a spark behind it is hidden as the model hid it; without it the fire stands */
 	d.blend = 0;

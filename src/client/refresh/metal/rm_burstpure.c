@@ -55,6 +55,7 @@ rm_burst_model(const char *name)
 const rm_burst_file_t rm_burst_files[] = {
 	{ "models/objects/r_explode/tris.md2", 37464, 0xa9076fa45c13b442ull },
 	{ "models/objects/r_explode2/tris.md2", 37464, 0x7ea400a281a8e056ull },
+	{ "models/objects/explode/tris.md2", 2596, 0x2e114286b85d230dull },   /* TASK461: the ball of a bolt's hit, the original game's */
 	{ NULL, 0, 0 }
 };
 

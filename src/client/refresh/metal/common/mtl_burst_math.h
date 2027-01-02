@@ -746,7 +746,7 @@ mtl_burst_span(float qa, float qb, float qc, float end)
 #define MTL_HIT_ATAN2 atan2f
 #endif
 
-#define MTL_HIT_REACH 13.0f
+#define MTL_HIT_REACH 12.0f
 #define MTL_HIT_HIGH 4.0f
 
 /* of them where no face was hit */
@@ -760,7 +760,7 @@ mtl_burst_span(float qa, float qb, float qc, float end)
 #define MTL_HIT_STEPS 12
 
 /* the light of a unit of full glow along a ray, before the sum is held under 1 (mtl_hit_cover) */
-#define MTL_HIT_GAIN 2.2f
+#define MTL_HIT_GAIN 3.5f
 
 /* what the light hides of the picture behind it, of what it covers; the rest of it is added, so a spark under it shows */
 #define MTL_HIT_HIDES 0.7f
@@ -805,43 +805,57 @@ mtl_hit_foot(float age)
 	return 0.7f * mtl_burst_ease(mtl_clamp01((age - 0.05f) / 0.2f));
 }
 
-/* the white middle at an age, 0..1: gone within 0.07 s */
+/*
+ * The white of the middle at an age, 0..1: all of it for 0.06 s, gone at
+ * 0.12 s. The game makes its ball a tenth of a second old at the most
+ * when a view first shows it, so the first picture of a hit has the white
+ * whatever that age is, and it stays two to seven sixtieths of a second.
+ */
 static inline float
 mtl_hit_young(float age)
 {
-	const float t = mtl_clamp01(1.0f - age / 0.07f);
+	return mtl_clamp01((0.12f - age) / 0.06f);
+}
 
-	return t * t;
+/* the light's pool at the middle at an age, 0..1: all of it for 0.05 s, gone at 0.18 s */
+static inline float
+mtl_hit_pool(float age)
+{
+	return mtl_clamp01((0.18f - age) / 0.13f);
 }
 
 /*
- * The tongues of a hit: the circle around it is cut into sectors, five to
- * eight of them by the seed, turned by the seed. Each sector has one
- * tongue, somewhere in it, of its own width and its own length, or none:
- * one in four has none, the first always has one. So a hit has some
- * tongues, at uneven distances, and is no star. At turn around the hit, 1
- * once around: across is 1 on the tongue's middle line and 0 at its side
- * and past it, len how far it reaches, of the room.
+ * The tongues of a hit: the circle around it is cut into sectors, eight to
+ * twelve of them by the seed, turned by the seed. Each sector has one
+ * tongue, somewhere in it, of its own width, length and strength, or
+ * none: three in ten have none, the first always has one. Most are thin
+ * and short, a few broad or long. So a hit has some tongues, at uneven
+ * distances, and is no star. At turn around the hit, 1 once around:
+ * across is 1 on the tongue's middle line and 0 at its side and past it,
+ * len how far it reaches, of the room, strong how bright it is.
  */
 typedef struct
 {
 	float across;
 	float len;
+	float strong;
 } mtl_hit_tongue_t;
 
 static inline mtl_hit_tongue_t
 mtl_hit_tongue(float turn, unsigned int seed)
 {
-	const int n = 5 + (int)(seed % 4u);
+	const int n = 8 + (int)(seed % 5u);
 	const float at = turn + mtl_burst_hash(0, 0, 1, seed);
 	const float in = (at - MTL_FLOOR(at)) * (float)n;
 	const int i = (int)MTL_FLOOR(in) % n;
 	const float off = in - MTL_FLOOR(in) - (0.3f + 0.4f * mtl_burst_hash(i, 1, 1, seed));
+	const float thin = mtl_burst_hash(i, 2, 1, seed), shrt = mtl_burst_hash(i, 3, 1, seed);
 	mtl_hit_tongue_t t;
 
-	t.len = 0.35f + 0.65f * mtl_burst_hash(i, 3, 1, seed);
-	t.across = ((i == 0) || (mtl_burst_hash(i, 4, 1, seed) > 0.25f)) ?
-		mtl_clamp01(1.0f - ((off < 0.0f) ? -off : off) / (0.12f + 0.18f * mtl_burst_hash(i, 2, 1, seed))) : 0.0f;
+	t.len = 0.35f + 0.65f * shrt * shrt;
+	t.strong = 0.55f + 0.45f * mtl_burst_hash(i, 5, 1, seed);
+	t.across = ((i == 0) || (mtl_burst_hash(i, 4, 1, seed) > 0.3f)) ?
+		mtl_clamp01(1.0f - ((off < 0.0f) ? -off : off) / (0.16f + 0.3f * thin)) : 0.0f;
 	return t;
 }
 
@@ -861,7 +875,7 @@ mtl_hit_at(float x, float y, float z, float age, unsigned int seed)
 	const float left = mtl_hit_left(age);
 	mtl_hit_tongue_t t;
 	mtl_hit_at_t o;
-	float turn, head, foot, tongue, torn, rim, core, up;
+	float turn, head, foot, tongue, torn, rim, pool, up, hot, warm;
 
 	o.glow = 0.0f;
 	o.heat = 0.0f;
@@ -880,24 +894,25 @@ mtl_hit_at(float x, float y, float z, float age, unsigned int seed)
 	head = t.len * mtl_hit_head(a);
 	foot = t.len * mtl_hit_foot(a);
 
-	/* it narrows to its head, ends there without a line, and is torn along its run: spatter, no ray */
-	tongue = mtl_clamp01((t.across - 0.55f * r / t.len) * 3.0f) * mtl_clamp01((head - r) / (0.3f * head)) *
+	/* it narrows to its head, ends there without a line, and is torn, the more the farther out: spatter, no ray */
+	tongue = mtl_clamp01((t.across - 0.75f * r / t.len) * 2.5f) * mtl_clamp01((head - r) / (0.3f * head)) *
 		mtl_clamp01((r - foot) * 10.0f + 1.0f);
-	torn = mtl_clamp01(1.9f * mtl_burst_noise(x * 7.0f + 3.0f, y * 7.0f + 8.0f, a * 5.0f, seed + 3u) - 0.3f);
-	tongue *= torn * up * MTL_BURST_EXP(-3.0f * h);
+	torn = mtl_clamp01(1.9f * mtl_burst_noise(x * 9.0f + 3.0f, y * 9.0f + 8.0f, a * 5.0f, seed + 3u) + 0.7f - 1.1f * r / t.len);
+	tongue *= 1.6f * t.strong * torn * up * MTL_BURST_EXP(-3.0f * h);
 
-	/* the middle: small, its rim uneven, white, and gone at once */
-	rim = 0.1f + 0.08f * mtl_hit_ring(turn, 5, seed + 4u);
-	core = 2.5f * mtl_clamp01((rim - r) / (0.5f * rim)) * up * mtl_hit_young(a);
+	/* the middle: a small pool of light flat on the face, its rim ragged; it shrinks and is gone at once */
+	rim = (0.12f + 0.15f * mtl_hit_ring(turn, 5, seed + 4u) + 0.12f * mtl_hit_ring(turn, 13, seed + 6u)) *
+		(0.5f + 0.5f * mtl_hit_pool(a));
+	pool = 2.5f * mtl_clamp01((rim - r) / (0.25f * rim)) * up * mtl_hit_pool(a);
 
-	o.glow = left * (core + 1.3f * tongue);
+	o.glow = left * (pool + tongue);
 
 	if (o.glow > 0.0f)
 	{
-		/* a tongue is hot near the middle while it is young, its own colour else */
-		const float hot = 0.8f * mtl_clamp01(1.0f - 1.6f * r) * mtl_clamp01(1.0f - a / 0.1f);
-
-		o.heat = (core + 1.3f * tongue * hot) / (core + 1.3f * tongue);
+		/* white at the hit while it is young, the bolt's colour at the pool's rim and toward a tongue's head */
+		hot = mtl_clamp01(1.5f - 2.0f * r / rim) * (0.35f + 0.65f * mtl_hit_young(a));
+		warm = mtl_clamp01(1.0f - r / (0.6f * t.len)) * (0.4f + 0.6f * mtl_hit_young(a));
+		o.heat = (pool * hot + tongue * warm) / (pool + tongue);
 	}
 
 	return o;

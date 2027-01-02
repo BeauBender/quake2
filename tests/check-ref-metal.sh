@@ -8573,6 +8573,13 @@ seg 21.58 "; the marks' host test, $marks_mut mutant refused"
 # without the denoiser; a rectangle without a height taken; the depth's scale the wrong way round; the jitter left out of the
 # depth's place, and with the wrong sign; the matrix still jittered; the view weapon's range not read; a ray across the view
 # with an end; a pixel's middle half a pixel off; two of the four shares wrong; the screen's blend not by the fire's alpha.
+# TASK461, the light of a bolt's hit in place of its ball: a mod's file of the ball taken, and a ball with a skin of its own;
+# the ball's name taken for an explosion's; the game's "no plane" taken for a direction; a room without axes for a wall that
+# faces along x; the light that faces the eye as high as the one on a face; a skin the game does not give as a colour; a life
+# past the game's; the fragment function not told that it is a hit, nor of which colour; a light that ends with a step, and
+# one that outlives the ball; light past the room's end; tongues all around; tongues of one length; a pool that goes out at
+# once and tongues that leap to their length; a middle that stays white; yellow for orange; light in the air past a face's edge; light seen from behind the face; a wall
+# that hides nothing; a cover past 1; a light that hides nothing of what is behind it.
 burst="" burst_mut=0
 burst_from="rm_burstpure.c common/mtl_shader_math.h common/mtl_burst_math.h"
 burst_copy() { for f in $burst_from; do cp "$rm_dir/$f" "${tmp:?}/burstm/$f" || return 1; done; }
@@ -8672,6 +8679,30 @@ mtl_burst_math@s/const float x = ((k == 1) || (k == 3)) ? px : 1.0f - px;/const 
 mtl_burst_math@s/const float y = (k >= 2) ? py : 1.0f - py;/const float y = (k >= 1) ? py : 1.0f - py;/
 mtl_burst_math@s/return (1.0f - b) \* c + a \* b \* tint;/return (1.0f - b) * c + (a * 0.0f + 1.0f) * b * tint;/
 mtl_burst_math@s/return (1.0f - b) \* c + a \* b \* tint;/return c + a * b * tint;/
+rm_burstpure@s/return (own && !has_skin && !(flags/return (!has_skin \&\& !(flags/
+rm_burstpure@s/return (own && !has_skin && !(flags/return (own \&\& !(flags/
+rm_burstpure@s/return RM_BURST_HIT;$/return RM_BURST_FIRE;/
+rm_burstpure@s/if ((fabsf(d\[0\] - none\[0\]) < 1.0e-3f)/if ((fabsf(d[0] - none[0]) < -1.0f)/
+rm_burstpure@s/t\[least\] = 1.0f;/t[0] = 1.0f;/
+rm_burstpure@s/out->half\[2\] = MTL_HIT_HIGH \* (free_ ? MTL_HIT_FREE_HIGH : 1.0f);/out->half[2] = MTL_HIT_HIGH;/
+rm_burstpure@s/out->tint = ((skin == 1) || (skin == 2)) ? skin : 0;/out->tint = skin;/
+rm_burstpure@s/out->life = MTL_HIT_LIFE;/out->life = 1.0f;/
+rm_burstpure@s/u->m0\[3\] = (float)b->hit;/u->m0[3] = 0.0f;/
+rm_burstpure@s/u->m1\[3\] = (float)b->tint;/u->m1[3] = 0.0f;/
+mtl_burst_math@s/return (age >= 0.0f) ? t \* t : 0.0f;/return (age >= 0.0f) ? ((t > 0.0f) ? 1.0f : 0.0f) : 0.0f;/
+mtl_burst_math@s/const float t = mtl_clamp01(1.0f - age \/ MTL_HIT_LIFE);/const float t = mtl_clamp01(1.0f - age \/ 0.5f);/
+mtl_burst_math@s/if (!(r < 1.0f) || !(h < 1.0f) || !(left > 0.0f))/if (!(left > 0.0f))/
+mtl_burst_math@s/mtl_clamp01(1.0f - ((off < 0.0f) ? -off : off) \/ (0.16f + 0.3f \* thin)) : 0.0f;/1.0f : 0.0f;/
+mtl_burst_math@s/t.len = 0.35f + 0.65f \* shrt \* shrt;/t.len = 0.8f + 0.0f * shrt;/
+mtl_burst_math@s/return mtl_clamp01((0.18f - age) \/ 0.13f);/return (age < 0.1f) ? 1.0f : 0.0f;/
+mtl_burst_math@s/return 0.5f + 0.5f \* (1.0f - t \* t);/return (age < 0.05f) ? 0.5f : 1.0f + 0.0f * t;/
+mtl_burst_math@s/return mtl_clamp01((0.12f - age) \/ 0.06f);/return mtl_clamp01(1.0f + age);/
+mtl_burst_math@s/c.g = 0.44f + 0.56f \* w;/c.g = 1.0f;/
+mtl_burst_math@s/return mtl_clamp01(1.0f - (under - 1.5f) \/ 3.0f);/return mtl_clamp01(1.0f + under * 0.0f);/
+mtl_burst_math@s/if (!(oz >= low))/if (0)/
+mtl_burst_math@s/float t0 = 0.0f, t1 = end, a, b;/float t0 = 0.0f, t1 = end + 1.0e30f, a, b;/
+mtl_burst_math@s/return (sum > 0.0f) ? (1.0f - MTL_BURST_EXP(-sum)) : 0.0f;/return (sum > 0.0f) ? sum : 0.0f;/
+mtl_burst_math@s/#define MTL_HIT_HIDES 0.7f/#define MTL_HIT_HIDES 0.0f/
 EOT
 	fi
 fi
@@ -8695,6 +8726,17 @@ awk '/copyFromTexture:fx_out/ { c = NR } /if \(fx_denoised\)/ { if (c) { f = NR 
 	/rmb_dust_fx_late\(frame, depth, rect, fx_jx, fx_jy\);/ { a = NR } /rmb_burst_fx_late\(frame, depth, rect, fx_jx, fx_jy\);/ { b = NR }
 	END { exit !(c && f && a && b && (c < f) && (f < a) && (a < b)) }' "$rm_dir/rmb_metalfx.m" ||
 	bad "rmb_metalfx.m does not draw the bursts that waited once the scaler's output is in the frame, under the denoiser, over the specks"
+# TASK461: read in the source, since no host test draws: both fragment functions of the fire march a hit's light where the
+# burst's values say so, the mirrors' list takes no hit for a fire, and a hit writes no depth.
+grep -q 'return rm_hit_walk(in.from, in.position.xy, u, float4(wall), float4(1.0f, 0.0f, 0.0f, 0.0f), 1);' "$rm_dir/rm_burst.metal" &&
+	grep -q 'out = rm_hit_walk(in.from, in.position.xy, u, walls, shares, 4);' "$rm_dir/rm_burst.metal" &&
+	[ "$(grep -c 'if (u.m0.w != 0.0f)' "$rm_dir/rm_burst.metal")" = 2 ] ||
+	bad "rm_burst.metal: a bolt's hit is not marched by rm_hit_walk in the view and after the scaler"
+grep -q 'if (!R_BurstTakes(&e) || !R_BurstOf(&e, e.model, &b) || b.hit)' "$rm_dir/rm_burst.c" ||
+	bad "rm_burst.c's R_BurstMirror hands a bolt's hit to the mirrors as a fire"
+awk '/b_cannot = 0;/ { c = NR } /if \(b->hit\)/ { if (c && !h) { h = NR } } /d.burst = RM_BURST_DRAW_DEPTH;/ { z = NR }
+	END { exit !(c && h && z && (c < h) && (h < z)) }' "$rm_dir/rm_burst.c" ||
+	bad "rm_burst.c's R_BurstPaint gives a bolt's hit a depth: the light would hide the sparks behind it"
 grep -q 'return rm_burst_walk(in.from, in.position.xy, u, float4(wall), float4(1.0f, 0.0f, 0.0f, 0.0f), 1);' "$rm_dir/rm_burst.metal" &&
 	grep -q 'out = rm_burst_walk(in.from, in.position.xy, u, walls, shares, 4);' "$rm_dir/rm_burst.metal" ||
 	bad "rm_burst.metal: the fire in the view reads one place of the depth, and the fire after the scaler the four around its pixel"
