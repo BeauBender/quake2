@@ -62,7 +62,6 @@ qboolean keydown[K_LAST];
 static qboolean key_answered[K_LAST];	/* of the keyboard: down, and a menu took the press (FIX580) */
 static int key_last;	/* the key that went down last, or repeats */
 static int key_answer_time = -1;	/* when it did, where a menu took it: cls.realtime */
-static qboolean key_released[K_LAST];	/* since Key_Menu gave its press to a menu */
 
 qboolean Cmd_IsComplete(const char *cmd);
 
@@ -1246,22 +1245,6 @@ Key_MenuAnswers(int key)
 			!M_BoxOpen() && key != K_ESCAPE);
 }
 
-/* The menu may close with the key, which marks all keys up (M_ForceMenuOff): this one is still down, but where the menu
-   read the events (a line that it ran starts a level, say) and the release was one. */
-static void
-Key_Menu(int key)
-{
-	const qboolean answered = key_answered[key];
-
-	key_released[key] = false;
-	M_Keydown(key);
-
-	if (!key_released[key])
-	{
-		key_answered[key] = answered;
-	}
-}
-
 /* A key of the number pad that types, in a text field that gets what it types: 4 moves no cursor then. */
 static qboolean
 Key_PadTypes(int key)
@@ -1401,7 +1384,6 @@ Key_Event(int key, qboolean down, qboolean special)
 	{
 		key_repeats[key] = 0;
 		key_answered[key] = false;
-		key_released[key] = true;
 	}
 
 	/* Fullscreen switch through Alt + Return */
@@ -1428,13 +1410,11 @@ Key_Event(int key, qboolean down, qboolean special)
 	{
 		if (down && key == K_CONSOLE && wanted)
 		{
-			Key_Menu(key);	/* which says that it cannot be bound */
+			M_Keydown(key);	/* which says that it cannot be bound */
 		}
 		else if (down)
 		{
-			/* it marks all keys up, and this one is held */
 			Con_ToggleConsole_f();
-			key_repeats[key] = 1;
 		}
 		return;
 	}
@@ -1486,7 +1466,7 @@ Key_Event(int key, qboolean down, qboolean special)
 
 			/* Close menu or one layer up */
 			case key_menu:
-				Key_Menu(key);
+				M_Keydown(key);
 				break;
 
 			/* Pause game and / or leave console,
@@ -1607,7 +1587,7 @@ Key_Event(int key, qboolean down, qboolean special)
 
 		/* Menu */
 		case key_menu:
-			Key_Menu(key);
+			M_Keydown(key);
 			break;
 
 		/* Console */
@@ -1616,6 +1596,17 @@ Key_Event(int key, qboolean down, qboolean special)
 			Key_Console(key);
 			break;
 	}
+}
+
+/*
+ * A menu or the console closes: no key counts as down for what comes then.
+ * One that is held repeats all the same, which is no new press until it was
+ * up: else it opens again what it closed (FIX580).
+ */
+void
+Key_LetGo(void)
+{
+	memset(keydown, 0, sizeof(keydown));
 }
 
 /*

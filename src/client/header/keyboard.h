@@ -341,6 +341,7 @@ void Key_PadDefaultsFill(qboolean physical);
 void Key_PadDefaultsFirstStart(qboolean *done);
 void Key_PadDefaultsUnbound(void);
 void Key_MarkAllUp(void);
+void Key_LetGo(void);
 void Controller_Rumble(const char *name, vec3_t source, qboolean from_player,
 				unsigned int duration, unsigned short int volume);
 void Haptic_Feedback(const char *name, int effect_volume, int effect_duration,

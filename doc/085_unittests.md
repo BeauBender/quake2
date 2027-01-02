@@ -401,11 +401,6 @@ joysticks in SDL's place.
 The Makefile cuts the speeds of `joy_sensitivity` out of `input/sdl3.c` for
 its `joy_*` tests (FIX482), and `IN_Devices`, which says what is connected,
 for `devices_are_what_sdl_and_in_touch_say` (TASK384).
-`tests/unit/test_key_layouts.c` (FIX580) includes what the Makefile cuts out of
-`input/sdl3.c` for a key and for text, and sends it the events of keyboards that
-are not US: what the key bindings page binds is what the game gets.
-`menu_press_every_action_of_every_page` (`tests/unit/test_menu_press.c`) binds,
-clears, binds again, saves and plays every action of the four binding pages.
 Its tests set `stub_real_menus`, so that the video menu of
 `tests/unit/test_gfx_saved.c` opens its pages in that file's stack too.
 It reads `docs/menus/AUDIT.md`, so a new menu item that writes a cvar
@@ -413,6 +408,11 @@ needs its row there and a key of the test that reaches it.
 `menu_every_item_twice_beside_a_servers_values` finds the items by
 opening the pages from the main menu (TASK379). An item that writes no
 saved setting needs a row with the reason in its table `tw_left`.
+`tests/unit/test_key_layouts.c` (FIX580) includes what the Makefile cuts out of
+`input/sdl3.c` for a key and for text, and sends it the events of keyboards that
+are not US: what the key bindings page binds is what the game gets.
+`menu_press_every_action_of_every_page` (`tests/unit/test_menu_press.c`) binds,
+clears, binds again, saves and plays every action of the four binding pages.
 `tests/unit/test_menu_slots.c` opens that menu's pages of saved games over
 two game directories on the disk (FIX517), and every page that has a
 command as a server's line does (FIX523).

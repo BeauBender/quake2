@@ -939,6 +939,32 @@ mp_held_out_child(void *arg)
 	mp_up(K_BACKSPACE);
 	T_EQ_STR(((const menufield_s *)M_GetActiveMenu()->items[0])->buffer, "");
 
+	/* a key that opens a page closes it too, and held it does not open it again */
+	M_ForceMenuOff();
+	Key_SetBinding(K_F5, "menu_keys");
+	mp_press(K_F5, 0);
+	T_REQUIRE(M_GetActiveMenu() != NULL);
+
+	for (int n = 0; n < 4; n++)
+	{
+		mp_down(K_F5, 0);
+		T_CHECK(M_GetActiveMenu() == NULL);
+	}
+
+	mp_up(K_F5);
+	mp_press(K_F5, 0);
+	T_CHECK(M_GetActiveMenu() != NULL);
+	Key_SetBinding(K_F5, "");
+
+	/* a modifier that is down when a menu closes changes no key behind it, as ever */
+	mp_down(K_SHIFT, 0);
+	M_ForceMenuOff();
+	stub_keys.menus = 0;
+	mp_press(K_ESCAPE, 0);
+	T_EQ_INT(stub_keys.menus, 1);
+	T_EQ_INT(cls.key_dest, key_game);
+	mp_up(K_SHIFT);
+
 	/* the key of the console held, from the menu, the game and the console, and Shift with Esc */
 	for (int i = 0; i < 4; i++)
 	{

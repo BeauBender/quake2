@@ -214,7 +214,7 @@ M_ForceMenuOff(void)
 	m_menudepth = 0;
 
 	cls.key_dest = key_game;
-	Key_MarkAllUp();
+	Key_LetGo();
 	Cvar_Set("paused", "0");
 }
 
