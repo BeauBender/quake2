@@ -80,6 +80,8 @@ _Static_assert(MTL_RTDIR_MAX_DLIGHTS * sizeof(rm_rtdir_dlight_t) <= 4096, "the d
 
 static int dir_open;
 static id<MTLComputePipelineState> trace_pipe;
+static id<MTLComputePipelineState> detail_pipe;  /* TASK432: rm_rtdir_trace_detail, made at the first view that r_detail tilts */
+static int detail_refused;
 static id<MTLRenderPipelineState> show_pipe;
 static id<MTLTexture> t_vis;            /* the visibility, RGBA8Unorm at the render size */
 static id<MTLTexture> t_light;          /* the light the resolve reads, rm_hdr_light_format's at the render size */
@@ -278,6 +280,7 @@ rmb_rtdir_close(void)
 	@autoreleasepool
 	{
 		RMB_RTDIR_SET(trace_pipe, nil);
+		RMB_RTDIR_SET(detail_pipe, nil);
 		RMB_RTDIR_SET(show_pipe, nil);
 		RMB_RTDIR_SET(t_vis, nil);
 		RMB_RTDIR_SET(t_light, nil);
@@ -300,7 +303,7 @@ rmb_rtdir_close(void)
 	}
 
 	rm_rtt_hist_reset(&thist);
-	tview_set = hist_cur = tmp_refused = dn_refused = acc_view = 0;
+	tview_set = hist_cur = tmp_refused = dn_refused = detail_refused = acc_view = 0;
 	tmp_bad_w = tmp_bad_h = 0;
 	tshow = 0;
 	dir_open = 0;
@@ -757,6 +760,31 @@ rmb_rtdir_stats(rm_rtdir_stats_t *s, int cap)
 	return n;
 }
 
+/* TASK432: 1 when the trace that reads the walls' tilts is there; failed once, not tried again until the pass is closed */
+static int
+rmb_rtdir_detail(void)
+{
+	if (!detail_pipe && !detail_refused)
+	{
+		@autoreleasepool
+		{
+			NSError *e = nil;
+			id<MTLFunction> k = [rmb_library() newFunctionWithName:@"rm_rtdir_trace_detail"];
+
+			RMB_RTDIR_SET(detail_pipe, k ? [rmb_device newComputePipelineStateWithFunction:k error:&e] : nil);
+
+			if (!detail_pipe)
+			{
+				detail_refused = 1;
+				fprintf(stderr, "ref_metal: r_detail is off for the traced light: %s\n",
+						e ? e.localizedDescription.UTF8String : "the function is missing");
+			}
+		}
+	}
+
+	return detail_pipe != nil;
+}
+
 /*
  * The kernel on the frame's command buffer over the render-size depth,
  * normal and material attachments, the raster's light (lm, read for the
@@ -768,7 +796,7 @@ rmb_rtdir_stats(rm_rtdir_stats_t *s, int cap)
  */
 static id<MTLTexture>
 rmb_rtdir_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> material, id<MTLTexture> lm,
-		id<MTLTexture> base)
+		id<MTLTexture> base, id<MTLTexture> albedo)
 {
 	unsigned long fno = 0;
 	id<MTLCommandBuffer> cmd;
@@ -828,7 +856,18 @@ rmb_rtdir_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 			return nil;
 		}
 
-		[ce setComputePipelineState:trace_pipe];
+		if (rmb_gbuf_detail_packed() && rmb_rtdir_detail())
+		{
+			[ce setComputePipelineState:detail_pipe];
+			const float shine = rmb_gbuf_detail_shine();
+
+			[ce setTexture:albedo atIndex:8];
+			[ce setBytes:&shine length:sizeof(shine) atIndex:17];
+		}
+		else
+		{
+			[ce setComputePipelineState:trace_pipe];
+		}
 
 		/* the scene; its transmission and count go to slots 7 and 8, which the kernel does not read */
 		if (!rmb_rt_bind_scene(ce, fno, 2, 3, 7, 8))
@@ -1071,7 +1110,7 @@ rmb_rtdir_accumulate(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture>
 void
 rmb_rtdir_fx_trace(rmb_rtfx_io_t *io)
 {
-	id<MTLTexture> dl = rmb_rtdir_trace(io->depth, io->normal, io->material, io->lightmap, io->light);
+	id<MTLTexture> dl = rmb_rtdir_trace(io->depth, io->normal, io->material, io->lightmap, io->light, io->albedo);
 
 	if (dl)
 	{

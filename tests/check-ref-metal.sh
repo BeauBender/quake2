@@ -1162,6 +1162,7 @@ seg 7.1 "; the sun's map ${sunsc:-host test}, $sunsc_mut mutants refused"
 rtdir=""
 rtdir_sky=0
 rtdir_bounce=0
+rtdir_detail=0
 # shellcheck disable=SC2086 # flags is a word list
 if ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"$rm_dir" \
 	-o "${tmp:?}/rm_rtdir_test" tests/metal/rm_rtdir_test.c "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtgate.c" \
@@ -1181,6 +1182,9 @@ else
 	# the bounce's mutants (TASK189 slice 2), likewise
 	rtdir_bounce=$(sed -n 's/^rm_rtdir_test: \([0-9][0-9]*\) bounce mutants refused$/\1/p' "${tmp:?}/out" | tail -n 1)
 	case $rtdir_bounce in [1-9]*) ;; *) bad "tests/metal/rm_rtdir_test.c printed no bounce mutant count"; rtdir_bounce=0;; esac
+	# the wall detail's mutants (TASK432), likewise
+	rtdir_detail=$(sed -n 's/^rm_rtdir_test: \([0-9][0-9]*\) detail mutants refused$/\1/p' "${tmp:?}/out" | tail -n 1)
+	case $rtdir_detail in [1-9]*) ;; *) bad "tests/metal/rm_rtdir_test.c printed no detail mutant count"; rtdir_detail=0;; esac
 fi
 seg 7.5 "; direct light ${rtdir:-host test}"
 # Scratch mutants of rm_rtdir.c the test must fail (TASK188 slice 3c): the exposure fit's line test with a
@@ -1243,7 +1247,38 @@ if [ -n "$rtdir" ]; then
 		rtdir_reload=1
 	fi
 fi
-seg 7.6 ", $rtdir_mutants fit mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
+# TASK432: the tilt of a bump packed on one pair of axes and read on another, by the round trip's own line:
+# the two swapped and one turned about, one turned about in the packing, the second left out, and the
+# trace's pair taken for another wall
+if [ -n "$rtdir" ] && [ "$mskip" != 1 ]; then
+	mkdir -p "${tmp:?}/dirm/inc/common"
+	for dm in axes-swapped axis-turned axis-dropped axes-apart; do
+		case $dm in
+			axes-swapped) sed 's/LEAN(n, mtl_detail_unpack(first), a, mtl_detail_unpack(second), b))/LEAN(n, mtl_detail_unpack(second), a, -mtl_detail_unpack(first), b))/' ;;
+			axis-turned) sed 's/a = second ? MTL_DETAIL_CROSS(n, first) : first;/a = second ? MTL_DETAIL_CROSS(first, n) : first;/' ;;
+			axis-dropped) sed 's/a, mtl_detail_unpack(second), b))/a, 0.0f * mtl_detail_unpack(second), b))/' ;;
+			axes-apart) sed 's/a = mtl_detail_axis(n), b = MTL_DETAIL_CROSS(n, a);/a = mtl_detail_axis(MTL_DETAIL_V3(-n.x, n.y, n.z)), b = MTL_DETAIL_CROSS(n, a);/' ;;
+		esac < "$rm_dir/common/mtl_detail_math.h" > "${tmp:?}/dirm/inc/common/mtl_detail_math.h"
+		if cmp -s "$rm_dir/common/mtl_detail_math.h" "${tmp:?}/dirm/inc/common/mtl_detail_math.h"; then
+			bad "the detail's tilt mutant ($dm) changed nothing"
+		# shellcheck disable=SC2086 # flags is a word list
+		elif ! cco $flags '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -DRM_RTFX_HOST -Itests/metal -I"${tmp:?}/dirm/inc" -I"$rm_dir" \
+			-o "${tmp:?}/dirm/t" tests/metal/rm_rtdir_test.c "$rm_dir/rm_rtdir.c" "$rm_dir/rm_rtgate.c" \
+			"$rm_dir/rm_rtfx.c" "$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_pure.c" "$rm_dir/common/mtl_matrix.c" \
+			"$rm_dir/common/mtl_ring.c" src/common/shared/shared.c -lm > "${tmp:?}/dirm.out" 2>&1; then
+			cat "${tmp:?}/dirm.out"
+			bad "the detail's tilt mutant ($dm) does not compile"
+		elif "${tmp:?}/dirm/t" > "${tmp:?}/dirm.out" 2>&1; then
+			bad "tests/metal/rm_rtdir_test.c passes the detail's tilt mutant ($dm)"
+		elif ! grep -qxF 'detail: a bump is not read back as it was packed' "${tmp:?}/dirm.out"; then
+			cat "${tmp:?}/dirm.out"
+			bad "tests/metal/rm_rtdir_test.c refuses the detail's tilt mutant ($dm) for another reason"
+		else
+			rtdir_detail=$((rtdir_detail + 1))
+		fi
+	done
+fi
+seg 7.6 ", $rtdir_detail detail mutants, $rtdir_mutants fit mutants, $rtdir_reload reload mutant, $rtdir_sky sky mutants and $rtdir_bounce bounce mutants refused"
 
 # TASK435: work that TASK414 and TASK419 leave out, counted on the host (test_counts of rm_rtdir_test.c, which ran with the
 # rest above; "-counts" runs it alone): the cells tried and the lights listed when a map loads, and the shadow rays of a
@@ -4154,8 +4189,8 @@ else
 				dup_pre="dup: a repeated function body: common/rm_fresh_unused.h:rm_rts_fresh_term = common/rm_rts_stages.h:rm_rts_px_term (" ;;
 			# a run after lights[k.i[j]]: the statements that follow it in rm_rtdir_direct, under another name
 			rtdirrun) { printf '\nstatic float\nrm_rtdir_fresh_run(float f)\n{\n'
-					awk '/lights\[k\.i\[j\]\];/ { b = 1; next } b && /^\t\traw \+= add;$/ { exit } b { print }' "$rm_dir/rm_rtdir.metal"
-					printf '\t\traw += add;\n}\n'; } >> "${tmp:?}/dup/$dm_f"
+					awk '/lights\[k\.i\[j\]\];/ { b = 1; next } b && /^\t\traw \+= add / { exit } b { print }' "$rm_dir/rm_rtdir.metal"
+					printf '\t\traw += add RM_RTDIR_BUMP(l.pos.xyz - p);\n}\n'; } >> "${tmp:?}/dup/$dm_f"
 				dup_pre="dup: a repeated run of 8 statements: rm_rtdir.metal:rm_rtdir_direct = rm_rtshadow_rs.metal:rm_rtdir_fresh_run (" ;;
 			# a pair on the list twice, with the cap raised to the lines it then holds
 			dupkey) { printf '\nstatic inline float3\n'; cat "${tmp:?}/dup-copy"; } >> "${tmp:?}/dup/$dm_f"
@@ -6686,7 +6721,7 @@ fi
 seg 21.5 "; HDR light ${hdrlight:-host test}, $hl_mutants mutants refused, $hl_pins limit pins, $hl_pmut mutants refused, $hlprobe"
 
 # a door on the host (TASK382): rm_surf.c and rm_warp.c whole, and a back end that counts the draws of a translucent
-# one and sees where gl_zfix is on; four scratch mutants of rm_surf.c must fail it
+# one and sees where gl_zfix is on and whose space a wall's detail has (TASK432); six scratch mutants of rm_surf.c must fail it
 door="" door_mut=0
 door_test() { # <rm_surf.c>: builds and runs it; 99 when it does not compile
 	# shellcheck disable=SC2086 # flags is a word list
@@ -6704,7 +6739,8 @@ else
 	case $door in *", 0 failed") ;; *) bad "tests/metal/rm_door_test.c printed no result line"; door="";; esac
 	if [ "$mskip" != 1 ]; then
 	for door_m in 's/!R_DrawTranslucentFace(w, /0 \&\& &/' 's/d.nowrite = !depth_write;/d.nowrite = depth_write * 0;/' \
-		's/rmb_depth_offset(gl_zfix->value != 0);/;/' 's/rmb_depth_offset(0);/;/'; do
+		's/rmb_depth_offset(gl_zfix->value != 0);/;/' 's/rmb_depth_offset(0);/;/' \
+		's/RM_Detail_Lights(currententity);/;/' 's/RM_Detail_Lights(NULL);/;/'; do
 		sed "$door_m" "$rm_dir/rm_surf.c" > "${tmp:?}/rm_surf_door.c"
 		rc=0
 		door_test "${tmp:?}/rm_surf_door.c" || rc=$?
@@ -9181,7 +9217,8 @@ seg 7.99 "; image-quality outputs ${iq:-host test}, $iq_mutants mutants refused 
 say_count() { # <dir>
 	(cd "$1" && grep -c PRINT_ALL ./*.c | sed -n 's|^\./\(.*\):\([1-9][0-9]*\)$|\1 \2|p')
 }
-say_want='rm_draw.c 5
+say_want='rm_detailscene.c 2
+rm_draw.c 5
 rm_fxscene.c 1
 rm_image.c 7
 rm_main.c 34

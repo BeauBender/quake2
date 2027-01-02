@@ -2400,7 +2400,7 @@ typedef struct
 /* the dynamic lights of the lightmapped draws from here on (r_pixel_dlights, TASK382), in the draws' own space */
 #define RM_PLIGHTS 32
 
-typedef struct
+typedef struct rm_plights_s
 {
 	float eye[4];
 	float count, gamma, pad[2];     /* gamma: vid_gamma, which the lightmaps have */
