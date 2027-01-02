@@ -862,17 +862,17 @@ if [ -n "$scl" ] && [ "$mskip" != 1 ]; then
 		fi
 	done <<'EOF'
 dark-glass-glows~rm_screenlight~s/sum\[0\] += t\.r \* lit;/sum[0] += t.r;/~check failed: !rm_screenlight_glow(row, t_pic, (const unsigned *)t_pal, c)
-no-frame-light~rm_screenlight~s/{ 32\.0f, 6\.0f, 44\.0f, 4\.0f },/{ 32.0f, 6.0f, 44.0f, 0.1f },/~check failed: (frame > 0.1f) && (frame < 0.6f)
+no-frame-light~rm_screenlight~s/{ 32\.0f, 6\.0f, 44\.0f, 4\.0f },/{ 32.0f, 6.0f, 44.0f, 0.1f },/~check failed: (frame > 0.2f) && (frame < 0.6f)
 no-floor-light~rm_screenlight~s/{ 96\.0f, 12\.0f, 104\.0f, 2\.3f },/{ 96.0f, 12.0f, 104.0f, 0.1f },/~check failed: (floor > 0.03f) && (floor < 0.3f)
 room-aglow~rm_screenlight~s/{ 96\.0f, 12\.0f, 104\.0f, 2\.3f },/{ 96.0f, 12.0f, 300.0f, 2.3f },/~t_lit(n, 32, -130, 40, 0, 1, 0) == 0.0f
 behind-the-glass~rm_screenlight~s/mid\[k\] + n\[k\] \* kind->front/mid[k] - n[k] * kind->front/~check failed: (t_l[i].pos[1] < -3.0f) && (t_l[i].pos[1] > -16.0f)
-large-is-a-lamp~rm_screenlight~s/area \/ sqrtf(whole)/area * 0.03f/~check failed: (large > small) && (large < 4.0f * small)
+large-is-a-lamp~rm_screenlight~s/area \/ sqrtf(whole)/area \/ SL_SIZE + 0.0f * whole/~check failed: (large > small) && (large < 2.5f * small)
 pane-not-cut~rm_screenlight~s/(y + 1) \/ (float)v, -1\.0f, b)/(y + 9) \/ (float)v, -1.0f, b)/~check failed: (fabsf(across - 32.0f) < 0.01f) && (fabsf(up - (64.0f - 31.5f)) < 0.01f)
-past-the-room~rm_screenlight~s/if (n >= cap)/if (n > cap)/~rm_screenlight_face(&f, (const float (*)[4])t_vecs, row, 1, t_l, n) == n
-style-of-a-light~rm_screenlight~s/(int)l\[i\]\.color\[3\] != s/(int)l[i].color[3] != -s/~s == 253: got 255, want 253
+past-the-room~rm_screenlight~s/if (n >= cap)/if (n > cap)/~n == RM_SCREENLIGHT_MAX: got 513, want 512
+style-of-a-light~rm_screenlight~s/l\[i\]\.color\[3\] != (float)s/l[i].color[3] != (float)-s/~s == 253: got 255, want 253
 blink-jumps~rm_screenlight~s/part = (part < 1\.0f) ? .*/part = 1.0f;/~check failed: (was < 0.0f) || (fabsf(c[0] - was) < 0.25f * 0.4f)
 counted-twice~rm_screenlightscene~s/(SURF_LIGHT | SURF_SKY/(SURF_SKY/~RM_ScreenLight_Gather(&t_model, t_l, 0, RM_RTDIR_MAX_UPLOAD) > 0 == faces[i].lit: got 1, want 0
-dark-one-lights~rm_screenlightscene~s/style = lit ? /style = 1 ? /~RM_ScreenLight_Gather(&t_model, t_l, 0, RM_RTDIR_MAX_UPLOAD) > 0 == faces[i].lit: got 1, want 0
+dark-one-lights~rm_screenlightscene~s/style = lit ? /style = (lit | 1) ? /~RM_ScreenLight_Gather(&t_model, t_l, 0, RM_RTDIR_MAX_UPLOAD) > 0 == faces[i].lit: got 1, want 0
 with-the-exposure~rm_screenlightscene~s/SCREENLIGHT_MOST) \/ exposure/SCREENLIGHT_MOST)/~check failed: fabsf(styles[3 * s] - (want ? 4.0f * want[0] : 1.0f)) < 1e-5f
 off-is-on~rm_screenlightscene~s/SCREENLIGHT_MOST) > 0\.0f/SCREENLIGHT_MOST) > -2.0f/~check failed: !RM_ScreenLight_On()
 EOF

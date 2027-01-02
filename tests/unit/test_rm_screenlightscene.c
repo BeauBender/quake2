@@ -50,6 +50,7 @@ t_Cvar_Get(const char *name, const char *value, int flags)
 {
 	T_EQ_STR(name, "r_rt_screens");
 	T_EQ_STR(value, "0");
+	T_EQ_INT(flags, 0);   /* not saved */
 	t_cv.value = 0.0f;
 	return &t_cv;
 }

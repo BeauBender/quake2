@@ -337,7 +337,7 @@ rm_screenlight_style(const rm_rtdir_light_t *l, long n, int below)
 
 	for (s = ((below < RM_RTL_STYLES) ? below : RM_RTL_STYLES) - 1; s > 0; s--)
 	{
-		for (i = 0; (i < n) && ((int)l[i].color[3] != s); i++)
+		for (i = 0; (i < n) && (l[i].color[3] != (float)s); i++)
 		{
 		}
 

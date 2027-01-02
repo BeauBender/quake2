@@ -186,7 +186,7 @@ TEST(rm_screenlight_reaches_the_frame_the_floor_and_a_man_and_no_further)
 	const float man = t_lit(n, 32, -48, 40, 0, 1, 0) / 8.0f;       /* the front of one who looks at it */
 
 	T_REQUIRE(n > 0);
-	T_CHECK((frame > 0.1f) && (frame < 0.6f));
+	T_CHECK((frame > 0.2f) && (frame < 0.6f));
 	T_CHECK((floor > 0.03f) && (floor < 0.3f));
 	T_CHECK((man > 0.1f) && (man < 0.5f));
 	T_CHECK(floor < frame);                                    /* brightest where it is nearest */
@@ -210,7 +210,7 @@ TEST(rm_screenlight_a_large_pane_is_no_lamp)
 	large = t_lit(n, 96, -48, 64, 0, 1, 0);
 	T_CHECK(n <= 2 * 3 * 3);
 	T_CHECK(small > 0.0f);
-	T_CHECK((large > small) && (large < 4.0f * small));
+	T_CHECK((large > small) && (large < 2.5f * small));
 }
 
 /* the picture repeats, and each pane has its lights; what is not on the face has none */

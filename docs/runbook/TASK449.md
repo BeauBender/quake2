@@ -148,7 +148,7 @@ and `ware2`, in *Ray traced* alone and as the menu writes it:
   edge is a straight line of the texture's own texels, as hard as the
   texture is coarse.
 - In a room without any light the display stands on a console that stays
-  black: nothing of the room is lit by it yet (TASK455).
+  black: nothing of the room is lit by it (`r_rt_screens` does that, TASK455).
 - Up close the display is as coarse as the game's picture (TASK452).
 
 ## The tests
