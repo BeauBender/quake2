@@ -1532,7 +1532,8 @@ again on its way to the screen, and the line does not say so.
 * **r_md5_round**: A trial, off by default. At `1` or more the Metal
   renderer gives the infantry soldier's MD5 model (`r_md5 1`) a round head
   and round forearms of flesh: their triangles are cut into sixteen and
-  laid on a curved surface, frame by frame. A part is found by the names
+  laid on a curved surface, frame by frame; the painted picture stays
+  where it was. A part is found by the names
   of the model's joints (a joint with `head` in its name, and one with
   `lowerarm` or `forearm` that carries a hand), so the arm that is a gun
   stays. An edge whose faces meet at more than 60 degrees stays where it

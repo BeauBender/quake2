@@ -37,9 +37,36 @@ the gunner and in one weapon, so the next monsters need that rule.
 Loop's rule alone pulls every point towards its neighbours, and a head gets smaller. So before the first cut the points of a round
 part are moved out, by four passes of what the cut would take from them, and the cut brings them back to where the file has them.
 The points where a round part ends (the neck, the elbow, the cuff) are moved out with them for the cut and then put back exactly,
-so the part is round up to its end and meets there what it met. The second cut moves the file's points in again, by 0.16 units at
+so the part is round up to its end and meets there what it met. The second cut moves the file's points in again, by 0.15 units at
 most in the infantry's bind pose. The whole model's volume grows by 0.11 percent there (8 cubic units, all of it in the head and
 the forearm); the unit test holds "no smaller" on a ball and a tube.
+
+## The picture stays where it was
+
+The first try moved each vertex to Loop's place and left the texture coordinates as they were. Loop's rule moves a vertex out of
+the surface, which is the rounding, and along it, and the part along it slid the surface under the painted face: the lower edge
+of the brow got notches, and the mouth and the folds of the cheeks got waves. Now a vertex keeps, of its move, only the part along
+the round shape's normal at its place (`round_along`). Its texture coordinate belongs to a place on the file's triangles, its own
+or the middle of a side, and it now stands straight above that place. This is done for each frame, in room that the load
+allocated; vertices at one place move as one, and a vertex that the cut did not move keeps its bytes.
+
+Measured on the real model in its bind pose, by a program outside the repository: each round triangle of the head is sampled at
+seven places; a sample's texture coordinate is compared with that of the nearest place on the file's own triangles, in texels
+of the 256x512 skin. A line of the picture that runs across, as the brow and the mouth do, strays by the part along `v`.
+
+| | first try: mean, worst | now: mean, worst |
+|---|---|---|
+| the face (the triangles that look forward), 8,848 samples | 0.21, 0.87 | 0.02, 0.18 |
+| a band at the brow, along `v` | 0.16, 0.59 | 0.01, 0.05 |
+| a band at the mouth, along `v` | 0.08, 0.39 | 0.01, 0.13 |
+| the crown | 0.28, 0.97 | 0.03, 0.18 |
+
+The bands are heights of the head (50 to 68 percent up, 15 to 32), not lines found in the picture. The unit test
+`rm_md5round_picture_stays` does the same on the doll's head in five poses: 0.66 texels at most, and 3.8 with the whole move.
+What is left is the difference between "above" along the round normal and "nearest" on a flat triangle.
+
+Two things the change did not touch, which are the file's shape and stay: the crown is flat, because the file's points lie in one
+plane there and the rule keeps the file's points; and at ear height each side of the head has a small point, seen from the front.
 
 ## What was measured
 
@@ -62,11 +89,19 @@ the forearm); the unit test holds "no smaller" on a ball and a tube.
   corners at the temples and the crown can still be made out. Two were kept for the trial; the owner may prefer one.
 - The points where a part ends left out of the move before the cut: the forearm, which has only a few points between its elbow and
   its cuff, hardly changed.
+- For the sliding picture, the texture coordinates smoothed with the weights of the places and held at the picture's seams: not
+  built. The head's picture is made of small pieces, and with the move before the cut a point's place depends on points four
+  sides away, so a seam reaches all but a handful of the head's triangles (14 of 16,268 samples were free of one; those strayed
+  by 0.05 texels). It would need tables for each piece of the picture, and the rule above was enough.
+- For the same, the file's own points held in place (no move before the cut, none in it): the face strayed as before (0.20
+  mean, 0.73 worst), and the model lost 0.12 percent of its volume, since the new vertices of a bulge then lie inside it.
 
 ## Not measured, and open
 
-- The cost. The setting adds 1,396 vertices to each infantry's draw and to its skinned frames; no frame time was taken (moved to
-  #1805 with the other effects).
+- The cost. The setting adds 1,396 vertices to each infantry's draw and to its skinned frames, and each skinned frame of one
+  now also takes a pass over its 4,330 triangles for the normals; no frame time was taken (moved to #1805 with the other
+  effects).
+- The sliding of the picture was measured in the bind pose and on the doll's poses, not in each of the 264 frames.
 - *Enhanced* and *Ray traced*: the host test holds that the ray-traced scene gets the triangles and places the raster draws. No
   picture was taken in these looks.
 - The upper arms, the fist and the legs are as angular as before, by the card's scope.
