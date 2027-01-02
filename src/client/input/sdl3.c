@@ -1514,6 +1514,7 @@ IN_HardwareKey(const SDL_KeyboardEvent *k)
 	static touch_tap_t tap;
 	const int hardware = k->which != 0 && SDL_GetKeyboardFocus() != NULL;
 	const char *bind = keybindings[K_COMMAND];
+	const qboolean typing = IN_KeyTyping();
 	touch_tap_result_t r;
 
 	r = Touch_CommandTap(&tap, Touch_Supported(), k->key == SDLK_LGUI || k->key == SDLK_RGUI,
@@ -1523,6 +1524,12 @@ IN_HardwareKey(const SDL_KeyboardEvent *k)
 	{
 		IN_KeyEvent(K_ESCAPE, true, true);
 		IN_KeyEvent(K_ESCAPE, false, true);
+	}
+
+	if (r != TOUCH_TAP_PASS)
+	{
+		key_fate.what = KEYFATE_COMMAND;
+		IN_KeyLog(k, typing);
 	}
 
 	return r != TOUCH_TAP_PASS;
@@ -1658,11 +1665,6 @@ IN_Update(void)
 		IN_PointerEvent(&event);
 #endif
 
-		if ((event.type == SDL_EVENT_KEYBOARD_ADDED || event.type == SDL_EVENT_KEYBOARD_REMOVED) && !keyboards_asked)
-		{
-			keyboards_asked = "after a change";
-		}
-
 		switch (event.type)
 		{
 			case SDL_EVENT_MOUSE_WHEEL :
@@ -1739,8 +1741,6 @@ IN_Update(void)
 #if defined(__APPLE__) && TARGET_OS_IOS
 				if (IN_HardwareKey(&event.key))
 				{
-					key_fate.what = KEYFATE_COMMAND;
-					IN_KeyLog(&event.key, typing);
 					break;
 				}
 #endif
@@ -1810,12 +1810,15 @@ IN_Update(void)
 				break;
 			}
 
-#if defined(__APPLE__) && TARGET_OS_IOS
 			case SDL_EVENT_KEYBOARD_REMOVED:
+#if defined(__APPLE__) && TARGET_OS_IOS
 				/* SDL keeps its held keys down: their releases come as key events (TASK278) */
 				SDL_ResetKeyboard();
-				break;
 #endif
+				/* fall through */
+			case SDL_EVENT_KEYBOARD_ADDED:
+				keyboards_asked = keyboards_asked ? keyboards_asked : "after a change";
+				break;
 
 			case SDL_EVENT_WINDOW_FOCUS_LOST:
 			{
