@@ -95,6 +95,7 @@ static char fit_map[MAX_QPATH];
 static mtl_rtexp_t dir_adapt;       /* TASK433: the brightness now; 0: the next measure sets it at once (a new map, the switch) */
 static float dir_adapt_goal;        /* the last measure's goal, 0 for none yet */
 static float dir_adapt_time;        /* the refdef's time at the last step */
+static float dir_bright;            /* the brightness that this frame's view was handed over with, 0: not followed (RM_RTDir_Bright) */
 
 void
 RM_RTDir_Init(const rmb_caps_t *caps)
@@ -658,6 +659,12 @@ RM_RTDir_Active(void)
 	return dir_active;
 }
 
+float
+RM_RTDir_Bright(void)
+{
+	return dir_viewed ? dir_bright : 0;
+}
+
 /* only a view that was handed over is traced and shown */
 int
 RM_RTDir_ShowOnly(void)
@@ -876,5 +883,6 @@ RM_RTDir_View(const rm_view_t *view)
 	 * the trace's light is the resolve's, bit for bit
 	 */
 	rmb_rtdir_temporal(RM_RTT_ViewFor(view), (unsigned long)w, (unsigned long)h);
+	dir_bright = adapt;
 	dir_viewed = 1;
 }

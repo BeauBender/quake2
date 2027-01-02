@@ -84,7 +84,7 @@
 #     lights (common/mtl_rtexp_math.h, common/mtl_rtlive_math.h, TASK433),
 #     tests/metal/rm_rtdirscene_test.c, what the direct light's view is
 #     handed over with when the tone pass is refused (rm_rtdirscene.c whole,
-#     TASK433), with four mutants,
+#     TASK433), with six mutants,
 #     tests/metal/rm_rtptemporal_test.c, RT-primary's temporal accumulation
 #     (common/mtl_rtp_math.h, TASK190 slice 1), with five mutants of the
 #     header it must fail, the bit pattern that the guards read under Metal
@@ -4777,7 +4777,8 @@ seg 12.1 "; who has the air ${airwho:-host test}, $airwho_mut mutants refused"
 
 # what the direct light's view is handed over with (TASK433): tests/metal/rm_rtdirscene_test.c over rm_rtdirscene.c
 # whole and the real rm_rtdir.c. The mutants: without the tone pass the live light, or the brightness, stays; the
-# measures of before the switches went off are kept; nothing is said when the air cannot have the direct light
+# measures of before the switches went off are kept; nothing is said when the air cannot have the direct light; the
+# particles get the brightness of a view before, or the one that the tone pass refused
 dirsc_test() { # <rm_rtdirscene.c>: builds and runs it; 99 when it does not compile
 	# shellcheck disable=SC2086 # flags and san are word lists
 	cco $flags $san '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -I"$rm_dir/header" -o "${tmp:?}/rm_rtdirscene_test" \
@@ -4812,6 +4813,8 @@ RM_RTDir_View~		live = 0;~		;
 RM_RTDir_View~		adapt = 0;~		;
 RM_RTDir_View~RM_RTDir_Measure(0, 0);~;
 RM_RTDir_Lend~if (dir_refused)~if (0)
+RM_RTDir_Bright~dir_viewed ? dir_bright : 0~dir_bright
+RM_RTDir_View~	dir_bright = adapt;~	dir_bright = dir_adapt.k;
 EOT
 	fi
 fi
@@ -7104,7 +7107,7 @@ fi
 seg 21.55 "; door ${door:-host test}, $door_mut mutants refused"
 
 # what the scene gives the bloom (TASK425): rm_effects.c, rm_surf.c and rm_warp.c whole, and a back end that writes down
-# the sources and the covers in their order; and r_particle_soft's particles and sprites (TASK428), with rm_light.c and the
+# the sources and the covers in their order; and r_particle_soft's particles, at the view's brightness too, and sprites (TASK428), with rm_light.c and the
 # rules of rm_pure.c and common/mtl_shader_math.h; scratch mutants of the six must fail it
 glow="" glow_mut=0
 glow_test() { # <the directory of the six files below>: builds and runs it; 99 when it does not compile
@@ -7155,6 +7158,9 @@ rm_effects@s/else if (lit && rm_particle_lit/else if (!lit \&\& rm_particle_lit/
 rm_effects@s/R_SoftOn() && !r_fullbright->value && /R_SoftOn() \&\& /
 rm_effects@s/ && !(r_newrefdef.rdflags & RDF_NOWORLDMODEL);/;/
 rm_effects@s/			if (fresh)/			if (0)/
+rm_effects@s/= lit ? RM_RTDir_Bright() : 0.0f;/= 0.0f;/
+rm_effects@s/	if (bright > 0)$/	if (bright > 1)/
+rm_effects@s/		c = mtl_light_hold(c, 1.0f);/		;/
 rm_effects@s/(blend && R_SoftOn())/R_SoftOn()/
 rm_effects@s/want = (e->flags & RF_TRANSLUCENT) && /want = /
 rm_light@s/^	VectorCopy(p, at.origin);/	VectorCopy(vec3_origin, at.origin);/

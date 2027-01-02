@@ -21,7 +21,8 @@
  * (rm_rtdirscene.c whole, over the real rm_rtdir.c): with the tone pass
  * refused, or r_rt_adapt_contrast 0, r_rt_adapt and r_rt_live leave no
  * trace in the view, the moving lights, the brightness or the measure
- * (TASK433); and the line of a direct light that cannot be opened for the
+ * (TASK433), and the brightness that the particles ask for is that of the
+ * view in force or none (TASK428); and the line of a direct light that cannot be opened for the
  * air (TASK426). The back end is played here. Built by
  * tests/check-ref-metal.sh.
  *
@@ -202,6 +203,7 @@ frame(float adapt, float live, float contrast)
 	memset(&got, 0, sizeof(got));
 	RM_RTDir_Frame(&r_newrefdef, 1);
 	CHECK(RM_RTDir_Active());
+	CHECK(RM_RTDir_Bright() == 0);   /* not before this frame has a view: the one before it is no longer in force */
 	RM_RTDir_View(&view);
 	return got;
 }
@@ -212,6 +214,7 @@ main(void)
 	static rm_world_t world;
 	static model_t map;
 	static rmb_caps_t caps;
+	static rm_view_t lent = { .vp = { .w = 64, .h = 48 }, .proj = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 } };
 	handed_t plain, h;
 	int i;
 
@@ -235,6 +238,7 @@ main(void)
 	/* with both off, and the measures of before dropped */
 	plain = frame(0, 0, 1.2f);
 	CHECK(!plain.live && (plain.bright == 1) && (plain.metered == 1) && (plain.meter_k == 0) && (plain.view.bounce[1] == 0));
+	CHECK(RM_RTDir_Bright() == 0);
 
 	/* both on, the light measured at a mean of 0.1: brighter, with the head room, the lights and the sun of their own */
 	mean_now = 0.1f;
@@ -247,6 +251,9 @@ main(void)
 	CHECK(h.live && (h.bright > 1.1f) && (h.meter_k > 0) && (h.view.bounce[1] > 0) && (h.dl.pos[3] > plain.dl.pos[3]));
 	CHECK((h.view.sun[0] * MTL_RTEXP_HEAD / h.bright > 2 * plain.view.sun[0]) && !memcmp(h.sun, plain.sun, sizeof(h.sun)));
 
+	/* the particles take the brightness that the view was handed over with (TASK428) */
+	CHECK(RM_RTDir_Bright() == h.bright);
+
 	/* no tone pass, whatever refuses it: the view of both off, and the air before it too */
 	for (i = 0; i < 2; i++)
 	{
@@ -254,7 +261,19 @@ main(void)
 		h = frame(1, 1, i ? 0 : 1.2f);
 		CHECK(!memcmp(&h.view, &plain.view, sizeof(h.view)) && !memcmp(&h.dl, &plain.dl, sizeof(h.dl)));
 		CHECK(!h.live && (h.bright == 1) && (h.metered == 1) && (h.meter_k == 0) && (h.exposure == plain.exposure));
+		CHECK(RM_RTDir_Bright() == 0);
 	}
+
+	/* the live light alone has no brightness to follow; and a view that is lent to the air (Enhanced) has none, whatever is set */
+	h = frame(0, 1, 1.2f);
+	CHECK(h.live && (RM_RTDir_Bright() == 0));
+	frame(1, 0, 1.2f);
+	CHECK(RM_RTDir_Bright() > 0);
+	t_cvar("r_rt_direct", "0", 0)->value = 0;
+	RM_RTDir_Frame(&r_newrefdef, 1);
+	CHECK(!RM_RTDir_Active() && RM_RTDir_Lend());
+	RM_RTDir_View(&lent);
+	CHECK(RM_RTDir_Bright() == 0);
 
 	printf("rm_rtdirscene_test: %d checks, %d failed\n", checks, failures);
 	return failures != 0;

@@ -111,6 +111,8 @@ static model_t doors[2];
 static rm_view_t view;
 
 float R_BloomStrength(const refdef_t *fd) { (void)fd; return strength; }
+static float bright;   /* TASK433: what the Ray traced view is lifted by, 0 where nothing follows the light */
+float RM_RTDir_Bright(void) { return bright; }
 void RM_Detail_Lights(const entity_t *e) { (void)e; }   /* TASK432: a wall's detail, off here */
 void RM_Detail_Wall(const image_t *image) { (void)image; }
 void R_PolyBlend(void) { draws("blend", 0, ""); }
@@ -665,6 +667,22 @@ soft_view(void)
 	look = RM_PRES_RTPRIMARY;
 	t_colors(__LINE__, full, lit, lit);
 	parts[2].origin[1] = 64;
+	t_colors(__LINE__, full, lit, (const float[4]){ 0.25f, 0.125f, 0, 1 });
+
+	/*
+	 * with the brightness that the world of this view has (TASK433): the light of the place times it, above it and below
+	 * it; past the most by its strongest channel, so its colour stays; what glows is as it was, and the next view without it too
+	 */
+	bright = 1.5f;
+	t_colors(__LINE__, full, (const float[4]){ 0.75f, 0.375f, 0, 1 }, (const float[4]){ 0.375f, 0.1875f, 0, 1 });
+	bright = 0.5f;
+	t_colors(__LINE__, full, (const float[4]){ 0.25f, 0.125f, 0, 1 }, (const float[4]){ 0.125f, 0.0625f, 0, 1 });
+	bright = 4;
+	t_colors(__LINE__, full, (const float[4]){ 1, 0.5f, 0, 1 }, (const float[4]){ 1, 0.5f, 0, 1 });
+	r_newrefdef.rdflags = RDF_NOWORLDMODEL;
+	t_colors(__LINE__, full, full, full);
+	r_newrefdef.rdflags = 0;
+	bright = 0;
 	t_colors(__LINE__, full, lit, (const float[4]){ 0.25f, 0.125f, 0, 1 });
 	parts[2].origin[1] = 0;
 	r_newrefdef.num_dlights = 0;
