@@ -1011,40 +1011,44 @@ static void
 bake_means(bake_t *b, double *sum)
 {
 	const int n = b->W * b->H;
-	int i, k;
+	int i, k, pass;
 
-	memset(sum, 0, (size_t)b->nt * 4 * sizeof(*sum));
-
-	for (i = 0; i < n; i++)
+	/* four times: a texel that is black or white already gives nothing back, and the others give its share the next time */
+	for (pass = 0; pass < 4; pass++)
 	{
-		const unsigned char *c = b->colour + i * 4, *o = b->base + i * 3;
+		memset(sum, 0, (size_t)b->nt * 4 * sizeof(*sum));
 
-		if (b->in[i] && ((c[0] != o[0]) || (c[1] != o[1]) || (c[2] != o[2])))
+		for (i = 0; i < n; i++)
 		{
-			double *s = sum + (size_t)b->pc[i] * 4;
+			const unsigned char *c = b->colour + i * 4, *o = b->base + i * 3;
 
-			s[0] += (double)o[0] - c[0];
-			s[1] += (double)o[1] - c[1];
-			s[2] += (double)o[2] - c[2];
-			s[3] += 1.0;
-		}
-	}
+			if (b->in[i] && ((c[0] != o[0]) || (c[1] != o[1]) || (c[2] != o[2])))
+			{
+				double *s = sum + (size_t)b->pc[i] * 4;
 
-	for (i = 0; i < n; i++)
-	{
-		unsigned char *c = b->colour + i * 4;
-		const unsigned char *o = b->base + i * 3;
-
-		if ((b->pc[i] < 0) || !(sum[(size_t)b->pc[i] * 4 + 3] > 0.0) || ((c[0] == o[0]) && (c[1] == o[1]) && (c[2] == o[2])))
-		{
-			continue;
+				s[0] += (double)o[0] - c[0];
+				s[1] += (double)o[1] - c[1];
+				s[2] += (double)o[2] - c[2];
+				s[3] += 1.0;
+			}
 		}
 
-		for (k = 0; k < 3; k++)
+		for (i = 0; i < n; i++)
 		{
-			const double v = (double)c[k] + sum[(size_t)b->pc[i] * 4 + k] / sum[(size_t)b->pc[i] * 4 + 3];
+			unsigned char *c = b->colour + i * 4;
+			const unsigned char *o = b->base + i * 3;
 
-			c[k] = (unsigned char)(((v > 0.0) ? ((v < 255.0) ? v : 255.0) : 0.0) + 0.5);
+			if ((b->pc[i] < 0) || !(sum[(size_t)b->pc[i] * 4 + 3] > 0.0) || ((c[0] == o[0]) && (c[1] == o[1]) && (c[2] == o[2])))
+			{
+				continue;
+			}
+
+			for (k = 0; k < 3; k++)
+			{
+				const double v = (double)c[k] + sum[(size_t)b->pc[i] * 4 + k] / sum[(size_t)b->pc[i] * 4 + 3];
+
+				c[k] = (unsigned char)(((v > 0.0) ? ((v < 255.0) ? v : 255.0) : 0.0) + 0.5);
+			}
 		}
 	}
 }
