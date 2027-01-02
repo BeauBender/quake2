@@ -1143,12 +1143,15 @@ rm_rtdir_glass(constant rm_rtdir_view &v, uint2 px, float d, float3 n, float2 gl
 		}
 	}
 
-	seen = (seen - back * met.part) + model;
+	/* the room behind the model by the glass's part, the model by its own (mtl_rtdir_glass_model) */
+	seen = max(seen - back * met.part, float3(0.0f));
 
-	const float top = max(seen.r, max(seen.g, seen.b));
+	const float top = max(seen.r, max(seen.g, seen.b)), mtop = max(model.r, max(model.g, model.b));
+	const float mpart = mtl_rtdir_glass_model(part);
 
-	return float3(mtl_rtdir_glass_light(seen.r, top, part), mtl_rtdir_glass_light(seen.g, top, part),
-			mtl_rtdir_glass_light(seen.b, top, part));
+	return float3(mtl_rtdir_glass_light(seen.r, top, part) + mtl_rtdir_glass_light(model.r, mtop, mpart),
+			mtl_rtdir_glass_light(seen.g, top, part) + mtl_rtdir_glass_light(model.g, mtop, mpart),
+			mtl_rtdir_glass_light(seen.b, top, part) + mtl_rtdir_glass_light(model.b, mtop, mpart));
 }
 
 #include "rm_rtgloss.h"   /* TASK430: floors and metal that answer the lamps (r_rt_gloss) */

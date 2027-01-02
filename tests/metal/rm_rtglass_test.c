@@ -140,7 +140,7 @@ test_light(void)
 static void
 test_pixel(void)
 {
-	const mtl_rgba_t own = { 0.25f, 0.5f, 1.0f, 0.75f };
+	const mtl_rgba_t own = { 0.25f, 0.5f, 0.1f, 0.75f }, lit = { 0.25f, 0.5f, 1.0f, 0.75f }, black = { 0.0f, 0.0f, 0.0f, 1.0f };
 	mtl_rgba_t none = { 0.0f, 0.0f, 0.0f, 1.0f }, some = { 0.1f, 0.0f, 0.2f, 0.3f }, o;
 	int i;
 
@@ -160,12 +160,26 @@ test_pixel(void)
 	o = mtl_gb_glass(own, none);
 	CHECK(!memcmp(&o, &own, sizeof(o)));
 
-	/* with one: the root of the squares, each channel by itself, the alpha the glass's */
+	/* how much of the mirror a pixel of the display lets through: all where it is black, a quarter at half, none where a sign is lit */
+	CHECK(mtl_gb_glass_through(0.0f) == 1.0f);
+	CHECK(NEAR(mtl_gb_glass_through(0.5f), 0.25f, 1.0e-6f));
+	CHECK(mtl_gb_glass_through(1.0f) == 0.0f);
+	CHECK(mtl_gb_glass_through(2.0f) == 0.0f);
+	CHECK(mtl_gb_glass_through(-1.0f) == 1.0f);
+	CHECK(mtl_gb_glass_through(t_nan()) == 1.0f);
+
+	/* with one: the root of the squares, each channel by itself, of what the pixel lets through; the alpha the glass's */
 	o = mtl_gb_glass(own, some);
-	CHECK(NEAR(o.r, sqrtf(0.25f * 0.25f + 0.1f * 0.1f), 1.0e-6f));
+	CHECK(NEAR(o.r, sqrtf(0.25f * 0.25f + 0.025f * 0.025f), 1.0e-6f));
 	CHECK(o.g == own.g);
-	CHECK(NEAR(o.b, sqrtf(1.0f + 0.2f * 0.2f), 1.0e-6f));
+	CHECK(NEAR(o.b, sqrtf(0.1f * 0.1f + 0.05f * 0.05f), 1.0e-6f));
 	CHECK(o.a == own.a);
+
+	/* black glass shows all that it mirrors; a sign at its full brightness is the very bits of before */
+	o = mtl_gb_glass(black, some);
+	CHECK((o.r == some.r) && (o.g == 0.0f) && (o.b == some.b) && (o.a == black.a));
+	o = mtl_gb_glass(lit, some);
+	CHECK(!memcmp(&o, &lit, sizeof(o)));
 
 	/* black glass shows what it mirrors; a lit display keeps its brightness */
 	CHECK(mtl_gb_glass1(0.0f, 0.3f) == 0.3f);
@@ -173,6 +187,10 @@ test_pixel(void)
 	CHECK(mtl_gb_glass1(1.0f, 0.1f) - 1.0f < 0.01f);
 	CHECK(mtl_gb_glass1(0.5f, sqrtf(MTL_RTDIR_GLASS_FRONT)) - 0.5f < 0.05f);
 	CHECK(mtl_gb_glass1(0.5f, 0.1f) > 0.5f);
+
+	/* a sign at half with a model at its full brightness behind it: a hundredth and a half brighter, no more */
+	o = mtl_gb_glass(own, (mtl_rgba_t){ 0.5f, 0.5f, 0.5f, 1.0f });
+	CHECK(o.g - own.g < 0.016f);
 }
 
 /* a model in the glass: the traced light and the room's share over the stock light it came with */
@@ -186,11 +204,14 @@ test_relit(void)
 	CHECK(NEAR(mtl_rtdir_glass_grey(0.0f, 0.0f, 1.0f), 0.11f * MTL_RTDIR_GLASS_ROOM, 1.0e-6f));
 	CHECK(MTL_RTDIR_GLASS_ROOM < 0.5f);
 
-	/* the light wanted over the light it has: a model in the dark is dark, one under a lamp is not brighter than white */
-	CHECK(NEAR(mtl_rtdir_glass_relit(0.5f, 0.2f, 0.05f), 0.5f, 1.0e-6f));
-	CHECK(mtl_rtdir_glass_relit(0.5f, 0.0f, 0.0f) == 0.0f);
+	/* the light wanted over the light it has; a model under a lamp is not brighter than white */
+	CHECK(NEAR(mtl_rtdir_glass_relit(0.5f, 0.6f, 0.15f), 1.5f, 1.0e-6f));
 	CHECK(NEAR(mtl_rtdir_glass_relit(0.5f, 7.0f, 1.0f), 2.0f, 1.0e-6f));
-	CHECK(NEAR(mtl_rtdir_glass_relit(0.25f, 0.25f, 0.0f), 1.0f, 1.0e-6f));
+	/* a model in the dark stands in the least light, which is a half: the eye finds a figure in a dark pane */
+	CHECK(MTL_RTDIR_GLASS_LEAST == 0.5f);
+	CHECK(NEAR(mtl_rtdir_glass_relit(0.5f, 0.2f, 0.05f), 2.0f * MTL_RTDIR_GLASS_LEAST, 1.0e-6f));
+	CHECK(NEAR(mtl_rtdir_glass_relit(0.5f, 0.0f, 0.0f), 2.0f * MTL_RTDIR_GLASS_LEAST, 1.0e-6f));
+	CHECK(NEAR(mtl_rtdir_glass_relit(0.25f, 0.25f, 0.0f), 4.0f * MTL_RTDIR_GLASS_LEAST, 1.0e-6f));
 	/* a stock light near nothing never makes the factor larger than 256 */
 	CHECK(mtl_rtdir_glass_relit(1.0e-9f, 1.0f, 0.0f) <= 256.0f);
 	/* nothing to go by: the colour as it came */
@@ -212,6 +233,23 @@ test_relit(void)
 	CHECK((MTL_RTDIR_GLASS_BEFORE >= 4.0f) && (MTL_RTDIR_GLASS_BEFORE <= 16.0f));
 }
 
+/* the part of a model in the glass: MTL_RTDIR_GLASS_MODEL times the room's, never more than all */
+static void
+test_model(void)
+{
+	CHECK(MTL_RTDIR_GLASS_MODEL == 20.0f);
+	CHECK(NEAR(mtl_rtdir_glass_model(0.01f), 0.2f, 1.0e-6f));
+	CHECK(mtl_rtdir_glass_model(0.5f) == 1.0f);
+	CHECK(mtl_rtdir_glass_model(1.0f) == 1.0f);
+	CHECK(mtl_rtdir_glass_model(0.0f) == 0.0f);
+	CHECK(mtl_rtdir_glass_model(-1.0f) == 0.0f);
+	CHECK(mtl_rtdir_glass_model(t_nan()) == 0.0f);
+	/* at the setting 1 a model comes back whole from the front, and the room at a twentieth */
+	CHECK(mtl_rtdir_glass_model(mtl_rtdir_glass(1.0f, 1.0f)) == 1.0f);
+	CHECK(mtl_rtdir_glass_light(0.3f, 0.3f, mtl_rtdir_glass_model(mtl_rtdir_glass(1.0f, 1.0f))) == 0.3f);
+	CHECK(mtl_rtdir_glass_light(0.3f, 0.3f, mtl_rtdir_glass(1.0f, 1.0f)) < 0.15f);
+}
+
 int
 main(void)
 {
@@ -219,6 +257,7 @@ main(void)
 	test_light();
 	test_pixel();
 	test_relit();
+	test_model();
 
 	printf("rm_rtglass_test: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;

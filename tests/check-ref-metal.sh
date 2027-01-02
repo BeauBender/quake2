@@ -746,10 +746,13 @@ more-than-all~rtdir~s,return (part < 1\.0f) ? part : 1\.0f;,return part;,~mtl_rt
 from-behind~rtdir~s,if (!(cosv > 0\.0f) || !(strength > 0\.0f)),if (!(strength > 0.0f)),~mtl_rtdir_glass(-0.5f, 1.0f) == 0.0f
 light-not-rooted~rtdir~s,return (part >= top) ? c : c \* MTL_SQRT(part / top);,return c * part;,~NEAR(mtl_rtdir_glass_light(1.0f, 1.0f, front), sqrtf(front), 1.0e-6f)
 brighter-than-it-is~rtdir~s,return (part >= top) ? c : c \* MTL_SQRT(part / top);,return c * MTL_SQRT(part / top);,~mtl_rtdir_glass_light(0.04f, 0.04f, front) == 0.04f
-model-in-stock-light~rtdir~s,return want / ((stock > 1\.0f / 256\.0f) ? stock : (1\.0f / 256\.0f));,return 1.0f;,~NEAR(mtl_rtdir_glass_relit(0.5f, 0.2f, 0.05f), 0.5f, 1.0e-6f)
+model-in-stock-light~rtdir~s,return want / ((stock > 1\.0f / 256\.0f) ? stock : (1\.0f / 256\.0f));,return 1.0f;,~NEAR(mtl_rtdir_glass_relit(0.5f, 0.6f, 0.15f), 1.5f, 1.0e-6f)
+model-in-the-dark~rtdir~s,want = (want > MTL_RTDIR_GLASS_LEAST) ? want : MTL_RTDIR_GLASS_LEAST;,,~NEAR(mtl_rtdir_glass_relit(0.5f, 0.2f, 0.05f), 2.0f * MTL_RTDIR_GLASS_LEAST, 1.0e-6f)
+model-as-the-room~rtdir~s,part \*= MTL_RTDIR_GLASS_MODEL;,,~mtl_rtdir_glass_model(mtl_rtdir_glass(1.0f, 1.0f)) == 1.0f
 blast-lit-anew~rtdir~s,return (r < 0\.99f) || (g < 0\.99f) || (b < 0\.99f);,return (r < 9.0f) || (g < 0.99f) || (b < 0.99f);,~!mtl_rtdir_glass_lit(1.0f, 1.0f, 1.0f)
 room-is-warm~rtdir~s,(0\.3f \* r + 0\.59f \* g + 0\.11f \* b),(0.59f * r + 0.3f * g + 0.11f * b),~NEAR(mtl_rtdir_glass_grey(0.0f, 1.0f, 0.0f), 0.59f * MTL_RTDIR_GLASS_ROOM, 1.0e-6f)
-glass-adds-colours~gbuf~s,MTL_SQRT(own \* own + mirror \* mirror),(own + mirror),~NEAR(o.r, sqrtf(0.25f * 0.25f + 0.1f * 0.1f), 1.0e-6f)
+glass-adds-colours~gbuf~s,MTL_SQRT(own \* own + mirror \* mirror),(own + mirror),~NEAR(o.r, sqrtf(0.25f * 0.25f + 0.025f * 0.025f), 1.0e-6f)
+sign-lets-the-mirror-through~gbuf~s,return (1\.0f - top) \* (1\.0f - top);,return 1.0f;,~mtl_gb_glass_through(1.0f) == 0.0f
 off-not-the-bits~gbuf~s,return (mirror > 0\.0f) ? MTL_SQRT(own \* own + mirror \* mirror) : own;,return MTL_SQRT(own * own + mirror * mirror);,~mtl_gb_glass1(a, t_nan()) == a
 EOF
 fi
@@ -775,7 +778,9 @@ refresh/metal/rm_rtdir.metal~1~const float part = mtl_rtdir_glass(dot(n, eye), g
 refresh/metal/rm_rtdir.metal~1~const float3 dir = reflect(-eye, n);
 refresh/metal/rm_rtdir.metal~1~float3 seen = back * rm_rtdir_mirror_walk(v, ray(p + n * mtl_rtao_bias(from, v.bias_k), dir, 0.0f, MTL_RTSUN_RANGE), from, 0.0f,
 refresh/metal/rm_rtdir.metal~1~const float back = ((v.bounce.y > 0.0f) && (v.exposure > 0.0f)) ? v.bounce.y / v.exposure : 1.0f;
-refresh/metal/rm_rtdir.metal~2~mtl_rtdir_glass_light(seen.
+refresh/metal/rm_rtdir.metal~3~mtl_rtdir_glass_light(seen.
+refresh/metal/rm_rtdir.metal~3~mtl_rtdir_glass_light(model.
+refresh/metal/rm_rtdir.metal~1~const float mpart = mtl_rtdir_glass_model(part);
 refresh/metal/rm_rtdir.metal~1~if (row.known && mtl_rtdir_glass_lit(row.r, row.g, row.b))
 refresh/metal/rm_rtdir.metal~1~if ((px.x >= light_out.get_width()) || (px.y >= light_out.get_height()) || (mat.read(px).r != MTL_GB_MAT_GLASS) ||
 refresh/metal/rm_rtdir.metal~1~return rm_rtdir_mirror_walk(v, way, from, lean, lit, glow, 1.0f, styles, ias, inst, tmat, ntris, self, atlas, verts, idx, g,

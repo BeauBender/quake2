@@ -787,12 +787,17 @@ mtl_rtdir_glass_light(float c, float top, float part)
  * picture shows light, 0 to 1; room is what the room gives back there,
  * which the direct light lacks: MTL_RTDIR_GLASS_ROOM of the stock light's
  * grey (mtl_rtdir_glass_grey), the share that the returned light has in a
- * lit room, without the lightmap's warmth. The factor that the model's
- * colour in the glass is multiplied by: the light wanted over the light it
- * has, and 1 where nothing can be said (no stock light, or a light that is
- * no number).
+ * lit room, without the lightmap's warmth. The two together are never
+ * less than MTL_RTDIR_GLASS_LEAST: the monitors stand in dark corners, where
+ * a figure that is looked at is next to black, and a player is to find
+ * themselves and a monster in the glass at first glance. That is no light
+ * of the room's: it is the glass's own rule, and the page of TASK450 says
+ * so. The factor that the model's colour in the glass is multiplied by: the
+ * light wanted over the light it has, and 1 where nothing can be said (no
+ * stock light, or a light that is no number).
  */
 #define MTL_RTDIR_GLASS_ROOM 0.3f
+#define MTL_RTDIR_GLASS_LEAST 0.5f
 #define MTL_RTDIR_GLASS_BEFORE 8.0f   /* units before the model that its light is traced from */
 
 static inline float
@@ -808,6 +813,29 @@ mtl_rtdir_glass_lit(float r, float g, float b)
 	return (r < 0.99f) || (g < 0.99f) || (b < 0.99f);
 }
 
+/*
+ * The part that a model in the glass comes back with: MTL_RTDIR_GLASS_MODEL
+ * times the room's, never more than all of it. At the setting 1 the room
+ * has a twentieth from the front, which keeps a wall dim and the display's
+ * black black, and a model comes back whole: as bright as it is, no more.
+ * A larger part for everything (2, 3, 4 times) made the figures next to no
+ * clearer, since a dim thing comes back whole from a fifth on, and laid a
+ * stronger flat cast over the glass at a slant.
+ */
+#define MTL_RTDIR_GLASS_MODEL 20.0f
+
+static inline float
+mtl_rtdir_glass_model(float part)
+{
+	if (!(part > 0.0f))
+	{
+		return 0.0f;
+	}
+
+	part *= MTL_RTDIR_GLASS_MODEL;
+	return (part < 1.0f) ? part : 1.0f;
+}
+
 static inline float
 mtl_rtdir_glass_relit(float stock, float traced, float room)
 {
@@ -818,6 +846,7 @@ mtl_rtdir_glass_relit(float stock, float traced, float room)
 		return 1.0f;
 	}
 
+	want = (want > MTL_RTDIR_GLASS_LEAST) ? want : MTL_RTDIR_GLASS_LEAST;
 	want = (want < 1.0f) ? want : 1.0f;
 	return want / ((stock > 1.0f / 256.0f) ? stock : (1.0f / 256.0f));
 }

@@ -251,9 +251,11 @@ mtl_gb_screen(mtl_rgba_t t)
  * trace writes there what the mirror's ray found (mtl_rtdir_glass_light),
  * so this light is never the room's on the glass and no lightmap. The two
  * add as light does, which for the picture's colours is the root of the
- * sum of their squares: a lit display keeps its brightness (at half and
- * above, a dim room in it adds less than a hundredth, a white lamp from
- * the front a twentieth), and the black glass beside it shows the room.
+ * sum of their squares, and a lit pixel of the display lets less of the
+ * mirror through (mtl_gb_glass_through): a lit display keeps its brightness
+ * (at half, a model at its full brightness behind it adds a hundredth and a
+ * half, a sign at its full brightness nothing), and the black glass beside
+ * it shows the room.
  * Without a mirror's light (the setting off, a channel at 0 or no number)
  * the colour is the glass's own, bit for bit.
  */
@@ -263,12 +265,30 @@ mtl_gb_glass1(float own, float mirror)
 	return (mirror > 0.0f) ? MTL_SQRT(own * own + mirror * mirror) : own;
 }
 
+/*
+ * How much of the mirror's light a pixel of the display lets through, by
+ * its own largest channel (top): all of it where the glass is black, a
+ * quarter at half, next to nothing where a sign is lit, so that a figure in
+ * the glass stands in the black between the signs and leaves them as they
+ * are. 1 for a top that is no number.
+ */
+static inline float
+mtl_gb_glass_through(float top)
+{
+	top = (top > 0.0f) ? ((top < 1.0f) ? top : 1.0f) : 0.0f;
+	return (1.0f - top) * (1.0f - top);
+}
+
 static inline mtl_rgba_t
 mtl_gb_glass(mtl_rgba_t albedo, mtl_rgba_t light)
 {
-	albedo.r = mtl_gb_glass1(albedo.r, light.r);
-	albedo.g = mtl_gb_glass1(albedo.g, light.g);
-	albedo.b = mtl_gb_glass1(albedo.b, light.b);
+	const float top = (albedo.r > albedo.g) ? ((albedo.r > albedo.b) ? albedo.r : albedo.b) :
+		((albedo.g > albedo.b) ? albedo.g : albedo.b);
+	const float k = mtl_gb_glass_through(top);
+
+	albedo.r = mtl_gb_glass1(albedo.r, light.r * k);
+	albedo.g = mtl_gb_glass1(albedo.g, light.g * k);
+	albedo.b = mtl_gb_glass1(albedo.b, light.b * k);
 	return albedo;
 }
 
