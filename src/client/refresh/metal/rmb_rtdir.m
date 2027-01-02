@@ -48,6 +48,7 @@
 #include "header/rm_rt.h"
 #include "header/rm_rtdir.h"
 #include "header/rm_rtao.h"
+#include "header/rm_gloss.h"
 #include "header/rmb_internal.h"
 
 #if !__has_feature(objc_arc)
@@ -717,6 +718,22 @@ rmb_rtdir_set_view(const rm_rtdir_view_t *v, const float *st)
 	view_set = 1;
 }
 
+/* TASK430: the mirror on worn metal and floors (r_rt_gloss), for the detail unit's kernel; all 0: none */
+static rm_gloss_t gloss_view;
+
+void
+rmb_rtdir_set_gloss(const rm_gloss_t *g)
+{
+	if (g && (g->strength > 0.0f))
+	{
+		gloss_view = *g;
+	}
+	else
+	{
+		memset(&gloss_view, 0, sizeof(gloss_view));
+	}
+}
+
 void
 rmb_rtdir_set_plain(float exposure, const float *sun, float bright)
 {
@@ -1176,6 +1193,7 @@ rmb_rtdir_trace(id<MTLTexture> depth, id<MTLTexture> normal, id<MTLTexture> mate
 
 			[ce setTexture:albedo atIndex:8];
 			[ce setBytes:&shine length:sizeof(shine) atIndex:17];
+			[ce setBytes:&gloss_view length:sizeof(gloss_view) atIndex:18];   /* TASK430 */
 		}
 		else
 		{

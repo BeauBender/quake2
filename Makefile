@@ -1289,6 +1289,7 @@ REFMETAL_OBJS_ := \
 	src/client/refresh/metal/rm_rtmodelscene.o \
 	src/client/refresh/metal/rm_rtairscene.o \
 	src/client/refresh/metal/rm_dust.o \
+	src/client/refresh/metal/rm_gloss.o \
 	src/client/refresh/metal/rm_rtwater.o \
 	src/client/refresh/metal/rm_rtwaterscene.o \
 	src/client/refresh/metal/rm_scrap.o \

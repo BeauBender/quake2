@@ -890,6 +890,8 @@ rm_rtdir_mirror(constant rm_rtdir_view &v, uint2 px, float3 p, float3 n, constan
 
 	return float3(0.0f);
 }
+
+#include "rm_rtgloss.h"   /* TASK430: the blurred mirror of a wall by its class (r_rt_gloss) */
 #endif
 
 kernel void
@@ -920,6 +922,7 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 #ifdef RM_RTDIR_DETAIL_TU
 		texture2d<float, access::read> albedo [[texture(8)]],
 		constant float &shine [[buffer(17)]],
+		constant rm_rtgloss_u &gl [[buffer(18)]],
 #endif
 		uint2 px [[thread_position_in_grid]])
 {
@@ -960,7 +963,14 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 		t.bent = normalize(nn.xyz * 2.0f - 1.0f);
 		t.polish = mtl_material_as_polish(width, worn);
 		t.gain = shine * mtl_material_gain(worn) * mtl_material_slant(dot(t.bent, normalize(v.eye.xyz - rm_rtdir_position(v, px, d))));
+		/* TASK430: packed for the mirror alone (r_material 0), a class has no highlight */
+		t.gain = (gl.classes > 0.0f) ? t.gain : 0.0f;
 	}
+
+	/* TASK430: the share of its mirror's light that a smooth place of a wall by its class takes (r_rt_gloss); 0: no ray */
+	const float smooth = classed ? mtl_gloss_polish(worn, gl.packed) : 0.0f;
+	const float mirrors = (mtl_gloss_sends(width, smooth, gl.strength) && (v.show == 0u)) ? mtl_gloss_share(gl.strength, smooth,
+			dot(t.bent, normalize(v.eye.xyz - rm_rtdir_position(v, px, d)))) : 0.0f;
 #endif
 
 	/* the traced light, from the lights alone (no texture reaches rm_rtdir_direct) */
@@ -991,8 +1001,10 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 			 * under the limit: taken off before, a light that is cut there had changed its colour and lost nothing.
 			 */
 			const float4 lamps = rm_rtdir_out(raw, v.exposure, v.sun.w);
-			const float4 dull = rm_rtdir_out_open(classed ? float4(lamps.rgb * mtl_material_keep(worn), lamps.a) : lamps,
+			const float4 flat = rm_rtdir_out_open(classed ? float4(lamps.rgb * mtl_material_keep((gl.classes > 0.0f) ? worn : 0.0f), lamps.a) : lamps,
 					open + bounce, v.show, v.sun.w);
+			/* TASK430: and a place that mirrors keeps less of all its dull light (1 without a mirror) */
+			const float4 dull = float4(flat.rgb * mtl_gloss_keep(mirrors), flat.a);
 			float3 gloss = t.lamps * (MTL_RTDIR_UNIT * v.exposure) + t.sun;
 
 			if ((t.gain > 0.0f) && mtl_material_mirrors(classed, t.polish) && (v.show == 0u))
@@ -1005,6 +1017,15 @@ rm_rtdir_trace(depth2d<float, access::read> depth [[texture(0)]],
 
 				/* rusty steel is no looking glass: the room in it stays a modest part */
 				gloss += seen * min(1.0f, 0.4f * shine / max(max(seen.r, max(seen.g, seen.b)), 0.0001f));
+			}
+
+			/* TASK430: the room in a worn floor or plate, blurred by its roughness */
+			if (mirrors > 0.0f)
+			{
+				const float3 p = rm_rtdir_position(v, px, d);
+
+				gloss += rm_rtgloss_add(gl, rm_rtgloss_ray(v, gl, px, p, t.bent, mtl_gloss_rough(width, smooth), styles, ias, inst, tmat, ntris,
+						self, tile, atlas, verts, idx, g, brec), mirrors, dull.rgb, v.sun.w);
 			}
 
 			/* made to fit as a whole: cut channel by channel, a bright red in it turned yellow, and green on blue-grey steel */
