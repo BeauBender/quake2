@@ -645,6 +645,8 @@ for pin in "rm_mesh.c|md5 = RM_MD5_Pick(currententity, currentmodel, &md5skin);"
 	"rm_mesh.c|RM_MD5_Release(currententity, 0);" \
 	"rm_mesh.c|RM_MD5_Release(currententity, 1);" \
 	"rm_mesh.c|return rm_alias_glow(flags, r_newrefdef.rdflags, R_BloomLook(), r_md5_glow ? r_md5_glow->value : 0.0f);" \
+	"rm_main.c|return mtl_bloom_look(rm_presentation == RM_PRES_ENHANCED, rm_presentation == RM_PRES_RTPRIMARY," \
+	"rm_main.c|rm_presentation == RM_PRES_RETRO, rm_rtfx_wanted());" \
 	"rmb_encode.m|rm_ring_hold(&ring, &ring_held, n, RMB_RING_KEEP);" \
 	"rmb_encode.m|rm_ring_release(&ring, &ring_held, n);" \
 	"rmb_encode.m|ring_held = 0;" \
@@ -6808,17 +6810,22 @@ fi
 seg 21.55 "; door ${door:-host test}, $door_mut mutants refused"
 
 # what the scene gives the bloom (TASK425): rm_effects.c, rm_surf.c and rm_warp.c whole, and a back end that writes down
-# the sources and the covers in their order; scratch mutants of the three must fail it
+# the sources and the covers in their order; and r_particle_soft's particles and sprites (TASK428), with rm_light.c and the
+# rules of rm_pure.c and common/mtl_shader_math.h; scratch mutants of the six must fail it
 glow="" glow_mut=0
-glow_test() { # <rm_effects.c> <rm_surf.c> <rm_warp.c>: builds and runs it; 99 when it does not compile
+glow_test() { # <the directory of the six files below>: builds and runs it; 99 when it does not compile
 	# shellcheck disable=SC2086 # flags is a word list
-	cco $flags -Wno-sign-compare '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -o "${tmp:?}/rm_glow_test" tests/metal/rm_glow_test.c \
-		"$1" "$2" "$3" "$rm_dir/rm_light.c" "$rm_dir/rm_lightmap.c" "$rm_dir/rm_pure.c" "$rm_dir/rm_gbuf.c" \
+	cco $flags -Wno-sign-compare '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -I"$rm_dir" -include "$1/mtl_shader_math.h" -o "${tmp:?}/rm_glow_test" \
+		tests/metal/rm_glow_test.c "$1/rm_effects.c" "$1/rm_surf.c" "$1/rm_warp.c" "$1/rm_light.c" "$1/rm_pure.c" \
+		"$rm_dir/rm_lightmap.c" "$rm_dir/rm_gbuf.c" \
 		"$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/client/refresh/files/surf.c src/common/shared/shared.c \
 		-lm > "${tmp:?}/out" 2>&1 || return 99
 	ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rm_glow_test" > "${tmp:?}/out" 2>&1
 }
-if ! glow_test "$rm_dir/rm_effects.c" "$rm_dir/rm_surf.c" "$rm_dir/rm_warp.c"; then
+glow_from="rm_effects.c rm_surf.c rm_warp.c rm_light.c rm_pure.c common/mtl_shader_math.h"
+mkdir "${tmp:?}/glowm"
+for f in $glow_from; do cp "$rm_dir/$f" "${tmp:?}/glowm/"; done
+if ! glow_test "${tmp:?}/glowm"; then
 	cat "${tmp:?}/out"
 	bad "tests/metal/rm_glow_test.c failed or does not compile"
 else
@@ -6826,11 +6833,12 @@ else
 	case $glow in *", 0 failed") ;; *) bad "tests/metal/rm_glow_test.c printed no result line"; glow="";; esac
 	if [ "$mskip" != 1 ]; then
 	while IFS='@' read -r glow_f glow_m; do
-		for f in rm_effects rm_surf rm_warp; do cp "$rm_dir/$f.c" "${tmp:?}/glow_$f.c"; done
-		sed "$glow_m" "$rm_dir/$glow_f.c" > "${tmp:?}/glow_$glow_f.c"
+		for f in $glow_from; do cp "$rm_dir/$f" "${tmp:?}/glowm/"; done
+		case $glow_f in mtl_*) f=common/$glow_f.h ;; *) f=$glow_f.c ;; esac
+		sed "$glow_m" "$rm_dir/$f" > "${tmp:?}/glowm/${f##*/}"
 		rc=0
-		glow_test "${tmp:?}/glow_rm_effects.c" "${tmp:?}/glow_rm_surf.c" "${tmp:?}/glow_rm_warp.c" || rc=$?
-		if cmp -s "$rm_dir/$glow_f.c" "${tmp:?}/glow_$glow_f.c" || [ "$rc" = 99 ]; then
+		glow_test "${tmp:?}/glowm" || rc=$?
+		if cmp -s "$rm_dir/$f" "${tmp:?}/glowm/${f##*/}" || [ "$rc" = 99 ]; then
 			bad "the glow's mutant ($glow_m) changes nothing or does not compile"
 		elif [ "$rc" = 0 ]; then
 			bad "tests/metal/rm_glow_test.c passes a mutant ($glow_m)"
@@ -6848,6 +6856,25 @@ rm_effects@s/? MTL_GLOW_COVER : MTL_GLOW_NONE;/? MTL_GLOW_NONE : MTL_GLOW_NONE;/
 rm_effects@s/depth_write = pass ? depth_write : 1;/depth_write = !pass;/
 rm_effects@s/if (glow && !mtl_glow_particle/if (glow > 1 \&\& !mtl_glow_particle/
 rm_effects@s/glow_ready = any && /glow_ready = /
+rm_effects@s/else if (lit && rm_particle_lit(p.color))/else if (lit)/
+rm_effects@s/else if (lit && rm_particle_lit/else if (!lit \&\& rm_particle_lit/
+rm_effects@s/R_SoftOn() && !r_fullbright->value && /R_SoftOn() \&\& /
+rm_effects@s/ && !(r_newrefdef.rdflags & RDF_NOWORLDMODEL);/;/
+rm_effects@s/			if (fresh)/			if (0)/
+rm_effects@s/(blend && R_SoftOn())/R_SoftOn()/
+rm_effects@s/want = (e->flags & RF_TRANSLUCENT) && /want = /
+rm_light@s/^	VectorCopy(p, at.origin);/	VectorCopy(vec3_origin, at.origin);/
+rm_light@/^R_LightPointAt/,/^}/s/VectorCopy(spot, lightspot);//
+rm_effects@s/rm_soft_on(R_BloomLook(), /rm_soft_on(RM_PresentationMode(), /
+rm_pure@s/return look && (value != 0.0f) && /return (look < 2) \&\& (value != 0.0f) \&\& /
+rm_pure@s/(value != 0.0f) && (value == value);/(value != 0.0f);/
+rm_pure@s/(color <= 239)/(color <= 238)/
+rm_pure@s/rgba\[i\] \*= (l >= 1.0f) ? 1.0f :/rgba[i] *= /
+rm_pure@s/if (c->fresh >= RM_PLIGHT_MAX)/if (0)/
+rm_pure@s/r : RM_SOFT_SPRITE_MAX)/r : r)/
+mtl_shader_math@s/return (t < 1.0f) ? ((t > 0.0f) ? t : 0.0f) : 1.0f;/return (t < 1.0f) ? t : 1.0f;/
+mtl_shader_math@s/t = (scene - frag) \/ range;/t = scene - frag;/
+mtl_shader_math@s/return b \/ (2.0f \* d - 1.0f + a);/return b \/ (d + a);/
 EOT
 	fi
 fi
@@ -6855,18 +6882,27 @@ seg 21.57 "; glow ${glow:-host test}, $glow_mut mutants refused"
 
 # what the settings from the OpenGL 3.2 renderer draw (TASK382): tests/metal/rmb_look_probe.m, on the GPU with no window
 # and no ray tracing: the real back ends, and rm_rtfx.c with the host's stubs in place of the effects' scenes
+look_mut=0
+look_build() { # <rmb_gbuf.m> <out>: the probe with that file in place of the renderer's own
+	look_ms=$1
+	for f in "$rm_dir"/rmb_*.m; do
+		[ "$f" = "$rm_dir/rmb_gbuf.m" ] || look_ms="$look_ms $f"
+	done
+	# shellcheck disable=SC2086 # look_ms is a word list
+	cco -fobjc-arc -std=gnu11 -Wall -Wextra -Werror -g -O1 -fno-strict-aliasing -fwrapv ${psan:-} -I"$rm_dir" -I"$rm_dir/header" -I. \
+	'-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "$2" tests/metal/rmb_look_probe.m "${tmp:?}/look_rtfx.o" \
+	$look_ms "$rm_dir/rm_pure.c" "$rm_dir/rm_gbuf.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_rtao.c" "$rm_dir/rm_rtdir.c" \
+	"$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rttemporal.c" "$rm_dir/rm_rtwater.c" "$rm_dir/rm_rtgate.c" "$rm_dir/rm_metalfx.c" \
+	"$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtmodel.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c \
+	-framework Foundation -framework Metal -framework QuartzCore -framework CoreGraphics -weak_framework MetalFX -lm > "${tmp:?}/probe.out" 2>&1
+}
 look="GPU probe skipped"
 if [ ! -s "${tmp:?}/tree/release/ref_metal.metallib" ]; then
 	[ "${CHECK_REF_METAL_REQUIRE:-0}" != 1 ] || bad "CHECK_REF_METAL_REQUIRE=1 and the look probe cannot run: no ref_metal.metallib (${skip:-the build failed})"
 	echo "check-ref-metal: the look probe skipped: no ref_metal.metallib (${skip:-the build failed})"
 elif ! $cc -c -std=gnu11 -g -O1 ${psan:-} -DRM_RTFX_HOST -I"$rm_dir" -I"$rm_dir/header" -I. -Itests/metal '-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' \
 	-o "${tmp:?}/look_rtfx.o" "$rm_dir/rm_rtfx.c" > "${tmp:?}/probe.out" 2>&1 ||
-	! cco -fobjc-arc -std=gnu11 -Wall -Wextra -Werror -g -O1 -fno-strict-aliasing -fwrapv ${psan:-} -I"$rm_dir" -I"$rm_dir/header" -I. \
-	'-DYQ2OSTYPE="host"' '-DYQ2ARCH="host"' -o "${tmp:?}/rmb_look_probe" tests/metal/rmb_look_probe.m "${tmp:?}/look_rtfx.o" \
-	"$rm_dir"/rmb_*.m "$rm_dir/rm_pure.c" "$rm_dir/rm_gbuf.c" "$rm_dir/rm_rt.c" "$rm_dir/rm_rtao.c" "$rm_dir/rm_rtdir.c" \
-	"$rm_dir/rm_rtshadow.c" "$rm_dir/rm_rttemporal.c" "$rm_dir/rm_rtwater.c" "$rm_dir/rm_rtgate.c" "$rm_dir/rm_metalfx.c" \
-	"$rm_dir/rm_rtsun.c" "$rm_dir/rm_rtmodel.c" "$rm_dir/common/mtl_matrix.c" "$rm_dir/common/mtl_ring.c" src/common/shared/shared.c \
-	-framework Foundation -framework Metal -framework QuartzCore -framework CoreGraphics -weak_framework MetalFX -lm > "${tmp:?}/probe.out" 2>&1; then
+	! look_build "$rm_dir/rmb_gbuf.m" "${tmp:?}/rmb_look_probe"; then
 	cat "${tmp:?}/probe.out"
 	bad "tests/metal/rmb_look_probe.m does not compile"
 elif ! ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rmb_look_probe" "${tmp:?}/tree/release" > "${tmp:?}/probe.out" 2>&1; then
@@ -6880,8 +6916,23 @@ elif ! grep -q '^ref_metal: bloom: .* through a copy$' "${tmp:?}/probe.out"; the
 else
 	look=$(sed -n 's/^rmb_look_probe: //p' "${tmp:?}/probe.out" | tail -n 1)
 	case $look in *", 0 failed") ;; *) bad "tests/metal/rmb_look_probe.m printed no result line"; look="";; esac
+	# TASK428: a back end that hears of no fading sprite, and one that reads the depth wrong, each in a program of its own
+	if [ "$mskip" != 1 ]; then
+	for look_m in 's/soft_want = want != 0;/soft_want = want < 0;/' 's/soft_u.b = b;/soft_u.b = 2.0f * b;/'; do
+		sed "$look_m" "$rm_dir/rmb_gbuf.m" > "${tmp:?}/look_gbuf.m"
+		if cmp -s "$rm_dir/rmb_gbuf.m" "${tmp:?}/look_gbuf.m" || ! look_build "${tmp:?}/look_gbuf.m" "${tmp:?}/rmb_look_mutant"; then
+			bad "the look probe's mutant ($look_m) changes nothing or does not compile"
+		elif ASAN_OPTIONS=symbolize=0:abort_on_error=0 "${tmp:?}/rmb_look_mutant" "${tmp:?}/tree/release" soft > "${tmp:?}/probe.out" 2>&1 ||
+			! grep -q '^FAIL .*soft_at' "${tmp:?}/probe.out"; then
+			cat "${tmp:?}/probe.out"
+			bad "tests/metal/rmb_look_probe.m passes a mutant ($look_m), or fails for another reason"
+		else
+			look_mut=$((look_mut + 1))
+		fi
+	done
+	fi
 fi
-seg 21.6 "; look probe $look"
+seg 21.6 "; look probe $look, $look_mut mutants refused"
 
 # metal_rate_start is read once, in RI_Init (TASK161): the cvar's value is used nowhere else in
 # rm_main.c, so a per-frame read, which a mid-run set would move, cannot come back. Scratch mutants:
