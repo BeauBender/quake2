@@ -1211,7 +1211,7 @@ RI_RegisterModel(const char *name)
 
 			if (mod->md5)
 			{
-				RM_MD5_Register(mod->md5);   /* the MD5's skins too (TASK270) */
+				RM_MD5_Register(mod);   /* the MD5's skins too (TASK270) */
 			}
 		}
 	}

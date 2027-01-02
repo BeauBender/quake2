@@ -626,8 +626,15 @@ fi
 # each draw takes the ring's room right after its own is given back: the model's (0), then the shadow's (1) (FIX357)
 if [ "$(awk '/RM_MD5_Release\(currententity, [01]\);/ { r = NR; w = /, 0\)/ ? "m" : "s" }
 	/rmb_draw_alias\(|!R_DrawAliasShadow\(/ { n++; if (r && (NR - r <= 2)) ok = ok (/!R_DrawAliasShadow/ ? "S" : "M") w; r = 0 }
-	END { print n, ok }' "$rm_dir/rm_mesh.c")" != "3 MmSs" ]; then
+	END { print n, ok }' "$rm_dir/rm_mesh.c")" != "4 MmSs" ]; then
 	bad "rm_mesh.c does not call RM_MD5_Release with its own room right before each of its two alias draws"
+fi
+# TASK424: the glow's draw is the fourth and holds no room of its own: it asks the ring for its bytes, gives them back
+# and draws at once, so it never takes room that is held for another draw, and without room it is left out
+if [ "$(awk '/if \(glow && rmb_ring_hold\(room\)\)/ { h = NR } /rmb_ring_release\(room\);/ { if (h && (NR - h <= 4)) g = NR }
+	/rmb_draw_alias\(s_verts, \(unsigned\)nv, s_idx, \(unsigned long\)ni, &g, mvp, &view->vp\);/ { n++; if (g && (NR - g <= 8)) ok = 1 }
+	END { print n + 0, ok + 0 }' "$rm_dir/rm_mesh.c")" != "1 1" ]; then
+	bad "rm_mesh.c does not ask the ring for the room of the glow's draw right before that draw"
 fi
 for pin in "rm_mesh.c|md5 = RM_MD5_Pick(currententity, currentmodel, &md5skin);" \
 	"rm_rtscene.c|RM_RT_Skin(&fd->entities[inst[i].ent], &lerps[nl++], mins, maxs);" \
@@ -637,6 +644,7 @@ for pin in "rm_mesh.c|md5 = RM_MD5_Pick(currententity, currentmodel, &md5skin);"
 	"rm_rtscene.c|rt_amodels[i].mid = rt_amodels[i].skin = 0;" \
 	"rm_mesh.c|RM_MD5_Release(currententity, 0);" \
 	"rm_mesh.c|RM_MD5_Release(currententity, 1);" \
+	"rm_mesh.c|return rm_alias_glow(flags, r_newrefdef.rdflags, R_BloomLook(), r_md5_glow ? r_md5_glow->value : 0.0f);" \
 	"rmb_encode.m|rm_ring_hold(&ring, &ring_held, n, RMB_RING_KEEP);" \
 	"rmb_encode.m|rm_ring_release(&ring, &ring_held, n);" \
 	"rmb_encode.m|ring_held = 0;" \
