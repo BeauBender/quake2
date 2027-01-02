@@ -8692,7 +8692,7 @@ rm_burstpure@s/u->m1\[3\] = (float)b->tint;/u->m1[3] = 0.0f;/
 mtl_burst_math@s/return (age >= 0.0f) ? t \* t : 0.0f;/return (age >= 0.0f) ? ((t > 0.0f) ? 1.0f : 0.0f) : 0.0f;/
 mtl_burst_math@s/const float t = mtl_clamp01(1.0f - age \/ MTL_HIT_LIFE);/const float t = mtl_clamp01(1.0f - age \/ 0.5f);/
 mtl_burst_math@s/if (!(r < 1.0f) || !(h < 1.0f) || !(left > 0.0f))/if (!(left > 0.0f))/
-mtl_burst_math@s/mtl_clamp01(1.0f - ((off < 0.0f) ? -off : off) \/ (0.16f + 0.3f \* thin)) : 0.0f;/1.0f : 0.0f;/
+mtl_burst_math@s/mtl_clamp01(1.0f - ((off < 0.0f) ? -off : off) \/ (0.16f + 0.3f \* thin)) : 0.0f;/mtl_clamp01(1.0f + 0.0f * off * thin) : 0.0f;/
 mtl_burst_math@s/t.len = 0.35f + 0.65f \* shrt \* shrt;/t.len = 0.8f + 0.0f * shrt;/
 mtl_burst_math@s/return mtl_clamp01((0.18f - age) \/ 0.13f);/return (age < 0.1f) ? 1.0f : 0.0f;/
 mtl_burst_math@s/return 0.5f + 0.5f \* (1.0f - t \* t);/return (age < 0.05f) ? 0.5f : 1.0f + 0.0f * t;/

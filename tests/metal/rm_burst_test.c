@@ -1973,6 +1973,33 @@ test_hit(void)
 		CHECK(uneven >= 24);
 	}
 
+	/* the tongues of one hit are not of one length */
+	{
+		int differ = 0;
+
+		for (s = 0; s < 32; s++)
+		{
+			float lo = 2.0f, hi = 0.0f;
+
+			for (i = 0; i < 360; i++)
+			{
+				const mtl_hit_tongue_t t = mtl_hit_tongue((float)i / 360.0f, 1000u + (unsigned)s);
+
+				CHECK((t.len >= 0.35f) && (t.len <= 1.0f) && (t.across >= 0.0f) && (t.across <= 1.0f));
+
+				if (t.across > 0.0f)
+				{
+					lo = (t.len < lo) ? t.len : lo;
+					hi = (t.len > hi) ? t.len : hi;
+				}
+			}
+
+			differ += (hi - lo >= 0.2f);
+		}
+
+		CHECK(differ >= 24);
+	}
+
 	/* the colour: the bolt's own where it is not hot, white where it is, and each part only rises with the heat */
 	for (k = 0; k < 3; k++)
 	{
