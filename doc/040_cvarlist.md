@@ -759,7 +759,7 @@ shows: "The picture beside the rows" in [`030_configuration.md`](030_configurati
   The Metal renderer uses it in the look *Stock*. The status bar, the
   console, the menus and the player model in them are drawn as at `0`,
   and so is a whole view that has any of these on: the look *Ray traced*
-  or *Retro* (`r_presentation` `3` or `2`), a ray-traced layer
+  or *Retro* (`r_presentation` `3` or `2`), a ray-traced layer that runs
   (`r_rt_shadows`, `r_rt_sun`, `r_rt_ao` or `r_rt_water`, which is how the
   menu writes *Enhanced*), `r_metalfx`, `r_rt_motion`, `r_rt_gbuffer`,
   `r_hdr`, or an `r_bloom` that draws. The console then says once why.

@@ -280,8 +280,8 @@ since TASK382, so that slice decides whether it comes back.
 
 The design: `r_msaa_samples` works with the Metal renderer, with
 memoryless multisample targets (stored 4x targets at 5K would take about
-530 MB), resolved at the end of the 3D pass; it excludes the temporal
-MetalFX modes. Where:
+530 MB), resolved at the end of the 3D pass; it excludes the MetalFX
+scalers, the spatial one and the temporal ones. Where:
 [`rmb_msaa.m`](../../src/client/refresh/metal/rmb_msaa.m) and
 [`rm_msaa.c`](../../src/client/refresh/metal/rm_msaa.c). It is the only
 anti-aliasing with MetalFX off, and matters most below 60 pixels per
